@@ -2,7 +2,7 @@
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import { audit, auditPrivilegedRead, requireAuth, requireRole } from "../core";
-import { rateAllow } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
 import { confirmMfaGuard } from "./mfa-guard";
 import { mccTemplates, isCleared, notifyPolicy } from "./content";
 import { PrefError, getAntiPhish, getPrefs, inbox, listDevices, markRead, registerDevice, removeDevices, setAntiPhish, unsubscribeAll, updatePrefs } from "./delivery";
@@ -22,8 +22,8 @@ const wrap = (fn: (req: Request, res: Response) => Promise<unknown> | unknown) =
     else res.status(500).json({ error: "internal error" });
   }
 };
-const pub = (name: string, limit: number) => (req: Request, res: Response, next: NextFunction): void => {
-  if (!rateAllow(`notifypub:${name}:${req.ip || "?"}`, limit, 60_000)) return void res.status(429).json({ error: "too many requests; wait and retry" });
+const pub = (name: string, limit: number) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try { if (!(await rateAllowAsync(`notifypub:${name}:${req.ip || "?"}`, limit, 60_000))) return void res.status(429).json({ error: "too many requests; wait and retry" }); } catch (e) { return next(e); }
   next();
 };
 const pid = (req: Request): string => req.person!.id;
@@ -67,8 +67,8 @@ notifyRouter.post("/inbox/:id/read", requireAuth, wrap(async (req, res) => {
 }));
 
 // ---- sender ----
-const chal = (req: Request, res: Response, next: NextFunction): void => {
-  if (!rateAllow("notifychal:" + pid(req), notifyPolicy().webauthn.challenge_rate_per_10min, 10 * 60_000)) return void res.status(429).json({ error: "too many security key challenges; wait and retry" });
+const chal = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try { if (!(await rateAllowAsync("notifychal:" + pid(req), notifyPolicy().webauthn.challenge_rate_per_10min, 10 * 60_000))) return void res.status(429).json({ error: "too many security key challenges; wait and retry" }); } catch (e) { return next(e); }
   next();
 };
 notifyRouter.get("/sender/me", requireAuth, wrap(async (req, res) => { res.json(await svc.senderMe(pid(req))); }));
@@ -76,7 +76,7 @@ notifyRouter.post("/webauthn/register/options", requireAuth, chal, wrap(async (r
 notifyRouter.post("/webauthn/register/verify", requireAuth, wrap(async (req, res) => { res.status(201).json(await svc.finishRegistration(pid(req), req.body)); }));
 notifyRouter.get("/messages", requireAuth, wrap(async (req, res) => { res.json({ messages: await svc.listMessages(pid(req)) }); }));
 notifyRouter.post("/messages/lint", requireAuth, wrap(async (req, res) => {
-  if (!rateAllow("notifylint:" + pid(req), 120, 60_000)) return void res.status(429).json({ error: "too many checks; wait and retry", code: "rate_limited" });
+  if (!(await rateAllowAsync("notifylint:" + pid(req), 120, 60_000))) return void res.status(429).json({ error: "too many checks; wait and retry", code: "rate_limited" });
   res.json(await svc.lintMessage(pid(req), req.body ?? {}));
 }));
 notifyRouter.post("/messages", requireAuth, wrap(async (req, res) => { res.status(201).json(await svc.createMessage(pid(req), req.body ?? {})); }));
@@ -90,7 +90,7 @@ notifyRouter.post("/messages/:id/cancel", requireAuth, wrap(async (req, res) => 
 const mfa = confirmMfaGuard;
 notifyRouter.get("/admin/orgs", requireRole("admin"), wrap(async (req, res) => { auditPrivilegedRead(pid(req), "notify_orgs", "admin lists sender organisations"); res.json({ orgs: await svc.listOrgs(str(req.query.status) || undefined) }); }));
 notifyRouter.get("/admin/people", requireRole("admin"), wrap(async (req, res) => {
-  if (!rateAllow("notifypeople:" + pid(req), 30, 60_000)) return void res.status(429).json({ error: "too many lookups; wait and retry", code: "rate_limited" });
+  if (!(await rateAllowAsync("notifypeople:" + pid(req), 30, 60_000))) return void res.status(429).json({ error: "too many lookups; wait and retry", code: "rate_limited" });
   const out = await svc.lookupPeople(str(req.query.q));
   auditPrivilegedRead(pid(req), "notify_people_lookup", "admin resolves a sender candidate (" + (out.people as unknown[]).length + " matches; no phone or name returned)");
   res.set("Cache-Control", "private, no-store");

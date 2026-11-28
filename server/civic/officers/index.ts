@@ -26,7 +26,7 @@ import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
 import { audit, auditPrivilegedRead, getDb, getKeys, getStore, hasRole, registerErasureHook, registerMigration, requireAuth, requireRole } from "../core";
-import { rateAllow } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, attachMedia, claimMedia, getMedia, readMediaFile } from "../issues/media";
 import { CATEGORY_LIST } from "../issues/categories";
@@ -160,7 +160,7 @@ export async function confirmEmail(personId: string, appId: string, codeIn: unkn
   if (!r || r.person_id !== personId) throw new OfficerError(404, "application not found");
   if (r.status !== "submitted") throw new OfficerError(409, `application is ${r.status}`, { code: "not_reviewable" });
   if (r.email_confirmed_at) return { ok: true, email_confirmed: true };
-  if (!rateAllow("officer-email-confirm:" + personId, 30, 3600_000, now.getTime())) throw new OfficerError(429, "too many attempts; wait and retry", { code: "rate_limited" });
+  if (!(await rateAllowAsync("officer-email-confirm:" + personId, 30, 3600_000, now.getTime()))) throw new OfficerError(429, "too many attempts; wait and retry", { code: "rate_limited" });
   const code = str(codeIn).replace(/\s+/g, "");
   if (!r.email_code_hash || !r.email_code_expires || new Date(r.email_code_expires) <= now) throw new OfficerError(410, "the code has expired; ask for a new one", { code: "email_code_expired" });
   const ok = /^\d{6}$/.test(code) && crypto.timingSafeEqual(Buffer.from(codeHash(r.id, code)), Buffer.from(r.email_code_hash));
@@ -180,8 +180,8 @@ export interface ApplyInput { full_name?: unknown; department?: unknown; designa
 
 /** Submit an application. Throws OfficerError (status, message, extra.code); exported for tests and ops tooling. */
 export async function submitApplication(personId: string, input: ApplyInput, ip = "-", now = new Date()): Promise<{ id: string; status: ApplicationStatus }> {
-  if (!rateAllow("officer-apply-ip:" + ip, applyPerIpHour(), 3600_000, now.getTime())) throw new OfficerError(429, "too many applications from this network; wait and retry", { code: "rate_limited" });
-  if (!rateAllow("officer-apply-try:" + personId, 30, 3600_000, now.getTime())) throw new OfficerError(429, "too many attempts; wait and retry", { code: "rate_limited" }); // every attempt, valid or not
+  if (!(await rateAllowAsync("officer-apply-ip:" + ip, applyPerIpHour(), 3600_000, now.getTime()))) throw new OfficerError(429, "too many applications from this network; wait and retry", { code: "rate_limited" });
+  if (!(await rateAllowAsync("officer-apply-try:" + personId, 30, 3600_000, now.getTime()))) throw new OfficerError(429, "too many attempts; wait and retry", { code: "rate_limited" }); // every attempt, valid or not
   const fullName = clean(input.full_name, 120), department = clean(input.department, 64), designation = clean(input.designation, 80), jurisdiction = clean(input.jurisdiction, 40);
   if (fullName.length < 3) throw new OfficerError(400, "full name is required", { code: "name_required" });
   if (!OFFICER_DEPARTMENTS.includes(department)) throw new OfficerError(400, "unknown department", { code: "unknown_department", departments: OFFICER_DEPARTMENTS });
@@ -203,7 +203,7 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
   let mediaId: string;
   try { mediaId = claimMedia(str(input.letter_ref), personId, "photo"); } catch (e) { if (e instanceof MediaError) throw new OfficerError(400, "attach the letter first (a JPEG or PNG scan)", { code: "letter_required" }); throw e; }
   // only a complete, valid application uses up the monthly allowance, so a typo does not lock anyone out
-  if (!rateAllow("officer-apply:" + personId, applyPerPerson(), 30 * DAY, now.getTime())) throw new OfficerError(429, "application limit reached; try again later", { code: "rate_limited" });
+  if (!(await rateAllowAsync("officer-apply:" + personId, applyPerPerson(), 30 * DAY, now.getTime()))) throw new OfficerError(429, "application limit reached; try again later", { code: "rate_limited" });
   const t = now.toISOString();
   await r.insert({ id, person_id: personId, details_enc: getKeys().encrypt(PURPOSE, JSON.stringify({ full_name: fullName, email: dom.email })), email_domain: dom.domain, department, designation, jurisdiction, letter_ref: "media:" + mediaId, at: t });
   attachMedia(mediaId, "officer-application:" + id); // attached media is kept for the retention period instead of the 24 hour unattached purge
@@ -222,8 +222,8 @@ const wrap = (fn: (req: Request, res: Response) => unknown) => async (req: Reque
   }
 };
 
-officersRouter.get("/domains", (req, res) => {
-  if (!rateAllow("officer-domains:" + (req.ip || "?"), 60, 60_000)) return void res.status(429).json({ error: "too many requests; wait and retry" });
+officersRouter.get("/domains", async (req, res, next) => {
+  try { if (!(await rateAllowAsync("officer-domains:" + (req.ip || "?"), 60, 60_000))) return void res.status(429).json({ error: "too many requests; wait and retry" }); } catch (e) { return next(e); }
   res.set("Cache-Control", "public, max-age=300");
   res.json({ domains: officerDomains().map((d) => ({ domain: d.domain, body_en: d.body_en, body_te: d.body_te })), departments: OFFICER_DEPARTMENTS });
 });

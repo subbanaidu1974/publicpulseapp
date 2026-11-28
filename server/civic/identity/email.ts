@@ -23,7 +23,7 @@ import { getMail } from "../providers/mail";
 import { hashCandidates } from "../providers/rehash";
 import {
   AGE_GATE_DAYS, E164_IN, EMAIL_ONLY_FLAG, OTP_TTL_MS, PIN_RE, lookupNumber, numberFlags, personsOnPhone, phoneHash, WEAK_PIN_MESSAGE, checkPin, consumeOtp, discardOtp, getPerson, hashPinAsync,
-  isPendingActivation, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys, otpNetworkLimit, otpRemainingMs, publicPerson, rateAllow,
+  isPendingActivation, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys, otpNetworkLimit, otpRemainingMs, publicPerson, rateAllowAsync,
   resetPinAsync, storeOtp, touchActive, verifyPinAsync, weakPinReason, OTP_NET_WINDOW_MS, hashPin,
 } from "./service";
 import type { PersonRow } from "./service";
@@ -105,13 +105,13 @@ async function requestEmailCode(req: Request, res: Response, purpose: "signup" |
   const key = emailKey(email);
   const ctx = await requestContext(req);
   for (const k of networkKeys(ctx.ip, ctx.asn)) {
-    if (!rateAllow("emailotp:" + k, capScale(ctx, otpNetworkLimit()), OTP_NET_WINDOW_MS)) return fail(res, 429, "too many code requests from this network; wait and retry");
+    if (!(await rateAllowAsync("emailotp:" + k, capScale(ctx, otpNetworkLimit()), OTP_NET_WINDOW_MS))) return fail(res, 429, "too many code requests from this network; wait and retry");
   }
-  if (!rateAllow("emailotp:addr:" + key, 3, 10 * MIN) || !rateAllow("emailotp:ip:" + ctx.ip, capScale(ctx, Number(process.env.CIVIC_OTP_IP_LIMIT || 10)), 10 * MIN)
-    || (ctx.device && !rateAllow("emailotp:dev:" + ctx.device, 5, 10 * MIN))) return fail(res, 429, "too many code requests; wait and retry");
+  if (!(await rateAllowAsync("emailotp:addr:" + key, 3, 10 * MIN)) || !(await rateAllowAsync("emailotp:ip:" + ctx.ip, capScale(ctx, Number(process.env.CIVIC_OTP_IP_LIMIT || 10)), 10 * MIN))
+    || (ctx.device && !(await rateAllowAsync("emailotp:dev:" + ctx.device, 5, 10 * MIN)))) return fail(res, 429, "too many code requests; wait and retry");
   const left = await otpRemainingMs(key, purpose);
   if (left > 0) return void res.json({ ok: true, already_sent: true, expires_in_s: Math.ceil(left / 1000) });
-  if (!rateAllow("email:global", emailHourlyBudget(), 60 * MIN)) return fail(res, 429, "email capacity reached; try again later", { degraded: true, notice_en: OTP_NOTICE_EN });
+  if (!(await rateAllowAsync("email:global", emailHourlyBudget(), 60 * MIN))) return fail(res, 429, "email capacity reached; try again later", { degraded: true, notice_en: OTP_NOTICE_EN });
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
   await storeOtp(key, purpose, code);
   const existing = personOnEmail(email);
@@ -160,14 +160,14 @@ export function createEmailRouter(): Router {
     const key = emailKey(email);
     const ctx = await requestContext(req);
     const src = sourceKey(ctx);
-    if (!rateAllow("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN) || !loginSourceAllow(key, "", src)) return fail(res, 429, "too many attempts; wait and retry");
+    if (!(await rateAllowAsync("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN)) || !(await loginSourceAllow(key, "", src))) return fail(res, 429, "too many attempts; wait and retry");
     const target = personOnEmail(email);
     if (!target || isPendingActivation(target)) { await verifyPinAsync(pin, DUMMY.salt, DUMMY.hash); return fail(res, 401, "wrong email or PIN"); }
     if (!(await loginCeilingAllow(key, [target.id], src))) return fail(res, 429, "too many sign-in attempts for this address; wait and retry, or reset your PIN with a code sent to your email", { limited: true });
     const result = await checkPin(target, pin, new Date(), src);
     if (result === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your email", { limited: true });
     if (result === "ok") {
-      loginSourceReset(key, "", src);
+      (await loginSourceReset(key, "", src));
       touchActive(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
       return void res.json({ token: createSession(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
     }
@@ -187,7 +187,7 @@ export function createEmailRouter(): Router {
     const me = getPerson(req.person!.id);
     if (!me) return fail(res, 404, "not found");
     if (me.phone_hash) return fail(res, 409, "this account already has a phone number", { code: "phone_already_set" });
-    if (!rateAllow("phoneadd:" + me.id, 5, 60 * MIN)) return fail(res, 429, "too many attempts; wait and retry");
+    if (!(await rateAllowAsync("phoneadd:" + me.id, 5, 60 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
     if (!(await consumeOtp(phone, "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
     if (personsOnPhone(phone).length >= Number(process.env.CIVIC_MAX_ADULTS_PER_SIM || 5)) return fail(res, 409, "this number already has the most adults it can have", { code: "sim_full" });
     const info = await lookupNumber(phone);
@@ -206,7 +206,7 @@ export function createEmailRouter(): Router {
     const why = weakPinReason(pin);
     if (why) return fail(res, 400, WEAK_PIN_MESSAGE, { code: "weak_pin", reason: why });
     const ctx = await requestContext(req);
-    if (!rateAllow("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN)) return fail(res, 429, "too many attempts; wait and retry");
+    if (!(await rateAllowAsync("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
     if (!(await consumeOtp(emailKey(email), "recovery", otp))) return fail(res, 400, "code expired or invalid; request a new one");
     const target = personOnEmail(email);
     if (!target) return fail(res, 400, "no account on this email");

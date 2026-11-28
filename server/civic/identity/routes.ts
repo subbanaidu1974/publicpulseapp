@@ -8,7 +8,7 @@ import {
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount,
   discardOtp, getPerson, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
-  numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhone, publicPerson, rateAllow, resetPinAsync, riskCapFactor, sendSmsReport, simMembers,
+  numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhone, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembers,
   smsBudgetAllow, smsHourlyBudget, storeOtp, touchActive, verifyPinAsync, weakPinReason,
 } from "./service";
 import type { OtpPurpose, SmsDelivery } from "./service";
@@ -69,20 +69,20 @@ async function requestOtp(req: Request, res: Response, purpose: OtpPurpose) {
   const ctx = await requestContext(req);
   // Per-network cap (IP prefix, plus the ASN only when it is attested/edge-vouched) on top of the per-phone / per-IP / per-device caps.
   for (const k of networkKeys(ctx.ip, ctx.asn)) {
-    if (!rateAllow("otp:" + k, capScale(ctx, otpNetworkLimit()), OTP_NET_WINDOW_MS)) return fail(res, 429, "too many OTP requests from this network; wait and retry");
+    if (!(await rateAllowAsync("otp:" + k, capScale(ctx, otpNetworkLimit()), OTP_NET_WINDOW_MS))) return fail(res, 429, "too many OTP requests from this network; wait and retry");
   }
-  if (!rateAllow("otp:phone:" + phone, 3, 10 * MIN) || !rateAllow("otp:ip:" + ctx.ip, capScale(ctx, Number(process.env.CIVIC_OTP_IP_LIMIT || 10)), 10 * MIN) || (ctx.device && !rateAllow("otp:dev:" + ctx.device, 5, 10 * MIN))) {
+  if (!(await rateAllowAsync("otp:phone:" + phone, 3, 10 * MIN)) || !(await rateAllowAsync("otp:ip:" + ctx.ip, capScale(ctx, Number(process.env.CIVIC_OTP_IP_LIMIT || 10)), 10 * MIN)) || (ctx.device && !(await rateAllowAsync("otp:dev:" + ctx.device, 5, 10 * MIN)))) {
     return fail(res, 429, "too many OTP requests; wait and retry");
   }
   const left = await otpRemainingMs(phone, purpose);
   if (left > 0) return void res.json({ ok: true, already_sent: true, expires_in_s: Math.ceil(left / 1000) }); // do not let a flood invalidate the owner's pending code
-  if (!smsBudgetAllow()) { markSmsExhausted(); return fail(res, 429, "sms capacity reached; try again later", { degraded: true, notice: DEGRADED_NOTICE, ...OTP_NOTICE }); }
+  if (!(await smsBudgetAllow())) { markSmsExhausted(); return fail(res, 429, "sms capacity reached; try again later", { degraded: true, notice: DEGRADED_NOTICE, ...OTP_NOTICE }); }
   const lane = otpQueue.admit(smsHourlyBudget()); // budget smoothing: a burst beyond the slot allowance waits in a bounded queue
   if (lane.lane === "full") { res.set("Retry-After", String(lane.retryAfterSeconds)); return fail(res, 503, "sms queue is full; try again shortly", { degraded: true, notice: DEGRADED_NOTICE, ...OTP_NOTICE, retry_after_seconds: lane.retryAfterSeconds }); }
   const info = await lookupNumber(phone); // S-162: never throws; a vendor failure is an "unknown" verdict, not a refusal
   if (info.voip && purpose === "signup") { audit("system", "signup.blocked", "number_intel", { reason: "voip" }); return fail(res, 403, "this number cannot be used to sign up"); }
   // S-162: ported / young-prepaid / otherwise elevated-risk numbers get a stricter per-phone cap (CIVIC_RISK_CAP_FACTOR), like capScale for unverified clients.
-  if (isElevatedRisk(numberRisk(info)) && !rateAllow("otp:riskphone:" + phone, Math.max(1, Math.floor(3 * riskCapFactor())), 10 * MIN)) return fail(res, 429, "too many OTP requests; wait and retry");
+  if (isElevatedRisk(numberRisk(info)) && !(await rateAllowAsync("otp:riskphone:" + phone, Math.max(1, Math.floor(3 * riskCapFactor())), 10 * MIN))) return fail(res, 429, "too many OTP requests; wait and retry");
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
   await storeOtp(phone, purpose, code);
   const text = `People Pulse code: ${code}. Valid for 5 minutes. Do not share it.`;
@@ -124,7 +124,7 @@ identityRouter.post("/sim/link", requireAuth, wrap(async (req, res) => {
   if (!PIN_RE.test(pin)) return fail(res, 400, "PIN must be 4 to 6 digits");
   if (weakPin(res, pin)) return;
   if (!str(req.body?.consent_version)) return fail(res, 400, "consent_version is required: the new adult must have accepted the notice");
-  if (!rateAllow("link:" + req.person!.id, 5, 60 * MIN)) return fail(res, 429, "too many link attempts");
+  if (!(await rateAllowAsync("link:" + req.person!.id, 5, 60 * MIN))) return fail(res, 429, "too many link attempts");
   const me = getPerson(req.person!.id);
   if (!me?.phone_hash || !me.phone_enc) return fail(res, 409, "your number is no longer on file");
   const members = simMembers(me);
@@ -150,7 +150,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   const ctx = await requestContext(req);
   const src = sourceKey(ctx);
   // Limits are per (phone, person, source): someone flooding this phone from their own source only slows themselves.
-  if (!rateAllow("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN) || !loginSourceAllow(phone, personId, src)) return fail(res, 429, "too many attempts; wait and retry");
+  if (!(await rateAllowAsync("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN)) || !(await loginSourceAllow(phone, personId, src))) return fail(res, 429, "too many attempts; wait and retry");
   const cands = personsOnPhone(phone).filter((c) => !isPendingActivation(c));
   if (!(await loginCeilingAllow(phone, cands.map((c) => c.id), src))) return fail(res, 429, "too many sign-in attempts for this number; wait and retry, or reset your PIN with a code sent to your number", { limited: true });
   if (cands.length === 0) { await verifyPinAsync(pin, DUMMY.salt, DUMMY.hash); return fail(res, 401, "wrong phone or PIN"); }
@@ -167,7 +167,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   const r = await checkPin(target, pin, new Date(), src);
   if (r === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your number", { limited: true });
   if (r === "ok") {
-    loginSourceReset(phone, personId, src);
+    (await loginSourceReset(phone, personId, src));
     touchActive(target.id); audit(target.id, "login", "person:" + target.id, {});
     return void res.json({ token: createSession(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
   }
@@ -204,7 +204,7 @@ identityRouter.post("/pin/recover", wrap(async (req, res) => {
   if (!PIN_RE.test(pin)) return fail(res, 400, "PIN must be 4 to 6 digits");
   if (weakPin(res, pin)) return;
   const ctx = await requestContext(req);
-  if (!rateAllow("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN)) return fail(res, 429, "too many attempts; wait and retry");
+  if (!(await rateAllowAsync("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
   // A recovery code, or (older clients) the code from /signup/request, both prove control of the number.
   if (!(await consumeOtp(phone, "recovery", otp)) && !(await consumeOtp(phone, "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
   const cands = personsOnPhone(phone).filter((c) => !isPendingActivation(c));
@@ -311,7 +311,7 @@ identityRouter.post("/volunteer/rechecks/:id/result", requireAuth, wrap((req, re
 /** The adult activates: the code and OTP texted to their own phone, plus a PIN of their own choosing. Public (no session yet). */
 identityRouter.post("/activate", wrap(async (req, res) => {
   const ctx = await requestContext(req);
-  if (!rateAllow("activate:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN)) return fail(res, 429, "too many attempts; wait and retry");
+  if (!(await rateAllowAsync("activate:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
   const r = await activateEnrolment({ code: str(req.body?.code), otp: str(req.body?.otp), pin: str(req.body?.pin) });
   if ("error" in r) return fail(res, r.status, r.error, r.code ? { code: r.code } : {});
   res.status(201).json({ token: r.token, person: r.person });

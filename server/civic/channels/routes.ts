@@ -21,7 +21,7 @@ import { defaultDialect, normalizeDialect, resolveAudio, ttsFallbackEnabled, typ
 import { sqliteCallStore, type Call, type CallStore, type IvrState } from "./callstore";
 import { createWebhookAuth, webhookAuthConfigured } from "./webhook";
 import { ivrSurveyStep, isSurveyIntent, type IvrSurveyStep } from "../surveys/assisted";
-import { checkPin, getPerson, personsOnPhone, rateAllow, type PinResult } from "../identity/service";
+import { checkPin, getPerson, personsOnPhone, rateAllowAsync, type PinResult } from "../identity/service";
 
 export type { IvrState };
 export type IvrExpect = "digit" | "recording" | "none";
@@ -310,7 +310,7 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
           if (!c.personId || !deps.checkPin) return void res.json(reply(c, "goodbye", "none", ["goodbye"]));
           if (digits === undefined) return void res.json(reply(c, "pin", "digit", ["pin"], { sensitive: true }));
           if (!PIN_RE.test(digits)) return void res.json(reply(c, "pin", "digit", ["invalid", "pin"], { sensitive: true }));
-          if (!rateAllow("ivr:pin:" + c.phone, 20, 15 * 60_000, deps.now())) { drop(c.callId); return void res.json(reply(c, "goodbye", "none", ["locked"], { error: "too_many_attempts" })); }
+          if (!(await rateAllowAsync("ivr:pin:" + c.phone, 20, 15 * 60_000, deps.now()))) { drop(c.callId); return void res.json(reply(c, "goodbye", "none", ["locked"], { error: "too_many_attempts" })); }
           const r = await deps.checkPin(c.personId, digits, "ivr:" + c.phone);
           if (r === "ok") {
             c.verified = true;

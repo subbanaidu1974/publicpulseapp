@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
 import { linkPerson, mediaOwnerPseudonym } from "../core/pseudonyms";
-import { rateAllow, rateCount } from "../identity/service";
+import { rateAllowAsync, rateCountAsync } from "../identity/service";
 
 /** The issues store (S-74). issue_media.owner_id holds a per-upload keyed pseudonym, never a person id. */
 const idb = () => getStore("issues");
@@ -288,7 +288,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   const db = idb();
   // the per-person daily quota is counted in the identity store (the issues store only holds per-upload pseudonyms)
   const dayWindowMs = Math.max(1, now.getTime() - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (rateCount("media:" + ownerId, dayWindowMs, now.getTime()) >= mediaPerDay()) throw new MediaError(429, "daily upload limit reached", { limit: mediaPerDay() });
+  if ((await rateCountAsync("media:" + ownerId, dayWindowMs, now.getTime())) >= mediaPerDay()) throw new MediaError(429, "daily upload limit reached", { limit: mediaPerDay() });
 
   const sc = getMediaScanner();
   let verdict: ScanVerdict;
@@ -310,7 +310,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   const retain = new Date(now.getTime() + mediaRetentionDays() * 86400_000).toISOString();
   db.prepare("INSERT INTO issue_media (id,owner_id,kind,mime,bytes,file,issue_id,created_at,retain_until) VALUES (?,?,?,?,?,?,NULL,?,?)")
     .run(id, mediaOwnerPseudonym(id, ownerId), s.kind, s.mime, clean.length, file, now.toISOString(), retain);
-  rateAllow("media:" + ownerId, Number.MAX_SAFE_INTEGER, dayWindowMs, now.getTime()); // record the upload against the daily quota
+  (await rateAllowAsync("media:" + ownerId, Number.MAX_SAFE_INTEGER, dayWindowMs, now.getTime())); // record the upload against the daily quota
   linkPerson(ownerId, "media", id, null, now);
   audit(ownerId, "issue.media_upload", `media:${id}`, { kind: s.kind, bytes: clean.length, scanner: sc.name });
   return { id, ref: `media:${id}`, kind: s.kind, mime: s.mime, bytes: clean.length, retain_until: retain };

@@ -33,7 +33,7 @@ import {
   requireRole, requireAuth, revokeRole, runInTransaction,
 } from "../core";
 import type { RoleName } from "../core";
-import { rateAllow } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 import { validateGrantUnit } from "../scope/model";
@@ -59,7 +59,7 @@ export function requireMfa(req: Request, res: Response, next: NextFunction): voi
 async function mfaCheck(req: Request, res: Response): Promise<boolean> {
   const pid = req.person!.id;
   const no = (status: number, error: string, extra: Record<string, unknown> = {}): boolean => { fail(res, status, error, extra); return false; };
-  if (!rateAllow("mfa:" + pid, 10, 15 * 60 * 1000)) return no(429, "too many MFA attempts; wait and retry");
+  if (!(await rateAllowAsync("mfa:" + pid, 10, 15 * 60 * 1000))) return no(429, "too many MFA attempts; wait and retry");
   const st = await mfaStatus(pid);
   if (!st.confirmed) return no(403, "multi-factor authentication must be set up first (POST /admin/mfa/enrol)", { code: "mfa_enrol_required" });
   const code = str(req.headers["x-totp-code"] || req.body?.totp).replace(/\s/g, "");
@@ -87,14 +87,14 @@ adminRouter.post("/mfa/enrol", requireRole("admin"), wrap(async (req, res) => {
   try { res.status(201).json(await enrolMfa(req.person!.id)); } catch { fail(res, 409, "multi-factor authentication is already set up"); }
 }));
 adminRouter.post("/mfa/confirm", requireRole("admin"), wrap(async (req, res) => {
-  if (!rateAllow("mfa:" + req.person!.id, 10, 15 * 60 * 1000)) return fail(res, 429, "too many attempts; wait and retry");
+  if (!(await rateAllowAsync("mfa:" + req.person!.id, 10, 15 * 60 * 1000))) return fail(res, 429, "too many attempts; wait and retry");
   if (!(await confirmMfa(req.person!.id, str(req.body?.code).replace(/\s/g, "")))) return fail(res, 400, "invalid code, or nothing to confirm");
   res.json({ ok: true, mfa: await mfaStatus(req.person!.id) });
 }));
 
 adminRouter.post("/mfa/verify", requireRole("admin"), wrap(async (req, res) => {
   const pid = req.person!.id;
-  if (!rateAllow("mfa:" + pid, 10, 15 * 60 * 1000)) return fail(res, 429, "too many attempts; wait and retry");
+  if (!(await rateAllowAsync("mfa:" + pid, 10, 15 * 60 * 1000))) return fail(res, 429, "too many attempts; wait and retry");
   const code = str(req.body?.code).replace(/\s/g, "");
   if (!(await mfaStatus(pid)).confirmed) { if (!(await confirmMfa(pid, code))) return fail(res, 400, "invalid code, or nothing to confirm"); return void res.json({ ok: true, mfa: await mfaStatus(pid) }); }
   const r = await verifyMfa(pid, { code, recovery: str(req.body?.recovery_code) });
@@ -254,8 +254,8 @@ adminRouter.post("/breakglass/requests/:id/export", requireRole("admin"), requir
 // ---------------------------------------------------------------------------------------------
 
 export const auditRouter = Router();
-const pubLimit = (name: string, limit: number) => (req: Request, res: Response, next: NextFunction): void => {
-  if (!rateAllow(`auditpub:${name}:${req.ip || "?"}`, limit, 60 * 1000)) return void fail(res, 429, "too many requests; wait and retry");
+const pubLimit = (name: string, limit: number) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try { if (!(await rateAllowAsync(`auditpub:${name}:${req.ip || "?"}`, limit, 60 * 1000))) return void fail(res, 429, "too many requests; wait and retry"); } catch (e) { return next(e); }
   next();
 };
 
