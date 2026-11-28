@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration,
+  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerMigration,
   runIdentityErasureHooks, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
@@ -12,6 +12,7 @@ import { phoneHashCandidates } from "../providers/rehash";
 import { OtpStore } from "../../data/repos/otp";
 import { PinFailureStore } from "../../data/repos/pinFailures";
 import { RateStore } from "../../data/repos/rate";
+import { CoreStore } from "../../data/repos/core";
 import { identityDb } from "../core/asyncBridge";
 import type { Db } from "../../data";
 
@@ -416,14 +417,25 @@ export function simMembers(p: PersonRow): PersonRow[] {
   return p.phone_hash ? personsOnSim(p.phone_hash) : [];
 }
 
+/** Synchronous twin of createPersonAsync, kept for tests and the e2e seed (the same statements, on the synchronous handle). */
 export function createPerson(opts: { phone: string; pin: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }): PersonRow {
-  return insertPerson(opts, hashPin(opts.pin));
+  return insertPersonSync(opts, hashPin(opts.pin));
 }
 /** (S-73) Same as createPerson but hashes the PIN off the event loop. Request handlers use this one. */
 export async function createPersonAsync(opts: { phone: string; pin: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }): Promise<PersonRow> {
-  return insertPerson(opts, await hashPinAsync(opts.pin));
+  const now = opts.now ?? new Date();
+  const id = crypto.randomUUID();
+  const h = await hashPinAsync(opts.pin);
+  await identityDb().tx(async (t) => {
+    const st = new CoreStore(t);
+    await st.insertPerson({ id, phone_hash: phoneHash(opts.phone), phone_enc: getKeys().encrypt("phone", opts.phone), email_hash: null, email_enc: null, pin_salt: h.salt, pin_hash: h.hash, label: opts.label ?? null,
+      flags: JSON.stringify(opts.flags ?? []), created_at: now.toISOString(), eligible_from: new Date(now.getTime() + AGE_GATE_DAYS * DAY).toISOString() });
+    await st.touchActive(id, now.toISOString());
+    await recordConsentAsync(id, "signup", opts.consentVersion, t);
+  });
+  return getPerson(id)!;
 }
-function insertPerson(opts: { phone: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }, h: { salt: string; hash: string }): PersonRow {
+function insertPersonSync(opts: { phone: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }, h: { salt: string; hash: string }): PersonRow {
   const now = opts.now ?? new Date();
   const id = crypto.randomUUID();
   const { salt, hash } = h;

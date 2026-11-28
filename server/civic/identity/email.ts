@@ -18,7 +18,9 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
-import { audit, createSession, getDb, getKeys, recordConsent, requireAuth } from "../core";
+import { audit, createSession, getDb, getKeys, recordConsentAsync, requireAuth } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { CoreStore } from "../../data/repos/core";
 import { getMail } from "../providers/mail";
 import { hashCandidates } from "../providers/rehash";
 import {
@@ -75,13 +77,13 @@ export async function createEmailPerson(opts: { email: string; pin: string; labe
   const now = opts.now ?? new Date();
   const h = await hashPinAsync(opts.pin);
   const id = crypto.randomUUID();
-  getDb().prepare(
-    `INSERT INTO persons (id, tier, phone_hash, phone_enc, email_hash, email_enc, pin_salt, pin_hash, label, flags, created_at, eligible_from)
-     VALUES (?, 'T0', NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    id, emailHash(opts.email), getKeys().encrypt("phone", emailKey(opts.email)), h.salt, h.hash, opts.label ?? null, JSON.stringify([EMAIL_ONLY_FLAG]),
-    now.toISOString(), new Date(now.getTime() + AGE_GATE_DAYS * DAY).toISOString());
-  touchActive(id, now);
-  recordConsent(id, "signup", opts.consentVersion);
+  await identityDb().tx(async (t) => {
+    const st = new CoreStore(t);
+    await st.insertPerson({ id, phone_hash: null, phone_enc: null, email_hash: emailHash(opts.email), email_enc: getKeys().encrypt("phone", emailKey(opts.email)), pin_salt: h.salt, pin_hash: h.hash, label: opts.label ?? null,
+      flags: JSON.stringify([EMAIL_ONLY_FLAG]), created_at: now.toISOString(), eligible_from: new Date(now.getTime() + AGE_GATE_DAYS * DAY).toISOString() });
+    await st.touchActive(id, now.toISOString());
+    await recordConsentAsync(id, "signup", opts.consentVersion, t);
+  });
   return getPerson(id)!;
 }
 

@@ -82,12 +82,37 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.holdsAny("p3", ["admin"])).toBe(false); // deleted
       } finally { await done(); }
     });
+    it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new CoreStore(db);
+        const base = { phone_hash: null, phone_enc: null, email_hash: null, email_enc: null, pin_salt: "s", pin_hash: "h", label: "తెలుగు 🙂", flags: "[]", created_at: at(1), eligible_from: at(30) };
+        await db.tx(async (t) => {
+          const st = new CoreStore(t);
+          await st.insertPerson({ ...base, id: "n1", phone_hash: "ph1", phone_enc: "pe1" });
+          await st.touchActive("n1", at(2));
+          await st.addConsent("c1", "n1", "signup", "v1", at(2));
+        });
+        const p = await db.get<Record<string, unknown>>("SELECT tier, phone_hash, email_hash, label, flags, last_active_at, eligible_from FROM persons WHERE id = 'n1'");
+        expect(p).toEqual({ tier: "T0", phone_hash: "ph1", email_hash: null, label: base.label, flags: "[]", last_active_at: at(2), eligible_from: at(30) });
+        expect(await db.get("SELECT person_id, purpose, version FROM consents WHERE id = 'c1'")).toEqual({ person_id: "n1", purpose: "signup", version: "v1" });
+        // all or nothing: a duplicate e-mail address rolls the whole sign-up back, consent included
+        await s.insertPerson({ ...base, id: "e1", email_hash: "eh", email_enc: "ee" });
+        await expect(db.tx(async (t) => {
+          const st = new CoreStore(t);
+          await st.insertPerson({ ...base, id: "e2", email_hash: "eh", email_enc: "ee" });
+          await st.addConsent("c2", "e2", "signup", "v1", at(3));
+        })).rejects.toMatchObject({ kind: "unique" });
+        expect(await db.get("SELECT 1 AS x FROM persons WHERE id = 'e2'")).toBeUndefined();
+        expect(await db.get("SELECT 1 AS x FROM consents WHERE id = 'c2'")).toBeUndefined();
+      } finally { await done(); }
+    });
   });
 }
 
 suite("sqlite", async () => {
   const db = SqliteDb.open(":memory:");
-  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles"].includes(x.tbl_name));
+  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles", "consents"].includes(x.tbl_name));
   for (const x of [...o.filter((y) => y.type === "table"), ...o.filter((y) => y.type === "index")]) await db.exec(x.sql);
   return { db, done: () => db.close() };
 });

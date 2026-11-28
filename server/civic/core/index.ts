@@ -37,6 +37,7 @@ import {
 import { importLegacyDatabase } from "./legacy";
 import { CoreStore, type SessionInfo } from "../../data/repos/core";
 import { identityDb } from "./asyncBridge";
+import type { Db } from "../../data";
 import { scrubAuditMeta } from "./auditscrub";
 
 export { SCRUBBED, auditScrubCount, findAuditViolations, maskPhones, resetAuditScrubCount, scrubAuditMeta } from "./auditscrub";
@@ -656,6 +657,14 @@ export function verifyAuditChain(): AuditVerification {
 export function recordConsent(personId: string, purpose: string, version: string): string {
   const id = crypto.randomUUID();
   getDb().prepare("INSERT INTO consents (id, person_id, purpose, version, ts) VALUES (?,?,?,?,?)").run(id, personId, purpose, version, new Date().toISOString());
+  audit(personId, "consent.record", "consent:" + id, { purpose, version });
+  return id;
+}
+
+/** Same as recordConsent on the async data layer. Pass a transaction handle to record it together with other writes; the audit entry is written after the insert. */
+export async function recordConsentAsync(personId: string, purpose: string, version: string, db?: Db): Promise<string> {
+  const id = crypto.randomUUID();
+  await new CoreStore(db ?? identityDb()).addConsent(id, personId, purpose, version, new Date().toISOString());
   audit(personId, "consent.record", "consent:" + id, { purpose, version });
   return id;
 }
