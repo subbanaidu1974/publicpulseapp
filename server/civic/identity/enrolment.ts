@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import { audit, createSession, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration, runInTransaction } from "../core";
 import {
-  PENDING_FLAG, OTP_TTL_MS, AGE_GATE_DAYS, consumeOtp, discardOtp, getPerson, hashPinAsync, lookupNumber, numberFlags, personsOnPhone, phoneHash, publicPerson, rateAllow,
+  PENDING_FLAG, OTP_TTL_MS, AGE_GATE_DAYS, consumeOtp, discardOtp, getPerson, hashPinAsync, lookupNumber, numberFlags, personsOnPhone, phoneHash, publicPerson, rateAllowAsync,
   smsBudgetAllow, storeOtp, weakPinReason, WEAK_PIN_MESSAGE,
 } from "./service";
 import type { PersonRow } from "./service";
@@ -63,11 +63,11 @@ export async function createEnrolment(o: {
     audit(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "number_already_registered" });
     return { ok: false, status: 409, error: "this number already has an account", code: "number_registered" };
   }
-  if (!rateAllow(`enrol:${o.volunteerId}`, enrolQuota(), 24 * 60 * 60 * 1000)) {
+  if (!(await rateAllowAsync(`enrol:${o.volunteerId}`, enrolQuota(), 24 * 60 * 60 * 1000))) {
     audit(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "quota" });
     return { ok: false, status: 429, error: "daily enrolment quota reached", code: "quota" };
   }
-  if (!smsBudgetAllow(now.getTime())) return { ok: false, status: 429, error: "sms capacity reached; try again later", code: "sms_budget", degraded: true };
+  if (!(await smsBudgetAllow(now.getTime()))) return { ok: false, status: 429, error: "sms capacity reached; try again later", code: "sms_budget", degraded: true };
   const info = await lookupNumber(o.phone); // S-162: a vendor failure is an unknown verdict, never a refusal
   if (info.voip) return { ok: false, status: 403, error: "this number cannot be used to sign up", code: "number_blocked" };
 

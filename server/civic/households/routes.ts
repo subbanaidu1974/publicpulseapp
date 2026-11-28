@@ -6,7 +6,7 @@ import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
 import { phoneHashCandidates } from "../providers/rehash";
-import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPerson, hashPinAsync, personsOnSim, phoneHash, rateAllow, rateCount, smsBudgetAllow, weakPinReason } from "../identity/service";
+import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPerson, hashPinAsync, personsOnSim, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
 import { ENROL_CONTEXTS, createEnrolment, enrolQuota as enrolQuotaFn } from "../identity/enrolment";
 import householdInviteV1 from "./notices/household_invite.v1.json";
 import minorDependentV1 from "./notices/minor_dependent.v1.json";
@@ -272,11 +272,11 @@ householdRouter.post("/members/invite", asyncRoute(async (req: Request, res: Res
   if (coolUntil !== undefined) return fail(res, 429, "this number recently declined or reported an invitation; it cannot be invited again yet", { code: "invite_cooldown", retryAt: coolUntil });
   const pending = await st().pendingInviteCount(hid);
   if (pending >= MAX_PENDING_INVITES) return fail(res, 429, "too many pending invites");
-  if (rateCount(`invite:head:${pid}`, DAY_MS, now) >= inviteDailyCap()) return fail(res, 429, "daily invitation limit reached", { code: "invite_daily_cap" });
-  if (Math.max(...cands.map((c) => rateCount(`invite:target:${c}`, DAY_MS, now))) >= inviteTargetDailyCap()) return fail(res, 429, "this number has received too many invitations today", { code: "invite_target_cap" });
-  if (!smsBudgetAllow(now)) return fail(res, 429, "sms capacity reached; try again later", { code: "sms_budget", degraded: true, notice: DEGRADED_NOTICE });
-  rateAllow(`invite:head:${pid}`, Number.MAX_SAFE_INTEGER, DAY_MS, now);
-  rateAllow(`invite:target:${hash}`, Number.MAX_SAFE_INTEGER, DAY_MS, now);
+  if ((await rateCountAsync(`invite:head:${pid}`, DAY_MS, now)) >= inviteDailyCap()) return fail(res, 429, "daily invitation limit reached", { code: "invite_daily_cap" });
+  if (Math.max(...(await Promise.all(cands.map((c) => rateCountAsync(`invite:target:${c}`, DAY_MS, now))))) >= inviteTargetDailyCap()) return fail(res, 429, "this number has received too many invitations today", { code: "invite_target_cap" });
+  if (!(await smsBudgetAllow(now))) return fail(res, 429, "sms capacity reached; try again later", { code: "sms_budget", degraded: true, notice: DEGRADED_NOTICE });
+  (await rateAllowAsync(`invite:head:${pid}`, Number.MAX_SAFE_INTEGER, DAY_MS, now));
+  (await rateAllowAsync(`invite:target:${hash}`, Number.MAX_SAFE_INTEGER, DAY_MS, now));
   const inviteId = randomBytes(18).toString("base64url"); // unguessable: possession proves the SMS was received
   const notice = getNotice("household_invite")!;
   // Only a keyed hash of the number is stored; the plaintext goes to the SMS provider and is never persisted here.

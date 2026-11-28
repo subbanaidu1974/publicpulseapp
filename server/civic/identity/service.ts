@@ -11,6 +11,7 @@ import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
 import { OtpStore } from "../../data/repos/otp";
 import { PinFailureStore } from "../../data/repos/pinFailures";
+import { RateStore } from "../../data/repos/rate";
 import { identityDb } from "../core/asyncBridge";
 import type { Db } from "../../data";
 
@@ -112,7 +113,7 @@ export const PIN_RE = /^\d{4,6}$/;
 
 export const smsHourlyBudget = () => Number(process.env.CIVIC_SMS_HOURLY_BUDGET || 2000);
 /** Spend one SMS from the global hourly budget (key "sms:global", shared by every SMS-sending flow). False = budget exhausted: answer 429/503 + degraded. */
-export function smsBudgetAllow(now = Date.now()): boolean { return rateAllow("sms:global", smsHourlyBudget(), 60 * 60 * 1000, now); }
+export function smsBudgetAllow(now = Date.now()): Promise<boolean> { return rateAllowAsync("sms:global", smsHourlyBudget(), 60 * 60 * 1000, now); }
 export type SmsDelivery = "sent" | "queued" | "failed";
 /**
  * (S-164) Send one SMS and report HONESTLY what happened. A contract-v2 provider answers with the ledger state of the message; the quiet
@@ -203,6 +204,14 @@ export function rateAllow(rawKey: string, limit: number, windowMs: number, now =
   return true;
 }
 
+const rates = (): RateStore => new RateStore(identityDb());
+/** Same as rateAllow on the async data layer (the same table and the same keys). The caller waits for the answer; use it wherever the caller can. */
+export function rateAllowAsync(rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> { return rates().allow(getKeys().hmac("rate", rawKey), limit, windowMs, now); }
+/** Same as rateCount on the async data layer. */
+export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> { return rates().count(getKeys().hmac("rate", rawKey), windowMs, now); }
+/** Same as rateReset on the async data layer. */
+export function rateResetAsync(rawKey: string): Promise<void> { return rates().reset(getKeys().hmac("rate", rawKey)); }
+
 /** Count events in the window without recording one. */
 export function rateCount(rawKey: string, windowMs: number, now = Date.now()): number {
   const key = getKeys().hmac("rate", rawKey);
@@ -281,17 +290,17 @@ export const loginSourceLimit = () => Number(process.env.CIVIC_LOGIN_SOURCE_LIMI
 export const loginPhoneCeiling = () => Number(process.env.CIVIC_LOGIN_PHONE_CEILING || 100);
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 /** Per-(phone, person, source) attempt budget. Only that source is slowed; other sources of the same phone are untouched. */
-export function loginSourceAllow(phone: string, personId: string, source: string): boolean {
-  return rateAllow(`login:src:${phone}|${personId}|${source}`, loginSourceLimit(), LOGIN_WINDOW_MS);
+export function loginSourceAllow(phone: string, personId: string, source: string): Promise<boolean> {
+  return rateAllowAsync(`login:src:${phone}|${personId}|${source}`, loginSourceLimit(), LOGIN_WINDOW_MS);
 }
-export function loginSourceReset(phone: string, personId: string, source: string): void { rateReset(`login:src:${phone}|${personId}|${source}`); }
+export function loginSourceReset(phone: string, personId: string, source: string): Promise<void> { return rateResetAsync(`login:src:${phone}|${personId}|${source}`); }
 /**
  * Global per-phone ceiling: a pure rate limit (never a lock). Sources that have already signed in successfully as one of `personIds` bypass it,
  * so an attacker flooding a phone from many sources slows other NEW sources but never the owner's known devices.
  */
 export async function loginCeilingAllow(phone: string, personIds: string[], source: string, now = Date.now()): Promise<boolean> {
   if (await pins().knownSource(getKeys().hmac("pinsrc", source), personIds)) return true;
-  return rateAllow("login:phone:" + phone, loginPhoneCeiling(), LOGIN_WINDOW_MS, now);
+  return rateAllowAsync("login:phone:" + phone, loginPhoneCeiling(), LOGIN_WINDOW_MS, now);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -478,19 +487,19 @@ export async function checkPin(p: PersonRow, pin: string, now = new Date(), sour
   const t = now.getTime();
   if (row?.locked_until && new Date(row.locked_until).getTime() > t) return "locked";
   const ceilingKey = "pin:person:" + p.id;
-  if (!row?.ok_at && rateCount(ceilingKey, PIN_CEILING_WINDOW_MS, t) >= pinCeiling()) return "limited";
+  if (!row?.ok_at && (await rateCountAsync(ceilingKey, PIN_CEILING_WINDOW_MS, t)) >= pinCeiling()) return "limited";
   let failed = row && !row.locked_until ? row.failed : 0; // an expired lock starts a fresh streak
   if (!isPendingActivation(p) && p.pin_salt && p.pin_hash && await verifyPinAsync(pin, p.pin_salt, p.pin_hash)) {
     await st.success(p.id, sk, now.toISOString());
     return "ok";
   }
-  rateAllow(ceilingKey, Number.MAX_SAFE_INTEGER, PIN_CEILING_WINDOW_MS, t); // record the wrong attempt
+  await rateAllowAsync(ceilingKey, Number.MAX_SAFE_INTEGER, PIN_CEILING_WINDOW_MS, t); // record the wrong attempt
   failed += 1;
   const lock = failed >= LOCKOUT_AFTER ? new Date(t + LOCKOUT_MS).toISOString() : null;
   await st.failure(p.id, sk, failed, lock, now.toISOString());
   if (!lock) return "wrong";
   audit("system", "pin.lockout", "person:" + p.id, { attempts: failed });
-  if (p.phone_enc && rateAllow("pinnotice:" + p.id, 1, LOCKOUT_MS, t)) {
+  if (p.phone_enc && await rateAllowAsync("pinnotice:" + p.id, 1, LOCKOUT_MS, t)) {
     // Tell the SIM holder (the number's owner). Never include any PIN or who set it.
     try { await getSms().send(getKeys().decrypt("phone", p.phone_enc), "People Pulse: sign-in for a person linked to your number was locked from one device after repeated wrong PINs. It unlocks automatically in 30 minutes. You can reset the PIN with a code sent to this number."); } catch { /* notification is best effort */ }
   }
