@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
-import { audit, createSession, getDb, getKeys, recordConsentAsync, requireAuth } from "../core";
+import { audit, createSessionAsync, getDb, getKeys, recordConsentAsync, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { getMail } from "../providers/mail";
@@ -152,7 +152,7 @@ export function createEmailRouter(): Router {
     try { p = await createEmailPerson({ email, pin, label: str(req.body?.label).slice(0, 40) || undefined, consentVersion: str(req.body?.consent_version) || "v1" }); }
     catch { return fail(res, 409, "this email already has an account; sign in, or use forgot PIN", { code: "email_registered" }); } // lost a race on the unique index
     audit(p.id, "signup.complete", "person:" + p.id, { via: "email" });
-    res.status(201).json({ token: createSession(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
+    res.status(201).json({ token: await createSessionAsync(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
   }));
 
   const DUMMY = hashPin("000000");
@@ -171,7 +171,7 @@ export function createEmailRouter(): Router {
     if (result === "ok") {
       (await loginSourceReset(key, "", src));
       touchActive(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
-      return void res.json({ token: createSession(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
+      return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
     }
     if (result === "locked" || result === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. You can reset the PIN with a code sent to your email.", { locked: true });
     fail(res, 401, "wrong email or PIN");

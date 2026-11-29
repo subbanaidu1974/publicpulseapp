@@ -14,7 +14,7 @@
  */
 import { Router, json } from "express";
 import type { Request, Response } from "express";
-import { audit, createSession, getSms } from "../core";
+import { audit, createSessionAsync, getSms } from "../core";
 import { MediaError, storeMedia, voiceMaxBytes } from "../issues/media";
 import { IVR_CATEGORY_DIGITS, ivrCategoryPrompt } from "../issues/categories";
 import { defaultDialect, normalizeDialect, resolveAudio, ttsFallbackEnabled, type AudioFallback, type Dialect } from "./dialect";
@@ -177,7 +177,7 @@ export function defaultDeps(): ChannelDeps {
           throw e;
         }
       }
-      const token = createSession(who.id);
+      const token = await createSessionAsync(who.id);
       const base = process.env.CIVIC_INTERNAL_BASE || `http://127.0.0.1:${process.env.PORT || 3000}`;
       const res = await fetch(`${base}/api/v1/civic/issues`, {
         method: "POST",

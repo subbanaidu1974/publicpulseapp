@@ -82,6 +82,20 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.holdsAny("p3", ["admin"])).toBe(false); // deleted
       } finally { await done(); }
     });
+    it("a new session is found by its token hash, listed without secrets, and a duplicate hash or unknown person is refused", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        const s = new CoreStore(db);
+        await s.addSession({ tokenHash: "nh", personId: "p2", createdIso: at(20), expiresIso: at(50), id: "n1", label: "ఫోన్ 🙂" });
+        expect(await s.authRow("nh")).toEqual({ id: "p2", tier: "T2", exp: at(50), sid: "n1", created: at(20), seen: at(20) });
+        expect((await s.list("p2", at(21))).map((x) => [x.id, x.label])).toEqual([["n1", "ఫోన్ 🙂"]]);
+        await expect(s.addSession({ tokenHash: "nh", personId: "p2", createdIso: at(20), expiresIso: at(50), id: "n2", label: null })).rejects.toMatchObject({ kind: "unique" });
+        await expect(s.addSession({ tokenHash: "x1", personId: "p2", createdIso: at(20), expiresIso: at(50), id: "n1", label: null })).rejects.toMatchObject({ kind: "unique" }); // public id is unique too
+        expect(await s.revokeOne("p2", "n1")).toBe(true);
+        expect(await s.authRow("nh")).toBeUndefined();
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {

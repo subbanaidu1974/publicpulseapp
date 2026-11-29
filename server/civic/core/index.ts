@@ -342,6 +342,14 @@ export function createSession(personId: string, opts: { label?: string } = {}): 
     crypto.randomBytes(8).toString("hex"), iso, opts.label ? String(opts.label).slice(0, 60) : null);
   return token;
 }
+/** Same as createSession on the async data layer (the same token, hash, lifetime and label rules). */
+export async function createSessionAsync(personId: string, opts: { label?: string } = {}): Promise<string> {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  await core().addSession({ tokenHash: getKeys().hmac("session", token), personId, createdIso: new Date(now).toISOString(), expiresIso: new Date(now + sessionTtlDays() * 86400000).toISOString(),
+    id: crypto.randomBytes(8).toString("hex"), label: opts.label ? String(opts.label).slice(0, 60) : null });
+  return token;
+}
 /** (addition) Revoke every session of a person. */
 export async function revokeSessions(personId: string): Promise<void> { await core().revokeAll(personId); }
 export type { SessionInfo };

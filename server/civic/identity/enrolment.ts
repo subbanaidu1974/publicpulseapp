@@ -7,7 +7,7 @@
  * deleted outright. The enrolment context (volunteer, kind, ref) stays on the row for the T2 independence check and the re-check sampler.
  */
 import crypto from "node:crypto";
-import { audit, createSession, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration, runInTransaction } from "../core";
+import { audit, createSessionAsync, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration, runInTransaction } from "../core";
 import {
   PENDING_FLAG, OTP_TTL_MS, AGE_GATE_DAYS, consumeOtp, discardOtp, getPerson, hashPinAsync, lookupNumber, numberFlags, personsOnPhone, phoneHash, publicPerson, rateAllowAsync,
   smsBudgetAllow, storeOtp, weakPinReason, WEAK_PIN_MESSAGE,
@@ -120,7 +120,7 @@ export async function activateEnrolment(o: { code: string; otp: string; pin: str
     recordConsent(p.id, "signup", e.notice_version ?? "v1");
     audit(p.id, "enrolment.activated", "enrolment:" + e.id, { volunteer: e.volunteer_id });
   });
-  return { ok: true, token: createSession(p.id), person: publicPerson(getPerson(p.id) as PersonRow) };
+  return { ok: true, token: await createSessionAsync(p.id), person: publicPerson(getPerson(p.id) as PersonRow) };
 }
 
 export function listEnrolmentsOf(volunteerId: string): (Omit<EnrolmentRow, "volunteer_id" | "person_id">)[] {
