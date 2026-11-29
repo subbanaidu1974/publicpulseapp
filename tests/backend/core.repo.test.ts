@@ -96,6 +96,35 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.authRow("nh")).toBeUndefined();
       } finally { await done(); }
     });
+    it("role checks honour scope, grants list with their details, a repeat grant replaces, and revoking removes every scope", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        const s = new CoreStore(db);
+        expect(await s.holds("p1", "officer")).toBe(true);
+        expect(await s.holds("p1", "officer", "AP-02")).toBe(true);
+        expect(await s.holds("p1", "officer", "AP-09")).toBe(false); // only scoped grants
+        expect(await s.holds("p1", "moderator", "AP-09")).toBe(true); // unscoped covers any scope
+        expect(await s.holds("p2", "volunteer")).toBe(true); // the flag on the person row
+        expect(await s.holds("p3", "admin")).toBe(false); // deleted
+        expect((await s.grants("p1")).map((g) => [g.role, g.jurisdiction])).toEqual([["moderator", ""], ["officer", "AP-01"], ["officer", "AP-02"]]);
+        await s.grant("p1", "officer", "AP-01", "రోడ్లు", "adm", at(9));
+        const g = (await s.grants("p1")).find((x) => x.jurisdiction === "AP-01")!;
+        expect(g).toMatchObject({ department: "రోడ్లు", granted_by: "adm", granted_at: at(9) });
+        expect((await s.grants("p1")).length).toBe(3); // replaced, not added
+        await s.grant("p1", "volunteer", "", "", "adm", at(9));
+        expect(await db.get("SELECT role FROM persons WHERE id = 'p1'")).toEqual({ role: "volunteer" });
+        await s.revoke("p1", "volunteer");
+        expect(await db.get("SELECT role FROM persons WHERE id = 'p1'")).toEqual({ role: "resident" });
+        await s.revoke("p1", "officer");
+        expect((await s.grants("p1")).map((x) => x.role)).toEqual(["moderator"]);
+        expect(await s.adminCount()).toBe(1);
+        await s.grant("p2", "admin", "", "", "sys", at(9));
+        expect(await s.adminCount()).toBe(2);
+        expect(await s.personLive("p1")).toBe(true);
+        expect(await s.personLive("p3")).toBe(false);
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {

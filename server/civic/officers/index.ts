@@ -25,7 +25,7 @@ import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
-import { audit, auditPrivilegedRead, getDb, getKeys, getStore, hasRole, registerErasureHook, registerMigration, requireAuth, requireRole } from "../core";
+import { audit, auditPrivilegedRead, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, attachMedia, claimMedia, getMedia, readMediaFile } from "../issues/media";
@@ -195,7 +195,7 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
     audit(personId, "officer.application.domain_refused", "person:" + personId, { reason: dom.reason });
     throw new OfficerError(dom.reason === "bad_email" ? 400 : 422, dom.reason === "bad_email" ? "enter a valid official e-mail address" : "this e-mail domain is not on the official list", { code: dom.reason });
   }
-  if (hasRole(personId, "officer")) throw new OfficerError(409, "you already hold the officer role", { code: "already_officer" });
+  if (await hasRoleAsync(personId, "officer")) throw new OfficerError(409, "you already hold the officer role", { code: "already_officer" });
   const r = repo();
   for (const o of await r.awaiting(personId)) await sync(o);
   if (await r.hasOpen(personId)) throw new OfficerError(409, "an application of yours is already under review", { code: "application_open" });

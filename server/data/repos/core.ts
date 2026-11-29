@@ -60,6 +60,31 @@ export class CoreStore {
     if (!out.includes("volunteer") && await this.volunteerFlag(personId)) out.push("volunteer");
     return out;
   }
+  /** Does a live person hold this role? With a scope, an unscoped grant or an exact-scope grant qualifies; "volunteer" also honours the flag on the person row. */
+  async holds(personId: string, role: string, jurisdiction?: string | null): Promise<boolean> {
+    const rows = await this.db.all<{ j: string }>("SELECT r.jurisdiction AS j FROM roles r JOIN persons p ON p.id = r.person_id WHERE r.person_id = ? AND r.role = ? AND p.deleted_at IS NULL", [personId, role]);
+    if (rows.length === 0) return role === "volunteer" && await this.volunteerFlag(personId);
+    if (jurisdiction == null || jurisdiction === "") return true;
+    return rows.some((r) => r.j === "" || r.j === jurisdiction);
+  }
+  /** Grants of a person with scope, department and who granted them when, in role then scope order. */
+  async grants(personId: string): Promise<{ role: string; jurisdiction: string; department: string; granted_by: string; granted_at: string }[]> {
+    return this.db.all("SELECT role, jurisdiction, department, granted_by, granted_at FROM roles WHERE person_id = ? ORDER BY role, jurisdiction", [personId]);
+  }
+  async personLive(personId: string): Promise<boolean> { return !!(await this.db.get("SELECT 1 AS x FROM persons WHERE id = ? AND deleted_at IS NULL", [personId])); }
+  /** Grants a role at a scope (a repeat of the same role and scope replaces its department, granter and time). The volunteer role also flags the person row. */
+  async grant(personId: string, role: string, jurisdiction: string, department: string, grantedBy: string, atIso: string): Promise<void> {
+    await this.db.upsert("roles", { person_id: personId, role, jurisdiction, department, granted_by: grantedBy, granted_at: atIso }, ["person_id", "role", "jurisdiction"], ["department", "granted_by", "granted_at"]);
+    if (role === "volunteer") await this.db.run("UPDATE persons SET role = 'volunteer' WHERE id = ?", [personId]);
+  }
+  /** Revokes a role at every scope; revoking volunteer clears the flag. */
+  async revoke(personId: string, role: string): Promise<void> {
+    await this.db.run("DELETE FROM roles WHERE person_id = ? AND role = ?", [personId, role]);
+    if (role === "volunteer") await this.db.run("UPDATE persons SET role = 'resident' WHERE id = ? AND role = 'volunteer'", [personId]);
+  }
+  /** How many different people hold the admin role. */
+  async adminCount(): Promise<number> { return Number((await this.db.get<{ c: number | string }>("SELECT COUNT(DISTINCT person_id) AS c FROM roles WHERE role = 'admin'"))!.c); }
+
   /** Does a live person hold any of these roles (any scope)? */
   async holdsAny(personId: string, roles: string[]): Promise<boolean> {
     if (roles.length === 0) return false;
