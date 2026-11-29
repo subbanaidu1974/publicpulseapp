@@ -3,7 +3,7 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
 import {
-  audit, auditPrivilegedRead, createSession, getDb, getKeys, getSms, listRoles, listSessions, requireAuth, revokeSessionById, revokeSessions,
+  audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, listRoles, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount,
@@ -116,7 +116,7 @@ identityRouter.post("/signup/verify", wrap(async (req, res) => {
   const p = await createPersonAsync({ phone, pin, label: str(req.body?.label).slice(0, 40) || undefined, flags, consentVersion: str(req.body?.consent_version) || "v1" });
   if (flags.length) audit("system", "signup.flagged", "person:" + p.id, { flags });
   audit(p.id, "signup.complete", "person:" + p.id, {});
-  res.status(201).json({ token: createSession(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
+  res.status(201).json({ token: await createSessionAsync(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
 }));
 
 identityRouter.post("/sim/link", requireAuth, wrap(async (req, res) => {
@@ -169,7 +169,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   if (r === "ok") {
     (await loginSourceReset(phone, personId, src));
     touchActive(target.id); audit(target.id, "login", "person:" + target.id, {});
-    return void res.json({ token: createSession(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
+    return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
   }
   if (r === "locked" || r === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. The number's owner has been told and can reset the PIN with a code.", { locked: true });
   fail(res, 401, "wrong phone or PIN");
@@ -227,7 +227,7 @@ identityRouter.post("/pin/change", requireAuth, wrap(async (req, res) => {
   if (r === "limited") return fail(res, 429, "too many wrong PINs; wait and retry", { limited: true });
   if (r !== "ok") return fail(res, 401, "current PIN is wrong");
   await resetPinAsync(me.id, pin);
-  res.json({ ok: true, token: createSession(me.id, { label: deviceLabel(req) }) });
+  res.json({ ok: true, token: await createSessionAsync(me.id, { label: deviceLabel(req) }) });
 }));
 
 identityRouter.get("/me", requireAuth, wrap((req, res) => {

@@ -27,6 +27,12 @@ export class CoreStore {
     await this.db.run("INSERT INTO consents (id, person_id, purpose, version, ts) VALUES (?,?,?,?,?)", [id, personId, purpose, version, tsIso]);
   }
 
+  /** A new session. Only the keyed hash of the token is stored; the public id is separate and safe to show. */
+  async addSession(s: { tokenHash: string; personId: string; createdIso: string; expiresIso: string; id: string; label: string | null }): Promise<void> {
+    await this.db.run("INSERT INTO sessions (token_hash, person_id, created_at, expires_at, id, last_seen_at, label) VALUES (?,?,?,?,?,?,?)",
+      [s.tokenHash, s.personId, s.createdIso, s.expiresIso, s.id, s.createdIso, s.label]);
+  }
+
   /** The live person behind a session token hash (deleted people never match); the caller checks the expiry. */
   authRow(tokenHash: string): Promise<AuthRow | undefined> {
     return this.db.get<AuthRow>(
