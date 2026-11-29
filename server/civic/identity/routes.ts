@@ -3,7 +3,7 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
 import {
-  audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, listRoles, listSessions, requireAuth, revokeSessionById, revokeSessions,
+  audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount,
@@ -230,11 +230,11 @@ identityRouter.post("/pin/change", requireAuth, wrap(async (req, res) => {
   res.json({ ok: true, token: await createSessionAsync(me.id, { label: deviceLabel(req) }) });
 }));
 
-identityRouter.get("/me", requireAuth, wrap((req, res) => {
+identityRouter.get("/me", requireAuth, wrap(async (req, res) => {
   const p = getPerson(req.person!.id);
   if (!p) return fail(res, 404, "not found");
   // Deliberately no attestor identities, no phone, no PIN data.
-  res.json({ person: publicPerson(p), role: p.role, roles: listRoles(p.id).map((r) => r.role) });
+  res.json({ person: publicPerson(p), role: p.role, roles: (await listRolesAsync(p.id)).map((r) => r.role) });
 }));
 
 identityRouter.post("/residence", requireAuth, wrap((req, res) => {

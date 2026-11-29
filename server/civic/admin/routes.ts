@@ -29,13 +29,14 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import {
-  ROLE_NAMES, anchorStatus, audit, auditHead, auditPrivilegedRead, auditPublicEntries, getAnchorSink, getDb, getKeys, getStore, grantRole, hasRole, listRoles, listRolesDetailed,
-  requireRole, requireAuth, revokeRole, runInTransaction,
+  ROLE_NAMES, anchorStatus, audit, auditHead, auditPrivilegedRead, auditPublicEntries, getAnchorSink, getKeys, getStore, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
+  requireRole, requireAuth, revokeRoleAsync,
 } from "../core";
 import type { RoleName } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
+import { CoreStore } from "../../data/repos/core";
 import { validateGrantUnit } from "../scope/model";
 import { confirmMfa, enrolMfa, mfaStatus, verifyMfa } from "./mfa";
 import { breakGlassError, getBreakGlass, publicBreakGlass } from "./breakglass";
@@ -75,10 +76,10 @@ adminRouter.use(express.json({ limit: "10kb" }));
 
 adminRouter.get("/me", requireAuth, wrap(async (req, res) => {
   const pid = req.person!.id;
-  const detailed = listRolesDetailed(pid);
+  const detailed = await listRolesDetailedAsync(pid);
   const details = [...detailed.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction, department: r.department }))];
-  for (const r of listRoles(pid)) if (!details.some((x) => x.role === r.role)) details.push({ role: r.role, jurisdiction: r.jurisdiction, department: null }); // bridged (volunteer)
-  const isAdmin = hasRole(pid, "admin");
+  for (const r of await listRolesAsync(pid)) if (!details.some((x) => x.role === r.role)) details.push({ role: r.role, jurisdiction: r.jurisdiction, department: null }); // bridged (volunteer)
+  const isAdmin = await hasRoleAsync(pid, "admin");
   // roles = role names (empty for a plain citizen, so no console tabs show); role_details carries scope + department.
   res.json({ person_id: pid, roles: [...new Set(details.map((d) => d.role))], role_details: details, is_admin: isAdmin, mfa: await mfaStatus(pid) });
 }));
@@ -169,13 +170,13 @@ adminRouter.post(["/roles/requests/:id/approve", "/role-requests/:id/approve"], 
   if (r.requested_by === me) { audit(me, "admin.role_request.self_approval_refused", "request:" + r.id, {}); return fail(res, 403, "a different admin must approve this request", { code: "dual_control" }); }
   if (r.action === "grant" && r.person_id === me) { audit(me, "admin.role_request.self_approval_refused", "request:" + r.id, { subject: "self_grant" }); return fail(res, 403, "you cannot approve a role for yourself", { code: "self_grant" }); }
   try {
-    runInTransaction(() => {
-      if (r.action === "grant") grantRole(me, r.person_id, r.role as RoleName, r.jurisdiction || null, r.department || null);
+    await identityDb().tx(async (t) => {
+      if (r.action === "grant") await grantRoleAsync(me, r.person_id, r.role as RoleName, r.jurisdiction || null, r.department || null, t);
       else {
-        if (r.role === "admin" && (getDb().prepare("SELECT COUNT(DISTINCT person_id) AS c FROM roles WHERE role = 'admin'").get() as { c: number }).c <= 1) throw new Error("last_admin");
-        revokeRole(me, r.person_id, r.role as RoleName);
+        if (r.role === "admin" && (await new CoreStore(t).adminCount()) <= 1) throw new Error("last_admin");
+        await revokeRoleAsync(me, r.person_id, r.role as RoleName, t);
       }
-      getDb().prepare("UPDATE role_requests SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ?").run(me, new Date().toISOString(), r.id);
+      await new AdminStore(t).approve(r.id, me, new Date().toISOString());
       audit(me, "admin.role_request.approve", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by, action: r.action, role: r.role });
     });
   } catch (e) {

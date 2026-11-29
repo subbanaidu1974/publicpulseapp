@@ -1,6 +1,6 @@
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { hasRole, requireAuth } from "../core";
+import { hasRoleAsync, requireAuth } from "../core";
 import { ancestors, electionConstituency, ensureGeo, getUnit, listHamlets, reviewHamlet, search, villageConstituencies } from "./service";
 import type { HamletStatus } from "./service";
 
@@ -38,10 +38,12 @@ geoRouter.get("/units/:lgd", (req, res) => {
 
 /** S-101: hamlet review. Moderators and admins only (the existing roles; no new role is needed for the pilot). */
 const requireReviewer = (req: Request, res: Response, next: NextFunction): void => {
-  requireAuth(req, res, () => {
+  void requireAuth(req, res, () => {
     const id = req.person?.id;
-    if (!id || !(hasRole(id, "moderator") || hasRole(id, "admin"))) { res.status(403).json({ error: "forbidden: moderator role required" }); return; }
-    next();
+    Promise.all([id ? hasRoleAsync(id, "moderator") : false, id ? hasRoleAsync(id, "admin") : false]).then(([m, a]) => {
+      if (!id || !(m || a)) { res.status(403).json({ error: "forbidden: moderator role required" }); return; }
+      next();
+    }, () => { res.status(401).json({ error: "authentication failed" }); });
   });
 };
 

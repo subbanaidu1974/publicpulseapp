@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { anchorStatus, audit, auditHead, auditPrivilegedRead, getStore, listRolesDetailed, requireAuth } from "../core";
+import { anchorStatus, audit, auditHead, auditPrivilegedRead, getStore, listRolesDetailedAsync, requireAuth } from "../core";
 import type { RoleName } from "../core";
 import { jobsStatus } from "../jobs";
 import { MIN_CELL } from "../issues/service";
@@ -21,6 +21,7 @@ import { ancestors, getUnit } from "../geo/service";
 import { isPoliticalTopic } from "../surveys/publish";
 import { registryNow } from "../surveys/types";
 import { surveysAllowed } from "../../window";
+import { asyncRoute } from "../../data/http";
 import { describeUnit, grantsOf, scopeCovers, unitsReaching } from "./model";
 import type { Unit } from "../geo/service";
 import type { Grant } from "./model";
@@ -91,13 +92,13 @@ export const DASHBOARDS = {
 } as const satisfies Record<string, readonly RoleName[]>;
 export type Dashboard = keyof typeof DASHBOARDS;
 
-scopeRouter.get("/me", requireAuth, (req, res) => {
-  const held = listRolesDetailed(req.person!.id).filter((r) => ["politician", "officer", "journalist", "eci_liaison", "admin"].includes(r.role));
+scopeRouter.get("/me", requireAuth, asyncRoute(async (req, res) => {
+  const held = (await listRolesDetailedAsync(req.person!.id)).filter((r) => ["politician", "officer", "journalist", "eci_liaison", "admin"].includes(r.role));
   const names = new Set(held.map((r) => r.role as string));
   const roles = held.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction, department: r.department, unit: r.jurisdiction ? describeUnit(getUnit(r.jurisdiction)) : null, scope: r.jurisdiction ? "unit" : r.role === "politician" ? "none" : "state" }));
   const can = Object.fromEntries((Object.keys(DASHBOARDS) as Dashboard[]).map((d) => [d, (DASHBOARDS[d] as readonly string[]).some((r) => names.has(r))]));
   res.json({ roles, can, read_only: true, early_access: false, individual_data: false, min_cell: MIN_CELL, notice_en: "You see the same published data as everyone, within your scope.", notice_te: "మీ పరిధిలో అందరికీ కనిపించే ప్రచురిత సమాచారమే మీకు కనిపిస్తుంది." });
-});
+}));
 
 // ---------------------------------------------------------------------------------------------
 // unit tree (S-156): only units inside the caller's scope, so the picker never offers a unit the summary would refuse

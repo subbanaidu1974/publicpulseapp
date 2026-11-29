@@ -864,6 +864,39 @@ export function listRolesDetailed(personId: string): { role: RoleName; jurisdict
   return rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }
 
+/** Same as hasRole on the async data layer. */
+export function hasRoleAsync(personId: string, role: RoleName, jurisdiction?: string | null): Promise<boolean> { return core().holds(personId, role, jurisdiction); }
+/** Same as listRoles on the async data layer. */
+export async function listRolesAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null }[]> {
+  const out = (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null }));
+  if (!out.some((r) => r.role === "volunteer") && await core().holds(personId, "volunteer")) out.push({ role: "volunteer", jurisdiction: null });
+  return out;
+}
+/** Same as listRolesDetailed on the async data layer. */
+export async function listRolesDetailedAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[]> {
+  return (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
+}
+/** Same as grantRole on the async data layer; pass a transaction handle to grant together with other writes. The audit entry is written after the grant. */
+export async function grantRoleAsync(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null, db?: Db): Promise<void> {
+  if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
+  if (grantedBy !== "system" && !(await hasRoleOn(db, grantedBy, "admin"))) throw new Error("only an admin can grant roles");
+  await (db ?? identityDb()).tx(async (t) => {
+    const st = new CoreStore(t);
+    if (!(await st.personLive(personId))) throw new Error("person not found");
+    await st.grant(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
+    audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
+  });
+}
+/** Same as revokeRole on the async data layer. */
+export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
+  if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
+  await (db ?? identityDb()).tx(async (t) => {
+    await new CoreStore(t).revoke(personId, role);
+    audit(revokedBy, "role.revoke", "person:" + personId, { role });
+  });
+}
+const hasRoleOn = (db: Db | undefined, personId: string, role: RoleName): Promise<boolean> => new CoreStore(db ?? identityDb()).holds(personId, role);
+
 /** Express middleware: authenticates (as requireAuth) and then requires a role (any of several when more than one is given); 403 JSON {error} otherwise. */
 export function requireRole(...roles: RoleName[]) {
   return (req: Request, res: Response, next: NextFunction): void => {

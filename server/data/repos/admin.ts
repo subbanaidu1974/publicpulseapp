@@ -44,6 +44,7 @@ export class AdminStore {
   }
   request(id: string): Promise<Row | undefined> { return this.db.get<Row>("SELECT * FROM role_requests WHERE id = ?", [id]); }
   requests(status: string): Promise<Row[]> { return this.db.all<Row>("SELECT * FROM role_requests WHERE status = ? ORDER BY created_at DESC LIMIT 200", [status]); }
+  async approve(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE role_requests SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ?", [by, at, id]); }
   async reject(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE role_requests SET status = 'rejected', decided_by = ?, decided_at = ? WHERE id = ?", [by, at, id]); }
   /** Role holders with the person row they belong to, newest first (read only; the roles table is the core's). */
   roleHolders(personId: string, role: string): Promise<Row[]> {
