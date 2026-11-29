@@ -20,6 +20,24 @@ export class CoreStore {
     await this.db.run("INSERT INTO persons (id, tier, phone_hash, phone_enc, email_hash, email_enc, pin_salt, pin_hash, label, flags, created_at, eligible_from) VALUES (?, 'T0', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [p.id, p.phone_hash, p.phone_enc, p.email_hash, p.email_enc, p.pin_salt, p.pin_hash, p.label, p.flags, p.created_at, p.eligible_from]);
   }
+  /**
+   * Sets a new PIN and clears the old lock counters. With `dropFlag`, that flag is also removed from the person's flags (read, filtered and written back
+   * in code, so the same on SQLite and MySQL). Call inside a transaction when it goes with other writes.
+   */
+  async setPin(personId: string, salt: string, hash: string, dropFlag?: string): Promise<void> {
+    await this.db.tx(async (t) => {
+      if (dropFlag) {
+        const row = await t.get<{ flags: string | null }>(t.forUpdate("SELECT flags FROM persons WHERE id = ? AND deleted_at IS NULL"), [personId]);
+        if (row) {
+          let list: unknown[] = [];
+          try { const v = JSON.parse(row.flags || "[]"); if (Array.isArray(v)) list = v; } catch { /* a damaged value counts as empty */ }
+          await t.run("UPDATE persons SET flags = ? WHERE id = ?", [JSON.stringify(list.filter((x) => x !== dropFlag)), personId]);
+        }
+      }
+      await t.run("UPDATE persons SET pin_salt = ?, pin_hash = ? WHERE id = ? AND deleted_at IS NULL", [salt, hash, personId]);
+    });
+  }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

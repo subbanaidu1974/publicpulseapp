@@ -125,6 +125,26 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.personLive("p3")).toBe(false);
       } finally { await done(); }
     });
+    it("setting a new PIN replaces the salt and hash, removes only the named flag, ignores a deleted person, and rolls back with the rest of a recovery", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        await db.run("UPDATE persons SET flags = ?, pin_salt = 'old', pin_hash = 'oldh' WHERE id = 'p1'", [JSON.stringify(["pin_reset_required", "email_only", "తెలుగు"])]);
+        const s = new CoreStore(db);
+        await s.setPin("p1", "ns", "nh", "pin_reset_required");
+        expect(await db.get("SELECT pin_salt, pin_hash, flags FROM persons WHERE id = 'p1'")).toEqual({ pin_salt: "ns", pin_hash: "nh", flags: JSON.stringify(["email_only", "తెలుగు"]) });
+        await s.setPin("p1", "s2", "h2"); // no flag named: flags stay as they are
+        expect((await db.get<{ flags: string }>("SELECT flags FROM persons WHERE id = 'p1'"))!.flags).toBe(JSON.stringify(["email_only", "తెలుగు"]));
+        await s.setPin("p3", "x", "y", "pin_reset_required"); // deleted person: nothing changes
+        expect((await db.get<{ pin_hash: string | null }>("SELECT pin_hash FROM persons WHERE id = 'p3'"))!.pin_hash).toBeNull();
+        await db.run("UPDATE persons SET flags = 'not json' WHERE id = 'p2'");
+        await s.setPin("p2", "s3", "h3", "pin_reset_required"); // a damaged flags value counts as empty
+        expect(await db.get("SELECT pin_hash, flags FROM persons WHERE id = 'p2'")).toEqual({ pin_hash: "h3", flags: "[]" });
+        await expect(db.tx(async (t) => { await new CoreStore(t).setPin("p1", "s4", "h4"); await new CoreStore(t).revokeAll("p1"); throw new Error("stop"); })).rejects.toThrow("stop");
+        expect((await db.get<{ pin_hash: string }>("SELECT pin_hash FROM persons WHERE id = 'p1'"))!.pin_hash).toBe("h2");
+        expect(await s.authRow("h1")).toBeDefined(); // the sessions survived the rollback
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {

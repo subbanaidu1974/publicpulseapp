@@ -537,12 +537,11 @@ export function resetPin(personId: string, newPin: string): void {
 /** (S-73) resetPin with the PIN hashed off the event loop. Also revokes every session (S-59: recovery/PIN change signs out all devices). */
 export async function resetPinAsync(personId: string, newPin: string): Promise<void> {
   const h = await hashPinAsync(newPin);
-  runInTransaction(() => {
-    const d = getDb();
-    d.prepare("UPDATE persons SET pin_salt = ?, pin_hash = ?, failed_pins = 0, locked_until = NULL, flags = (SELECT json_group_array(value) FROM json_each(persons.flags) WHERE value <> 'pin_reset_required') WHERE id = ? AND deleted_at IS NULL").run(h.salt, h.hash, personId);
-    d.prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId);
-    rateReset("pin:person:" + personId);
-    d.prepare("DELETE FROM sessions WHERE person_id = ?").run(personId);
+  await identityDb().tx(async (t) => {
+    await new CoreStore(t).setPin(personId, h.salt, h.hash, "pin_reset_required");
+    await new PinFailureStore(t).clearPerson(personId);
+    await new RateStore(t).reset(getKeys().hmac("rate", "pin:person:" + personId));
+    await new CoreStore(t).revokeAll(personId);
     audit(personId, "pin.recover", "person:" + personId, {});
   });
 }
