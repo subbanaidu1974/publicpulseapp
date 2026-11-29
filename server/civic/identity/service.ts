@@ -707,6 +707,30 @@ export const retentionDays = () => Number(process.env.CIVIC_RETENTION_DAYS || 18
  * Creation date is only the fallback for rows with no activity recorded. The keyed phone hash stays so login and
  * one-account-per-adult checks work. Pass windowDays to override.
  */
+/** Same as purgeExpired on the async data layer (the same anchor rules and the same counts). The scheduled job uses this one. */
+export async function purgeExpiredAsync(now: Date = new Date(), windowDays: number = retentionDays()): Promise<Record<string, number>> {
+  const db = identityDb();
+  const core = new CoreStore(db);
+  const iso = now.toISOString();
+  const cutoff = new Date(now.getTime() - windowDays * DAY).toISOString();
+  let phoneCopies = 0, residence = 0;
+  for (const c of await core.retentionCandidates()) {
+    const anchor = [c.created_at, c.last_active_at, c.res_at, c.closed_at].filter((x): x is string => !!x).sort().pop()!;
+    if (anchor >= cutoff) continue;
+    if (c.has_res) residence += await core.clearResidence(c.id);
+    if (c.has_phone) phoneCopies += await core.clearPhoneCopy(c.id, iso);
+  }
+  const out = {
+    otps: await new OtpStore(db).purgeExpired(iso),
+    sessions: await core.purgeSessions(iso),
+    rate_events: await new RateStore(db).purgeBefore(now.getTime() - DAY),
+    pin_sources: await new PinFailureStore(db).purgeBefore(cutoff),
+    residence,
+    phone_copies: phoneCopies,
+  };
+  audit("system", "retention.purge", "identity", out);
+  return out;
+}
 export function purgeExpired(now: Date = new Date(), windowDays: number = retentionDays()): Record<string, number> {
   const d = getDb();
   const iso = now.toISOString();

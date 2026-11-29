@@ -28,6 +28,16 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.row(cands, "signup")).toMatchObject({ code_hash: "c-newer", attempts: 0 });
       } finally { await done(); }
     });
+    it("retention removes only codes past their expiry", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new OtpStore(db);
+        await s.store(["a"], "signup", "c1", at(5)); await s.store(["b"], "signup", "c2", at(20)); await s.store(["c"], "recovery", "c3", at(10));
+        expect(await s.purgeExpired(at(10))).toBe(1); // only the one expiring before the cut-off
+        expect(await s.purgeExpired(at(10))).toBe(0);
+        expect(await s.row(["b"], "signup")).toBeDefined(); expect(await s.row(["c"], "recovery")).toBeDefined(); expect(await s.row(["a"], "signup")).toBeUndefined();
+      } finally { await done(); }
+    });
     it("purposes are separate: a signup code is not a recovery code", async () => {
       const { db, done } = await make();
       try {

@@ -23,6 +23,17 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(typeof (await s.count("k", 10 * MIN, t0 + 10 * MIN + 1))).toBe("number");
       } finally { await done(); }
     });
+    it("retention removes events older than the cut-off and keeps newer ones", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new RateStore(db);
+        await db.run("INSERT INTO rate_events (`key`, ts) VALUES ('k1', 1000), ('k1', 5000), ('k2', 2000), ('k2', 9000)");
+        expect(await s.purgeBefore(5000)).toBe(2); // strictly older
+        expect(await s.count("k1", 100000, 5001)).toBe(1);
+        expect(await s.count("k2", 100000, 9001)).toBe(1);
+        expect(await s.purgeBefore(5000)).toBe(0);
+      } finally { await done(); }
+    });
     it("keys are independent, a count records nothing, and reset forgets one key only", async () => {
       const { db, done } = await make();
       try {

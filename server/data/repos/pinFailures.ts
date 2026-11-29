@@ -28,5 +28,7 @@ export class PinFailureStore {
     if (personIds.length === 0) return false;
     return !!(await this.db.get(`SELECT 1 AS x FROM pin_failures WHERE source_key = ? AND ok_at IS NOT NULL AND person_id IN (${personIds.map(() => "?").join(",")})`, [sourceKey, ...personIds]));
   }
+  /** Retention: removes source rows not touched since the cut-off; returns how many. */
+  async purgeBefore(cutoffIso: string): Promise<number> { return Number((await this.db.run("DELETE FROM pin_failures WHERE updated_at < ?", [cutoffIso])).changes); }
   async clearPerson(personId: string): Promise<void> { await this.db.run("DELETE FROM pin_failures WHERE person_id = ?", [personId]); }
 }

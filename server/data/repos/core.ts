@@ -72,6 +72,25 @@ export class CoreStore {
     await this.db.run("INSERT INTO erasure_outbox (id, person_id, subjects, created_at) VALUES (?,?,?,?)", [id, personId, subjectsJson, atIso]);
   }
 
+  /** Retention: removes sessions past their expiry; returns how many. */
+  async purgeSessions(nowIso: string): Promise<number> { return Number((await this.db.run("DELETE FROM sessions WHERE expires_at < ?", [nowIso])).changes); }
+  /**
+   * Retention: live accounts that still hold an encrypted phone copy or residence data, with the dates the retention anchor is made from
+   * (creation, last activity, residence declaration and the latest close date of a survey the person responded to).
+   */
+  async retentionCandidates(): Promise<{ id: string; created_at: string; last_active_at: string | null; res_at: string | null; has_phone: boolean; has_res: boolean; closed_at: string | null }[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT p.id AS id, p.created_at AS created_at, p.last_active_at AS last_active_at, p.residence_declared_at AS res_at,
+              (p.phone_enc IS NOT NULL) AS has_phone, (p.residence_enc IS NOT NULL) AS has_res,
+              (SELECT MAX(c.closed_at) FROM has_responded h JOIN survey_closures c ON c.survey_id = h.survey_id WHERE h.person_id = p.id) AS closed_at
+         FROM persons p WHERE p.deleted_at IS NULL AND (p.phone_enc IS NOT NULL OR p.residence_enc IS NOT NULL)`);
+    return rows.map((r) => ({ id: r.id, created_at: r.created_at, last_active_at: r.last_active_at, res_at: r.res_at, has_phone: Number(r.has_phone) === 1, has_res: Number(r.has_res) === 1, closed_at: r.closed_at }));
+  }
+  /** Retention: clears the declared residence. Returns how many rows changed (0 or 1). */
+  async clearResidence(personId: string): Promise<number> { return Number((await this.db.run("UPDATE persons SET residence_enc = NULL, residence_unit = NULL WHERE id = ?", [personId])).changes); }
+  /** Retention: clears the encrypted phone copy and records when; the keyed phone hash stays so sign-in keeps working. */
+  async clearPhoneCopy(personId: string, atIso: string): Promise<number> { return Number((await this.db.run("UPDATE persons SET phone_enc = NULL, phone_purged_at = ? WHERE id = ?", [atIso, personId])).changes); }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

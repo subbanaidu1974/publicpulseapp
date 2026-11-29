@@ -193,6 +193,27 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await db.get("SELECT phone_hash, label, tier FROM persons WHERE id = 'p2'")).toEqual({ phone_hash: "ph", label: "తెలుగు", tier: "T2" });
       } finally { await done(); }
     });
+    it("retention: expired sessions go, candidates carry the anchor dates, and clearing keeps the account and its phone hash", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        await db.run("UPDATE persons SET phone_hash = 'ph1', phone_enc = 'e1', residence_enc = 'r1', residence_unit = 'u1', residence_declared_at = ?, last_active_at = ? WHERE id = 'p1'", [at(3), at(4)]);
+        await db.run("UPDATE persons SET phone_hash = 'ph2', phone_enc = 'e2' WHERE id = 'p2'");
+        await db.run("UPDATE persons SET phone_enc = 'e3' WHERE id = 'p3'"); // deleted: never a candidate
+        const s = new CoreStore(db);
+        expect(await s.purgeSessions(at(10))).toBe(1); // s3 expired at 3; others live
+        expect(await s.purgeSessions(at(10))).toBe(0);
+        const c = await s.retentionCandidates();
+        expect(c.map((x) => x.id).sort()).toEqual(["p1", "p2"]);
+        const p1 = c.find((x) => x.id === "p1")!;
+        expect(p1).toMatchObject({ created_at: at(0), last_active_at: at(4), res_at: at(3), has_phone: true, has_res: true, closed_at: null });
+        expect(c.find((x) => x.id === "p2")).toMatchObject({ has_phone: true, has_res: false });
+        expect(await s.clearResidence("p1")).toBe(1);
+        expect(await s.clearPhoneCopy("p1", at(30))).toBe(1);
+        expect(await db.get("SELECT phone_hash, phone_enc, residence_enc, residence_unit, phone_purged_at FROM persons WHERE id = 'p1'")).toEqual({ phone_hash: "ph1", phone_enc: null, residence_enc: null, residence_unit: null, phone_purged_at: at(30) });
+        expect((await s.retentionCandidates()).map((x) => x.id)).toEqual(["p2"]);
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {
@@ -223,7 +244,7 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
 
 suite("sqlite", async () => {
   const db = SqliteDb.open(":memory:");
-  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles", "consents", "erasure_outbox"].includes(x.tbl_name));
+  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles", "consents", "erasure_outbox", "has_responded", "survey_closures"].includes(x.tbl_name));
   for (const x of [...o.filter((y) => y.type === "table"), ...o.filter((y) => y.type === "index")]) await db.exec(x.sql);
   return { db, done: () => db.close() };
 });

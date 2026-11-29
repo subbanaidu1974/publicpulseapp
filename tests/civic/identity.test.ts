@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHook, verifyAuditChain, getStore } from "../../server/civic/core";
-import { identityRouter, grantVolunteer, isSurveyEligible, markResponded, markSurveyClosed, purgeExpired, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
+import { identityRouter, grantVolunteer, isSurveyEligible, markResponded, markSurveyClosed, purgeExpired, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
 
 let server: Server;
 let base = "";
@@ -335,12 +335,12 @@ describe("identity: erasure and retention (S-43)", () => {
     getDb().prepare("UPDATE persons SET last_active_at = ? WHERE id = ?").run(new Date(Date.now() - 400 * day).toISOString(), b.id);
     getDb().prepare("UPDATE persons SET created_at = ? WHERE id IN (?, ?)").run(new Date(Date.now() - 400 * day).toISOString(), a.id, b.id);
     markSurveyClosed("S9", new Date(Date.now() + 150 * day));
-    expect(purgeExpired(new Date(Date.now() + 200 * day)).phone_copies).toBe(0); // both anchored within 180 days
-    const out = purgeExpired(new Date(Date.now() + 290 * day)); // A idle 190d; B closed 140d ago
+    expect((await purgeExpiredAsync(new Date(Date.now() + 200 * day))).phone_copies).toBe(0); // both anchored within 180 days
+    const out = await purgeExpiredAsync(new Date(Date.now() + 290 * day)); // A idle 190d; B closed 140d ago
     expect(out.phone_copies).toBe(1);
     const enc = (id: string) => (getDb().prepare("SELECT phone_enc FROM persons WHERE id = ?").get(id) as { phone_enc: string | null }).phone_enc;
     expect(enc(a.id)).toBeNull(); expect(enc(b.id)).not.toBeNull();
-    expect(purgeExpired(new Date(Date.now() + 400 * day)).phone_copies).toBe(1); // B too, once its close date ages out
+    expect((await purgeExpiredAsync(new Date(Date.now() + 400 * day))).phone_copies).toBe(1); // B too, once its close date ages out
   });
 
   it("account deletion is atomic: a failing erasure hook rolls everything back", async () => {
