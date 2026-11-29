@@ -4,8 +4,8 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerMigration,
-  runIdentityErasureHooks, runInTransaction,
+  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
+  runIdentityErasureHooks, runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
@@ -645,6 +645,7 @@ registerErasureHook("identity.has_responded", (personId) => {
   for (const r of rows) upd.run("redacted:" + crypto.randomBytes(8).toString("hex"), personId, r.survey_id);
 });
 registerErasureHook("identity.pin_failures", (personId) => { getDb().prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId); });
+registerErasureHookAsync("identity.pin_failures", (personId, db) => new PinFailureStore(db).clearPerson(personId));
 registerErasureHook("identity.attestations", (personId) => {
   const d = getDb();
   d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(personId);
@@ -672,6 +673,23 @@ export function deleteAccount(personId: string): { hooks: string[]; audit_rows_r
          residence_unit = NULL, residence_declared_at = NULL, flags = '[]', tier = 'T0', role = 'resident', org = NULL, last_active_at = NULL, deleted_at = ? WHERE id = ?`)
       .run(new Date().toISOString(), personId);
     outboxId = enqueueStoreErasure(personId, subjects);
+  });
+  const r = drainErasureOutbox(outboxId);
+  const hooks = [...identityHooks, ...r.storeHooks];
+  const pending = r.done === 0;
+  audit("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
+  return { hooks, audit_rows_redacted: r.auditRedacted, pending_cross_store: pending };
+}
+
+/** Same as deleteAccount with stage 1 on the async data layer: one transaction, hooks with an async twin use it. Stage 2 (other stores, audit redaction) is unchanged. */
+export async function deleteAccountAsync(personId: string): Promise<{ hooks: string[]; audit_rows_redacted: number; pending_cross_store: boolean }> {
+  let outboxId = "";
+  let identityHooks: string[] = [];
+  await identityDb().tx(async (t) => {
+    const subjects = collectErasureSubjects(personId); // before the hooks delete the identity-side links
+    identityHooks = await runIdentityErasureHooksAsync(personId, t);
+    await new CoreStore(t).erasePerson(personId, new Date().toISOString());
+    outboxId = await enqueueStoreErasureAsync(personId, subjects, t);
   });
   const r = drainErasureOutbox(outboxId);
   const hooks = [...identityHooks, ...r.storeHooks];

@@ -21,6 +21,8 @@ const norm = (r: ApplicationRow | undefined): ApplicationRow | undefined =>
 
 export class OfficerApplications {
   constructor(private db: Db) {}
+  /** Account erasure: the person's officer applications go. */
+  async erasePerson(personId: string): Promise<void> { await this.db.run("DELETE FROM officer_application WHERE person_id = ?", [personId]); }
 
   async get(id: string): Promise<ApplicationRow | undefined> { return norm(await this.db.get<ApplicationRow>("SELECT * FROM officer_application WHERE id = ?", [id])); }
   async forPerson(personId: string): Promise<ApplicationRow[]> {

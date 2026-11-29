@@ -12,6 +12,26 @@ const req = (n: number, o: Partial<NewRoleRequest> = {}): NewRoleRequest => ({ i
 
 function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<void> }>): void {
   describe(`admin repository on ${label} @E2E-260`, { timeout: 60_000 }, () => {
+    it("erasing a person removes their second factor and recovery codes and expires pending requests about or by them, nobody else's", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new AdminStore(db);
+        await s.startEnrolment("a1", "enc1", at(1), ["h1", "h2"]);
+        await s.startEnrolment("a2", "enc2", at(1), ["h3"]);
+        await s.insertRequest(req(1, { person_id: "p1", requested_by: "a2" })); // about the erased person
+        await s.insertRequest(req(2, { person_id: "p2", requested_by: "p1" })); // by the erased person
+        await s.insertRequest(req(3, { person_id: "p2", requested_by: "a2" })); // unrelated
+        await s.erasePerson("p1");
+        await s.erasePerson("a1");
+        expect(await s.mfaRow("a1")).toBeUndefined();
+        expect(await s.recoveryLeft("a1")).toBe(0);
+        expect(await s.mfaRow("a2")).toBeDefined();
+        expect(await s.recoveryLeft("a2")).toBe(1);
+        expect((await s.request("r1"))!.status).toBe("expired");
+        expect((await s.request("r2"))!.status).toBe("expired");
+        expect((await s.request("r3"))!.status).toBe("pending");
+      } finally { await done(); }
+    });
     it("second factor: enrolment stores the secret and recovery hashes together, a restart replaces them, confirm moves the counter", async () => {
       const { db, done } = await make();
       try {

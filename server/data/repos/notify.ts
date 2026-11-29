@@ -15,6 +15,13 @@ const nums = (r: Row | undefined, ...cols: string[]): Row | undefined => { if (!
 
 export class NotifyStore {
   constructor(private db: Db) {}
+  /** Account erasure: the person's preferences, inbox, devices and credentials go, their sender bindings are revoked, and where they are named as approver or creator the name becomes "[erased]". */
+  async erasePerson(personId: string): Promise<void> {
+    for (const t of ["notify_prefs", "notify_person", "notify_devices", "notify_inbox", "notify_credentials", "notify_challenges"]) await this.db.run(`DELETE FROM ${t} WHERE person_id = ?`, [personId]);
+    await this.db.run("UPDATE notify_senders SET status = 'revoked' WHERE person_id = ? AND status IN ('pending','active')", [personId]);
+    await this.db.run("UPDATE notify_approvals SET person_id = '[erased]' WHERE person_id = ?", [personId]);
+    await this.db.run("UPDATE notify_messages SET created_by = '[erased]' WHERE created_by = ?", [personId]);
+  }
   private one(sql: string, p: unknown[] = []): Promise<Row | undefined> { return this.db.get<Row>(sql, p as never[]); }
   private many(sql: string, p: unknown[] = []): Promise<Row[]> { return this.db.all<Row>(sql, p as never[]); }
   private async changes(sql: string, p: unknown[] = []): Promise<number> { return num((await this.db.run(sql, p as never[])).changes); }
