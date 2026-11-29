@@ -38,6 +38,25 @@ export class CoreStore {
     });
   }
 
+  /** The live person with this id (a deleted person is never returned). */
+  person(id: string): Promise<Row | undefined> { return this.db.get<Row>("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL", [id]); }
+  /** Live people on one phone hash, oldest first. */
+  onPhoneHash(hash: string): Promise<Row[]> { return this.db.all<Row>("SELECT * FROM persons WHERE phone_hash = ? AND deleted_at IS NULL ORDER BY created_at", [hash]); }
+  /** Live people on any of several phone hashes (the key versions active during a rotation), oldest first. */
+  onPhoneHashes(hashes: string[]): Promise<Row[]> {
+    return this.db.all<Row>("SELECT * FROM persons WHERE phone_hash IN (" + hashes.map(() => "?").join(",") + ") AND deleted_at IS NULL ORDER BY created_at", hashes);
+  }
+  /** Live people on any of several e-mail hashes. */
+  onEmailHashes(hashes: string[]): Promise<Row[]> {
+    return this.db.all<Row>("SELECT * FROM persons WHERE email_hash IN (" + hashes.map(() => "?").join(",") + ") AND deleted_at IS NULL", hashes);
+  }
+  /** Moves people to the current phone key version (and the matching encrypted copy). */
+  async rehashPhone(ids: string[], hash: string, enc: string): Promise<void> {
+    for (const id of ids) await this.db.run("UPDATE persons SET phone_hash = ?, phone_enc = ? WHERE id = ?", [hash, enc, id]);
+  }
+  /** Moves one person to the current e-mail key version. */
+  async rehashEmail(id: string, hash: string, enc: string): Promise<void> { await this.db.run("UPDATE persons SET email_hash = ?, email_enc = ? WHERE id = ?", [hash, enc, id]); }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

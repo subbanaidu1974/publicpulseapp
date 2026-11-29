@@ -24,7 +24,7 @@ import { CoreStore } from "../../data/repos/core";
 import { getMail } from "../providers/mail";
 import { hashCandidates } from "../providers/rehash";
 import {
-  AGE_GATE_DAYS, E164_IN, EMAIL_ONLY_FLAG, OTP_TTL_MS, PIN_RE, lookupNumber, numberFlags, personsOnPhone, phoneHash, WEAK_PIN_MESSAGE, checkPin, consumeOtp, discardOtp, getPerson, hashPinAsync,
+  AGE_GATE_DAYS, E164_IN, EMAIL_ONLY_FLAG, OTP_TTL_MS, PIN_RE, lookupNumber, numberFlags, personsOnPhoneAsync, phoneHash, WEAK_PIN_MESSAGE, checkPin, consumeOtp, discardOtp, getPersonAsync, hashPinAsync,
   isPendingActivation, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys, otpNetworkLimit, otpRemainingMs, publicPerson, rateAllowAsync,
   resetPinAsync, storeOtp, touchActive, verifyPinAsync, weakPinReason, OTP_NET_WINDOW_MS, hashPin,
 } from "./service";
@@ -72,6 +72,18 @@ export function personOnEmail(canonical: string): PersonRow | undefined {
   return row;
 }
 
+/** Same as personOnEmail on the async data layer. */
+export async function personOnEmailAsync(canonical: string): Promise<PersonRow | undefined> {
+  const cands = emailHashCandidates(canonical);
+  const rows = (await new CoreStore(identityDb()).onEmailHashes(cands)) as PersonRow[];
+  const row = rows.sort((a, b) => cands.indexOf(a.email_hash as string) - cands.indexOf(b.email_hash as string))[0];
+  if (row && row.email_hash !== cands[0]) {
+    await new CoreStore(identityDb()).rehashEmail(row.id, cands[0], getKeys().encrypt("phone", emailKey(canonical)));
+    row.email_hash = cands[0];
+  }
+  return row;
+}
+
 /** Create an email-only account (no phone). Flagged "email_only", so it is not survey-eligible. */
 export async function createEmailPerson(opts: { email: string; pin: string; label?: string; consentVersion: string; now?: Date }): Promise<PersonRow> {
   const now = opts.now ?? new Date();
@@ -84,7 +96,7 @@ export async function createEmailPerson(opts: { email: string; pin: string; labe
     await st.touchActive(id, now.toISOString());
     await recordConsentAsync(id, "signup", opts.consentVersion, t);
   });
-  return getPerson(id)!;
+  return (await getPersonAsync(id))!;
 }
 
 export const emailHourlyBudget = (): number => Number(process.env.CIVIC_EMAIL_HOURLY_BUDGET || 2000);
@@ -116,7 +128,7 @@ async function requestEmailCode(req: Request, res: Response, purpose: "signup" |
   if (!(await rateAllowAsync("email:global", emailHourlyBudget(), 60 * MIN))) return fail(res, 429, "email capacity reached; try again later", { degraded: true, notice_en: OTP_NOTICE_EN });
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
   await storeOtp(key, purpose, code);
-  const existing = personOnEmail(email);
+  const existing = (await personOnEmailAsync(email));
   const text = purpose === "signup" && existing
     ? `People Pulse: someone asked to create an account with this address, but it already has one. Sign in with your PIN, or use "forgot PIN". If this was not you, ignore this message.`
     : `People Pulse code: ${code}. Valid for 5 minutes. Do not share it. If you did not ask for this, ignore this message.\nపీపుల్ పల్స్ కోడ్: ${code}. 5 నిమిషాలు చెల్లుతుంది. ఎవరితోనూ పంచుకోవద్దు.`;
@@ -147,7 +159,7 @@ export function createEmailRouter(): Router {
     if (why) return fail(res, 400, WEAK_PIN_MESSAGE, { code: "weak_pin", reason: why });
     if (isBlockedEmailDomain(email)) return fail(res, 400, "this kind of email address cannot be used to sign up", { code: "email_domain_blocked" });
     if (!(await consumeOtp(emailKey(email), "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
-    if (personOnEmail(email)) return fail(res, 409, "this email already has an account; sign in, or use forgot PIN", { code: "email_registered" });
+    if ((await personOnEmailAsync(email))) return fail(res, 409, "this email already has an account; sign in, or use forgot PIN", { code: "email_registered" });
     let p: PersonRow;
     try { p = await createEmailPerson({ email, pin, label: str(req.body?.label).slice(0, 40) || undefined, consentVersion: str(req.body?.consent_version) || "v1" }); }
     catch { return fail(res, 409, "this email already has an account; sign in, or use forgot PIN", { code: "email_registered" }); } // lost a race on the unique index
@@ -163,7 +175,7 @@ export function createEmailRouter(): Router {
     const ctx = await requestContext(req);
     const src = sourceKey(ctx);
     if (!(await rateAllowAsync("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN)) || !(await loginSourceAllow(key, "", src))) return fail(res, 429, "too many attempts; wait and retry");
-    const target = personOnEmail(email);
+    const target = (await personOnEmailAsync(email));
     if (!target || isPendingActivation(target)) { await verifyPinAsync(pin, DUMMY.salt, DUMMY.hash); return fail(res, 401, "wrong email or PIN"); }
     if (!(await loginCeilingAllow(key, [target.id], src))) return fail(res, 429, "too many sign-in attempts for this address; wait and retry, or reset your PIN with a code sent to your email", { limited: true });
     const result = await checkPin(target, pin, new Date(), src);
@@ -171,7 +183,7 @@ export function createEmailRouter(): Router {
     if (result === "ok") {
       (await loginSourceReset(key, "", src));
       touchActive(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
-      return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
+      return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
     }
     if (result === "locked" || result === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. You can reset the PIN with a code sent to your email.", { locked: true });
     fail(res, 401, "wrong email or PIN");
@@ -186,19 +198,19 @@ export function createEmailRouter(): Router {
   r.post("/phone/add", requireAuth, wrap(async (req, res) => {
     const phone = str(req.body?.phone), otp = str(req.body?.otp);
     if (!E164_IN.test(phone) || !/^\d{6}$/.test(otp)) return fail(res, 400, "invalid phone or code");
-    const me = getPerson(req.person!.id);
+    const me = (await getPersonAsync(req.person!.id));
     if (!me) return fail(res, 404, "not found");
     if (me.phone_hash) return fail(res, 409, "this account already has a phone number", { code: "phone_already_set" });
     if (!(await rateAllowAsync("phoneadd:" + me.id, 5, 60 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
     if (!(await consumeOtp(phone, "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
-    if (personsOnPhone(phone).length >= Number(process.env.CIVIC_MAX_ADULTS_PER_SIM || 5)) return fail(res, 409, "this number already has the most adults it can have", { code: "sim_full" });
+    if ((await personsOnPhoneAsync(phone)).length >= Number(process.env.CIVIC_MAX_ADULTS_PER_SIM || 5)) return fail(res, 409, "this number already has the most adults it can have", { code: "sim_full" });
     const info = await lookupNumber(phone);
     if (info.voip) return fail(res, 403, "this number cannot be used on an account");
     const flags = [...(JSON.parse(me.flags) as string[]).filter((f) => f !== EMAIL_ONLY_FLAG), ...numberFlags(info)];
     getDb().prepare("UPDATE persons SET phone_hash = ?, phone_enc = ?, flags = ? WHERE id = ? AND phone_hash IS NULL")
       .run(phoneHash(phone), getKeys().encrypt("phone", phone), JSON.stringify(flags), me.id);
     audit(me.id, "phone.add", "person:" + me.id, { flagged: flags.length > 0 });
-    res.json({ person: publicPerson(getPerson(me.id)!) });
+    res.json({ person: publicPerson((await getPersonAsync(me.id))!) });
   }));
 
   r.post("/pin/recover/email", wrap(async (req, res) => {
@@ -210,7 +222,7 @@ export function createEmailRouter(): Router {
     const ctx = await requestContext(req);
     if (!(await rateAllowAsync("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
     if (!(await consumeOtp(emailKey(email), "recovery", otp))) return fail(res, 400, "code expired or invalid; request a new one");
-    const target = personOnEmail(email);
+    const target = (await personOnEmailAsync(email));
     if (!target) return fail(res, 400, "no account on this email");
     await resetPinAsync(target.id, pin);
     audit(target.id, "pin.recover", "person:" + target.id, { via: "email" });

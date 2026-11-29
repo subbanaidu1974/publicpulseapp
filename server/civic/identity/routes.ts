@@ -7,8 +7,8 @@ import {
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount,
-  discardOtp, getPerson, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
-  numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhone, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembers,
+  discardOtp, getPersonAsync, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
+  numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhoneAsync, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembersAsync,
   smsBudgetAllow, smsHourlyBudget, storeOtp, touchActive, verifyPinAsync, weakPinReason,
 } from "./service";
 import type { OtpPurpose, SmsDelivery } from "./service";
@@ -99,9 +99,9 @@ async function requestOtp(req: Request, res: Response, purpose: OtpPurpose) {
   if (process.env.CIVIC_EXPOSE_DEV_OTP === "1" && !isProductionEnv() && isLocalHost(req)) body.dev_otp = code;
   res.json(body);
 }
-identityRouter.post("/signup/request", wrap((req, res) => requestOtp(req, res, str(req.body?.purpose) === "recovery" ? "recovery" : "signup")));
+identityRouter.post("/signup/request", wrap(async (req, res) => requestOtp(req, res, str(req.body?.purpose) === "recovery" ? "recovery" : "signup")));
 /** Recovery code request (forgot PIN). Same limits as sign-up; the code only works for POST /pin/recover. */
-identityRouter.post("/pin/recover/request", wrap((req, res) => requestOtp(req, res, "recovery")));
+identityRouter.post("/pin/recover/request", wrap(async (req, res) => requestOtp(req, res, "recovery")));
 
 identityRouter.post("/signup/verify", wrap(async (req, res) => {
   const phone = str(req.body?.phone), otp = str(req.body?.otp), pin = str(req.body?.pin);
@@ -109,7 +109,7 @@ identityRouter.post("/signup/verify", wrap(async (req, res) => {
   if (!PIN_RE.test(pin)) return fail(res, 400, "PIN must be 4 to 6 digits");
   if (weakPin(res, pin)) return; // checked before the code is consumed
   if (!(await consumeOtp(phone, "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
-  if (personsOnPhone(phone).length > 0) return fail(res, 409, "this number already has an account; sign in, or have an adult on it link you", { code: "number_registered" });
+  if ((await personsOnPhoneAsync(phone)).length > 0) return fail(res, 409, "this number already has an account; sign in, or have an adult on it link you", { code: "number_registered" });
   const info = await lookupNumber(phone);
   if (info.voip) return fail(res, 403, "this number cannot be used to sign up");
   const flags = numberFlags(info); // S-162: recycled => recently_reissued (survey-ineligible until a volunteer confirms); risk / ported / unverified flags weight the survey key class
@@ -125,9 +125,9 @@ identityRouter.post("/sim/link", requireAuth, wrap(async (req, res) => {
   if (weakPin(res, pin)) return;
   if (!str(req.body?.consent_version)) return fail(res, 400, "consent_version is required: the new adult must have accepted the notice");
   if (!(await rateAllowAsync("link:" + req.person!.id, 5, 60 * MIN))) return fail(res, 429, "too many link attempts");
-  const me = getPerson(req.person!.id);
+  const me = (await getPersonAsync(req.person!.id));
   if (!me?.phone_hash || !me.phone_enc) return fail(res, 409, "your number is no longer on file");
-  const members = simMembers(me);
+  const members = (await simMembersAsync(me));
   if (members.length >= MAX_SIM) return fail(res, 409, `at most ${MAX_SIM} adults can share one number`);
   const phone = getKeys().decrypt("phone", me.phone_enc);
   const p = await createPersonAsync({ phone, pin, label: str(req.body?.label).slice(0, 40) || undefined, flags: (JSON.parse(me.flags) as string[]).filter((f) => f !== "pin_reset_required"), consentVersion: str(req.body?.consent_version) });
@@ -138,9 +138,9 @@ identityRouter.post("/sim/link", requireAuth, wrap(async (req, res) => {
 }));
 
 identityRouter.get("/sim/members", requireAuth, wrap(async (req, res) => {
-  const me = getPerson(req.person!.id);
+  const me = (await getPersonAsync(req.person!.id));
   if (!me?.phone_hash) return fail(res, 404, "not found");
-  const members = simMembers(me).filter((m) => !isPendingActivation(m));
+  const members = (await simMembersAsync(me)).filter((m) => !isPendingActivation(m));
   res.json({ members: await Promise.all(members.map(async (m) => ({ person_id: m.id, label: m.label, locked: await isLockedAnywhere(m.id), self: m.id === me.id }))) });
 }));
 
@@ -151,7 +151,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   const src = sourceKey(ctx);
   // Limits are per (phone, person, source): someone flooding this phone from their own source only slows themselves.
   if (!(await rateAllowAsync("login:ip:" + ctx.ip, capScale(ctx, 60), 15 * MIN)) || !(await loginSourceAllow(phone, personId, src))) return fail(res, 429, "too many attempts; wait and retry");
-  const cands = personsOnPhone(phone).filter((c) => !isPendingActivation(c));
+  const cands = (await personsOnPhoneAsync(phone)).filter((c) => !isPendingActivation(c));
   if (!(await loginCeilingAllow(phone, cands.map((c) => c.id), src))) return fail(res, 429, "too many sign-in attempts for this number; wait and retry, or reset your PIN with a code sent to your number", { limited: true });
   if (cands.length === 0) { await verifyPinAsync(pin, DUMMY.salt, DUMMY.hash); return fail(res, 401, "wrong phone or PIN"); }
   let target = cands[0];
@@ -169,7 +169,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   if (r === "ok") {
     (await loginSourceReset(phone, personId, src));
     touchActive(target.id); audit(target.id, "login", "person:" + target.id, {});
-    return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson(getPerson(target.id)!) });
+    return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
   }
   if (r === "locked" || r === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. The number's owner has been told and can reset the PIN with a code.", { locked: true });
   fail(res, 401, "wrong phone or PIN");
@@ -207,7 +207,7 @@ identityRouter.post("/pin/recover", wrap(async (req, res) => {
   if (!(await rateAllowAsync("recover:ip:" + ctx.ip, capScale(ctx, 20), 15 * MIN))) return fail(res, 429, "too many attempts; wait and retry");
   // A recovery code, or (older clients) the code from /signup/request, both prove control of the number.
   if (!(await consumeOtp(phone, "recovery", otp)) && !(await consumeOtp(phone, "signup", otp))) return fail(res, 400, "code expired or invalid; request a new one");
-  const cands = personsOnPhone(phone).filter((c) => !isPendingActivation(c));
+  const cands = (await personsOnPhoneAsync(phone)).filter((c) => !isPendingActivation(c));
   const target = personId ? cands.find((c) => c.id === personId) : cands.length === 1 ? cands[0] : undefined;
   if (!target) return fail(res, 400, cands.length > 1 ? "several adults share this number; send person_id" : "no account on this number", cands.length > 1 ? { code: "person_required", members: cands.map((c) => ({ person_id: c.id, label: c.label, locked: isLockedAnywhere(c.id) })) } : {});
   await resetPinAsync(target.id, pin);
@@ -219,7 +219,7 @@ identityRouter.post("/pin/change", requireAuth, wrap(async (req, res) => {
   const oldPin = str(req.body?.old_pin), pin = str(req.body?.new_pin);
   if (!PIN_RE.test(oldPin) || !PIN_RE.test(pin)) return fail(res, 400, "PIN must be 4 to 6 digits");
   if (weakPin(res, pin)) return;
-  const me = getPerson(req.person!.id);
+  const me = (await getPersonAsync(req.person!.id));
   if (!me) return fail(res, 404, "not found");
   const ctx = await requestContext(req);
   const r = await checkPin(me, oldPin, new Date(), sourceKey(ctx));
@@ -231,34 +231,34 @@ identityRouter.post("/pin/change", requireAuth, wrap(async (req, res) => {
 }));
 
 identityRouter.get("/me", requireAuth, wrap(async (req, res) => {
-  const p = getPerson(req.person!.id);
+  const p = (await getPersonAsync(req.person!.id));
   if (!p) return fail(res, 404, "not found");
   // Deliberately no attestor identities, no phone, no PIN data.
   res.json({ person: publicPerson(p), role: p.role, roles: (await listRolesAsync(p.id)).map((r) => r.role) });
 }));
 
-identityRouter.post("/residence", requireAuth, wrap((req, res) => {
+identityRouter.post("/residence", requireAuth, wrap(async (req, res) => {
   const residence = str(req.body?.residence).trim();
   if (residence.length < 2 || residence.length > 200) return fail(res, 400, "residence must be 2 to 200 characters");
   const unit = str(req.body?.unit_id).slice(0, 64) || null;
-  const p = getPerson(req.person!.id)!;
+  const p = (await getPersonAsync(req.person!.id))!;
   const d = getDb();
   d.prepare("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?")
     .run(getKeys().encrypt("residence", residence), unit, new Date().toISOString(), p.id);
   if (p.tier === "T2") d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(p.id); // moved: earlier confirmations no longer apply
   touchActive(p.id);
   audit(p.id, "residence.declare", "person:" + p.id, { unit: unit ?? "" });
-  res.json({ person: publicPerson(getPerson(p.id)!) });
+  res.json({ person: publicPerson((await getPersonAsync(p.id))!) });
 }));
 
-identityRouter.get("/attest/requests", requireAuth, wrap((req, res) => {
-  const me = getPerson(req.person!.id);
+identityRouter.get("/attest/requests", requireAuth, wrap(async (req, res) => {
+  const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers can see attestation requests");
   auditPrivilegedRead(me.id, "attest_requests", "volunteer attestation queue");
   res.json({ requests: listAttestRequests(me.id) });
 }));
 
-identityRouter.post("/attest", requireAuth, wrap((req, res) => {
+identityRouter.post("/attest", requireAuth, wrap(async (req, res) => {
   const r = attest(req.person!.id, str(req.body?.person_id));
   if ("error" in r) return fail(res, r.status, r.error);
   res.json({ ok: true, tier: r.tier, independent_attestors: r.independent_attestors });
@@ -282,13 +282,13 @@ identityRouter.post("/volunteer/enrol", requireAuth, wrap(async (req, res) => {
   if ("error" in r) return fail(res, r.status, r.error, { ...(r.code ? { code: r.code } : {}), ...(r.degraded ? { degraded: true, notice: DEGRADED_NOTICE } : {}) });
   res.status(201).json({ status: "pending", enrolment_id: r.enrolmentId, person_id: r.personId, expires_at: r.expiresAt, enrolmentId: r.enrolmentId, personId: r.personId, expiresAt: r.expiresAt });
 }));
-identityRouter.get("/volunteer/enrolments", requireAuth, wrap((req, res) => {
-  const me = getPerson(req.person!.id);
+identityRouter.get("/volunteer/enrolments", requireAuth, wrap(async (req, res) => {
+  const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
   auditPrivilegedRead(me.id, "enrolments", "volunteer lists own enrolments");
   res.json({ enrolments: listEnrolmentsOf(me.id) });
 }));
-identityRouter.post("/volunteer/enrolments/:id/cancel", requireAuth, wrap((req, res) => {
+identityRouter.post("/volunteer/enrolments/:id/cancel", requireAuth, wrap(async (req, res) => {
   if (!cancelEnrolment(req.person!.id, str(req.params.id))) return fail(res, 404, "no pending enrolment with that id");
   res.json({ ok: true });
 }));
@@ -296,13 +296,13 @@ identityRouter.post("/volunteer/enrolments/:id/cancel", requireAuth, wrap((req, 
 // ---- Re-check sampler (S-159). A scheduled job draws a share (CIVIC_RECHECK_FRACTION) of activated enrolments and queues a task for an
 // independent volunteer to confirm that the adult agreed and owns the account. No phone number is ever shown to the reviewer.
 registerJob({ name: "enrolmentRecheck", intervalMs: 6 * 3_600_000, run: (now) => runRecheckSampler({ now }) });
-identityRouter.get("/volunteer/rechecks", requireAuth, wrap((req, res) => {
-  const me = getPerson(req.person!.id);
+identityRouter.get("/volunteer/rechecks", requireAuth, wrap(async (req, res) => {
+  const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
   auditPrivilegedRead(me.id, "enrolment_rechecks", "volunteer lists re-check tasks");
   res.json({ rechecks: listRecheckTasks(me.id) });
 }));
-identityRouter.post("/volunteer/rechecks/:id/result", requireAuth, wrap((req, res) => {
+identityRouter.post("/volunteer/rechecks/:id/result", requireAuth, wrap(async (req, res) => {
   const r = submitRecheckResult(req.person!.id, str(req.params.id), str(req.body?.outcome));
   if ("error" in r) return fail(res, r.status, r.error);
   res.json({ ok: true, outcome: (r as { outcome: string }).outcome });
@@ -318,7 +318,7 @@ identityRouter.post("/activate", wrap(async (req, res) => {
 }));
 
 identityRouter.delete("/me", requireAuth, wrap(async (req, res) => {
-  const p = getPerson(req.person!.id);
+  const p = (await getPersonAsync(req.person!.id));
   if (!p) return fail(res, 404, "not found");
   const pin = str(req.body?.pin);
   if (!p.pin_salt || !p.pin_hash || !(await verifyPinAsync(pin, p.pin_salt, p.pin_hash))) return fail(res, 401, "PIN required to delete the account");

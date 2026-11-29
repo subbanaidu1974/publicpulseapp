@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import { audit, createSessionAsync, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration, runInTransaction } from "../core";
 import {
-  PENDING_FLAG, OTP_TTL_MS, AGE_GATE_DAYS, consumeOtp, discardOtp, getPerson, hashPinAsync, lookupNumber, numberFlags, personsOnPhone, phoneHash, publicPerson, rateAllowAsync,
+  PENDING_FLAG, OTP_TTL_MS, AGE_GATE_DAYS, consumeOtp, discardOtp, getPerson, getPersonAsync, hashPinAsync, lookupNumber, numberFlags, personsOnPhoneAsync, phoneHash, publicPerson, rateAllowAsync,
   smsBudgetAllow, storeOtp, weakPinReason, WEAK_PIN_MESSAGE,
 } from "./service";
 import type { PersonRow } from "./service";
@@ -56,10 +56,10 @@ export async function createEnrolment(o: {
 }): Promise<{ ok: true; enrolmentId: string; personId: string; expiresAt: string } | Fail> {
   const d = getDb();
   const now = o.now ?? new Date();
-  const v = getPerson(o.volunteerId);
+  const v = (await getPersonAsync(o.volunteerId));
   if (!v || v.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can enrol adults" };
   expirePendingEnrolments(now);
-  if (personsOnPhone(o.phone).length > 0) {
+  if ((await personsOnPhoneAsync(o.phone)).length > 0) {
     audit(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "number_already_registered" });
     return { ok: false, status: 409, error: "this number already has an account", code: "number_registered" };
   }
@@ -106,7 +106,7 @@ export async function activateEnrolment(o: { code: string; otp: string; pin: str
   if (!normCode(o.code) || !/^\d{6}$/.test(o.otp)) return bad;
   const e = d.prepare("SELECT * FROM enrolments WHERE code_hash = ? AND status = 'pending' AND expires_at > ?").get(codeHash(o.code), now.toISOString()) as unknown as EnrolmentRow | undefined;
   if (!e || !e.person_id) return bad;
-  const p = getPerson(e.person_id);
+  const p = (await getPersonAsync(e.person_id));
   if (!p?.phone_enc) return bad;
   if (!/^\d{4,6}$/.test(o.pin)) return { ok: false, status: 400, error: "PIN must be 4 to 6 digits" };
   if (weakPinReason(o.pin)) return { ok: false, status: 400, error: WEAK_PIN_MESSAGE, code: "weak_pin" };
@@ -120,7 +120,7 @@ export async function activateEnrolment(o: { code: string; otp: string; pin: str
     recordConsent(p.id, "signup", e.notice_version ?? "v1");
     audit(p.id, "enrolment.activated", "enrolment:" + e.id, { volunteer: e.volunteer_id });
   });
-  return { ok: true, token: await createSessionAsync(p.id), person: publicPerson(getPerson(p.id) as PersonRow) };
+  return { ok: true, token: await createSessionAsync(p.id), person: publicPerson((await getPersonAsync(p.id)) as PersonRow) };
 }
 
 export function listEnrolmentsOf(volunteerId: string): (Omit<EnrolmentRow, "volunteer_id" | "person_id">)[] {

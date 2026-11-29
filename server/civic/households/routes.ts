@@ -6,7 +6,7 @@ import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
 import { phoneHashCandidates } from "../providers/rehash";
-import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPerson, hashPinAsync, personsOnSim, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
+import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPersonAsync, hashPinAsync, personsOnSim, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
 import { ENROL_CONTEXTS, createEnrolment, enrolQuota as enrolQuotaFn } from "../identity/enrolment";
 import householdInviteV1 from "./notices/household_invite.v1.json";
 import minorDependentV1 from "./notices/minor_dependent.v1.json";
@@ -307,7 +307,7 @@ householdRouter.post("/invites/accept", asyncRoute(async (req: Request, res: Res
   if (typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) return fail(res, 400, "pin must be 4 to 6 digits");
   const { invite, error } = await loadPendingInvite(inviteId);
   if (!invite) return fail(res, error![0], error![1]);
-  const me = getPerson(pid);
+  const me = (await getPersonAsync(pid));
   // The code alone is not enough: the signed-in person's verified phone must be the number the invite was issued for.
   if (!me || !me.phone_hash || !invite.phone_hash || !samePhone(me, invite.phone_hash as string)) {
     audit(pid, "household_invite_phone_mismatch", String(invite.id), { householdId: invite.household_id });
@@ -355,7 +355,7 @@ householdRouter.post("/invites/report-not-agreed", asyncRoute(async (req: Reques
   const invite = await st().invite(inviteId);
   if (!invite) return fail(res, 404, "invite not found");
   if (invite.status === "accepted" && invite.accepted_person_id !== pid) return fail(res, 403, "not your invite");
-  await startCooldown((invite.phone_hash as string | null) ?? getPerson(pid)?.phone_hash, String(invite.household_id), "reported", Date.now());
+  await startCooldown((invite.phone_hash as string | null) ?? (await getPersonAsync(pid))?.phone_hash, String(invite.household_id), "reported", Date.now());
   if (invite.status === "accepted") await st().deleteMemberOf(pid, invite.household_id as string);
   await st().markReported(inviteId);
   audit(pid, "household_invite_reported_not_agreed", inviteId, { householdId: invite.household_id });
@@ -479,7 +479,7 @@ householdRouter.delete("/", asyncRoute(async (req: Request, res: Response) => {
 // `{enrolmentId, personId, status: "pending", expiresAt}` (it was `{personId, tier}`).
 householdRouter.post("/volunteer/enrol", asyncRoute(async (req: Request, res: Response) => {
   const vid = req.person!.id;
-  const v = getPerson(vid);
+  const v = (await getPersonAsync(vid));
   if (!v || v.role !== "volunteer") return fail(res, 403, "only enrolled volunteers can enrol adults");
   const b = (req.body ?? {}) as { phone?: unknown; pin?: unknown; noticeVersion?: unknown; noticeShown?: unknown; contextKind?: unknown; contextRef?: unknown; label?: unknown };
   // Nothing is stored, and no quota is spent, until the notice is confirmed shown and the input is valid.
