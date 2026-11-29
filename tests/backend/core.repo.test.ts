@@ -145,6 +145,28 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.authRow("h1")).toBeDefined(); // the sessions survived the rollback
       } finally { await done(); }
     });
+    it("person reads find live people by id, phone hash (one or several key versions) and e-mail hash, and move one to the current key version", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        await db.run("UPDATE persons SET phone_hash = 'ph-old', phone_enc = 'e1' WHERE id = 'p1'");
+        await db.run("UPDATE persons SET phone_hash = 'ph-new', phone_enc = 'e2', email_hash = 'em-old', email_enc = 'ee' WHERE id = 'p2'");
+        await db.run("UPDATE persons SET phone_hash = 'ph-new' WHERE id = 'p3'"); // deleted: never found
+        const s = new CoreStore(db);
+        expect((await s.person("p1"))!.id).toBe("p1");
+        expect(await s.person("p3")).toBeUndefined();
+        expect(await s.person("nobody")).toBeUndefined();
+        expect((await s.onPhoneHash("ph-new")).map((x) => x.id)).toEqual(["p2"]);
+        expect((await s.onPhoneHashes(["ph-new", "ph-old"])).map((x) => x.id).sort()).toEqual(["p1", "p2"]);
+        expect(await s.onPhoneHashes(["zzz"])).toEqual([]);
+        expect((await s.onEmailHashes(["em-new", "em-old"])).map((x) => x.id)).toEqual(["p2"]);
+        await s.rehashPhone(["p1"], "ph-new", "e3");
+        expect((await s.onPhoneHash("ph-new")).map((x) => x.id)).toEqual(["p1", "p2"]); // oldest first
+        expect((await s.person("p1"))!.phone_enc).toBe("e3");
+        await s.rehashEmail("p2", "em-new", "ee2");
+        expect((await s.onEmailHashes(["em-new"])).map((x) => [x.id, x.email_enc])).toEqual([["p2", "ee2"]]);
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {

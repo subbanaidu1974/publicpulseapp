@@ -411,6 +411,30 @@ export function personsOnPhone(e164: string): PersonRow[] {
   }
   return rows;
 }
+/** Same as getPerson on the async data layer. */
+export async function getPersonAsync(id: string): Promise<PersonRow | undefined> { return (await new CoreStore(identityDb()).person(id)) as PersonRow | undefined; }
+/** Same as personsOnSim on the async data layer. */
+export async function personsOnSimAsync(hash: string): Promise<PersonRow[]> { return (await new CoreStore(identityDb()).onPhoneHash(hash)) as PersonRow[]; }
+/** Same as personsOnPhone on the async data layer, including the lazy move to the current key version (the moves and their audit entry go together). */
+export async function personsOnPhoneAsync(e164: string): Promise<PersonRow[]> {
+  const cands = phoneHashCandidates(e164);
+  const rows = (await new CoreStore(identityDb()).onPhoneHashes(cands)) as PersonRow[];
+  if (cands.length > 1) {
+    const stale = rows.filter((r) => r.phone_hash !== cands[0]);
+    if (stale.length) {
+      const enc = getKeys().encrypt("phone", e164);
+      await identityDb().tx((t) => new CoreStore(t).rehashPhone(stale.map((r) => r.id), cands[0], enc));
+      for (const r of stale) { r.phone_hash = cands[0]; r.phone_enc = enc; }
+      audit("system", "phone.rehash_lazy", "identity", { rows: stale.length });
+    }
+  }
+  return rows;
+}
+/** Same as simMembers on the async data layer. */
+export async function simMembersAsync(p: PersonRow): Promise<PersonRow[]> {
+  if (p.phone_enc) { try { return await personsOnPhoneAsync(getKeys().decrypt("phone", p.phone_enc)); } catch { /* fall through */ } }
+  return p.phone_hash ? personsOnSimAsync(p.phone_hash) : [];
+}
 /** Everyone on the same SIM as `p` (including p), by the clear number when it is still on file, else by the stored hash. */
 export function simMembers(p: PersonRow): PersonRow[] {
   if (p.phone_enc) { try { return personsOnPhone(getKeys().decrypt("phone", p.phone_enc)); } catch { /* fall through */ } }
