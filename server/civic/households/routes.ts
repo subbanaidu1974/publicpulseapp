@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, getSms, recordConsent, registerErasureHook, registerMigration, requireAuth } from "../core";
+import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
@@ -208,12 +208,12 @@ householdRouter.get("/invites/:inviteId/notice", asyncRoute(async (req, res) => 
 householdRouter.use(requireAuth);
 
 // ---- Consent record API (S-44)
-householdRouter.post("/consents", (req: Request, res: Response) => {
+householdRouter.post("/consents", asyncRoute(async (req: Request, res: Response) => {
   const { purpose, version } = (req.body ?? {}) as { purpose?: string; version?: string };
   if (typeof purpose !== "string" || typeof version !== "string" || !getNotice(purpose, version)) return fail(res, 400, "unknown purpose or version");
-  const consentId = recordConsent(req.person!.id, purpose, version);
+  const consentId = await recordConsentAsync(req.person!.id, purpose, version);
   res.status(201).json({ consentId, purpose, version });
-});
+}));
 
 // ---- Household
 householdRouter.post("/", asyncRoute(async (req: Request, res: Response) => {
@@ -325,7 +325,7 @@ householdRouter.post("/invites/accept", asyncRoute(async (req: Request, res: Res
   } else if (weakPinReason(pin)) return fail(res, 400, WEAK_PIN_MESSAGE, { code: "weak_pin" });
   const newHash = hasPin ? null : await hashPinAsync(pin);
   const notice = getNotice("household_invite")!;
-  const consentId = recordConsent(pid, "household_invite", notice.version);
+  const consentId = await recordConsentAsync(pid, "household_invite", notice.version);
   const now = Date.now();
   await identityDb().tx(async (t) => {
     const s = new HouseholdStore(t);
@@ -375,7 +375,7 @@ householdRouter.post("/dependents", asyncRoute(async (req: Request, res: Respons
   if (typeof parentalConsentVersion !== "string" || !getNotice("minor_dependent", parentalConsentVersion)) return fail(res, 400, "parental consent version required");
   const nDeps = await st().dependentCount(h.household.id as string);
   if (nDeps >= maxDependents()) return fail(res, 409, `a household can list at most ${maxDependents()} dependents`, { code: "dependents_cap" });
-  const consentId = recordConsent(pid, "minor_dependent", parentalConsentVersion);
+  const consentId = await recordConsentAsync(pid, "minor_dependent", parentalConsentVersion);
   const id = randomUUID();
   // Deliberately no name, no phone, no person_id: the schema CHECK makes a dependent unable to hold an account.
   await st().insertDependent({ id, household_id: h.household.id as string, relation, year_of_birth: yearOfBirth as number, consent_id: consentId, at: Date.now() });

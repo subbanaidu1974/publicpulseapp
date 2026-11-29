@@ -10,8 +10,22 @@ export type Row = Record<string, any>;
 export interface SessionInfo { id: string; created_at: string; last_seen_at: string | null; expires_at: string; label: string | null }
 export interface AuthRow { id: string; tier: string; exp: string; sid: string | null; created: string; seen: string | null }
 
+export interface NewPerson { id: string; phone_hash: string | null; phone_enc: string | null; email_hash: string | null; email_enc: string | null; pin_salt: string | null; pin_hash: string | null; label: string | null; flags: string; created_at: string; eligible_from: string }
+
 export class CoreStore {
   constructor(private db: Db) {}
+
+  /** A new account, in the lowest trust tier. Phone and e-mail columns are keyed hashes and encrypted copies made by the caller. */
+  async insertPerson(p: NewPerson): Promise<void> {
+    await this.db.run("INSERT INTO persons (id, tier, phone_hash, phone_enc, email_hash, email_enc, pin_salt, pin_hash, label, flags, created_at, eligible_from) VALUES (?, 'T0', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [p.id, p.phone_hash, p.phone_enc, p.email_hash, p.email_enc, p.pin_salt, p.pin_hash, p.label, p.flags, p.created_at, p.eligible_from]);
+  }
+  /** Marks recent activity (anchors the retention window). */
+  async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
+  /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */
+  async addConsent(id: string, personId: string, purpose: string, version: string, tsIso: string): Promise<void> {
+    await this.db.run("INSERT INTO consents (id, person_id, purpose, version, ts) VALUES (?,?,?,?,?)", [id, personId, purpose, version, tsIso]);
+  }
 
   /** The live person behind a session token hash (deleted people never match); the caller checks the expiry. */
   authRow(tokenHash: string): Promise<AuthRow | undefined> {
