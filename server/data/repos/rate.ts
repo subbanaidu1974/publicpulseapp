@@ -25,5 +25,7 @@ export class RateStore {
     return num((await this.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM rate_events WHERE `key` = ? AND ts >= ?", [keyHash, now - windowMs]))!.c);
   }
   /** Forgets every event of the key (the owner proved control of the number). */
+  /** Retention: removes events older than the cut-off (epoch ms); returns how many. */
+  async purgeBefore(cutoffMs: number): Promise<number> { return num((await this.db.run("DELETE FROM rate_events WHERE ts < ?", [cutoffMs])).changes); }
   async reset(keyHash: string): Promise<void> { await this.db.run("DELETE FROM rate_events WHERE `key` = ?", [keyHash]); }
 }

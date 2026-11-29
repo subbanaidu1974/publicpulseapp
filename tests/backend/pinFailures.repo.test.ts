@@ -11,6 +11,16 @@ const at = (n: number): string => `2026-11-28T10:${String(n).padStart(2, "0")}:0
 
 function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<void> }>): void {
   describe(`pin failures on ${label} @E2E-263`, { timeout: 60_000 }, () => {
+    it("retention removes source rows not touched since the cut-off", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new PinFailureStore(db);
+        await s.failure("p1", "old", 1, null, at(1)); await s.failure("p1", "new", 1, null, at(20)); await s.failure("p2", "old", 2, at(40), at(2));
+        expect(await s.purgeBefore(at(10))).toBe(2);
+        expect(await s.row("p1", "new")).toBeDefined(); expect(await s.row("p1", "old")).toBeUndefined(); expect(await s.row("p2", "old")).toBeUndefined();
+        expect(await s.purgeBefore(at(10))).toBe(0);
+      } finally { await done(); }
+    });
     it("a wrong-PIN streak is kept per person and source, locks, and a good PIN clears it and remembers the source", async () => {
       const { db, done } = await make();
       try {

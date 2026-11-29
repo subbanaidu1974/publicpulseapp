@@ -6,7 +6,7 @@
  * The issue `sweep` job defers to startIssueSweeper when that timer is running, so the sweep is never double-run.
  */
 import { anchorAuditHead, audit, drainErasureOutbox, pendingErasureCount, verifyAuditChain } from "./core";
-import { purgeExpired } from "./identity/service";
+import { purgeExpiredAsync } from "./identity/service";
 import { expirePendingEnrolments } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
 import { purgeExpiredMedia } from "./issues/media";
@@ -41,7 +41,7 @@ const extraJobs: JobDef[] = [];
 
 function baseJobs(): JobDef[] {
   return [
-    { name: "purgeExpired", intervalMs: 6 * HOUR, run: (now) => purgeExpired(now) },
+    { name: "purgeExpired", intervalMs: 6 * HOUR, run: (now) => purgeExpiredAsync(now) },
     { name: "eraseDependentsAt18", intervalMs: DAY, run: async (now) => ({ erased: await eraseDependentsAt18(now) }) },
     { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: expirePendingEnrolments(now) }; } },
     // S-74: the second step of account erasure (issue-store unlinking, audit redaction) is retried until it succeeds.

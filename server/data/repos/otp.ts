@@ -27,4 +27,6 @@ export class OtpStore {
   async wrongTry(phoneHash: string, purpose: string): Promise<void> { await this.db.run("UPDATE otps SET attempts = attempts + 1 WHERE phone_hash = ? AND purpose = ?", [phoneHash, purpose]); }
   /** True only for the one caller that removed the row, so a code cannot be used twice even by two requests at once. */
   async spend(phoneHash: string, purpose: string): Promise<boolean> { return Number((await this.db.run("DELETE FROM otps WHERE phone_hash = ? AND purpose = ?", [phoneHash, purpose])).changes) > 0; }
+  /** Retention: removes codes past their expiry; returns how many. */
+  async purgeExpired(nowIso: string): Promise<number> { return Number((await this.db.run("DELETE FROM otps WHERE expires_at < ?", [nowIso])).changes); }
 }
