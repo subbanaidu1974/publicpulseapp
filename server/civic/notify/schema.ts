@@ -1,5 +1,6 @@
 /** Tables for government notifications. All live in the identity store (they hold person ids: preferences, inbox, sender bindings). No message content is ever written to audit metadata. */
-import { getDb, registerErasureHook, registerMigration } from "../core";
+import { getDb, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
+import { NotifyStore } from "../../data/repos/notify";
 
 registerMigration("notify_001_core", `
 CREATE TABLE notify_orgs (
@@ -74,3 +75,4 @@ registerErasureHook("notify.person", (personId) => {
   d.prepare("UPDATE notify_approvals SET person_id = '[erased]' WHERE person_id = ?").run(personId);
   d.prepare("UPDATE notify_messages SET created_by = '[erased]' WHERE created_by = ?").run(personId);
 });
+registerErasureHookAsync("notify.person", (personId, db) => new NotifyStore(db).erasePerson(personId));

@@ -4,7 +4,7 @@
  * and work once. A code is accepted at most once (the matched time-step counter must increase), which blocks replay of a sniffed code.
  */
 import crypto from "node:crypto";
-import { audit, getDb, getKeys, registerErasureHook, registerMigration } from "../core";
+import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 
@@ -55,6 +55,7 @@ registerErasureHook("admin.mfa", (personId) => {
   d.prepare("DELETE FROM admin_mfa_recovery WHERE person_id = ?").run(personId);
   d.prepare("UPDATE role_requests SET status = 'expired' WHERE status = 'pending' AND (person_id = ? OR requested_by = ?)").run(personId, personId);
 });
+registerErasureHookAsync("admin.mfa", (personId, db) => new AdminStore(db).erasePerson(personId));
 
 // ---- RFC 4648 base32 (no padding) ----
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

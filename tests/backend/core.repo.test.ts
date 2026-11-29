@@ -167,6 +167,32 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect((await s.onEmailHashes(["em-new"])).map((x) => [x.id, x.email_enc])).toEqual([["p2", "ee2"]]);
       } finally { await done(); }
     });
+    it("erasure wipes the person row, consents, sessions and roles of one person only, in one transaction, and queues the cross-store work", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        await db.run("UPDATE persons SET phone_hash = 'ph', phone_enc = 'pe', pin_salt = 's', pin_hash = 'h', label = 'తెలుగు', flags = '[\"x\"]', tier = 'T2', org = 'o', residence_enc = 'r', residence_unit = 'u', last_active_at = ? WHERE id = 'p2'", [at(1)]);
+        const s = new CoreStore(db);
+        await s.addConsent("c1", "p1", "signup", "v1", at(1)); await s.addConsent("c2", "p2", "signup", "v1", at(1));
+        await db.tx(async (t) => {
+          const st = new CoreStore(t);
+          await st.eraseRoles("p1");
+          await st.erasePerson("p1", at(20));
+          await st.enqueueErasure("o1", "p1", JSON.stringify(["pseud-1"]), at(20));
+        });
+        expect(await s.roleNames("p1")).toEqual([]);
+        expect(await db.get("SELECT 1 AS x FROM sessions WHERE person_id = 'p1'")).toBeUndefined();
+        expect(await db.get("SELECT 1 AS x FROM consents WHERE person_id = 'p1'")).toBeUndefined();
+        expect(await s.person("p1")).toBeUndefined(); // deleted
+        expect(await db.get("SELECT deleted_at, tier, role FROM persons WHERE id = 'p1'")).toEqual({ deleted_at: at(20), tier: "T0", role: "resident" });
+        expect(await db.get("SELECT person_id, subjects FROM erasure_outbox WHERE id = 'o1'")).toEqual({ person_id: "p1", subjects: '["pseud-1"]' });
+        expect(await db.get("SELECT 1 AS x FROM consents WHERE person_id = 'p2'")).toBeDefined(); // others untouched
+        expect((await s.roleNames("p2"))).toEqual(["volunteer"]);
+        expect(await s.authRow("h1")).toBeUndefined();
+        await expect(db.tx(async (t) => { await new CoreStore(t).erasePerson("p2", at(21)); throw new Error("stop"); })).rejects.toThrow("stop");
+        expect(await db.get("SELECT phone_hash, label, tier FROM persons WHERE id = 'p2'")).toEqual({ phone_hash: "ph", label: "తెలుగు", tier: "T2" });
+      } finally { await done(); }
+    });
     it("sign-up writes the account, the activity time and the consent together; an e-mail address is unique; Telugu labels survive", async () => {
       const { db, done } = await make();
       try {
@@ -197,7 +223,7 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
 
 suite("sqlite", async () => {
   const db = SqliteDb.open(":memory:");
-  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles", "consents"].includes(x.tbl_name));
+  const o = identitySqliteObjects().filter((x) => ["persons", "sessions", "roles", "consents", "erasure_outbox"].includes(x.tbl_name));
   for (const x of [...o.filter((y) => y.type === "table"), ...o.filter((y) => y.type === "index")]) await db.exec(x.sql);
   return { db, done: () => db.close() };
 });

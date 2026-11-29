@@ -15,6 +15,16 @@ const T = "2026-11-27T12:00:00.000Z";
 
 function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<void> }>): void {
   describe(`officer applications repository on ${label} @E2E-253`, () => {
+    it("erasing a person removes their applications and nobody else's", async () => {
+      const { db, done } = await make();
+      try {
+        const r = new OfficerApplications(db);
+        await r.insert(app(1)); await r.insert(app(2)); await r.insert(app(3, { person_id: "p2" }));
+        await r.erasePerson("p1");
+        expect(await r.forPerson("p1")).toEqual([]);
+        expect((await r.forPerson("p2")).map((x) => x.id)).toEqual(["app-3"]);
+      } finally { await done(); }
+    });
     it("stores an application as submitted with numbers as numbers, Telugu text intact and a duplicate id refused", async () => {
       const { db, done } = await make();
       try {

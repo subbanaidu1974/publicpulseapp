@@ -37,6 +37,28 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         await expect(org(s, "o1")).rejects.toMatchObject({ kind: "unique" });
       } finally { await done(); }
     });
+    it("erasing a person removes their notification footprint, revokes their sender binding and blanks their name on approvals and messages, nobody else's", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new NotifyStore(db);
+        await org(s, "o1");
+        await message(s, "m1", "o1"); // created by p1
+        await db.run("INSERT INTO notify_prefs (person_id, category, opted_in, updated_at) VALUES ('p1','service',1,?), ('p2','service',1,?)", [T, T]);
+        await db.run("INSERT INTO notify_person (person_id, language, updated_at) VALUES ('p1','te',?), ('p2','te',?)", [T, T]);
+        await db.run("INSERT INTO notify_devices (token_hash, person_id, token_enc, platform, created_at) VALUES ('t1','p1','e','android',?), ('t2','p2','e','android',?)", [T, T]);
+        await db.run("INSERT INTO notify_approvals (message_id, person_id, at, credential_id) VALUES ('m1','p1',?, 'c1'), ('m1','p2',?, 'c2')", [T, T]);
+        await s.insertSender({ id: "s1", org_id: "o1", person_id: "p1", role: "sender", requested_by: "admin-a", at: T });
+        await s.erasePerson("p1");
+        expect(await db.get("SELECT 1 AS x FROM notify_prefs WHERE person_id = 'p1'")).toBeUndefined();
+        expect(await db.get("SELECT 1 AS x FROM notify_person WHERE person_id = 'p1'")).toBeUndefined();
+        expect(await db.get("SELECT 1 AS x FROM notify_devices WHERE person_id = 'p1'")).toBeUndefined();
+        expect((await s.sender("s1"))!.status).toBe("revoked");
+        expect((await db.all("SELECT person_id FROM notify_approvals ORDER BY person_id")).map((r) => r.person_id)).toEqual(["[erased]", "p2"]);
+        expect((await db.get<{ created_by: string }>("SELECT created_by FROM notify_messages WHERE id = 'm1'"))!.created_by).toBe("[erased]");
+        expect(await db.get("SELECT 1 AS x FROM notify_prefs WHERE person_id = 'p2'")).toBeDefined(); // others untouched
+        expect(await db.get("SELECT 1 AS x FROM notify_devices WHERE person_id = 'p2'")).toBeDefined();
+      } finally { await done(); }
+    });
     it("senders: one open binding per person and organisation, decide, list with key counts as numbers, active lookup", async () => {
       const { db, done } = await make();
       try {

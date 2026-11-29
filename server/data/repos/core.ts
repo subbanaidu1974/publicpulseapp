@@ -57,6 +57,21 @@ export class CoreStore {
   /** Moves one person to the current e-mail key version. */
   async rehashEmail(id: string, hash: string, enc: string): Promise<void> { await this.db.run("UPDATE persons SET email_hash = ?, email_enc = ? WHERE id = ?", [hash, enc, id]); }
 
+  /** Account erasure: every role of the person goes. */
+  async eraseRoles(personId: string): Promise<void> { await this.db.run("DELETE FROM roles WHERE person_id = ?", [personId]); }
+  /** Account erasure, last step: consents and sessions go and the person row is wiped (the account stays as an empty, deleted row). */
+  async erasePerson(personId: string, nowIso: string): Promise<void> {
+    await this.db.run("DELETE FROM consents WHERE person_id = ?", [personId]);
+    await this.db.run("DELETE FROM sessions WHERE person_id = ?", [personId]);
+    await this.db.run(
+      `UPDATE persons SET phone_hash = NULL, phone_enc = NULL, email_hash = NULL, email_enc = NULL, pin_salt = NULL, pin_hash = NULL, label = NULL, residence_enc = NULL,
+         residence_unit = NULL, residence_declared_at = NULL, flags = '[]', tier = 'T0', role = 'resident', org = NULL, last_active_at = NULL, deleted_at = ? WHERE id = ?`, [nowIso, personId]);
+  }
+  /** Queues the cross-store part of an erasure (the pseudonyms to unlink in other stores, then the audit redaction). */
+  async enqueueErasure(id: string, personId: string, subjectsJson: string, atIso: string): Promise<void> {
+    await this.db.run("INSERT INTO erasure_outbox (id, person_id, subjects, created_at) VALUES (?,?,?,?)", [id, personId, subjectsJson, atIso]);
+  }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

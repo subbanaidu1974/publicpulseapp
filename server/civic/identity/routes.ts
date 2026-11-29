@@ -6,7 +6,7 @@ import {
   audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
-  DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount,
+  DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount, deleteAccountAsync,
   discardOtp, getPersonAsync, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
   numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhoneAsync, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembersAsync,
   smsBudgetAllow, smsHourlyBudget, storeOtp, touchActive, verifyPinAsync, weakPinReason,
@@ -322,7 +322,7 @@ identityRouter.delete("/me", requireAuth, wrap(async (req, res) => {
   if (!p) return fail(res, 404, "not found");
   const pin = str(req.body?.pin);
   if (!p.pin_salt || !p.pin_hash || !(await verifyPinAsync(pin, p.pin_salt, p.pin_hash))) return fail(res, 401, "PIN required to delete the account");
-  const out = deleteAccount(p.id);
+  const out = await deleteAccountAsync(p.id);
   await revokeSessions(p.id);
   res.json({ deleted: true, audit_rows_redacted: out.audit_rows_redacted });
 }));

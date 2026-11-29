@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createSession, getDb, grantRole, migrate, resetDbForTests, recordConsent } from "../../server/civic/core";
+import { checkPin, createPerson, deleteAccount, deleteAccountAsync } from "../../server/civic/identity/service";
+
+/** E2E-270: account erasure with its identity-store stage in one async transaction leaves exactly what the synchronous erasure leaves. */
+beforeEach(() => { resetDbForTests(); migrate(); });
+
+/** Rows of every identity table that still mention the person (any text column equal to the id), per table. */
+function footprint(id: string): Record<string, number> {
+  const d = getDb();
+  const out: Record<string, number> = {};
+  for (const { name } of d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]) {
+    const cols = (d.prepare(`PRAGMA table_info("${name}")`).all() as { name: string; type: string }[]).filter((c) => !/INT|REAL|BLOB/i.test(c.type));
+    if (!cols.length) continue;
+    const n = (d.prepare(`SELECT COUNT(*) AS c FROM "${name}" WHERE ${cols.map((c) => `"${c.name}" = ?`).join(" OR ")}`).get(...cols.map(() => id)) as { c: number }).c;
+    if (n) out[name] = n;
+  }
+  return out;
+}
+
+async function makePerson(phone: string): Promise<string> {
+  const p = createPerson({ phone, pin: "4821", label: "తెలుగు", consentVersion: "v1" });
+  recordConsent(p.id, "household_invite", "v1");
+  createSession(p.id, { label: "test" });
+  grantRole("system", p.id, "moderator");
+  grantRole("system", p.id, "officer", "AP-01", "రోడ్లు");
+  for (let i = 0; i < 2; i++) await checkPin(p, "0000", new Date(), "src-1"); // pin failure rows
+  return p.id;
+}
+
+describe("account erasure on the async data layer @E2E-270", () => {
+  it("leaves the same traces as the synchronous erasure: nothing but the emptied person row", async () => {
+    const a = await makePerson("+919876511111");
+    const b = await makePerson("+919876522222");
+    const before = footprint(b);
+    expect(before.roles).toBe(2);
+    expect(before.sessions).toBe(1);
+    expect(before.consents).toBe(2);
+    const sync = deleteAccount(a);
+    const asyncR = await deleteAccountAsync(b);
+    expect(asyncR.hooks).toEqual(sync.hooks);
+    expect(asyncR.pending_cross_store).toBe(false);
+    expect(footprint(b)).toEqual(footprint(a));
+    expect(footprint(b)).toEqual({ persons: 1 });
+    const row = getDb().prepare("SELECT phone_hash, phone_enc, pin_hash, label, flags, tier, role, deleted_at FROM persons WHERE id = ?").get(b) as Record<string, unknown>;
+    expect(row).toMatchObject({ phone_hash: null, phone_enc: null, pin_hash: null, label: null, flags: "[]", tier: "T0", role: "resident" });
+    expect(row.deleted_at).toBeTruthy();
+    expect((getDb().prepare("SELECT COUNT(*) AS c FROM erasure_outbox").get() as { c: number }).c).toBe(0);
+  });
+
+  it("a hook that fails rolls the whole identity stage back and queues nothing", async () => {
+    const id = await makePerson("+919876533333");
+    const d = getDb();
+    d.exec("CREATE TRIGGER fail_roles BEFORE DELETE ON roles BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    await expect(deleteAccountAsync(id)).rejects.toThrow("boom");
+    d.exec("DROP TRIGGER fail_roles");
+    expect(footprint(id).roles).toBe(2);
+    expect(footprint(id).sessions).toBe(1);
+    expect((d.prepare("SELECT deleted_at FROM persons WHERE id = ?").get(id) as { deleted_at: string | null }).deleted_at).toBeNull();
+    expect((d.prepare("SELECT COUNT(*) AS c FROM erasure_outbox").get() as { c: number }).c).toBe(0);
+  });
+});

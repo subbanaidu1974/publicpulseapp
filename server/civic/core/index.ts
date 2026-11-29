@@ -690,12 +690,20 @@ export async function recordConsentAsync(personId: string, purpose: string, vers
  */
 export type ErasureHook = (personId: string) => void;
 export type StoreErasureHook = (subjects: string[]) => void;
-const erasureHooks: { name: string; fn: ErasureHook }[] = [];
+/** The same hook on the async data layer: it gets the person id and the transaction handle of the erasure. */
+export type ErasureHookAsync = (personId: string, db: Db) => Promise<void>;
+const erasureHooks: { name: string; fn: ErasureHook; asyncFn?: ErasureHookAsync }[] = [];
 const storeErasureHooks: { store: StoreName; name: string; fn: StoreErasureHook }[] = [];
 const subjectProviders: { name: string; fn: (personId: string) => string[] }[] = [];
 export function registerErasureHook(name: string, fn: ErasureHook): void {
   const i = erasureHooks.findIndex((h) => h.name === name);
-  if (i >= 0) erasureHooks[i] = { name, fn }; else erasureHooks.push({ name, fn });
+  if (i >= 0) erasureHooks[i] = { name, fn, asyncFn: erasureHooks[i].asyncFn }; else erasureHooks.push({ name, fn });
+}
+/** Gives an already registered hook its async twin (used by deleteAccountAsync; the synchronous hook keeps serving deleteAccount and the scripts). */
+export function registerErasureHookAsync(name: string, fn: ErasureHookAsync): void {
+  const h = erasureHooks.find((x) => x.name === name);
+  if (!h) throw new Error("register the synchronous erasure hook first: " + name);
+  h.asyncFn = fn;
 }
 export function registerStoreErasureHook(store: StoreName, name: string, fn: StoreErasureHook): void {
   if (store === "identity") throw new Error("identity-store erasure hooks use registerErasureHook (they receive the person id)");
@@ -714,6 +722,12 @@ export function collectErasureSubjects(personId: string): string[] {
 export function runIdentityErasureHooks(personId: string): string[] {
   const ran: string[] = [];
   for (const h of erasureHooks) { h.fn(personId); ran.push(h.name); }
+  return ran;
+}
+/** Same as runIdentityErasureHooks inside an async transaction: a hook with an async twin uses it, the others run synchronously on the same connection. */
+export async function runIdentityErasureHooksAsync(personId: string, db: Db): Promise<string[]> {
+  const ran: string[] = [];
+  for (const h of erasureHooks) { if (h.asyncFn) await h.asyncFn(personId, db); else h.fn(personId); ran.push(h.name); }
   return ran;
 }
 /** Other-store hooks for the given pseudonyms. All hooks of one store run in ONE transaction of that store (a failure rolls that store back and throws; nothing is skipped silently). */
@@ -736,6 +750,12 @@ export function runErasureHooks(personId: string): string[] {
 export function enqueueStoreErasure(personId: string, subjects: string[]): string {
   const id = crypto.randomUUID();
   getDb().prepare("INSERT INTO erasure_outbox (id, person_id, subjects, created_at) VALUES (?,?,?,?)").run(id, personId, JSON.stringify(subjects), new Date().toISOString());
+  return id;
+}
+/** Same as enqueueStoreErasure on the async data layer (inside the erasure transaction). */
+export async function enqueueStoreErasureAsync(personId: string, subjects: string[], db: Db): Promise<string> {
+  const id = crypto.randomUUID();
+  await new CoreStore(db).enqueueErasure(id, personId, JSON.stringify(subjects), new Date().toISOString());
   return id;
 }
 export function pendingErasureCount(): number {
@@ -805,6 +825,7 @@ CREATE UNIQUE INDEX idx_persons_email_hash ON persons(email_hash) WHERE email_ha
 `);
 // Erasing a person removes the roles they hold.
 registerErasureHook("core.roles", (personId) => { getDb().prepare("DELETE FROM roles WHERE person_id = ?").run(personId); });
+registerErasureHookAsync("core.roles", (personId, db) => new CoreStore(db).eraseRoles(personId));
 
 /**
  * Grant a role. `grantedBy` must be "system" (ops tooling) or a person holding the admin role. Always audited.
