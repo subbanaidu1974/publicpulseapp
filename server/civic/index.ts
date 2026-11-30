@@ -7,6 +7,7 @@ import { channelsRouter } from "./channels/routes";
 import { adminRouter, auditRouter } from "./admin/routes";
 import { surveysRouter } from "./surveys";
 import { consultationsRouter } from "./consultations";
+import { eciRouter } from "./eci";
 import { getKeys, migrate, requireRole } from "./core";
 import { startIssueSweeper } from "./issues/service";
 import { assertProductionSafe } from "./guards";
@@ -67,6 +68,7 @@ export function createCivicRouter(): Router {
   r.use("/representatives", representativesRouter); // representative replies, scheme tags, grievance adapter (docs/REPRESENTATIVES.md)
   r.use("/assisted", assistedRouter); // assisted participation (S-49): OFF unless ASSISTED_ENABLED=1 + ASSISTED_SUNSET_DATE (docs/ASSISTED_PARTICIPATION.md)
   r.use("/notify", notifyRouter); // verified-sender government notifications (server/civic/notify, docs/NOTIFICATIONS.md)
+  r.use("/eci", eciRouter); // election commission officer board: four work streams, requirements, budget, schedule (server/civic/eci)
   r.use("/consultations", consultationsRouter); // bill consultations (server/civic/consultations, docs/CONSULTATIONS.md)
   r.use("/surveys", surveysRouter); // Pulse Surveys: registry, credential, published figures (server/civic/surveys)
   if (demoEnabled()) r.use("/demo", createDemoRouter()); // S-166: ready-made personas, no registration; non-production AND CIVIC_DEMO_PERSONAS=1 only (server/civic/demo.ts)

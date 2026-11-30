@@ -12,7 +12,7 @@ export const MOUNT: Record<string, string> = {
   "server/civic/households/routes.ts": "/api/v1/civic/households", "server/civic/geo/routes.ts": "/api/v1/civic/geo",
   "server/civic/issues/routes.ts": "/api/v1/civic/issues", "server/civic/channels/routes.ts": "/api/v1/civic/channels",
   "server/civic/scope/routes.ts": "/api/v1/civic/scope", "server/civic/admin/routes.ts": "/api/v1/civic/admin (and /audit)",
-  "server/civic/broadcast/index.ts": "/api/v1/civic/broadcast", "server/civic/videocast/index.ts": "/api/v1/civic/videocast",
+  "server/civic/eci/index.ts": "/api/v1/civic/eci", "server/civic/broadcast/index.ts": "/api/v1/civic/broadcast", "server/civic/videocast/index.ts": "/api/v1/civic/videocast",
   "server/civic/mediahub/index.ts": "/api/v1/civic/media", "server/civic/officers/index.ts": "/api/v1/civic/officers",
   "server/civic/representatives/index.ts": "/api/v1/civic/representatives", "server/civic/assisted/routes.ts": "/api/v1/civic/assisted",
   "server/civic/notify/routes.ts": "/api/v1/civic/notify", "server/civic/consultations/registry.ts": "/api/v1/civic/consultations",
@@ -28,7 +28,7 @@ const DOMAIN: Record<string, string> = {
   identity: "Identity and sessions", households: "Households", geo: "Geography", issues: "Issues (citizen reports)", channels: "Phone channels (missed call, IVR, voice note)",
   scope: "Role dashboards", admin: "Admin and audit", broadcast: "Broadcast polls", videocast: "Video broadcasts", mediahub: "Media hub (news, live, reports)",
   officers: "Officer onboarding", representatives: "Representatives", assisted: "Assisted participation", notify: "Government notifications",
-  consultations: "Bill consultations", surveys: "Pulse surveys",
+  consultations: "Bill consultations", surveys: "Pulse surveys", eci: "Election commission officer board",
 };
 const RX = /\b(?:r|router|api|app|[a-zA-Z]+Router)\.(get|post|put|patch|delete)\(\s*["'`]([^"'`]+)["'`]/g;
 

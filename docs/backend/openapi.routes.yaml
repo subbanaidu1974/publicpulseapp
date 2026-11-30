@@ -975,6 +975,130 @@ paths:
       responses:
         "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/budget":
+    get:
+      operationId: get_api_v1_civic_eci_budget
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    post:
+      operationId: post_api_v1_civic_eci_budget
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/budget/{id}":
+    patch:
+      operationId: patch_api_v1_civic_eci_budget_id
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/history":
+    get:
+      operationId: get_api_v1_civic_eci_history
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/overview":
+    get:
+      operationId: get_api_v1_civic_eci_overview
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/requirements":
+    get:
+      operationId: get_api_v1_civic_eci_requirements
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    post:
+      operationId: post_api_v1_civic_eci_requirements
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/requirements/{id}":
+    patch:
+      operationId: patch_api_v1_civic_eci_requirements_id
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/schedule":
+    get:
+      operationId: get_api_v1_civic_eci_schedule
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    post:
+      operationId: post_api_v1_civic_eci_schedule
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/schedule/{id}":
+    patch:
+      operationId: patch_api_v1_civic_eci_schedule_id
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/streams/{id}":
+    patch:
+      operationId: patch_api_v1_civic_eci_streams_id
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/eci/streams/{id}/log":
+    get:
+      operationId: get_api_v1_civic_eci_streams_id_log
+      tags: ["Election commission officer board"]
+      x-auth: unclassified
+      x-source: "server/civic/eci/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/geo/hamlets/{id}/${decision}":
     post:
       operationId: post_api_v1_civic_geo_hamlets_id_decision
