@@ -15,9 +15,18 @@ import { getStore } from "./stores";
  * on the same connection could otherwise run in the middle of the transaction.
  */
 let cached: { handle: unknown; db: Db } | null = null;
+let cachedIssues: { handle: unknown; db: Db } | null = null;
 export function identityDb(): Db {
   migrate(); // idempotent and cheap once applied; creates the store the first time
   const handle = getStore("identity");
   if (!cached || cached.handle !== handle) cached = { handle, db: new SqliteDb(handle, false) };
   return cached.db;
+}
+
+/** The same bridge for the ISSUES store (S-251): an async `Db` over the connection the legacy issues code uses. It is a separate connection from the identity one, so a transaction never spans both. */
+export function issuesDb(): Db {
+  migrate();
+  const handle = getStore("issues");
+  if (!cachedIssues || cachedIssues.handle !== handle) cachedIssues = { handle, db: new SqliteDb(handle, false) };
+  return cachedIssues.db;
 }

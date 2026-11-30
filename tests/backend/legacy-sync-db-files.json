@@ -40,7 +40,6 @@
     "server/civic/providers/keys.ts",
     "server/civic/providers/rehash.ts",
     "server/civic/providers/sms.ts",
-    "server/civic/representatives/index.ts",
     "server/civic/representatives/store.ts",
     "server/civic/scope/model.ts",
     "server/civic/scope/routes.ts",
