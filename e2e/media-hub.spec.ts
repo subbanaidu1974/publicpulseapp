@@ -6,6 +6,7 @@ import { test, expect, type Browser, type BrowserContext, type Locator, type Pag
 import AxeBuilder from '@axe-core/playwright';
 import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
 import { openCivic } from './civic-helpers';
+import { revealNav } from './helpers';
 
 /** S-287: on a wide screen a news item is a tile that opens on request; on a phone the swipe card shows everything already. */
 async function openTile(item: Locator) {
@@ -87,8 +88,13 @@ async function switchAllSourcesOff(page: Page) {
   const l = await (await page.request.get(`${API}/media/admin/sources`, { headers: bearer(t) })).json();
   for (const s of l.sources ?? []) if (s.enabled) await page.request.post(`${API}/media/admin/sources/${s.id}/disable`, { headers: bearer(t) });
 }
+/** The Media link, behind the menu button on a phone. */
+async function mediaNav(page: Page) {
+  if (!(await page.getByTestId('nav-media').isVisible())) await revealNav(page);
+  return page.getByTestId('nav-media');
+}
 async function openMedia(page: Page, tab?: 'news' | 'watch' | 'live' | 'ours') {
-  const nav = page.getByTestId('nav-media');
+  const nav = await mediaNav(page);
   await expect(nav).toBeVisible();
   await nav.click();
   await expect(page.getByTestId('media-home')).toBeVisible();
@@ -148,6 +154,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       await openCivic(M); await beat(M);
       await M.getByTestId('demo-resident_verified').click();
       await expect(M.getByTestId('civic-signed-in')).toBeVisible();
+      await switchAllSourcesOff(M); // the test database is shared: a run that stopped early may have left a source on
       await openMedia(M, 'news');
       await expect(M.getByTestId('media-news-empty')).toBeVisible();
       await M.getByTestId('media-tab-live').click();
@@ -184,6 +191,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       await expect(popup.getByRole('heading')).toContainText('The outlet publishes the story here'); await beat(M, 1200);
       await popup.close();
       const second_item = M.getByTestId('news-item').filter({ hasText: 'Road repair begins near Vijayawada' });
+      await openTile(second_item); // the report form lives inside the opened tile
       await second_item.getByTestId('report-open').click();
       await second_item.getByTestId('report-reason').selectOption('wrong');
       await second_item.getByTestId('report-note').fill('The date in this story looks wrong');
@@ -276,10 +284,11 @@ test.describe('Media rules (S-225 to S-236)', () => {
 
   test('@E2E-226 the source form refuses a source with no permission record being switched on, and an address that is not https', async ({ browser, request }) => {
     const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+    const NOPERM = `No Permission Daily ${Date.now() % 100000}`; // a fresh name per run: the test database is shared
     const ctx = await browser.newContext(); const pa = await ctx.newPage(); const ctxB = await browser.newContext(); const pb = await ctxB.newPage();
     try {
       await openCivicAs(pa, a.token); await pa.goto('/#/media-admin');
-      await pa.getByTestId('ma-name').fill('No Permission Daily');
+      await pa.getByTestId('ma-name').fill(NOPERM);
       await pa.getByTestId('ma-site').fill('http://insecure.example.net/');
       await pa.getByTestId('ma-feed').fill('https://nopermission.example.net/feed.xml');
       await pa.getByTestId('ma-add').click();
@@ -288,7 +297,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
       await pa.getByTestId('ma-add').click();
       await expect(pa.getByTestId('ma-msg')).toContainText('switched off');
       await openCivicAs(pb, b.token); await pb.goto('/#/media-admin');
-      const row = pb.getByTestId('ma-source').filter({ hasText: 'No Permission Daily' });
+      const row = pb.getByTestId('ma-source').filter({ hasText: NOPERM });
       await row.getByTestId('ma-enable').click();
       await expect(pb.getByRole('alert')).toContainText(/record the permission/);
       await expect(row).toHaveAttribute('data-enabled', '0');
@@ -302,12 +311,12 @@ test.describe('Media rules (S-225 to S-236)', () => {
     await request.post(`${API}/videocast/admin/${c.id}/approve`, { headers: bearer(b.token) });
     await page.addInitScript(() => { try { localStorage.removeItem('pp-video-seen'); localStorage.removeItem('pp-video-mute'); } catch { /* ignore */ } });
     await openCivicAs(page, m.token);
-    await expect(page.getByTestId('nav-media')).toContainText('(', { timeout: 15_000 });
+    await expect(await mediaNav(page)).toContainText('(', { timeout: 15_000 });
     await openMedia(page);
     await expect(page.getByTestId('media-mute')).not.toBeChecked();
     await page.getByTestId('media-mute').check();
     await page.evaluate(() => { try { localStorage.removeItem('pp-video-seen'); } catch { /* ignore */ } window.dispatchEvent(new Event('pp-video-seen')); });
-    await expect(page.getByTestId('nav-media')).toHaveText('Media'); // muted: no badge even though there is something unseen
+    await expect(await mediaNav(page)).toHaveText('Media'); // muted: no badge even though there is something unseen
     await page.getByTestId('media-tab-ours').click();
     await expect(page.getByTestId('video-card').filter({ hasText: title })).toBeVisible(); // still reachable
     await page.getByTestId('media-mute').uncheck();
@@ -325,7 +334,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
       await page.setViewportSize({ width: 375, height: 800 });
       await openCivicAs(page, m.token, 'te');
       await page.locator('#mobile-menu-toggle').click();
-      await page.getByTestId('nav-media').click();
+      await (await mediaNav(page)).click();
       await page.getByTestId('media-tab-news').click(); // the page opens on From us when a video is unseen
       await expect(page.getByTestId('news-list')).toBeVisible();
       await expect(page.getByTestId('news-item').first()).toBeVisible();
@@ -355,6 +364,7 @@ test.describe('YouTube channel news (S-238)', () => {
     const base = `http://127.0.0.1:${(stand.address() as AddressInfo).port}`;
     let sid = '';
     try {
+      await switchAllSourcesOff(page); // the test database is shared: other news would crowd this story out of a phone feed
       const nm = `Channel TV ${Date.now() % 100000}`;
       const s = await (await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { kind: 'news', name_en: nm, site_url: 'https://www.youtube.com/@channel', feed_url: base + '/feed', allow: 'headline', state: 'BOTH', permission_note: 'Channel owner confirmed in writing, 24 Nov 2026', permission_date: '2026-11-24', contact: 'tv@channel.example' } })).json();
       sid = s.id;
@@ -363,8 +373,7 @@ test.describe('YouTube channel news (S-238)', () => {
       let framed = 0;
       await page.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title><p>stand-in player</p>' }); });
       await openCivicAs(page, m.token);
-      await page.getByTestId('nav-media').click();
-      await page.getByTestId('media-tab-news').click();
+      await openMedia(page, 'news');
       const item = page.getByTestId('news-item').filter({ hasText: `Bulletin ${vid}` });
       await expect(item).toBeVisible();
       await expect(item.getByTestId('news-yt-frame')).toHaveCount(0);
@@ -403,12 +412,12 @@ test.describe('Paste a YouTube link (S-239)', () => {
       await expect(pa.getByTestId('ma-msg')).toContainText('switched off');
       const row = pa.getByTestId('ma-source').filter({ hasText: `Channel TV ${tag}` });
       await expect(row.getByTestId('ma-enable')).toBeDisabled();
-      await openCivicAs(pm, m.token); await pm.getByTestId('nav-media').click(); await pm.getByTestId('media-tab-news').click();
+      await openCivicAs(pm, m.token); await (await mediaNav(pm)).click(); await pm.getByTestId('media-tab-news').click();
       await expect(pm.getByText(headline)).toHaveCount(0); // off: not shown
       await openCivicAs(pb, b.token); await pb.goto('/#/media-admin');
       await pb.getByTestId('ma-source').filter({ hasText: `Channel TV ${tag}` }).getByTestId('ma-enable').click();
       await expect(pb.getByTestId('ma-msg')).toContainText('Switched on');
-      await pm.reload(); await pm.getByTestId('nav-media').click(); await pm.getByTestId('media-tab-news').click();
+      await pm.reload(); await (await mediaNav(pm)).click(); await pm.getByTestId('media-tab-news').click();
       const item = pm.getByTestId('news-item').filter({ hasText: headline });
       await expect(item).toBeVisible();
       await expect(item.getByTestId('news-outlet')).toHaveText(`Channel TV ${tag}`);
@@ -433,7 +442,7 @@ test.describe('Live tab player (S-241)', () => {
     await request.post(`${API}/media/admin/sources/${s.id}/enable`, { headers: bearer(b.token) });
     try {
       await page.goto('/');
-      await page.getByTestId('nav-media').click();
+      await (await mediaNav(page)).click();
       await page.getByTestId('media-tab-live').click();
       await expect(page.getByTestId('yt-player')).toHaveCount(0); // the paste-a-link box was removed (2026-11-26)
       const ch = page.getByTestId('live-channel').filter({ hasText: nm });
@@ -458,7 +467,7 @@ test.describe('Live channel by channel address (S-282)', () => {
     await request.post(`${API}/media/admin/sources/${s.id}/enable`, { headers: bearer(b.token) });
     try {
       await page.goto('/');
-      await page.getByTestId('nav-media').click();
+      await (await mediaNav(page)).click();
       await page.getByTestId('media-tab-live').click();
       const ch = page.getByTestId('live-channel').filter({ hasText: nm });
       await expect(ch).toBeVisible();
@@ -521,7 +530,7 @@ test.describe('Watch player with a video list (S-243)', () => {
       await request.post(`${API}/media/admin/sources/${sid}/refresh`, { headers: bearer(b.token) });
       await page.addInitScript(() => { try { localStorage.setItem('pp-video-mute', '1'); } catch { /* ignore */ } });
       await openCivicAs(page, m.token);
-      await page.getByTestId('nav-media').click();
+      await (await mediaNav(page)).click();
       await page.getByTestId('media-tab-watch').click();
       await expect(page.getByTestId('wp-video')).toBeVisible(); // our own first video is ready in the stage
       expect(await page.getByTestId('wp-video').evaluate((v: HTMLMediaElement) => v.paused)).toBe(true); // and does not start by itself
