@@ -65,20 +65,20 @@ describe("erasure completeness (S-143)", () => {
     grantRole("off-2", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 2");
 
     const photo = await storeMedia(id, jpeg, "image/jpeg", T0);                                    // issue_media
-    const mine = reportIssue(id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", photo_ref: photo.ref, lat: 16.2401, lon: 80.1502 }, T0); // issue.reporter_id, gps_enc
-    const held = reportIssue(id, { category: "health", village_lgd: "DEMO-V-KLR", description_en: "Mr Ramesh Kumar took a bribe" }, T0);
+    const mine = await reportIssue(id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", photo_ref: photo.ref, lat: 16.2401, lon: 80.1502 }, T0); // issue.reporter_id, gps_enc
+    const held = await reportIssue(id, { category: "health", village_lgd: "DEMO-V-KLR", description_en: "Mr Ramesh Kumar took a bribe" }, T0);
     expect(held.held).toBe(true);
-    appeal(held.id, id, "this is about a post, not a person", T0);                                   // issue_appeal
-    const road = reportIssue(bystander, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
-    meToo(road.id, id, T0);                                                                          // issue_me_too
-    for (const to of ["Verified", "Assigned", "Resolved"]) transition(road.id, "off-2", { to }, T0);
+    await appeal(held.id, id, "this is about a post, not a person", T0);                                   // issue_appeal
+    const road = await reportIssue(bystander, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
+    await meToo(road.id, id, T0);                                                                          // issue_me_too
+    for (const to of ["Verified", "Assigned", "Resolved"]) await transition(road.id, "off-2", { to }, T0);
     expect((getStore("issues").prepare("SELECT COUNT(*) c FROM issue_sample WHERE person_id=?").get(reporterPseudonym(road.id, id)) as { c: number }).c).toBe(1); // issue_sample (the sample draws from supporters)
-    rebuttal(road.id, id, "We are on it", T0);                                                       // officer_rebuttal.author_id
-    const other = reportIssue(bystander, { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer sparking nightly" }, T0);
+    await rebuttal(road.id, id, "We are on it", T0);                                                       // officer_rebuttal.author_id
+    const other = await reportIssue(bystander, { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer sparking nightly" }, T0);
     // a held issue by someone else, approved by the victim as moderator -> moderation_action
-    const heldOther = reportIssue(bystander, { category: "agriculture", village_lgd: "DEMO-V-KLR", description_en: "Mrs Lakshmi Devi sells bad seed" }, T0);
+    const heldOther = await reportIssue(bystander, { category: "agriculture", village_lgd: "DEMO-V-KLR", description_en: "Mrs Lakshmi Devi sells bad seed" }, T0);
     expect(heldOther.held).toBe(true);
-    moderate(heldOther.id, id, "approve", T0, "false positive");
+    await moderate(heldOther.id, id, "approve", T0, "false positive");
     // lexicon proposals: victim approves one, proposes one, rejects one -> lexicon_change
     const p1 = await proposeChange("mod-2", { op: "add", list: "abuse.en", term: "zorbleflax" }, T0);
     await reviewChange(id, p1.id, "approve", T0);
@@ -160,9 +160,9 @@ describe("erasure completeness (S-143)", () => {
     const a = createPerson({ phone: "+919876544441", pin: "4821", consentVersion: "v1" });
     const b = createPerson({ phone: "+919876544442", pin: "4821", consentVersion: "v1" });
     for (const p of [a, b]) getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
-    const ia = reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
-    const ib = reportIssue(b.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
-    meToo(ib.id, a.id, T0);
+    const ia = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
+    const ib = await reportIssue(b.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
+    await meToo(ib.id, a.id, T0);
     deleteAccount(a.id);
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ib.id)).toMatchObject({ reporter_id: reporterPseudonym(ib.id, b.id) });
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ia.id)).toMatchObject({ reporter_id: "erased" });

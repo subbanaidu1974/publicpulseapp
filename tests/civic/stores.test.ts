@@ -163,11 +163,11 @@ describe("pseudonymous reporter link", () => {
     return p;
   };
 
-  it("@E2E-89 the issues store holds no persons.id: reporter and supporter are per-issue keyed pseudonyms; identity keeps only an encrypted way back", () => {
+  it("@E2E-89 the issues store holds no persons.id: reporter and supporter are per-issue keyed pseudonyms; identity keeps only an encrypted way back", async () => {
     const a = resident("+919876511111"), b = resident("+919876511112");
-    const r = reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
-    meToo(r.id, b.id, T0);
-    const second = reportIssue(a.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
+    const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
+    await meToo(r.id, b.id, T0);
+    const second = await reportIssue(a.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
     for (const id of [a.id, b.id]) expect(scan(id, ["issues", "survey"]), `person id ${id} in issues/survey`).toEqual([]);
     const row = getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(r.id) as { reporter_id: string };
     expect(row.reporter_id).toBe(reporterPseudonym(r.id, a.id));
@@ -191,10 +191,10 @@ describe("pseudonymous reporter link", () => {
 describe("cross-store account erasure", () => {
   beforeEach(() => { migrate(); loadDemoGeo(); });
 
-  it("@E2E-89 identity is erased first; a failing issues step leaves an outbox row that the retry job completes (idempotent)", () => {
+  it("@E2E-89 identity is erased first; a failing issues step leaves an outbox row that the retry job completes (idempotent)", async () => {
     const a = createPerson({ phone: "+919876522221", pin: "4821", consentVersion: "v1" });
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), a.id);
-    const r = reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
+    const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
     let fail = true;
     registerStoreErasureHook("issues", "test.second_step", () => { if (fail) throw new Error("issues store unavailable"); });
     try {
