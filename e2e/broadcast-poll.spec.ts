@@ -48,13 +48,14 @@ test.describe('broadcast polls (S-185)', () => {
       const panel = page.getByTestId('polls-admin');
       await expect(panel).toBeVisible();
       await expect(page.getByTestId('pa-publish')).toBeDisabled(); // needs the confirmation tick
-      await page.getByTestId('pa-title').fill('Road safety in your area');
+      const title = `Road safety in your area ${Date.now() % 100000}`; // a fresh title per run: the list keeps closed polls from earlier runs
+      await page.getByTestId('pa-title').fill(title);
       await page.getByTestId('pa-text-0').fill('Is the main road safe to walk at night?');
       await page.getByTestId('pa-options-0').fill('Yes | అవును\nNo | కాదు');
       await page.getByTestId('pa-confirm').check();
       await page.getByTestId('pa-publish').click();
       await expect(page.getByTestId('pa-msg')).toContainText('Poll opened');
-      const item = page.getByTestId('pa-item').first();
+      const item = page.getByTestId('pa-item').filter({ hasText: title });
       await expect(item).toHaveAttribute('data-status', 'open');
       await expect(page.getByTestId('poll-dialog')).toHaveCount(0); // the admin is never blocked
       await item.getByTestId('pa-close').click();
@@ -166,7 +167,8 @@ test.describe('broadcast polls (S-185)', () => {
       await page.getByTestId('civic-tab-roles').click();
       await page.getByTestId('console-tab-admin').click();
       await page.getByTestId('polls-admin-link').click();
-      await page.getByTestId('pa-title').fill('Tomorrow morning poll');
+      const title = `Tomorrow morning poll ${Date.now() % 100000}`;
+      await page.getByTestId('pa-title').fill(title);
       await page.getByTestId('pa-text-0').fill('Is the bus service on time?');
       await page.getByTestId('pa-options-0').fill('Yes\nNo');
       const d = new Date(Date.now() + 86_400_000), p2 = (n: number) => String(n).padStart(2, '0');
@@ -174,7 +176,7 @@ test.describe('broadcast polls (S-185)', () => {
       await page.getByTestId('pa-confirm').check();
       await page.getByTestId('pa-publish').click();
       await expect(page.getByTestId('pa-msg')).toContainText('Poll scheduled for');
-      const item = page.getByTestId('pa-item').first();
+      const item = page.getByTestId('pa-item').filter({ hasText: title });
       await expect(item).toHaveAttribute('data-status', 'scheduled');
       const user = await newUser(request);
       expect((await (await request.get(`${B}/pending`, { headers: bearer(user) })).json()).poll).toBeNull();

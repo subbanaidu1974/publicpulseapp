@@ -64,7 +64,13 @@ test.describe('legacy login and credentials (retired)', () => {
 test.describe('hard-coded content and third-party media (retired)', () => {
   test('@E2E-140 no hotlinked media or hard-coded reports in source', async () => {
     const text = SRC.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
-    expect(text).not.toMatch(/youtube\.com|youtu\.be|mixkit|unsplash|unpkg\.com|NEWS_CARDS|TESTIMONIALS|TRENDING_VIDEOS|bREPORTSb\b/);
+    expect(text).not.toMatch(/mixkit|unsplash|unpkg\.com|NEWS_CARDS|TESTIMONIALS|TRENDING_VIDEOS|bREPORTSb\b/);
+    // The Media hub (S-238 to S-243) may name YouTube in two places only: the pure link parser that recognises a pasted address, and the wording
+    // shown to people. Anywhere else a YouTube address in the source would be a hotlink; the only address the pages build is the no-cookie embed
+    // (it loads after a tap on Play, which the Media specs check).
+    const allowed = /[\\/]media[\\/](playerLogic|mediaText)\.ts$/;
+    const elsewhere = SRC.filter((f) => !allowed.test(f)).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+    expect(elsewhere).not.toMatch(/youtube\.com|youtu\.be/);
   });
 
   test('@E2E-140 every tab makes only same-origin requests (no map tiles, fonts are self-hosted)', async ({ page }) => {
