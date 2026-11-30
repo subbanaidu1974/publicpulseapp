@@ -1,7 +1,8 @@
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import { getStore, requireAuth } from "../core";
+import { asyncRoute } from "../../data/http";
 import * as svc from "./service";
-import { MediaError, getMedia, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
+import { MediaError, getMediaAsync, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
 import * as pub from "./public";
 import * as cur from "./curation";
 
@@ -98,15 +99,15 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     });
 
   // Owner always; others only when the file is attached to a publicly visible issue.
-  r.get("/media/:id", auth, (req, res) => {
-    const m = getMedia(req.params.id);
+  r.get("/media/:id", auth, asyncRoute(async (req, res) => {
+    const m = await getMediaAsync(req.params.id);
     const issue = m?.issue_id ? (getStore("issues").prepare("SELECT moderation FROM issue WHERE id=?").get(m.issue_id) as { moderation: string } | undefined) : undefined;
     const allowed = !!m && (ownsMedia(m, req.person!.id) || issue?.moderation === "ok");
     const buf = allowed ? readMediaFile(m!) : null;
     if (!m || !buf) return void res.status(404).json({ error: "not found" });
     res.set({ "Content-Type": m.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'" });
     res.send(buf);
-  });
+  }));
 
   r.post("/", auth, wrap((req, res) => { const out = svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
   r.post("/:id/me-too", auth, wrap(req => svc.meToo(req.params.id, pid(req))));

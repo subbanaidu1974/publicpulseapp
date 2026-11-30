@@ -20,11 +20,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { issuesDb } from "../core/asyncBridge";
 import { linkPerson, mediaOwnerPseudonym } from "../core/pseudonyms";
+import { IssueMedia } from "../../data/repos/issueMedia";
 import { rateAllowAsync, rateCountAsync } from "../identity/service";
 
 /** The issues store (S-74). issue_media.owner_id holds a per-upload keyed pseudonym, never a person id. */
 const idb = () => getStore("issues");
+const media = () => new IssueMedia(issuesDb());
 /** Is the media row owned by this person? (recomputes the pseudonym; the issues store cannot tell on its own) */
 export const ownsMedia = (row: { id: string; owner_id: string }, personId: string): boolean => row.owner_id === mediaOwnerPseudonym(row.id, personId);
 
@@ -285,7 +288,6 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
     }
   }
 
-  const db = idb();
   // the per-person daily quota is counted in the identity store (the issues store only holds per-upload pseudonyms)
   const dayWindowMs = Math.max(1, now.getTime() - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   if ((await rateCountAsync("media:" + ownerId, dayWindowMs, now.getTime())) >= mediaPerDay()) throw new MediaError(429, "daily upload limit reached", { limit: mediaPerDay() });
@@ -308,8 +310,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n");
   fs.writeFileSync(path.join(dir, file), encryptMedia(clean, id), { mode: 0o600 });
   const retain = new Date(now.getTime() + mediaRetentionDays() * 86400_000).toISOString();
-  db.prepare("INSERT INTO issue_media (id,owner_id,kind,mime,bytes,file,issue_id,created_at,retain_until) VALUES (?,?,?,?,?,?,NULL,?,?)")
-    .run(id, mediaOwnerPseudonym(id, ownerId), s.kind, s.mime, clean.length, file, now.toISOString(), retain);
+  await media().insert({ id, owner_id: mediaOwnerPseudonym(id, ownerId), kind: s.kind, mime: s.mime, bytes: clean.length, file, created_at: now.toISOString(), retain_until: retain });
   (await rateAllowAsync("media:" + ownerId, Number.MAX_SAFE_INTEGER, dayWindowMs, now.getTime())); // record the upload against the daily quota
   linkPerson(ownerId, "media", id, null, now);
   audit(ownerId, "issue.media_upload", `media:${id}`, { kind: s.kind, bytes: clean.length, scanner: sc.name });
@@ -320,6 +321,11 @@ interface MediaRow { id: string; owner_id: string; kind: MediaKind; mime: string
 export function getMedia(id: string): MediaRow | null {
   if (!/^[0-9a-f]{32}$/.test(id)) return null;
   return (idb().prepare("SELECT * FROM issue_media WHERE id=?").get(id) as unknown as MediaRow | undefined) ?? null;
+}
+/** The same read on the async data layer (used by the download route). */
+export async function getMediaAsync(id: string): Promise<MediaRow | null> {
+  if (!/^[0-9a-f]{32}$/.test(id)) return null;
+  return ((await media().get(id)) as MediaRow | undefined) ?? null;
 }
 /** Decrypted bytes of a stored file, or null when it is missing or fails authentication. */
 export function readMediaFile(row: MediaRow): Buffer | null {
@@ -344,6 +350,20 @@ function removeRows(rows: { id: string; file: string }[]): number {
     del.run(r.id);
   }
   return rows.length;
+}
+async function removeRowsAsync(rows: { id: string; file: string }[]): Promise<number> {
+  const m = media();
+  for (const r of rows) {
+    try { fs.unlinkSync(path.join(mediaDir(), path.basename(r.file))); } catch { /* already gone */ }
+    await m.delete(r.id);
+  }
+  return rows.length;
+}
+/** The same purge on the async data layer (the hourly job). */
+export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> {
+  const rows = await media().expired(now.toISOString(), new Date(now.getTime() - retentionPolicy().unattached_media_hours * 3600_000).toISOString());
+  if (rows.length) audit("system", "issue.media_purge", "issue_media", { count: rows.length });
+  return removeRowsAsync(rows);
 }
 /** Delete files past their retention date, and unattached uploads older than the policy window (default a day). */
 export function purgeExpiredMedia(now = new Date()): number {
