@@ -15,7 +15,7 @@ import { getMedia, readMediaFile, setMediaScanner } from "../../server/civic/iss
 import {
   CATEGORIES, PROMPTS, allowedRecordingUrl, createChannelsRouter, setRecordingFetcher, type ChannelDeps,
 } from "../../server/civic/channels/routes";
-import { callTtlMs, sqliteCallStore } from "../../server/civic/channels/callstore";
+import { callTtlMs, callStore } from "../../server/civic/channels/callstore";
 
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-ivr-media-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
@@ -130,7 +130,7 @@ describe("persisted call state (S-146)", () => {
       expect((await post("/ivr", { callId: body.callId })).status).toBe(404);
       expect(getStore("issues").prepare("SELECT COUNT(*) c FROM ivr_call").get()).toMatchObject({ c: 0 });
       const two = await post("/missed-call", { from: "9123400003" });
-      expect(sqliteCallStore.prune(clock + callTtlMs() + 1)).toBe(1);
+      expect(await callStore.prune(clock + callTtlMs() + 1)).toBe(1);
       expect((await post("/ivr", { callId: two.body.callId })).status).toBe(404);
     } finally { a.s.close(); }
   });

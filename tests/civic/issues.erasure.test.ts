@@ -10,7 +10,7 @@ import { appeal, clock, grantRole, meToo, moderate, rebuttal, reportIssue, trans
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { setMediaScanner, storeMedia } from "../../server/civic/issues/media";
-import { sqliteCallStore } from "../../server/civic/channels/callstore";
+import { callStore } from "../../server/civic/channels/callstore";
 import { createPair, recordIssue, submitRecheck, requestSwitch } from "../../server/civic/assisted";
 import { MockGrievanceAdapter, forwardToGrievance, postReply, setGrievanceAdapter } from "../../server/civic/representatives";
 
@@ -86,7 +86,7 @@ describe("erasure completeness (S-143)", () => {
     const p3 = proposeChange("mod-2", { op: "add", list: "abuse.en", term: "frobnitz" }, T0);
     reviewChange(id, p3.id, "reject", T0);
     // IVR call state naming the person (and a shared-SIM neighbour)
-    sqliteCallStore.put({ callId: "call-erase-1", phone: "9876522222", state: "pin", createdAt: Date.now(), turns: 1, adults: [id, "someone-else"], personId: id, needsPin: true });
+    await callStore.put({ callId: "call-erase-1", phone: "9876522222", state: "pin", createdAt: Date.now(), turns: 1, adults: [id, "someone-else"], personId: id, needsPin: true });
     // S-145: the victim is also a representative who replied on an issue and forwarded it to the (mock) grievance system
     grantCoreRole("system", id, "politician", "DEMO-C-TNL");
     await postReply(id, other.id, { text: "We have asked the department to look into the transformer problem this week." }, T0);   // rep_reply.author_id

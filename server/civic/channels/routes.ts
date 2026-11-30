@@ -18,7 +18,7 @@ import { audit, createSessionAsync, getSms } from "../core";
 import { MediaError, storeMedia, voiceMaxBytes } from "../issues/media";
 import { IVR_CATEGORY_DIGITS, ivrCategoryPrompt } from "../issues/categories";
 import { defaultDialect, normalizeDialect, resolveAudio, ttsFallbackEnabled, type AudioFallback, type Dialect } from "./dialect";
-import { sqliteCallStore, type Call, type CallStore, type IvrState } from "./callstore";
+import { callStore, type Call, type CallStore, type IvrState } from "./callstore";
 import { createWebhookAuth, webhookAuthConfigured } from "./webhook";
 import { ivrSurveyStep, isSurveyIntent, type IvrSurveyStep } from "../surveys/assisted";
 import { checkPin, getPersonAsync, personsOnPhoneAsync, rateAllowAsync, type PinResult } from "../identity/service";
@@ -200,14 +200,15 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
   const r = Router();
   r.use(json({ limit: "16kb", verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = buf; } }));
   const webhookAuth = createWebhookAuth(() => deps.now());
-  const store = opts.store ?? sqliteCallStore; // persisted (sqlite, TTL): calls survive a restart
+  const store = opts.store ?? callStore; // persisted (TTL): calls survive a restart
   const dead = new Set<string>(); // calls ended during this request: not saved again
-  const drop = (id: string) => { dead.add(id); store.delete(id); };
+  const ending = new Set<Promise<void>>(); // deletions in flight: the reply waits for them
+  const drop = (id: string) => { dead.add(id); const p = store.delete(id).catch(() => { /* the row expires on its own */ }).finally(() => ending.delete(p)); ending.add(p); };
   const perPhone = new Map<string, number[]>();
   const budget: number[] = [];
   let seq = 0;
 
-  const prune = () => { try { store.prune(deps.now()); } catch { /* best effort; get() also enforces the TTL */ } };
+  const prune = () => { void store.prune(deps.now()).catch(() => { /* best effort; get() also enforces the TTL */ }); };
   const within = (arr: number[], ms: number) => { const t = deps.now(); while (arr.length && t - arr[0] > ms) arr.shift(); return arr; };
   const safeAudit = (action: string, object: string, meta?: Record<string, unknown>) => { try { audit("channels", action, object, meta); } catch { /* audit must not break a call */ } };
 
@@ -248,11 +249,11 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
     const agg = req.body?.aggregatorCallId;
     if (webhookAuthConfigured() && !(typeof agg === "string" && AGG_ID_RE.test(agg))) return void res.status(400).json({ error: "aggregator_call_id_required" });
     if (agg !== undefined && !(typeof agg === "string" && AGG_ID_RE.test(agg))) return void res.status(400).json({ error: "invalid_aggregator_call_id" });
-    if (typeof agg === "string" && store.has(agg, deps.now())) return void res.status(409).json({ error: "duplicate_call" });
+    if (typeof agg === "string" && await store.has(agg, deps.now())) return void res.status(409).json({ error: "duplicate_call" });
     const callId = typeof agg === "string" ? agg : `c${deps.now().toString(36)}${(++seq).toString(36)}`;
     const dialect = req.body?.dialect === undefined ? defaultDialect() : normalizeDialect(req.body.dialect);
     if (!dialect) return void res.status(400).json({ error: "invalid_dialect" });
-    store.put({ callId, phone, state: "welcome", createdAt: deps.now(), turns: 0, dialect });
+    await store.put({ callId, phone, state: "welcome", createdAt: deps.now(), turns: 0, dialect });
     safeAudit("missed_call", callId);
     // The adapter dials back; the callback is free to the citizen. No OTP, no SMS is sent at this stage.
     res.status(202).json({ status: "callback_queued", callId, callbackTo: `${phone.slice(0, 2)}******${phone.slice(-2)}` });
@@ -261,10 +262,15 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
   r.post("/ivr", webhookAuth, async (req: Request, res: Response) => {
     prune();
     const callId = typeof req.body?.callId === "string" ? req.body.callId : "";
-    const c = store.get(callId, deps.now());
+    const c = await store.get(callId, deps.now());
     if (!c) return void res.status(404).json({ error: "unknown_call" });
     const sendJson = res.json.bind(res);
-    res.json = ((b: unknown) => { if (!dead.has(c.callId)) store.put(c); dead.delete(c.callId); return sendJson(b); }) as typeof res.json; // persist the new state before the reply leaves
+    res.json = ((b: unknown) => { // persist the new state (or finish ending the call) before the reply leaves
+      const save = dead.has(c.callId) ? Promise.all([...ending]).then(() => undefined) : store.put(c);
+      dead.delete(c.callId);
+      save.then(() => { sendJson(b); }, () => { if (!res.headersSent) res.status(500); sendJson({ error: "internal_error" }); });
+      return res;
+    }) as typeof res.json;
     if (++c.turns > MAX_TURNS) { drop(callId); return void res.json(reply(c, "goodbye", "none", ["goodbye"])); }
     if (req.body?.dialect !== undefined) { const d = normalizeDialect(req.body.dialect); if (!d) return void res.status(400).json({ error: "invalid_dialect" }); c.dialect = d; }
     const digits = typeof req.body?.digits === "string" ? req.body.digits.slice(0, 8) : undefined;
