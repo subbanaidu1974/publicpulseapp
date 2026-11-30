@@ -14,12 +14,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { audit, auditPrivilegedRead, getStore, runInStore } from "../core";
+import { audit, auditPrivilegedRead, getStore } from "../core";
+import { issuesDb } from "../core/asyncBridge";
 import { actorPseudonym } from "../core/pseudonyms";
+import { LexiconChanges, type ChangeRow } from "../../data/repos/lexiconChanges";
 
 /** The issues store (S-74): moderator ids appear in it only as actor pseudonyms. */
 const getDb = () => getStore("issues");
-const runInTransaction = <T>(fn: () => T): T => runInStore("issues", fn);
+const changes = () => new LexiconChanges(issuesDb());
 import { loadLexicon, lexiconPath, resetLexiconCache, type Lexicon } from "./moderation";
 import { HttpError, clock, isModerator } from "./service";
 import { sanitizeDescription } from "./public";
@@ -83,29 +85,25 @@ function getList(lx: Lexicon, address: string, create = false): string[] | null 
 }
 const norm = (t: string) => t.normalize("NFKC").trim().toLowerCase();
 
-export function lexiconInfo(actor: string) {
+export async function lexiconInfo(actor: string) {
   needModerator(actor);
   const lx = loadLexicon();
   const counts: Record<string, number> = {};
   for (const a of listAddresses()) counts[a] = getList(lx, a)?.length ?? 0;
-  return { version: lx.version, changes: listChanges(actor, "pending").items, changelog: lx.changelog ?? [], list_counts: counts, lists: listAddresses(), approvals_needed: { add: addApprovalsNeeded(), retire: retireApprovalsNeeded() } };
+  return { version: lx.version, changes: (await listChanges(actor, "pending")).items, changelog: lx.changelog ?? [], list_counts: counts, lists: listAddresses(), approvals_needed: { add: addApprovalsNeeded(), retire: retireApprovalsNeeded() } };
 }
 
-interface ChangeRow { id: string; op: "add" | "retire"; list: string; term: string; status: string; proposer_id: string; approvals: string; rejected_by: string | null; note: string | null; created_at: string; decided_at: string | null; applied_version: number | null }
 const shape = (r: ChangeRow) => ({
   id: r.id, op: r.op, list: r.list, term: r.term, status: r.status, approvals: (JSON.parse(r.approvals) as string[]).length,
   approvals_needed: r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded(), note: r.note, created_at: r.created_at, decided_at: r.decided_at, applied_version: r.applied_version,
 });
 
-export function listChanges(actor: string, status?: string) {
+export async function listChanges(actor: string, status?: string) {
   needModerator(actor);
-  const rows = (status
-    ? getDb().prepare("SELECT * FROM lexicon_change WHERE status=? ORDER BY created_at DESC LIMIT 200").all(status)
-    : getDb().prepare("SELECT * FROM lexicon_change ORDER BY created_at DESC LIMIT 200").all()) as unknown as ChangeRow[];
-  return { items: rows.map(shape) };
+  return { items: (await changes().list(status)).map(shape) };
 }
 
-export function proposeChange(actor: string, b: { op?: string; list?: string; term?: string; note?: string }, now = clock.now()) {
+export async function proposeChange(actor: string, b: { op?: string; list?: string; term?: string; note?: string }, now = clock.now()) {
   needModerator(actor);
   if (b.op !== "add" && b.op !== "retire") throw new HttpError(400, "op must be add or retire");
   if (!b.list || !listAddresses().includes(b.list)) throw new HttpError(400, "unknown list", { lists: listAddresses() });
@@ -117,45 +115,44 @@ export function proposeChange(actor: string, b: { op?: string; list?: string; te
   const present = list.some(t => norm(t) === norm(term));
   if (b.op === "add" && present) throw new HttpError(409, "term already in the lexicon");
   if (b.op === "retire" && !present) throw new HttpError(404, "term not in that list");
-  const db = getDb();
-  const dup = db.prepare("SELECT id FROM lexicon_change WHERE status='pending' AND op=? AND list=? AND lower(term)=?").get(b.op, b.list, norm(term));
-  if (dup) throw new HttpError(409, "an identical proposal is already pending", { id: (dup as { id: string }).id });
+  const dup = (await changes().pending(b.op, b.list)).find(r => norm(r.term) === norm(term));
+  if (dup) throw new HttpError(409, "an identical proposal is already pending", { id: dup.id });
   const id = randomUUID();
-  db.prepare("INSERT INTO lexicon_change (id,op,list,term,status,proposer_id,approvals,note,created_at) VALUES (?,?,?,?,?,?,?,?,?)")
-    .run(id, b.op, b.list, term, "pending", actorPseudonym(actor), "[]", (b.note ?? "").slice(0, 500) || null, iso(now));
+  await changes().insert({ id, op: b.op, list: b.list, term, proposer_id: actorPseudonym(actor), note: (b.note ?? "").slice(0, 500) || null, created_at: iso(now) });
   audit(actor, "lexicon.propose", `lexicon:${id}`, { op: b.op, list: b.list });
   return { id, status: "pending", approvals_needed: b.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded() };
 }
 
-export function reviewChange(actor: string, id: string, decision: string, now = clock.now()) {
+/** One transaction holds the proposal row, so two reviewers at once cannot both read the same approvals and lose one; applying (the file write) is never retried. */
+export async function reviewChange(actor: string, id: string, decision: string, now = clock.now()) {
   needModerator(actor);
   if (decision !== "approve" && decision !== "reject") throw new HttpError(400, "decision must be approve or reject");
-  const db = getDb();
-  const r = db.prepare("SELECT * FROM lexicon_change WHERE id=?").get(id) as unknown as ChangeRow | undefined;
-  if (!r) throw new HttpError(404, "proposal not found");
-  if (r.status !== "pending") throw new HttpError(409, `proposal already ${r.status}`);
-  const me = actorPseudonym(actor);
-  if (r.proposer_id === me) throw new HttpError(403, "the proposer cannot review their own change", { hint: "independent_review_required" });
-  if (decision === "reject") {
-    db.prepare("UPDATE lexicon_change SET status='rejected', rejected_by=?, decided_at=? WHERE id=?").run(me, iso(now), id);
-    audit(actor, "lexicon.reject", `lexicon:${id}`, { op: r.op, list: r.list });
-    return { id, status: "rejected" };
-  }
-  const approvals = JSON.parse(r.approvals) as string[];
-  if (approvals.includes(me)) throw new HttpError(409, "you already approved this change");
-  approvals.push(me);
-  const need = r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded();
-  if (approvals.length < need) {
-    db.prepare("UPDATE lexicon_change SET approvals=? WHERE id=?").run(JSON.stringify(approvals), id);
-    audit(actor, "lexicon.approve", `lexicon:${id}`, { op: r.op, list: r.list, have: approvals.length, need });
-    return { id, status: "pending", approvals: approvals.length, approvals_needed: need };
-  }
-  return runInTransaction(() => {
+  return issuesDb().tx(async (tx) => {
+    const store = new LexiconChanges(tx);
+    const r = await store.get(id, true);
+    if (!r) throw new HttpError(404, "proposal not found");
+    if (r.status !== "pending") throw new HttpError(409, `proposal already ${r.status}`);
+    const me = actorPseudonym(actor);
+    if (r.proposer_id === me) throw new HttpError(403, "the proposer cannot review their own change", { hint: "independent_review_required" });
+    if (decision === "reject") {
+      await store.reject(id, me, iso(now));
+      audit(actor, "lexicon.reject", `lexicon:${id}`, { op: r.op, list: r.list });
+      return { id, status: "rejected" };
+    }
+    const approvals = JSON.parse(r.approvals) as string[];
+    if (approvals.includes(me)) throw new HttpError(409, "you already approved this change");
+    approvals.push(me);
+    const need = r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded();
+    if (approvals.length < need) {
+      await store.setApprovals(id, approvals);
+      audit(actor, "lexicon.approve", `lexicon:${id}`, { op: r.op, list: r.list, have: approvals.length, need });
+      return { id, status: "pending", approvals: approvals.length, approvals_needed: need };
+    }
     const version = applyChange(r, approvals.length, now);
-    db.prepare("UPDATE lexicon_change SET approvals=?, status='applied', decided_at=?, applied_version=? WHERE id=?").run(JSON.stringify(approvals), iso(now), version, id);
+    await store.markApplied(id, approvals, iso(now), version);
     audit(actor, "lexicon.apply", `lexicon:${id}`, { op: r.op, list: r.list, version });
     return { id, status: "applied", version };
-  });
+  }, { retries: 1 });
 }
 
 /** Write the lexicon file (temp file then rename), bump the version, append a changelog entry. Returns the new version. */
