@@ -3308,12 +3308,12 @@
       "epic": "Backend",
       "title": "Port the issues store to MySQL (issues, media references, assisted, moderation, geography)",
       "agent": "-",
-      "status": "todo",
+      "status": "in_progress",
       "tests": [],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Keeps pseudonyms only; no person ids. NOT in scope: moving media files (S-259). See docs/backend/."
+      "notes": "STARTED 2026-11-29: FIRST MODULE PORTED: representative replies and grievance links (repository over the issues connection, async reply, revise, review and grievance functions, 5 repository tests on SQLite and MySQL including racing revisions); the issues schema is generated for MySQL like the identity one (19 issues tables, schema test on both engines) and issuesDb() is the async bridge; NOT done: every other issues module (issues, me-too, events, appeals, moderation, curation, media references, assisted participation, geography, call state), the sync officialReplyFor for the public page and the erasure stage-two hook stay on the sync handle; nothing moved to a real MySQL. Earlier note: DESIGN ONLY 2026-11-26. Size M. Keeps pseudonyms only; no person ids. NOT in scope: moving media files (S-259). See docs/backend/."
     },
     {
       "id": "S-252",

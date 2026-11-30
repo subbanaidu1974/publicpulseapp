@@ -89,7 +89,7 @@ describe("erasure completeness (S-143)", () => {
     sqliteCallStore.put({ callId: "call-erase-1", phone: "9876522222", state: "pin", createdAt: Date.now(), turns: 1, adults: [id, "someone-else"], personId: id, needsPin: true });
     // S-145: the victim is also a representative who replied on an issue and forwarded it to the (mock) grievance system
     grantCoreRole("system", id, "politician", "DEMO-C-TNL");
-    postReply(id, other.id, { text: "We have asked the department to look into the transformer problem this week." }, T0);   // rep_reply.author_id
+    await postReply(id, other.id, { text: "We have asked the department to look into the transformer problem this week." }, T0);   // rep_reply.author_id
     setGrievanceAdapter(new MockGrievanceAdapter());
     await forwardToGrievance(id, other.id, T0);                                                                              // grievance_link.requested_by
     setGrievanceAdapter(null);

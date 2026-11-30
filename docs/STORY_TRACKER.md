@@ -7,15 +7,15 @@
 | Status | Count |
 |---|---|
 | done | 222 |
-| in_progress | 4 |
-| todo | 33 |
+| in_progress | 5 |
+| todo | 32 |
 | blocked | 26 |
 | retired | 2 |
 
 | Wave | Done | In progress | Todo | Blocked | Retired | Total (active) |
 |---|---|---|---|---|---|---|
 | B0 | 0 | 3 | 0 | 1 | 0 | 4 |
-| B1 | 0 | 1 | 6 | 0 | 0 | 7 |
+| B1 | 0 | 2 | 5 | 0 | 0 | 7 |
 | B2 | 0 | 0 | 5 | 1 | 0 | 6 |
 | B3 | 0 | 0 | 8 | 0 | 0 | 8 |
 | B4 | 0 | 0 | 7 | 0 | 0 | 7 |
@@ -31,7 +31,7 @@
 
 | Priority | Done | In progress | Todo | Blocked | Retired | Total (active) |
 |---|---|---|---|---|---|---|
-| P0 | 38 | 4 | 13 | 11 | 0 | 66 |
+| P0 | 38 | 5 | 12 | 11 | 0 | 66 |
 | P1 | 84 | 0 | 12 | 8 | 0 | 104 |
 | P2 | 49 | 0 | 6 | 5 | 0 | 60 |
 | P3 | 3 | 0 | 2 | 2 | 0 | 7 |
@@ -42,7 +42,7 @@
 | Accessibility | 1 | 0 | 0 | 0 | 0 | 1 |
 | Admin | 2 | 0 | 0 | 0 | 0 | 2 |
 | Analytics | 7 | 0 | 0 | 0 | 0 | 7 |
-| Backend | 0 | 4 | 26 | 2 | 0 | 32 |
+| Backend | 0 | 5 | 25 | 2 | 0 | 32 |
 | Channels | 1 | 0 | 0 | 0 | 0 | 1 |
 | Civic | 20 | 0 | 0 | 0 | 0 | 20 |
 | Compliance | 5 | 0 | 0 | 4 | 0 | 9 |
@@ -326,7 +326,7 @@
 | S-248 | Backend | Async data-access layer (get, all, run, tx) with a SQLite adapter and a MySQL adapter, lint rule against direct node:sqlite use, same tests on both | claude | in_progress | tests/backend/dataLayer.test.ts, tests/backend/syncDbGuard.test.ts | no (missing: tests/backend/dataLayer.test.ts, tests/backend/syncDbGuard.test.ts) |
 | S-249 | Backend | MySQL migration runner (ordered, checksummed, locked, expand then contract), MySQL service in CI, schema drift check | claude | in_progress | tests/backend/dataLayer.test.ts | no (missing: tests/backend/dataLayer.test.ts) |
 | S-250 | Backend | Port the identity store to MySQL (persons, sessions, consents, households, officers, notify, provider keys, content tables) | claude | in_progress | tests/backend/identitySchema.test.ts, tests/backend/identityCopy.test.ts, tests/backend/photoSubmissions.repo.test.ts, tests/geo-api/photo-submissions.test.ts, tests/backend/peopleRequests.repo.test.ts, tests/people/api.test.ts, tests/backend/officerApplications.repo.test.ts, tests/civic/officers.test.ts, tests/backend/notify.repo.test.ts, tests/civic/notify/senders.test.ts, tests/backend/videocast.repo.test.ts, tests/civic/videocast.test.ts, tests/backend/mediahub.repo.test.ts, tests/civic/mediahub.test.ts, tests/backend/households.repo.test.ts, tests/civic/households.test.ts, tests/civic/jobs.test.ts | no (missing: tests/backend/identitySchema.test.ts, tests/backend/identityCopy.test.ts, tests/backend/photoSubmissions.repo.test.ts, tests/geo-api/photo-submissions.test.ts, tests/backend/peopleRequests.repo.test.ts, tests/people/api.test.ts, tests/backend/officerApplications.repo.test.ts, tests/civic/officers.test.ts, tests/backend/notify.repo.test.ts, tests/civic/notify/senders.test.ts, tests/backend/videocast.repo.test.ts, tests/civic/videocast.test.ts, tests/backend/mediahub.repo.test.ts, tests/civic/mediahub.test.ts, tests/backend/households.repo.test.ts, tests/civic/households.test.ts, tests/civic/jobs.test.ts) |
-| S-251 | Backend | Port the issues store to MySQL (issues, media references, assisted, moderation, geography) | - | todo |  | yes |
+| S-251 | Backend | Port the issues store to MySQL (issues, media references, assisted, moderation, geography) | - | in_progress |  | yes |
 | S-252 | Backend | Port the survey store to MySQL (surveys, responses, spent tokens, broadcast polls, consultations) | - | todo |  | yes |
 | S-253 | Backend | Port the audit store to MySQL with a locked chain-head row; INSERT and SELECT only for the application user; measure append throughput | - | todo |  | yes |
 | S-254 | Backend | Port content and operations tables (broadcast, videocast, mediahub, notify, count day, history, jobs) and decide the optional content schema | - | todo |  | yes |
