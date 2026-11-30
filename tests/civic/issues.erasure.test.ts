@@ -80,11 +80,11 @@ describe("erasure completeness (S-143)", () => {
     expect(heldOther.held).toBe(true);
     moderate(heldOther.id, id, "approve", T0, "false positive");
     // lexicon proposals: victim approves one, proposes one, rejects one -> lexicon_change
-    const p1 = proposeChange("mod-2", { op: "add", list: "abuse.en", term: "zorbleflax" }, T0);
-    reviewChange(id, p1.id, "approve", T0);
-    proposeChange(id, { op: "add", list: "abuse.en", term: "quibblewump" }, T0);
-    const p3 = proposeChange("mod-2", { op: "add", list: "abuse.en", term: "frobnitz" }, T0);
-    reviewChange(id, p3.id, "reject", T0);
+    const p1 = await proposeChange("mod-2", { op: "add", list: "abuse.en", term: "zorbleflax" }, T0);
+    await reviewChange(id, p1.id, "approve", T0);
+    await proposeChange(id, { op: "add", list: "abuse.en", term: "quibblewump" }, T0);
+    const p3 = await proposeChange("mod-2", { op: "add", list: "abuse.en", term: "frobnitz" }, T0);
+    await reviewChange(id, p3.id, "reject", T0);
     // IVR call state naming the person (and a shared-SIM neighbour)
     await callStore.put({ callId: "call-erase-1", phone: "9876522222", state: "pin", createdAt: Date.now(), turns: 1, adults: [id, "someone-else"], personId: id, needsPin: true });
     // S-145: the victim is also a representative who replied on an issue and forwarded it to the (mock) grievance system
