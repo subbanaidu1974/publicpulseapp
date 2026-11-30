@@ -7,6 +7,8 @@
  * Account erasure deletes any call row that names the person (as the caller or among the adults on the shared SIM).
  */
 import { getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { issuesDb } from "../core/asyncBridge";
+import { IvrCalls, type CallRow } from "../../data/repos/ivrCalls";
 import { ivrPseudonym } from "../core/pseudonyms";
 import { retentionPolicy } from "../issues/media";
 import type { Dialect } from "./dialect";
@@ -44,11 +46,11 @@ function db() {
 }
 
 export interface CallStore {
-  get(callId: string, nowMs: number): Call | null;
-  has(callId: string, nowMs: number): boolean;
-  put(c: Call): void;
-  delete(callId: string): void;
-  prune(nowMs: number): number;
+  get(callId: string, nowMs: number): Promise<Call | null>;
+  has(callId: string, nowMs: number): Promise<boolean>;
+  put(c: Call): Promise<void>;
+  delete(callId: string): Promise<void>;
+  prune(nowMs: number): Promise<number>;
 }
 
 /** Space-delimited keyed pseudonyms of every person the call names (caller and adults on the SIM), for erasure matching. */
@@ -57,33 +59,35 @@ const keysOf = (c: Call): string | null => {
   return ids.length ? " " + ids.map(ivrPseudonym).join(" ") + " " : null;
 };
 
-export const sqliteCallStore: CallStore = {
-  get(callId, nowMs) {
-    const r = db().prepare("SELECT * FROM ivr_call WHERE call_id=?").get(callId) as any;
+const calls = (): IvrCalls => { db(); return new IvrCalls(issuesDb()); }; // db() makes sure the table and its late column exist
+
+/** The persisted call store on the async data layer (rows survive a restart; expired rows are dropped when read and by the sweep). */
+export const callStore: CallStore = {
+  async get(callId, nowMs) {
+    const r = await calls().row(callId);
     if (!r) return null;
-    if (r.expires_at <= nowMs) { db().prepare("DELETE FROM ivr_call WHERE call_id=?").run(callId); return null; }
+    if (r.expires_at <= nowMs) { await calls().delete(callId); return null; }
     return {
-      callId: r.call_id, phone: getKeys().decrypt("ivr-call-phone", r.phone_enc), state: r.state, category: r.category ?? undefined, referenceId: r.reference_id ?? undefined,
+      callId: r.call_id, phone: getKeys().decrypt("ivr-call-phone", r.phone_enc), state: r.state as IvrState, category: r.category ?? undefined, referenceId: r.reference_id ?? undefined,
       lastRef: r.last_ref ?? undefined, createdAt: r.created_at, turns: r.turns, adults: r.adults_enc ? JSON.parse(getKeys().decrypt("ivr-call-person", r.adults_enc)) : undefined,
-      personId: r.person_enc ? getKeys().decrypt("ivr-call-person", r.person_enc) : undefined, needsPin: !!r.needs_pin, verified: !!r.verified, dialect: r.dialect ?? undefined,
+      personId: r.person_enc ? getKeys().decrypt("ivr-call-person", r.person_enc) : undefined, needsPin: !!r.needs_pin, verified: !!r.verified, dialect: (r.dialect ?? undefined) as Dialect | undefined,
     };
   },
-  has(callId, nowMs) { return this.get(callId, nowMs) !== null; },
-  put(c) {
-    db().prepare(`INSERT INTO ivr_call (call_id,phone_enc,state,category,reference_id,last_ref,adults_enc,person_enc,person_keys,needs_pin,verified,turns,created_at,expires_at,dialect)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(call_id) DO UPDATE SET state=excluded.state, category=excluded.category, reference_id=excluded.reference_id, last_ref=excluded.last_ref,
-        adults_enc=excluded.adults_enc, person_enc=excluded.person_enc, person_keys=excluded.person_keys, needs_pin=excluded.needs_pin, verified=excluded.verified, turns=excluded.turns, dialect=excluded.dialect`)
-      .run(c.callId, getKeys().encrypt("ivr-call-phone", c.phone), c.state, c.category ?? null, c.referenceId ?? null, c.lastRef ?? null,
-        c.adults ? getKeys().encrypt("ivr-call-person", JSON.stringify(c.adults)) : null, c.personId ? getKeys().encrypt("ivr-call-person", c.personId) : null,
-        keysOf(c), c.needsPin ? 1 : 0, c.verified ? 1 : 0, c.turns, c.createdAt, c.createdAt + callTtlMs(), c.dialect ?? null);
+  async has(callId, nowMs) { return (await this.get(callId, nowMs)) !== null; },
+  async put(c) {
+    const row: CallRow = {
+      call_id: c.callId, phone_enc: getKeys().encrypt("ivr-call-phone", c.phone), state: c.state, category: c.category ?? null, reference_id: c.referenceId ?? null, last_ref: c.lastRef ?? null,
+      adults_enc: c.adults ? getKeys().encrypt("ivr-call-person", JSON.stringify(c.adults)) : null, person_enc: c.personId ? getKeys().encrypt("ivr-call-person", c.personId) : null,
+      person_keys: keysOf(c), needs_pin: c.needsPin ? 1 : 0, verified: c.verified ? 1 : 0, turns: c.turns, created_at: c.createdAt, expires_at: c.createdAt + callTtlMs(), dialect: c.dialect ?? null,
+    };
+    await calls().save(row);
   },
-  delete(callId) { db().prepare("DELETE FROM ivr_call WHERE call_id=?").run(callId); },
-  prune(nowMs) { return Number(db().prepare("DELETE FROM ivr_call WHERE expires_at<=?").run(nowMs).changes); },
+  async delete(callId) { await calls().delete(callId); },
+  prune(nowMs) { return calls().prune(nowMs); },
 };
 
 /** Drop expired rows (called by the issues sweep, so abandoned calls do not linger). */
-export function pruneIvrCalls(nowMs = Date.now()): number { return sqliteCallStore.prune(nowMs); }
+export function pruneIvrCalls(nowMs = Date.now()): number { return Number(db().prepare("DELETE FROM ivr_call WHERE expires_at<=?").run(nowMs).changes); }
 
 registerStoreErasureHook("issues", "channels.ivr_call", (subjects) => {
   for (const p of subjects) db().prepare("DELETE FROM ivr_call WHERE person_keys LIKE ?").run(`% ${p} %`);
