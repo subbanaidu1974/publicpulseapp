@@ -9,7 +9,7 @@ import { anchorAuditHead, audit, drainErasureOutbox, pendingErasureCount, verify
 import { purgeExpiredAsync } from "./identity/service";
 import { expirePendingEnrolments } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
-import { purgeExpiredMedia } from "./issues/media";
+import { purgeExpiredMediaAsync } from "./issues/media";
 import { isIssueSweeperRunning, sweep } from "./issues/service";
 import { closeDueSurveys } from "./surveys/registry";
 
@@ -61,7 +61,7 @@ function baseJobs(): JobDef[] {
       },
     },
     { name: "closeDueSurveys", intervalMs: MIN, run: (now) => closeDueSurveys(now) }, // Pulse Surveys close at closes_at
-    { name: "purgeExpiredMedia", intervalMs: HOUR, run: (now) => ({ purged: purgeExpiredMedia(now) }) },
+    { name: "purgeExpiredMedia", intervalMs: HOUR, run: async (now) => ({ purged: await purgeExpiredMediaAsync(now) }) },
     {
       name: "sweep", intervalMs: Math.max(1000, Number(process.env.CIVIC_SWEEP_INTERVAL_MS) || 10 * MIN), run: (now) => {
         if (process.env.CIVIC_SWEEP === "0") return { skipped: "CIVIC_SWEEP=0" };
