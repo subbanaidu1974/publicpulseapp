@@ -7,6 +7,7 @@ test.describe('civic residence declaration (T1)', () => {
   test('@E2E-148 declare residence state > district > mandal > village, honest self-declared copy, badge updates to T1', async ({ page, request }) => {
     await openCivicSignedIn(page, request, 'en');
     await expect(page.getByTestId('tier-badge')).toBeVisible();
+    await expect(page.getByTestId('residence-flow')).toBeVisible(); // shown once the account has loaded, so the form is not swapped for the declared view under the test
     if (await page.getByTestId('res-change').isVisible()) await page.getByTestId('res-change').click();
     await expect(page.getByTestId('res-honest')).toContainText(/only what you tell us/);
     await expect(page.getByTestId('res-honest')).toContainText(/not checked/);
@@ -30,6 +31,7 @@ test.describe('civic residence declaration (T1)', () => {
 
   test('@E2E-148 village search works in Telugu and English and shows the village before saving', async ({ page, request }) => {
     await openCivicSignedIn(page, request, 'te');
+    await expect(page.getByTestId('residence-flow')).toBeVisible(); // shown once the account has loaded, so the form is not swapped for the declared view under the test
     if (await page.getByTestId('res-change').isVisible()) await page.getByTestId('res-change').click();
     await page.getByTestId('res-search').fill('Kol');
     await expect(page.getByTestId('res-hit').first()).toBeVisible();
@@ -41,6 +43,7 @@ test.describe('civic residence declaration (T1)', () => {
 
   test('@E2E-148 submitting without a village is refused with a clear message', async ({ page, request }) => {
     await openCivicSignedIn(page, request, 'en');
+    await expect(page.getByTestId('residence-flow')).toBeVisible(); // shown once the account has loaded, so the form is not swapped for the declared view under the test
     if (await page.getByTestId('res-change').isVisible()) await page.getByTestId('res-change').click();
     await page.getByTestId('res-submit').click();
     await expect(page.getByTestId('civic-error')).toContainText(/Choose a village first/);

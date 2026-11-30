@@ -139,7 +139,7 @@ export default function CivicHome({ adminHome }: { adminHome?: (openAllTools: ()
           </Panel>
           <Panel id="account" tab={tab}>
             {me?.flags?.includes("email_only") && <AddPhone onAdded={refreshMe} />}
-            <ResidenceFlow declared={!!me?.residence_declared} onDeclared={refreshMe} />
+            {me && <ResidenceFlow declared={!!me.residence_declared} onDeclared={refreshMe} />}
             {me?.role === "volunteer" && <Attestation isVolunteer />}
             <SessionsPage />
           </Panel>
