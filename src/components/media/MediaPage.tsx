@@ -21,12 +21,12 @@ export default function MediaPage() {
   const t = (k: MediaKey) => mt(lang, k);
   const [sec, setSec] = useState<Section>(read);
   const vids = useVideos();
-  // Something new from us opens that section first, once.
+  // Something new from us opens that section first, once, and never after the reader has chosen a section themselves.
   const [jumped, setJumped] = useState(false);
   const [preview, setPreview] = useState(false);
   useEffect(() => { let on = true; mediaApi.preview().then((r) => { if (on) setPreview(!!r.preview); }).catch(() => undefined); return () => { on = false; }; }, []);
   useEffect(() => { if (!jumped && vids.unseen.length) { setJumped(true); setSec("ours"); } }, [jumped, vids.unseen.length]);
-  const pick = (s: Section) => { setSec(s); try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
+  const pick = (s: Section) => { setJumped(true); setSec(s); try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
   const onKey = (e: KeyboardEvent) => {
     const i = SECTIONS.indexOf(sec);
     const n = e.key === "ArrowRight" ? SECTIONS[(i + 1) % SECTIONS.length] : e.key === "ArrowLeft" ? SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length] : e.key === "Home" ? SECTIONS[0] : e.key === "End" ? SECTIONS[SECTIONS.length - 1] : null;
