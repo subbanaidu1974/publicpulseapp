@@ -18,6 +18,7 @@ import { registerJob } from "../jobs";
 import { getNotice } from "../households/routes";
 import { markSmsExhausted, otpQueue } from "../../degraded";
 import { createEmailRouter } from "./email";
+import { createProfilePhotoRouter } from "./profilePhoto";
 
 export * from "./service";
 export * from "./network";
@@ -28,6 +29,7 @@ export { normalizeEmail } from "./email";
 export const identityRouter = Router();
 identityRouter.use(express.json({ limit: "10kb" }));
 identityRouter.use(createEmailRouter()); // S-165: sign-up and sign-in by email for people with no phone
+identityRouter.use(createProfilePhotoRouter()); // optional profile photo, owner only
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const MAX_SIM = Number(process.env.CIVIC_MAX_ADULTS_PER_SIM || 5);

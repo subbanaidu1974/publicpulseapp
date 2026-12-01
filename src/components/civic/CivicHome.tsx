@@ -44,7 +44,7 @@ function deepLink(): { invite?: string; activate?: string } {
 
 /** Civic tab root. Lite by design: no map, no images; registers the PWA-lite service worker and manifest. */
 /** adminHome: what an admin lands on (the survey page, its heading and an "other tools" button). It receives a function that opens the full tabbed page. The full app passes it in; the lite entry does not, so the admin screens stay out of the small lite bundle. */
-export default function CivicHome({ adminHome }: { adminHome?: (openAllTools: () => void) => ReactNode } = {}) {
+export default function CivicHome({ adminHome, photoStep, photoSection }: { adminHome?: (openAllTools: () => void) => ReactNode; photoStep?: (done: () => void) => ReactNode; photoSection?: ReactNode } = {}) {
   const c = useCivicT();
   const [session, setSession] = useState<Session | null>(() => { const t = tokenStore.get(); return t ? { token: t } : null; });
   const [view, setView] = useState<View>("choose");
@@ -106,7 +106,7 @@ export default function CivicHome({ adminHome }: { adminHome?: (openAllTools: ()
             </div>
             <DemoPersonas onDone={setSession} />
           </div>
-        ) : view === "signup" ? <SignUpFlow onDone={setSession} /> : <LoginFlow onDone={setSession} onForgot={() => setView("recover")} />
+        ) : view === "signup" ? <SignUpFlow onDone={setSession} photoStep={photoStep} /> : <LoginFlow onDone={setSession} onForgot={() => setView("recover")} />
       ) : (
         <>
           <p data-testid="civic-signed-in" role="status" className={adminOnly ? "sr-only" : "text-sm"}>{c("c.welcome")}</p>
@@ -116,6 +116,7 @@ export default function CivicHome({ adminHome }: { adminHome?: (openAllTools: ()
             </div>
           ) : (<>
           <TierBadge tier={me?.tier ?? session.tier} withHint />
+          {photoSection}
           <div role="tablist" aria-label={c("c.tabs.label")} data-testid="civic-tabs" className="flex gap-1 border-b border-black overflow-x-auto whitespace-nowrap" onKeyDown={onTabKey}>
             {TABS.map((id) => (
               <button key={id} type="button" role="tab" id={`civic-tab-${id}`} aria-selected={tab === id} aria-controls={`civic-panel-${id}`} tabIndex={tab === id ? 0 : -1}

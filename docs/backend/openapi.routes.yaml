@@ -1398,6 +1398,31 @@ paths:
       responses:
         "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/identity/photo":
+    delete:
+      operationId: delete_api_v1_civic_identity_photo
+      tags: ["Identity and sessions"]
+      x-auth: unclassified
+      x-source: "server/civic/identity/profilePhoto.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    get:
+      operationId: get_api_v1_civic_identity_photo
+      tags: ["Identity and sessions"]
+      x-auth: unclassified
+      x-source: "server/civic/identity/profilePhoto.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    put:
+      operationId: put_api_v1_civic_identity_photo
+      tags: ["Identity and sessions"]
+      x-auth: unclassified
+      x-source: "server/civic/identity/profilePhoto.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/identity/pin/change":
     post:
       operationId: post_api_v1_civic_identity_pin_change

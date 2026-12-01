@@ -15,6 +15,7 @@ Status: **DRAFT.** Periods below are engineering proposals, not legal advice. Ev
 | Consent records (signup, household invite) | core consent table | Evidence of consent and notice version | Life of account plus 3 years [VERIFY] | Scheduled purge |
 | Declared residence (village) | identity/geo | Eligibility and strata | Life of account; survey-linked copies deleted N days after survey close | Account deletion; survey close job |
 | Survey responses | response store | Aggregated publication | Per survey rules (no person IDs) | Erasure reaches `has_responded` and redacts the audit log |
+| Profile photo (optional picture of the person) | issues store (encrypted file) | Shown to its owner in the top bar | Life of account; the person can change or remove it at any time | Removal, or account deletion (row and file) |
 | Issue reports | issues store | Civic issue tracking | Public record; reporter link removed on account deletion | Reporter pseudonymised |
 | Audit log | core | Integrity and accountability | 7 years [VERIFY] | Entries redacted (not removed) to keep the hash chain; no phone, PIN or answers are ever logged |
 | Security/OTP logs | infra | Fraud and incident response | 180 days [VERIFY CERT-In log rule] | Rolling deletion |

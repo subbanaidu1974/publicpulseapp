@@ -19,6 +19,8 @@ const PURPOSE = "reporter-pseudonym";
 export const reporterPseudonym = (issueId: string, personId: string): string => getKeys().hmac(PURPOSE, `issue:${issueId}:${personId}`);
 export const mediaOwnerPseudonym = (mediaId: string, personId: string): string => getKeys().hmac(PURPOSE, `media:${mediaId}:${personId}`);
 export const actorPseudonym = (personId: string): string => getKeys().hmac("actor-pseudonym", personId);
+/** Marks the one media row that is a person's profile photo (stored in issue_media.issue_id as "profile:<key>"). The key is keyed, so the issues store cannot name the person. */
+export const profilePhotoKey = (personId: string): string => getKeys().hmac(PURPOSE, `profile-photo:${personId}`);
 export const ivrPseudonym = (personId: string): string => getKeys().hmac(PURPOSE, `ivr:${personId}`);
 
 /** Values that are not pseudonyms (already-erased markers) and must be left alone when converting data. */

@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
 import { issuesDb } from "../core/asyncBridge";
-import { linkPerson, mediaOwnerPseudonym } from "../core/pseudonyms";
+import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { rateAllowAsync, rateCountAsync } from "../identity/service";
 
@@ -341,6 +341,31 @@ export function claimMedia(ref: string, ownerId: string, kind: MediaKind): strin
 }
 export function attachMedia(id: string, issueId: string): void {
   idb().prepare("UPDATE issue_media SET issue_id=? WHERE id=?").run(issueId, id);
+}
+
+// ---------- profile photo ----------
+// A person's profile photo is an ordinary encrypted, scanned, metadata-stripped upload (storeMedia) that is marked as theirs instead of being
+// attached to an issue: issue_id = "profile:<keyed pseudonym>". It is kept while the account exists (retention is pushed out), is never attached to a
+// report (claimMedia refuses a row with an issue_id), is readable only by its owner (GET /issues/media/:id finds no issue to make it public), and
+// goes with the account (the owner pseudonym is linked, so account erasure removes the row and the file). One photo per person: a new one replaces the old.
+const PROFILE_KEEP = "9999-12-31T00:00:00.000Z";
+const profileMarker = (personId: string) => `profile:${profilePhotoKey(personId)}`;
+/** The id of the person's current profile photo, or null. */
+export function profilePhotoId(personId: string): string | null {
+  const r = idb().prepare("SELECT id FROM issue_media WHERE issue_id=? ORDER BY created_at DESC LIMIT 1").get(profileMarker(personId)) as { id: string } | undefined;
+  return r?.id ?? null;
+}
+/** Replace the person's profile photo with an upload they just made: mark it theirs, keep it, and delete the previous one. */
+export function setProfilePhoto(personId: string, mediaId: string): void {
+  const old = idb().prepare("SELECT id, file FROM issue_media WHERE issue_id=? AND id<>?").all(profileMarker(personId), mediaId) as { id: string; file: string }[];
+  idb().prepare("UPDATE issue_media SET issue_id=?, retain_until=? WHERE id=?").run(profileMarker(personId), PROFILE_KEEP, mediaId);
+  removeRows(old);
+}
+/** Remove the person's profile photo (row and file). Returns whether there was one. */
+export function removeProfilePhoto(personId: string): boolean {
+  const rows = idb().prepare("SELECT id, file FROM issue_media WHERE issue_id=?").all(profileMarker(personId)) as { id: string; file: string }[];
+  removeRows(rows);
+  return rows.length > 0;
 }
 
 function removeRows(rows: { id: string; file: string }[]): number {

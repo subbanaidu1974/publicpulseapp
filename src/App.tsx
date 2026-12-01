@@ -15,6 +15,7 @@ import PollGate from "./components/civic/PollGate";
 import PollsAdmin from "./components/civic/consoles/PollsAdmin";
 import VideosAdmin from "./components/civic/consoles/VideosAdmin";
 import EciConsole from "./components/civic/consoles/EciConsole";
+import ProfilePhotoPicker, { ProfilePhotoSection } from "./components/civic/ProfilePhotoPicker";
 import SurveyResponsesAdmin from "./components/civic/consoles/SurveyResponsesAdmin";
 import MediaAdmin from "./components/civic/consoles/MediaAdmin";
 import ConstituencySearch from "./components/ConstituencySearch";
@@ -162,7 +163,7 @@ function AppInner() {
         {currentTab === "map" && <MapPage theme={theme} />}
         {currentTab === "analytics" && (anRoute ? <AnalyticsRoot /> : <><AnalyticsLinks /><AnalyticsPage /></>)}
         {currentTab === "elections" && <ElectionsPage />}
-        {currentTab === "civic" && <CivicHome adminHome={(openAll) => (<>
+        {currentTab === "civic" && <CivicHome photoStep={(done) => <ProfilePhotoPicker mode="signup" onDone={done} />} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
           <h1 className="text-2xl font-bold">Publish a survey</h1>
           <PollsAdmin />
           <p><a data-testid="videos-admin-link-home" href="#/videos-admin" className="underline font-bold">Send a video to all members</a></p>

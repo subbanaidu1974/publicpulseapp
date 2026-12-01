@@ -8,7 +8,7 @@ import path from "node:path";
  * without the contract being regenerated (`npm run backend:contract`).
  */
 export const MOUNT: Record<string, string> = {
-  "server/civic/identity/routes.ts": "/api/v1/civic/identity", "server/civic/identity/email.ts": "/api/v1/civic/identity",
+  "server/civic/identity/routes.ts": "/api/v1/civic/identity", "server/civic/identity/email.ts": "/api/v1/civic/identity", "server/civic/identity/profilePhoto.ts": "/api/v1/civic/identity",
   "server/civic/households/routes.ts": "/api/v1/civic/households", "server/civic/geo/routes.ts": "/api/v1/civic/geo",
   "server/civic/issues/routes.ts": "/api/v1/civic/issues", "server/civic/channels/routes.ts": "/api/v1/civic/channels",
   "server/civic/scope/routes.ts": "/api/v1/civic/scope", "server/civic/admin/routes.ts": "/api/v1/civic/admin (and /audit)",
