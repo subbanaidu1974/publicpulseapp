@@ -8,6 +8,7 @@ const uniqueEmail = () => `e2e.${Date.now()}.${Math.floor(Math.random() * 1e6)}@
 async function startEmailSignUp(page: Page, lang: 'en' | 'te' = 'en') {
   await openCivic(page, lang);
   await page.getByTestId('civic-signup-btn').click();
+  await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
   await page.getByTestId('consent-notice-check').check();
   await page.getByTestId('consent-notice-accept').click();
   await page.getByTestId('su-no-phone').click();

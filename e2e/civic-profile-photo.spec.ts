@@ -12,6 +12,7 @@ test.describe('profile photo', () => {
   test('@E2E-281 sign-up offers an optional photo step; a chosen picture is saved and shows in the top bar', async ({ page }) => {
     await openCivic(page);
     await page.getByTestId('civic-signup-btn').click();
+    await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
     await page.getByTestId('consent-notice-check').check();
     await page.getByTestId('consent-notice-accept').click();
     await page.getByTestId('su-phone').fill(randomPhone());

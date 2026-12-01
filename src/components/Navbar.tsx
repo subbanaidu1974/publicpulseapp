@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useState } from "react";
-import { Activity, Menu, X, Moon, Sun, Sparkles, Compass } from "lucide-react";
+import { Activity, Menu, X, Moon, MoonStar, Sun, Sunrise, Sparkles, Compass, Waves } from "lucide-react";
+import { NEXT_THEME, THEME_LABEL, type Theme } from "../lib/themes";
 import { useStateCtx } from "../state/StateContext";
 import { isStateCode, STATES } from "../lib/states";
 import { useT } from "../i18n";
@@ -13,7 +14,6 @@ import { profilePhotoApi } from "../api/profilePhoto";
 import { useVideos } from "./media/useVideos";
 import { mediaText } from "./media/mediaText";
 
-type Theme = "beige" | "dark" | "dark-beige" | "earth-yellow";
 
 interface NavbarProps {
   currentTab: string;
@@ -22,9 +22,7 @@ interface NavbarProps {
   setTheme: (theme: Theme) => void;
 }
 
-const NEXT_THEME: Record<Theme, Theme> = { beige: "dark", dark: "dark-beige", "dark-beige": "earth-yellow", "earth-yellow": "beige" };
-const THEME_ICON = { beige: Moon, dark: Sparkles, "dark-beige": Sun, "earth-yellow": Compass } as const;
-const THEME_LABEL: Record<Theme, string> = { beige: "Editorial Beige", dark: "High-Contrast Dark", "dark-beige": "Dark Editorial Beige", "earth-yellow": "Earth Yellow" };
+const THEME_ICON = { beige: Moon, dark: Sparkles, "dark-beige": Sun, "earth-yellow": Compass, sunrise: Sunrise, ocean: Waves, midnight: MoonStar } as const;
 
 /** The signed-in person's chosen label as an initial in a circle, with the name beside it on wide screens. Text, so the name is read out and survives every theme. */
 function UserChip({ name, photo = null, showName = false }: { name: string | null; photo?: string | null; showName?: boolean }) {

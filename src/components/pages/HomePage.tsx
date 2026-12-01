@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import HomeMap from "../HomeMap";
 import { DemoBadge, ErrorBanner, Loading } from "../ui";
 
-type Theme = "beige" | "dark" | "dark-beige" | "earth-yellow";
+import type { Theme } from "../../lib/themes";
 const go = (tab: string) => window.dispatchEvent(new CustomEvent("pp-nav", { detail: tab }));
 
 export default function HomePage({ theme }: { theme: Theme }) {

@@ -5,6 +5,7 @@ test.describe('civic sign-up', () => {
   test('@E2E-54 notice and consent shown (Telugu and English) before any data is entered, version sent, grievance contact visible', async ({ page }) => {
     await openCivic(page, 'te');
     await page.getByTestId('civic-signup-btn').click();
+    await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
     await expect(page.getByTestId('consent-notice')).toBeVisible();
     await expect(page.getByTestId('consent-notice-text')).toContainText(/[ఀ-౿]/);
     await expect(page.getByTestId('grievance-contact')).toBeVisible();

@@ -15,7 +15,8 @@ import PollGate from "./components/civic/PollGate";
 import PollsAdmin from "./components/civic/consoles/PollsAdmin";
 import VideosAdmin from "./components/civic/consoles/VideosAdmin";
 import EciConsole from "./components/civic/consoles/EciConsole";
-import ProfilePhotoPicker, { ProfilePhotoSection } from "./components/civic/ProfilePhotoPicker";
+import { ProfilePhotoSection } from "./components/civic/ProfilePhotoPicker";
+import { signupExtras } from "./components/civic/SignupTypes";
 import SurveyResponsesAdmin from "./components/civic/consoles/SurveyResponsesAdmin";
 import MediaAdmin from "./components/civic/consoles/MediaAdmin";
 import ConstituencySearch from "./components/ConstituencySearch";
@@ -40,8 +41,7 @@ import PeoplePage, { isPeopleHash } from "./components/people/PeoplePage";
 import { PEOPLE_TEXT } from "./components/people/peopleText";
 import AnalyticsRoot, { AnalyticsLinks, isAnalyticsHash } from "./components/analytics/AnalyticsRoot";
 
-type Theme = "beige" | "dark" | "dark-beige" | "earth-yellow";
-const THEMES: Theme[] = ["beige", "dark", "dark-beige", "earth-yellow"];
+import { THEMES, themeBase, themeClasses, type Theme } from "./lib/themes";
 const TABS = ["home", "map", "analytics", "elections", "civic", "media", "constituencies", "survey", "methodology", "faq", "admin", "privacy", "terms", "who", "people"];
 
 function initialTab(): string {
@@ -148,10 +148,10 @@ function AppInner() {
   }, []);
 
   const stateName = lang === "te" ? stateCfg.nameTe : stateCfg.name;
-  const bg = theme === "dark" ? "bg-[#0B0B0A] text-[#FAF8F5]" : theme === "dark-beige" ? "bg-[#1E1C18] text-[#EADCC6]" : theme === "earth-yellow" ? "bg-[#F4EBD0] text-[#3E2723]" : "bg-[#F9F7F2] text-[#121212]";
+  const bg = themeBase(theme);
 
   return (
-    <div className={`min-h-screen flex flex-col justify-between font-sans selection:bg-black selection:text-[#F9F7F2] transition-colors duration-300 ${theme} ${bg}`}>
+    <div className={`min-h-screen flex flex-col justify-between font-sans selection:bg-black selection:text-[#F9F7F2] transition-colors duration-300 ${themeClasses(theme)} ${bg}`}>
       <DegradedBanner />
       <Navbar currentTab={currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
@@ -163,7 +163,7 @@ function AppInner() {
         {currentTab === "map" && <MapPage theme={theme} />}
         {currentTab === "analytics" && (anRoute ? <AnalyticsRoot /> : <><AnalyticsLinks /><AnalyticsPage /></>)}
         {currentTab === "elections" && <ElectionsPage />}
-        {currentTab === "civic" && <CivicHome photoStep={(done) => <ProfilePhotoPicker mode="signup" onDone={done} />} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
+        {currentTab === "civic" && <CivicHome signupExtras={signupExtras} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
           <h1 className="text-2xl font-bold">Publish a survey</h1>
           <PollsAdmin />
           <p><a data-testid="videos-admin-link-home" href="#/videos-admin" className="underline font-bold">Send a video to all members</a></p>

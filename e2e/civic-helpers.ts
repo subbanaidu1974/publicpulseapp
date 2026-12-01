@@ -51,6 +51,7 @@ export async function completeSignUpFromConsent(page: Page, phone = randomPhone(
 
 export async function signUp(page: Page) {
   await page.getByTestId('civic-signup-btn').click();
+  await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
   await expect(page.getByTestId('consent-notice')).toBeVisible();
   return completeSignUpFromConsent(page);
 }

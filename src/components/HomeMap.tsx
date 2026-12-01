@@ -8,12 +8,12 @@ import { useT } from "../i18n";
 import GeoMap from "./maps/GeoMap";
 import { NO_DATA, districtTally, leader, partyInfo } from "./maps/mapModel";
 
-type Theme = "beige" | "dark" | "dark-beige" | "earth-yellow";
+import { isDark, type Theme } from "../lib/themes";
 
 /** Home map: real district outlines (dissolved from constituencies) coloured by the party leading in most seats. Click opens the full map. */
 export default function HomeMap({ theme, state }: { theme: Theme; state: StateCode }) {
   const { t } = useT();
-  const dark = theme === "dark" || theme === "dark-beige";
+  const dark = isDark(theme);
   const year = useElectionYears(state, "assembly")[0];
   const dist = useApi(() => fetchGeo(state, "district"), [state]);
   const ac = useApi(() => fetchGeo(state, "ac"), [state]);
