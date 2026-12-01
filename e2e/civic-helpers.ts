@@ -6,6 +6,18 @@ import { openHome, revealNav, randomPhone } from './helpers';
 
 export { randomPhone };
 
+/** Sign out: the top bar has one button on a wide screen and another on a phone. */
+export async function signOut(page: Page) {
+  const wide = page.getByTestId('sign-out');
+  if (await wide.isVisible()) await wide.click(); else await page.getByTestId('sign-out-mobile').click();
+}
+/** Click the Media link, behind the menu button on a phone. */
+export async function clickMediaNav(page: Page) {
+  let nav = page.getByTestId('nav-media');
+  if (!(await nav.isVisible())) { await revealNav(page); nav = page.getByTestId('nav-media'); }
+  await nav.click();
+}
+
 /** Open the Civic tab (works on desktop and the 375px menu). */
 export async function openCivic(page: Page, lang: 'en' | 'te' = 'en') {
   await page.addInitScript((l) => { try { localStorage.setItem('pp-lang', l); } catch { /* ignore */ } }, lang);

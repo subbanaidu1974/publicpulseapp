@@ -67,6 +67,62 @@ CREATE TABLE IF NOT EXISTS `assisted_switch_request` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+CREATE TABLE IF NOT EXISTS `eci_budget_line` (
+  `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `scope` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `state` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `label` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `planned_inr` BIGINT NOT NULL,
+  `spent_inr` BIGINT NOT NULL DEFAULT 0,
+  `note` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `updated_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS `eci_requirement` (
+  `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `scope` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `state` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `title` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `detail` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `status` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL DEFAULT ('open'),
+  `stream_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `created_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `updated_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS `eci_schedule_item` (
+  `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `state` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `election` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `phase` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `on_date` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `status` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL DEFAULT ('proposed'),
+  `source_url` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `created_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS `eci_stream` (
+  `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `title_en` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `owner` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `status` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL DEFAULT ('not_started'),
+  `progress` BIGINT NOT NULL DEFAULT 0,
+  `updated_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS `eci_stream_log` (
+  `seq` BIGINT NOT NULL AUTO_INCREMENT,
+  `stream_id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `actor_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `note` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (`seq`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 CREATE TABLE IF NOT EXISTS `grievance_link` (
   `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `issue_id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
@@ -258,6 +314,8 @@ CREATE INDEX `assist_pair_members` ON `assist_pair` (`member_a`, `member_b`);
 CREATE INDEX `assisted_record_pair` ON `assisted_record` (`pair_id`, `created_at`);
 
 CREATE INDEX `assisted_record_queue` ON `assisted_record` (`recheck_state`, `recheck_due`);
+
+CREATE INDEX `eci_stream_log_stream` ON `eci_stream_log` (`stream_id`, `seq`);
 
 CREATE INDEX `issue_channel` ON `issue` (`channel`);
 

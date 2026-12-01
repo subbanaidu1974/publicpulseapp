@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { openCivic } from './civic-helpers';
+import { openCivic, signOut } from './civic-helpers';
 import { auth } from './civic-identity-helpers';
 
 const uniqueEmail = () => `e2e.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.org`;
@@ -36,7 +36,7 @@ test.describe('email sign-up for people with no phone (S-165)', () => {
     await finishEmailSignUp(page, email);
     expect((await verify).postDataJSON().consent_version).toMatch(/^v\d+/);
 
-    await page.getByTestId('sign-out').click();
+    await signOut(page);
     await page.getByTestId('civic-login-btn').click();
     await page.getByTestId('li-switch').click();
     await expect(page.getByTestId('li-phone')).toHaveCount(0);

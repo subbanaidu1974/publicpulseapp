@@ -113,12 +113,12 @@ describe("scoped routes (S-40)", () => {
 
   it("@E2E-49 small cells are withheld: named, never counted; a cell of 30 or more is shown", async () => {
     const o = person("officer", "DEMO-D-GNT");
-    reportIssue("reporter-0", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Water supply failed for a week", lat: 16.2, lon: 80.1 } as never);
+    await reportIssue("reporter-0", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Water supply failed for a week", lat: 16.2, lon: 80.1 } as never);
     const d = getStore("issues"); // clone the row to reach the cell size without fighting the duplicate merger
     const cols = (d.prepare("PRAGMA table_info(issue)").all() as { name: string }[]).map((c) => c.name).filter((c) => c !== "id");
     const base = d.prepare("SELECT id FROM issue WHERE category='water'").get() as { id: string };
     for (let i = 0; i < 30; i++) d.prepare(`INSERT INTO issue (id, ${cols.join(",")}) SELECT ?, ${cols.join(",")} FROM issue WHERE id = ?`).run("clone-" + i, base.id);
-    reportIssue("reporter-x", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "A single pothole", lat: 16.9, lon: 80.9 } as never);
+    await reportIssue("reporter-x", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "A single pothole", lat: 16.9, lon: 80.9 } as never);
     const r = await call(o.token, "/scope/issues/summary");
     expect(r.status).toBe(200);
     const water = r.json.cells.find((c: any) => c.department.toLowerCase().includes("water"));
@@ -129,8 +129,8 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 journalist gets exactly the public export bytes, and no early or individual data", async () => {
-    reportIssue("rp1", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Handpump broken near school", lat: 16.2, lon: 80.1 } as never);
-    reportIssue("rp2", { category: "roads", village_lgd: "DEMO-V-HNK", description_en: "Road washed away by rain", lat: 17.9, lon: 79.5 } as never);
+    await reportIssue("rp1", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Handpump broken near school", lat: 16.2, lon: 80.1 } as never);
+    await reportIssue("rp2", { category: "roads", village_lgd: "DEMO-V-HNK", description_en: "Road washed away by rain", lat: 17.9, lon: 79.5 } as never);
     const j = person("journalist");
     for (const fmt of ["ndjson", "csv"]) {
       const pubRes = await fetch(`${base}/issues/export?format=${fmt}`);

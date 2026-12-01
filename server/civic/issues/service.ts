@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { audit, getDb, getKeys, getStore, hasRole, listRolesDetailed, registerErasureHook, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
 import { actorPseudonym, linkPerson, pseudonymsOf, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
-import { rateAllow } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
+import { issuesDb } from "../core/asyncBridge";
+import { IssueCore } from "../../data/repos/issueCore";
 import { ancestors, ensureGeo, getUnit, villageConstituencies, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
 import { MediaError, attachMedia, claimMedia, purgeExpiredMedia, retentionPolicy, roundCoord } from "./media";
@@ -157,11 +159,15 @@ function event(issueId: string, type: string, i: { status?: string; village_lgd?
   idb().prepare("INSERT INTO issue_event (issue_id,type,status,village_lgd,category,department,at) VALUES (?,?,?,?,?,?,?)")
     .run(issueId, type, i?.status ?? null, i?.village_lgd ?? null, i?.category ?? null, i?.department ?? null, iso(now));
 }
+/** A step that can be refused returns its refusal instead of throwing inside a transaction: MySQL wraps what a transaction throws, and nothing was written before the refusal. */
+type Out<T> = { ok: T } | { err: HttpError };
+const bad = (status: number, message: string, extra?: Record<string, unknown>): { err: HttpError } => ({ err: new HttpError(status, message, extra) });
+const settle = <T>(o: Out<T>): T => { if ("err" in o) throw o.err; return o.ok; };
+const core = (db = issuesDb()) => new IssueCore(db);
 const OPEN = ["Reported", "Verified", "Assigned", "InProgress", "Reopened"];
 
-export function reportIssue(personId: string, b: ReportInput, now = clock.now()) {
+export async function reportIssue(personId: string, b: ReportInput, now = clock.now()) {
   ensureGeo();
-  const db = idb();
   const cat = CATEGORIES[String(b.category)];
   if (!cat) throw new HttpError(400, "unknown category", { categories: Object.keys(CATEGORIES) });
   const en = typeof b.description_en === "string" ? b.description_en.trim() : "";
@@ -190,13 +196,13 @@ export function reportIssue(personId: string, b: ReportInput, now = clock.now())
 
   // dedupe against open, visible issues in the same village and category
   const text = tokens(`${en} ${te}`);
-  const cands = db.prepare("SELECT * FROM issue WHERE village_lgd=? AND category=? AND moderation='ok' AND channel<>'assisted' AND status IN ('Reported','Verified','Assigned','InProgress','Reopened')").all(v.lgd, b.category) as any[];
+  const cands = await core().openCandidates(v.lgd, b.category!);
   for (const c of cands) {
-    const near = lat !== null && c.lat !== null && meters({ lat, lon: lon! }, { lat: c.lat, lon: c.lon }) <= DEDUPE_METERS;
+    const near = lat !== null && c.lat !== null && c.lon !== null && meters({ lat, lon: lon! }, { lat: c.lat, lon: c.lon }) <= DEDUPE_METERS;
     const similar = jaccard(text, tokens(`${c.desc_en ?? ""} ${c.desc_te ?? ""}`)) >= 0.5;
     if (near || similar) {
-      const m = meTooCore(c.id, personId, now, true);
-      return { id: c.id as string, merged: true, me_too_counted: m.counted, support: m.support };
+      const m = await meTooCore(c.id, personId, now, true);
+      return { id: c.id, merged: true as const, me_too_counted: m.counted, support: m.support };
     }
   }
 
@@ -205,41 +211,46 @@ export function reportIssue(personId: string, b: ReportInput, now = clock.now())
   const id = randomUUID();
   const t = iso(now);
   const me = reporterPseudonym(id, personId); // the issues store never sees the person id
-  db.prepare(`INSERT INTO issue (id,category,desc_en,desc_te,photo_ref,voice_ref,lat,lon,village_lgd,department,status,moderation,moderation_reason,reporter_id,created_at,updated_at,sla_due,jurisdiction_lgd)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, b.category!, en || null, te || null, ph.key, vo.key, lat, lon, v.lgd, cat.department, "Reported", held ? "held" : "ok", held ? verdict.reasons.join(",") : null, me, t, t, iso(addHours(now, cat.slaHours)), v.lgd);
+  // S-147: public coordinates are rounded (~111 m); the exact point is kept encrypted, internal, and expires
+  const gps = lat !== null && lon !== null;
+  // The issue, the reporter's own support row and the first event go in together or not at all.
+  await issuesDb().tx(async (tx) => {
+    const c = core(tx);
+    await c.insert({
+      id, category: b.category!, desc_en: en || null, desc_te: te || null, photo_ref: ph.key, voice_ref: vo.key,
+      lat: gps ? roundCoord(lat!) : null, lon: gps ? roundCoord(lon!) : null, village_lgd: v.lgd, department: cat.department,
+      moderation: held ? "held" : "ok", moderation_reason: held ? verdict.reasons.join(",") : null, reporter_id: me, created_at: t, sla_due: iso(addHours(now, cat.slaHours)),
+      gps_enc: gps ? getKeys().encrypt("issue-gps", JSON.stringify({ lat, lon })) : null, gps_exact_until: gps ? iso(addHours(now, gpsExactDays() * 24)) : null,
+    });
+    await c.addMeToo(id, me, t, 1);
+    if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
+  }, { retries: 1 });
   if (ph.media) attachMedia(ph.media, id);
   if (vo.media) attachMedia(vo.media, id);
-  if (lat !== null && lon !== null) { // S-147: public coordinates are rounded (~111 m); the exact point is kept encrypted, internal, and expires
-    db.prepare("UPDATE issue SET lat=?, lon=?, gps_enc=?, gps_exact_until=? WHERE id=?")
-      .run(roundCoord(lat), roundCoord(lon), getKeys().encrypt("issue-gps", JSON.stringify({ lat, lon })), iso(addHours(now, gpsExactDays() * 24)), id);
-  }
-  db.prepare("INSERT INTO issue_me_too VALUES (?,?,?,1)").run(id, me, t);
   linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
   audit(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
-  if (!held) event(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, now);
-  return { id, merged: false, held, status: "Reported" };
+  return { id, merged: false as const, held, status: "Reported" };
 }
 
-function meTooCore(issueId: string, personId: string, now: Date, viaDedupe = false) {
-  const db = idb();
+async function meTooCore(issueId: string, personId: string, now: Date, viaDedupe = false) {
+  const c = core();
   const me = reporterPseudonym(issueId, personId);
-  const support = () => (db.prepare("SELECT COUNT(*) c FROM issue_me_too WHERE issue_id=?").get(issueId) as { c: number }).c;
-  if (db.prepare("SELECT 1 FROM issue_me_too WHERE issue_id=? AND person_id=?").get(issueId, me)) return { counted: false, support: support() };
+  if (await c.hasMeToo(issueId, me)) return { counted: false, support: await c.support(issueId) };
   // The per-person daily cap is counted in the identity store (the issues store cannot tell two issues' supporters are one person).
   const dayStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  if (!rateAllow("metoo:" + personId, ME_TOO_PER_DAY, Math.max(1, now.getTime() - dayStartMs), now.getTime())) {
-    if (viaDedupe) return { counted: false, support: support() };
+  if (!(await rateAllowAsync("metoo:" + personId, ME_TOO_PER_DAY, Math.max(1, now.getTime() - dayStartMs), now.getTime()))) {
+    if (viaDedupe) return { counted: false, support: await c.support(issueId) };
     throw new HttpError(429, "daily me-too limit reached", { limit: ME_TOO_PER_DAY });
   }
-  db.prepare("INSERT INTO issue_me_too VALUES (?,?,?,0)").run(issueId, me, iso(now));
+  // two taps at once count once: the second hits the primary key
+  if (!(await c.addMeToo(issueId, me, iso(now), 0))) return { counted: false, support: await c.support(issueId) };
   linkPerson(personId, "issue", issueId, null, now);
   audit(personId, "issue.me_too", `issue:${issueId}`);
-  return { counted: true, support: support() };
+  return { counted: true, support: await c.support(issueId) };
 }
 
-export function meToo(issueId: string, personId: string, now = clock.now()) {
-  const i = idb().prepare("SELECT status, moderation, channel FROM issue WHERE id=?").get(issueId) as any;
+export async function meToo(issueId: string, personId: string, now = clock.now()) {
+  const i = await core().get(issueId);
   if (!i || i.moderation !== "ok") throw new HttpError(404, "issue not found");
   if (i.channel === "assisted") throw new HttpError(409, "support counts are not kept for reports made with assistance", { code: "assisted_no_me_too" });
   return meTooCore(issueId, personId, now);
@@ -252,9 +263,8 @@ const NEXT: Record<string, string[]> = {
 export interface TransitionInput { to?: string; action?: string; department?: string; note?: string }
 
 /** `reporter` is the reporter's pseudonym for this issue. Supporters are drawn from the issue's own pseudonyms; the village fallback asks the identity store's link ledger. */
-function sampleNeighbours(issueId: string, village: string, reporter: string) {
-  const db = idb();
-  const ids = new Set<string>((db.prepare("SELECT person_id FROM issue_me_too WHERE issue_id=? AND person_id<>? ORDER BY RANDOM() LIMIT ?").all(issueId, reporter, SAMPLE_SIZE) as { person_id: string }[]).map(r => r.person_id));
+async function sampleNeighbours(c: IssueCore, issueId: string, village: string, reporter: string) {
+  const ids = new Set<string>(await c.randomSupporters(issueId, reporter, SAMPLE_SIZE));
   if (ids.size < SAMPLE_SIZE) {
     for (const person of randomVillageReporters(village, SAMPLE_SIZE * 4)) {
       if (ids.size >= SAMPLE_SIZE) break;
@@ -264,73 +274,81 @@ function sampleNeighbours(issueId: string, village: string, reporter: string) {
       ids.add(ps);
     }
   }
-  const ins = db.prepare("INSERT OR IGNORE INTO issue_sample VALUES (?,?,NULL)");
-  for (const p of ids) ins.run(issueId, p);
+  for (const p of ids) await c.addSample(issueId, p);
 }
 
+/** The sweep still runs on the synchronous handle; the workflow steps below use the data layer. */
 function setStatus(i: any, to: string, now: Date, extra: Record<string, unknown> = {}) {
   const sets = ["status=?", "updated_at=?"], vals: any[] = [to, iso(now)];
   for (const [k, v] of Object.entries(extra)) { sets.push(`${k}=?`); vals.push(v as any); }
   idb().prepare(`UPDATE issue SET ${sets.join(",")} WHERE id=?`).run(...vals, i.id);
   event(i.id, "status", { status: to, village_lgd: i.village_lgd, category: i.category, department: i.department }, now);
 }
-const load = (id: string) => {
-  const i = idb().prepare("SELECT * FROM issue WHERE id=?").get(id) as any;
-  if (!i) throw new HttpError(404, "issue not found");
-  return i;
-};
+async function setStatusA(c: IssueCore, i: { id: string; village_lgd: string; category: string; department: string }, to: string, now: Date, extra: Record<string, string | number | null> = {}) {
+  await c.update(i.id, { status: to, updated_at: iso(now), ...extra });
+  await c.addEvent(i.id, "status", { status: to, village_lgd: i.village_lgd, category: i.category, department: i.department }, iso(now));
+}
 
-export function transition(issueId: string, actor: string, b: TransitionInput, now = clock.now()) {
-  const i = load(issueId);
-  if (i.moderation !== "ok") throw new HttpError(409, "issue is under moderation");
-  const r = roleOf(actor, "officer", i.village_lgd);
-  if (!r) throw new HttpError(403, "officer role required");
-  if (!covers(r, i.village_lgd)) throw new HttpError(403, "outside your jurisdiction", { hint: "out_of_jurisdiction" });
+/** One transaction holds the issue row, so two officers (or an officer and a sweep) cannot both act on the same state. */
+export async function transition(issueId: string, actor: string, b: TransitionInput, now = clock.now()) {
+  const out = await issuesDb().tx(async (tx): Promise<Out<{ res: { id: string; status: string; department?: string; confirm_deadline?: string | null }; audit: [string, Record<string, unknown>] }>> => {
+    const c = core(tx);
+    const i = await c.get(issueId, true);
+    if (!i) return bad(404, "issue not found");
+    if (i.moderation !== "ok") return bad(409, "issue is under moderation");
+    const r = roleOf(actor, "officer", i.village_lgd);
+    if (!r) return bad(403, "officer role required");
+    if (!covers(r, i.village_lgd)) return bad(403, "outside your jurisdiction", { hint: "out_of_jurisdiction" });
 
-  if (b.action === "out_of_jurisdiction") {
-    const dep = Object.values(CATEGORIES).find(c => c.department === b.department)?.department;
-    if (!dep) throw new HttpError(400, "department required (known department name)", { departments: [...new Set(Object.values(CATEGORIES).map(c => c.department))] });
-    if (!OPEN.includes(i.status)) throw new HttpError(409, "issue not open");
-    idb().prepare("UPDATE issue SET department=?, status='Verified', assigned_officer=NULL, updated_at=?, jurisdiction_lgd=?, esc_level=0, sla_due=? WHERE id=?")
-      .run(dep, iso(now), i.village_lgd, iso(addHours(now, CATEGORIES[i.category].slaHours)), i.id);
-    event(i.id, "rerouted", { status: "Verified", village_lgd: i.village_lgd, category: i.category, department: dep }, now);
-    audit(actor, "issue.reroute", `issue:${i.id}`, { from: i.department, to: dep });
-    return { id: i.id, status: "Verified", department: dep };
-  }
+    if (b.action === "out_of_jurisdiction") {
+      const dep = Object.values(CATEGORIES).find(x => x.department === b.department)?.department;
+      if (!dep) return bad(400, "department required (known department name)", { departments: [...new Set(Object.values(CATEGORIES).map(x => x.department))] });
+      if (!OPEN.includes(i.status)) return bad(409, "issue not open");
+      await c.update(i.id, { department: dep, status: "Verified", assigned_officer: null, updated_at: iso(now), jurisdiction_lgd: i.village_lgd, esc_level: 0, sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)) });
+      await c.addEvent(i.id, "rerouted", { status: "Verified", village_lgd: i.village_lgd, category: i.category, department: dep }, iso(now));
+      return { ok: { res: { id: i.id, status: "Verified", department: dep }, audit: ["issue.reroute", { from: i.department, to: dep }] } };
+    }
 
-  const to = String(b.to);
-  if (!NEXT[i.status]?.includes(to)) throw new HttpError(409, `cannot move ${i.status} to ${to}`, { allowed: NEXT[i.status] ?? [] });
-  if (r.department && r.department !== i.department) throw new HttpError(403, "outside your department", { hint: "out_of_jurisdiction" });
-  const extra: Record<string, unknown> = {};
-  if (to === "Assigned" || (to === "InProgress" && !i.assigned_officer)) extra.assigned_officer = r.label;
-  if (to === "Resolved") {
-    extra.resolved_at = iso(now);
-    extra.confirm_deadline = iso(addHours(now, CONFIRM_WINDOW_HOURS));
-    sampleNeighbours(i.id, i.village_lgd, i.reporter_id);
-  }
-  if (to === "Assigned" && i.status === "Reopened") extra.sla_due = iso(addHours(now, CATEGORIES[i.category].slaHours));
-  setStatus(i, to, now, extra);
-  audit(actor, "issue.transition", `issue:${i.id}`, { from: i.status, to });
-  return { id: i.id, status: to, confirm_deadline: extra.confirm_deadline ?? null };
+    const to = String(b.to);
+    if (!NEXT[i.status]?.includes(to)) return bad(409, `cannot move ${i.status} to ${to}`, { allowed: NEXT[i.status] ?? [] });
+    if (r.department && r.department !== i.department) return bad(403, "outside your department", { hint: "out_of_jurisdiction" });
+    const extra: Record<string, string | number | null> = {};
+    if (to === "Assigned" || (to === "InProgress" && !i.assigned_officer)) extra.assigned_officer = r.label;
+    if (to === "Resolved") {
+      extra.resolved_at = iso(now);
+      extra.confirm_deadline = iso(addHours(now, CONFIRM_WINDOW_HOURS));
+      await sampleNeighbours(c, i.id, i.village_lgd, i.reporter_id);
+    }
+    if (to === "Assigned" && i.status === "Reopened") extra.sla_due = iso(addHours(now, CATEGORIES[i.category].slaHours));
+    await setStatusA(c, i, to, now, extra);
+    return { ok: { res: { id: i.id, status: to, confirm_deadline: (extra.confirm_deadline as string | undefined) ?? null }, audit: ["issue.transition", { from: i.status, to }] } };
+  }, { retries: 1 });
+  const done = settle(out);
+  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  return done.res;
 }
 
 /** Reporter (decisive) or a sampled neighbour (counted at the deadline) votes on a Resolved issue. */
-export function confirm(issueId: string, personId: string, vote: string, now = clock.now()) {
+export async function confirm(issueId: string, personId: string, vote: string, now = clock.now()) {
   if (vote !== "confirm" && vote !== "reopen") throw new HttpError(400, "vote must be confirm or reopen");
-  const i = load(issueId);
-  if (i.status !== "Resolved") throw new HttpError(409, "issue is not awaiting confirmation");
-  if (now.toISOString() > i.confirm_deadline) throw new HttpError(409, "confirmation window closed");
-  const me = reporterPseudonym(i.id, personId);
-  if (me === i.reporter_id) {
-    if (vote === "confirm") setStatus(i, "Confirmed", now, { confirm_basis: "reporter" });
-    else setStatus(i, "Reopened", now, { sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)), confirm_basis: null });
-    audit(personId, "issue.confirmation", `issue:${i.id}`, { vote, basis: "reporter" });
-    return { status: vote === "confirm" ? "Confirmed" : "Reopened", basis: "reporter" };
-  }
-  const row = idb().prepare("UPDATE issue_sample SET vote=? WHERE issue_id=? AND person_id=?").run(vote, i.id, me);
-  if (!row.changes) throw new HttpError(403, "not sampled for this confirmation");
-  audit(personId, "issue.confirmation", `issue:${i.id}`, { vote, basis: "neighbour" });
-  return { status: "Resolved", recorded: true };
+  const out = await issuesDb().tx(async (tx): Promise<Out<{ res: { status: string; basis?: string; recorded?: boolean }; basis: string }>> => {
+    const c = core(tx);
+    const i = await c.get(issueId, true);
+    if (!i) return bad(404, "issue not found");
+    if (i.status !== "Resolved") return bad(409, "issue is not awaiting confirmation");
+    if (now.toISOString() > String(i.confirm_deadline)) return bad(409, "confirmation window closed");
+    const me = reporterPseudonym(i.id, personId);
+    if (me === i.reporter_id) {
+      if (vote === "confirm") await setStatusA(c, i, "Confirmed", now, { confirm_basis: "reporter" });
+      else await setStatusA(c, i, "Reopened", now, { sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)), confirm_basis: null });
+      return { ok: { res: { status: vote === "confirm" ? "Confirmed" : "Reopened", basis: "reporter" }, basis: "reporter" } };
+    }
+    if (!(await c.vote(i.id, me, vote))) return bad(403, "not sampled for this confirmation");
+    return { ok: { res: { status: "Resolved", recorded: true }, basis: "neighbour" } };
+  }, { retries: 1 });
+  const done = settle(out);
+  audit(personId, "issue.confirmation", `issue:${issueId}`, { vote, basis: done.basis });
+  return done.res;
 }
 
 /** Periodic job: close confirmation windows and escalate overdue issues. Returns what changed. */
@@ -386,14 +404,15 @@ export function stopIssueSweeper(): void { if (sweepTimer) { clearInterval(sweep
 export const isIssueSweeperRunning = () => sweepTimer !== null;
 
 // ---------- moderation ----------
-export function appeal(issueId: string, personId: string, reason: string | undefined, now = clock.now()) {
-  const i = load(issueId);
+export async function appeal(issueId: string, personId: string, reason: string | undefined, now = clock.now()) {
+  const c = core();
+  const i = await c.get(issueId);
+  if (!i) throw new HttpError(404, "issue not found");
   const me = reporterPseudonym(issueId, personId);
   if (i.reporter_id !== me || i.moderation === "ok") throw new HttpError(404, "no moderated issue of yours with that id");
-  const open = idb().prepare("SELECT id FROM issue_appeal WHERE issue_id=? AND status='pending'").get(issueId);
-  if (open) throw new HttpError(409, "appeal already pending");
+  if (await c.pendingAppeal(issueId)) throw new HttpError(409, "appeal already pending");
   const id = randomUUID();
-  idb().prepare("INSERT INTO issue_appeal VALUES (?,?,?,?,?,?,NULL)").run(id, issueId, me, (reason ?? "").slice(0, 1000), "pending", iso(now));
+  await c.insertAppeal({ id, issue_id: issueId, person_id: me, reason: (reason ?? "").slice(0, 1000), at: iso(now) });
   audit(personId, "issue.appeal", `issue:${issueId}`, { appeal: id });
   return { appeal_id: id, status: "pending" };
 }
@@ -403,46 +422,57 @@ export const isModerator = (actor: string) => !!roleOf(actor, "moderator") || sa
 function safeHasRole(actor: string, role: "admin"): boolean { try { return hasRole(actor, role); } catch { return false; } }
 
 /** Moderator decision on a held or taken-down issue. approve=release, reject=takedown, escalate hands it to an admin. Every call is audited and recorded for the curation metrics. */
-export function moderate(issueId: string, actor: string, rawDecision: string, now = clock.now(), note?: string) {
+export async function moderate(issueId: string, actor: string, rawDecision: string, now = clock.now(), note?: string) {
   if (!isModerator(actor)) throw new HttpError(403, "moderator role required");
   const decision = DECISION_ALIAS[rawDecision] ?? rawDecision;
-  const i = load(issueId);
-  const db = idb();
-  if (i.mod_escalated && !safeHasRole(actor, "admin") && decision !== "escalate") throw new HttpError(403, "escalated to an admin", { hint: "admin_required" });
-  const record = () => db.prepare("INSERT INTO moderation_action (id,issue_id,actor_id,decision,note,reasons,at) VALUES (?,?,?,?,?,?,?)")
-    .run(randomUUID(), i.id, actorPseudonym(actor), rawDecision === "approve" || decision === "release" ? "approve" : rawDecision === "reject" || decision === "takedown" ? "reject" : decision, (note ?? "").slice(0, 500) || null, i.moderation_reason ?? null, iso(now));
-  if (decision === "escalate") {
-    if (i.moderation === "ok") throw new HttpError(409, "already visible");
-    db.prepare("UPDATE issue SET mod_escalated=1, updated_at=? WHERE id=?").run(iso(now), i.id);
-    audit(actor, "issue.moderation_escalate", `issue:${i.id}`);
-    record();
-    return { id: i.id, decision: "escalate" };
-  }
-  if (decision === "release") {
-    if (i.moderation === "ok") throw new HttpError(409, "already visible");
-    db.prepare("UPDATE issue SET moderation='ok', updated_at=? WHERE id=?").run(iso(now), i.id);
-    event(i.id, "reported", { status: i.status, village_lgd: i.village_lgd, category: i.category, department: i.department }, now);
-    audit(actor, "issue.release", `issue:${i.id}`);
-    record();
-  } else if (decision === "takedown") {
-    db.prepare("UPDATE issue SET moderation='taken_down', updated_at=? WHERE id=?").run(iso(now), i.id);
-    event(i.id, "taken_down", null, now);
-    audit(actor, "issue.takedown", `issue:${i.id}`, { previous: i.moderation });
-    record();
-  } else if (decision !== "uphold") throw new HttpError(400, "decision must be approve, reject, escalate, release, takedown or uphold");
-  else { audit(actor, "issue.uphold", `issue:${i.id}`); record(); }
-  db.prepare("UPDATE issue_appeal SET status=?, decided_at=? WHERE issue_id=? AND status='pending'").run(decision, iso(now), i.id);
-  return { id: i.id, decision };
+  const isAdmin = safeHasRole(actor, "admin");
+  const out = await issuesDb().tx(async (tx): Promise<Out<{ res: { id: string; decision: string }; audit: [string, Record<string, unknown> | undefined] }>> => {
+    const c = core(tx);
+    const i = await c.get(issueId, true);
+    if (!i) return bad(404, "issue not found");
+    if (i.mod_escalated && !isAdmin && decision !== "escalate") return bad(403, "escalated to an admin", { hint: "admin_required" });
+    const record = () => c.recordModeration({
+      id: randomUUID(), issue_id: i.id, actor_id: actorPseudonym(actor),
+      decision: rawDecision === "approve" || decision === "release" ? "approve" : rawDecision === "reject" || decision === "takedown" ? "reject" : decision,
+      note: (note ?? "").slice(0, 500) || null, reasons: i.moderation_reason ?? null, at: iso(now),
+    });
+    let log: [string, Record<string, unknown> | undefined];
+    if (decision === "escalate") {
+      if (i.moderation === "ok") return bad(409, "already visible");
+      await c.update(i.id, { mod_escalated: 1, updated_at: iso(now) });
+      await record();
+      return { ok: { res: { id: i.id, decision: "escalate" }, audit: ["issue.moderation_escalate", undefined] } };
+    }
+    if (decision === "release") {
+      if (i.moderation === "ok") return bad(409, "already visible");
+      await c.update(i.id, { moderation: "ok", updated_at: iso(now) });
+      await c.addEvent(i.id, "reported", { status: i.status, village_lgd: i.village_lgd, category: i.category, department: i.department }, iso(now));
+      log = ["issue.release", undefined];
+    } else if (decision === "takedown") {
+      await c.update(i.id, { moderation: "taken_down", updated_at: iso(now) });
+      await c.addEvent(i.id, "taken_down", null, iso(now));
+      log = ["issue.takedown", { previous: i.moderation }];
+    } else if (decision !== "uphold") return bad(400, "decision must be approve, reject, escalate, release, takedown or uphold");
+    else log = ["issue.uphold", undefined];
+    await record();
+    await c.closeAppeals(i.id, decision, iso(now));
+    return { ok: { res: { id: i.id, decision }, audit: log } };
+  }, { retries: 1 });
+  const done = settle(out);
+  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  return done.res;
 }
 
 // ---------- officer rebuttal ----------
-export function rebuttal(issueId: string, actor: string, text: string, now = clock.now()) {
-  const i = load(issueId);
+export async function rebuttal(issueId: string, actor: string, text: string, now = clock.now()) {
+  const c = core();
+  const i = await c.get(issueId);
+  if (!i) throw new HttpError(404, "issue not found");
   const r = roleOf(actor, "officer", i.village_lgd);
   if (!r || !covers(r, i.village_lgd)) throw new HttpError(403, "officer role covering this village required");
   if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new HttpError(400, "text required (max 2000 chars)");
   const id = randomUUID();
-  idb().prepare("INSERT INTO officer_rebuttal (id,issue_id,officer_tag,text,at,author_id) VALUES (?,?,?,?,?,?)").run(id, i.id, i.assigned_officer ?? r.label, text.trim(), iso(now), actorPseudonym(actor));
+  await c.insertRebuttal({ id, issue_id: i.id, officer_tag: i.assigned_officer ?? r.label, text: text.trim(), at: iso(now), author_id: actorPseudonym(actor) });
   audit(actor, "issue.rebuttal", `issue:${i.id}`, { id });
   return { id };
 }

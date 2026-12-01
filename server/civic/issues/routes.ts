@@ -109,7 +109,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     res.send(buf);
   }));
 
-  r.post("/", auth, wrap((req, res) => { const out = svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
+  r.post("/", auth, wrap(async (req, res) => { const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
   r.post("/:id/me-too", auth, wrap(req => svc.meToo(req.params.id, pid(req))));
   r.post("/:id/transition", auth, wrap(req => svc.transition(req.params.id, pid(req), req.body ?? {})));
   r.post("/:id/confirm", auth, wrap(req => svc.confirm(req.params.id, pid(req), String(req.body?.vote))));

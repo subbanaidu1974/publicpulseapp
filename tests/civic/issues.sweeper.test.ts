@@ -28,10 +28,10 @@ describe("scheduled sweep (S-25)", () => {
     expect(isIssueSweeperRunning()).toBe(false);
   });
 
-  it("starts once (idempotent), runs sweep on the interval, survives errors, and stops", () => {
+  it("starts once (idempotent), runs sweep on the interval, survives errors, and stops", async () => {
     process.env.NODE_ENV = "development"; delete process.env.CIVIC_SWEEP;
     vi.useFakeTimers();
-    const id = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0).id;
+    const id = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
@@ -82,8 +82,8 @@ describe("escalation includes the constituency liaison (S-25)", () => {
     expect(escalationChain("DEMO-V-HNK").map((u) => u.level)).toEqual(["village", "mandal", "district", "state"]);
   });
 
-  it("escalates village -> mandal -> district -> constituency -> state, audited, re-arming at the top", () => {
-    const id = reportIssue("rep", { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer burnt out" }, T0).id; // 48 h SLA
+  it("escalates village -> mandal -> district -> constituency -> state, audited, re-arming at the top", async () => {
+    const id = (await reportIssue("rep", { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer burnt out" }, T0)).id; // 48 h SLA
     const lvl = () => getStore("issues").prepare("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?").get(id) as any;
     const steps = [[49, "DEMO-M-KLP", 1], [98, "DEMO-D-GNT", 2], [147, "DEMO-C-TNL", 3], [196, "DEMO-S-AP", 4], [245, "DEMO-S-AP", 4]] as const;
     for (const [h, j, l] of steps) { sweep(at(h)); expect(lvl()).toMatchObject({ j, l }); }
@@ -91,27 +91,27 @@ describe("escalation includes the constituency liaison (S-25)", () => {
     expect(rows.map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);
   });
 
-  it("a constituency-scoped officer covers villages in that constituency only", () => {
+  it("a constituency-scoped officer covers villages in that constituency only", async () => {
     grantRole("liaison", "officer", "Rural Water Supply", "DEMO-C-TNL", "Tenali liaison");
-    const kl = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0).id;
-    const wg = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0).id;
-    expect(transition(kl, "liaison", { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
-    expect(() => transition(wg, "liaison", { to: "Verified" }, T0)).toThrow(/jurisdiction/);
+    const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
+    const wg = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0)).id;
+    expect(await transition(kl, "liaison", { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
+    await expect(transition(wg, "liaison", { to: "Verified" }, T0)).rejects.toThrow(/jurisdiction/);
   });
 });
 
 describe("core roles are honoured alongside the local officer table", () => {
-  it("a core-granted constituency officer and moderator work without a local claim", () => {
+  it("a core-granted constituency officer and moderator work without a local claim", async () => {
     const off = createPerson({ phone: "+919876500201", pin: "4821", consentVersion: "v1" }).id;
     const mod = createPerson({ phone: "+919876500202", pin: "4821", consentVersion: "v1" }).id;
     grantCoreRole("system", off, "officer", "DEMO-C-TNL");
     grantCoreRole("system", mod, "moderator");
-    const kl = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0).id;
-    const wg = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0).id;
-    expect(transition(kl, off, { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
-    expect(() => transition(wg, off, { to: "Verified" }, T0)).toThrow(/jurisdiction/);
-    const held = reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Ramesh garu is rude" }, T0).id;
-    expect(moderate(held, mod, "release", T0)).toMatchObject({ decision: "release" });
-    expect(() => moderate(held, off, "takedown", T0)).toThrow(/moderator/);
+    const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
+    const wg = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0)).id;
+    expect(await transition(kl, off, { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
+    await expect(transition(wg, off, { to: "Verified" }, T0)).rejects.toThrow(/jurisdiction/);
+    const held = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Ramesh garu is rude" }, T0)).id;
+    expect(await moderate(held, mod, "release", T0)).toMatchObject({ decision: "release" });
+    await expect(moderate(held, off, "takedown", T0)).rejects.toThrow(/moderator/);
   });
 });

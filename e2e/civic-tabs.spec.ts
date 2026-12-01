@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openCivic } from './civic-helpers';
+import { openCivic, signOut } from './civic-helpers';
 
 /** The Civic page tabs (S-222): Report an issue and My reports are separate tabs for every signed-in user, and the top bar carries Sign in and Log out. */
 const TABS = ['report', 'mine', 'household', 'account', 'explore', 'roles'];
@@ -22,7 +22,7 @@ test.describe('civic tabs and top-bar sign in (S-222)', () => {
       await page.getByTestId('civic-tab-mine').click();
       await expect(page.getByTestId('my-reports')).toBeVisible();
       await expect(page.getByTestId('ir-submit')).toBeHidden();
-      await page.getByTestId('sign-out').click();
+      await signOut(page);
       await expect(page.getByTestId('demo-personas')).toBeVisible();
     }
   });

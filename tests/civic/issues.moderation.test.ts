@@ -89,7 +89,7 @@ describe("moderation: named individuals, accusations, targeting are held", () =>
   });
 });
 
-describe("moderation through the service: hold, appeal, release, takedown", () => {
+describe("moderation through the service: hold, appeal, release, takedown", async () => {
   beforeEach(() => {
     resetDbForTests(); migrate(); loadDemoGeo();
     clock.now = () => new Date("2026-03-01T10:00:00Z");
@@ -99,24 +99,24 @@ describe("moderation through the service: hold, appeal, release, takedown", () =
 
   const rep = (text: string) => reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: text });
 
-  it("holds an evasive report, records rule ids (not text), supports appeal then release", () => {
-    const r = rep("the m.r.o took a b-r-i-b-e") as any;
+  it("holds an evasive report, records rule ids (not text), supports appeal then release", async () => {
+    const r = await rep("the m.r.o took a b-r-i-b-e") as any;
     expect(r.held).toBe(true);
     const row = getStore("issues").prepare("SELECT moderation, moderation_reason FROM issue WHERE id=?").get(r.id) as any;
     expect(row.moderation).toBe("held");
     expect(row.moderation_reason).toContain("accusation");
     expect(row.moderation_reason).not.toMatch(/bribe/i);
-    expect(appeal(r.id, "rep", "I describe the failure").status).toBe("pending");
-    expect(moderate(r.id, "mod-1", "release").decision).toBe("release");
+    expect((await appeal(r.id, "rep", "I describe the failure")).status).toBe("pending");
+    expect((await moderate(r.id, "mod-1", "release")).decision).toBe("release");
     expect((getStore("issues").prepare("SELECT moderation FROM issue WHERE id=?").get(r.id) as any).moderation).toBe("ok");
   });
 
-  it("takedown still works on a held report; a place name does not trigger the name heuristic", () => {
-    const r = rep("Ramesh garu is rude") as any;
+  it("takedown still works on a held report; a place name does not trigger the name heuristic", async () => {
+    const r = await rep("Ramesh garu is rude") as any;
     expect(r.held).toBe(true);
-    moderate(r.id, "mod-1", "takedown");
+    await moderate(r.id, "mod-1", "takedown");
     expect((getStore("issues").prepare("SELECT moderation FROM issue WHERE id=?").get(r.id) as any).moderation).toBe("taken_down");
-    const ok = rep("Pipe burst at Bhimavaram Palem Gandhi Nagar junction") as any;
+    const ok = await rep("Pipe burst at Bhimavaram Palem Gandhi Nagar junction") as any;
     expect(ok.held).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 357 routes in 21 groups.
+Total: 370 routes in 22 groups.
 
 ## Admin and audit (14)
 
@@ -116,6 +116,24 @@ Total: 357 routes in 21 groups.
 | POST | `/notify/org` | `/api/v1/civic/e2e (test only)` | `server/civic/e2e-seed.ts` |
 | POST | `/notify/sender` | `/api/v1/civic/e2e (test only)` | `server/civic/e2e-seed.ts` |
 | POST | `/person` | `/api/v1/civic/e2e (test only)` | `server/civic/e2e-seed.ts` |
+
+## Election commission officer board (13)
+
+| Method | Path (relative to mount) | Mount | Source |
+|---|---|---|---|
+| GET | `/budget` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| POST | `/budget` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| PATCH | `/budget/:id` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| GET | `/history` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| GET | `/overview` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| GET | `/requirements` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| POST | `/requirements` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| PATCH | `/requirements/:id` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| GET | `/schedule` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| POST | `/schedule` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| PATCH | `/schedule/:id` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| PATCH | `/streams/:id` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
+| GET | `/streams/:id/log` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
 
 ## Geography (5)
 

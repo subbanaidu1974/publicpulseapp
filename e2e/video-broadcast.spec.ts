@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
-import { openCivic } from './civic-helpers';
+import { clickMediaNav, openCivic, signOut } from './civic-helpers';
 
 /**
  * Recorded journey (S-230, S-231): an admin proposes a video, a DIFFERENT admin approves it, and every signed-in member then sees it in the Media tab.
@@ -97,10 +97,10 @@ test.describe('an admin sends a video, a second admin approves, every member see
       await U.getByTestId('demo-resident_verified').click();
       await expect(U.getByTestId('civic-signed-in')).toBeVisible();
       await expect(U.getByTestId('nav-media')).toHaveText('Media'); // no badge
-      await U.getByTestId('nav-media').click();
+      await clickMediaNav(U);
       await U.getByTestId('media-tab-ours').click();
       await expect(U.getByTestId('video-card').filter({ hasText: title })).toHaveCount(0); await beat(U, 1200);
-      await U.getByTestId('sign-out').click();
+      await signOut(U);
 
       // ---- ADMIN B: a different admin reviews and approves ---------------------------------------------------------------------------------
       const b = await seedPerson(second.request, [{ role: 'admin' }]);
@@ -124,7 +124,7 @@ test.describe('an admin sends a video, a second admin approves, every member see
         await expect(U.getByTestId('civic-signed-in'), `${who.name} signed in`).toBeVisible();
         await expect(U.getByTestId('poll-dialog')).toHaveCount(0); // a video never blocks the app
         await expect(U.getByTestId('nav-media'), `${who.name} sees a badge`).toContainText('(1)', { timeout: 15_000 }); await beat(U, 1200);
-        await U.getByTestId('nav-media').click();
+        await clickMediaNav(U);
         await expect(U.getByTestId('media-tab-ours')).toHaveAttribute('aria-selected', 'true'); // opens on "From us" because something is new
         const card = U.getByTestId('video-card').filter({ hasText: title });
         await expect(card, `${who.name} sees the card`).toBeVisible();
@@ -139,7 +139,7 @@ test.describe('an admin sends a video, a second admin approves, every member see
         await media.evaluate((m: HTMLMediaElement) => m.pause());
         await U.reload(); await beat(U, 700);
         await expect(U.getByTestId('nav-media'), `${who.name} no badge after looking`).toHaveText('Media');
-        await U.getByTestId('sign-out').click();
+        await signOut(U);
         await expect(U.getByTestId('sign-in')).toBeVisible(); await beat(U, 600); // Log out became Sign in
       }
 
@@ -150,7 +150,7 @@ test.describe('an admin sends a video, a second admin approves, every member see
       await U.goto('/'); await openCivic(U);
       await U.getByTestId('demo-resident_verified').click();
       await expect(U.getByTestId('civic-signed-in')).toBeVisible();
-      await U.getByTestId('nav-media').click(); await U.getByTestId('media-tab-ours').click();
+      await clickMediaNav(U); await U.getByTestId('media-tab-ours').click();
       await expect(U.getByTestId('video-card').filter({ hasText: title })).toHaveCount(0);
       await expect(U.getByTestId('video-correction').filter({ hasText: title })).toBeVisible(); await beat(U, 1200); // a recalled item leaves a visible correction
     } finally {
@@ -176,7 +176,7 @@ test.describe('video broadcast rules on screen and in the API (S-230, S-231)', (
 
   test('@E2E-222 the Media tab asks a signed-out visitor to sign in to see videos from us', async ({ page }) => {
     await page.goto('/?state=AP');
-    await page.getByTestId('nav-media').click();
+    await clickMediaNav(page);
     await page.getByTestId('media-tab-ours').click();
     await expect(page.getByTestId('media-ours-signin')).toBeVisible();
   });
