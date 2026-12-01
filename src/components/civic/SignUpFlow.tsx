@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { civicApi, civicIdentityApi, errCode, smsFailed, tokenStore, type Session } from "../../api/civic";
 import { QueuedNotice, ShedNotice } from "../DegradedBanner";
 import { shedOf, type ShedInfo } from "../../lib/degraded";
@@ -7,10 +7,10 @@ import ConsentNotice from "./ConsentNotice";
 import GrievanceContact from "./GrievanceContact";
 import { Btn, ErrorNote, Field, TextInput } from "./ui";
 
-type Step = "consent" | "phone" | "otp" | "pin";
+type Step = "consent" | "phone" | "otp" | "pin" | "photo";
 
-/** Consent notice first (before any data is collected), then phone, OTP and a personal PIN. */
-export default function SignUpFlow({ onDone }: { onDone: (s: Session) => void }) {
+/** Consent notice first (before any data is collected), then phone, OTP and a personal PIN, then an optional profile photo (the account exists by then, so the upload is signed in). */
+export default function SignUpFlow({ onDone, photoStep }: { onDone: (s: Session) => void; photoStep?: (done: () => void) => ReactNode }) {
   const c = useCivicT();
   const [step, setStep] = useState<Step>("consent");
   const [consentVersion, setConsentVersion] = useState("");
@@ -23,6 +23,7 @@ export default function SignUpFlow({ onDone }: { onDone: (s: Session) => void })
   const [already, setAlready] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<Session | null>(null);
   const [shed, setShed] = useState<ShedInfo | null>(null);
   const [queued, setQueued] = useState<{ s: number; at: number } | null>(null);
   const [delivery, setDelivery] = useState<"sent" | "queued" | "failed" | null>(null); // S-164: what the server really did with the text
@@ -90,10 +91,11 @@ export default function SignUpFlow({ onDone }: { onDone: (s: Session) => void })
           </Field>
           <Btn data-testid="su-submit" disabled={busy || pin.length < 4} onClick={() => run(async () => {
             const s = via === "email" ? await civicIdentityApi.signUpEmail({ email: email.trim(), otp, pin, consentVersion }) : await civicApi.signUp({ phone, otp, pin, consentVersion });
-            tokenStore.set(s.token); onDone(s);
+            tokenStore.set(s.token); photoStep ? (setCreated(s), setStep("photo")) : onDone(s);
           })}>{c("c.submit")}</Btn>
         </>
       )}
+      {step === "photo" && photoStep?.(() => onDone(created!))}
       {shed && <ShedNotice shed={shed} testid="signup-shed" onRetry={() => setShed(null)} />}
       <ErrorNote msg={err} />
     </form>

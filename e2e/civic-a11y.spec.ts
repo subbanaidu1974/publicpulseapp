@@ -89,6 +89,8 @@ test('@E2E-57 keyboard: sign-up and the report form work without a mouse', async
   await page.keyboard.type('4821');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
+  await page.getByTestId('photo-skip').focus(); // the optional profile photo step, skipped by keyboard
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('civic-signed-in')).toBeVisible();
   // Report form by keyboard only: category, text, village (arrow-free: type, Tab to the option, Enter), then submit.
   await page.getByTestId('cat-roads').focus();

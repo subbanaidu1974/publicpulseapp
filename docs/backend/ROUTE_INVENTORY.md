@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 371 routes in 22 groups.
+Total: 374 routes in 22 groups.
 
 ## Admin and audit (14)
 
@@ -217,7 +217,7 @@ Total: 371 routes in 22 groups.
 | POST | `/transfer-head/decline` | `/api/v1/civic/households` | `server/civic/households/routes.ts` |
 | POST | `/volunteer/enrol` | `/api/v1/civic/households` | `server/civic/households/routes.ts` |
 
-## Identity and sessions (29)
+## Identity and sessions (32)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -227,6 +227,9 @@ Total: 371 routes in 22 groups.
 | POST | `/pin/recover/email/request` | `/api/v1/civic/identity` | `server/civic/identity/email.ts` |
 | POST | `/signup/email/request` | `/api/v1/civic/identity` | `server/civic/identity/email.ts` |
 | POST | `/signup/email/verify` | `/api/v1/civic/identity` | `server/civic/identity/email.ts` |
+| DELETE | `/photo` | `/api/v1/civic/identity` | `server/civic/identity/profilePhoto.ts` |
+| GET | `/photo` | `/api/v1/civic/identity` | `server/civic/identity/profilePhoto.ts` |
+| PUT | `/photo` | `/api/v1/civic/identity` | `server/civic/identity/profilePhoto.ts` |
 | POST | `/activate` | `/api/v1/civic/identity` | `server/civic/identity/routes.ts` |
 | POST | `/attest` | `/api/v1/civic/identity` | `server/civic/identity/routes.ts` |
 | GET | `/attest/requests` | `/api/v1/civic/identity` | `server/civic/identity/routes.ts` |

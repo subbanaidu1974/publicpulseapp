@@ -44,6 +44,7 @@ export async function completeSignUpFromConsent(page: Page, phone = randomPhone(
   await page.getByTestId('su-otp-next').click();
   await page.getByTestId('su-pin').fill(pin);
   await page.getByTestId('su-submit').click();
+  await page.getByTestId('photo-skip').click(); // the optional profile photo step
   await expect(page.getByTestId('civic-signed-in')).toBeVisible();
   return { phone, pin };
 }

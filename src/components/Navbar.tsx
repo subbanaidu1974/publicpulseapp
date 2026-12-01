@@ -9,6 +9,7 @@ import { useStateCtx } from "../state/StateContext";
 import { isStateCode, STATES } from "../lib/states";
 import { useT } from "../i18n";
 import { civicIdentityApi, tokenStore } from "../api/civic";
+import { profilePhotoApi } from "../api/profilePhoto";
 import { useVideos } from "./media/useVideos";
 import { mediaText } from "./media/mediaText";
 
@@ -24,6 +25,19 @@ interface NavbarProps {
 const NEXT_THEME: Record<Theme, Theme> = { beige: "dark", dark: "dark-beige", "dark-beige": "earth-yellow", "earth-yellow": "beige" };
 const THEME_ICON = { beige: Moon, dark: Sparkles, "dark-beige": Sun, "earth-yellow": Compass } as const;
 const THEME_LABEL: Record<Theme, string> = { beige: "Editorial Beige", dark: "High-Contrast Dark", "dark-beige": "Dark Editorial Beige", "earth-yellow": "Earth Yellow" };
+
+/** The signed-in person's chosen label as an initial in a circle, with the name beside it on wide screens. Text, so the name is read out and survives every theme. */
+function UserChip({ name, photo = null, showName = false }: { name: string | null; photo?: string | null; showName?: boolean }) {
+  const initial = Array.from(name ?? "")[0]?.toUpperCase() ?? "";
+  return (
+    <span data-testid="nav-user" title={name ?? undefined} className="flex items-center gap-2 min-w-0">
+      {photo
+        ? <img data-testid="nav-user-photo" src={photo} alt="" aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full border border-black object-cover" />
+        : <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full border border-black bg-transparent flex items-center justify-center text-xs font-black">{initial}</span>}
+      {name && (showName ? <span data-testid="nav-user-name" className="max-w-[10rem] truncate text-xs font-bold">{name}</span> : <span className="sr-only">{name}</span>)}
+    </span>
+  );
+}
 
 export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: NavbarProps) {
   const [isOpenInput, setIsOpenInput] = useState(false);
@@ -43,6 +57,24 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
     window.addEventListener("pp-session", on);
     return () => window.removeEventListener("pp-session", on);
   }, []);
+  // The display label the person chose at sign-up (optional; GET /identity/me). There is no profile photo in the identity record, so the badge shows an initial. Nothing shows when no label is set.
+  const [who, setWho] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signedIn) { setWho(null); return; }
+    let live = true;
+    civicIdentityApi.me().then((m) => { if (live) setWho(m.label?.trim() || null); }).catch(() => { if (live) setWho(null); });
+    return () => { live = false; };
+  }, [signedIn]);
+  // The optional profile photo (owner only). Reloaded when it is added, changed or removed (the picker announces "pp-profile").
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoTick, setPhotoTick] = useState(0);
+  useEffect(() => { const on = () => setPhotoTick((n) => n + 1); window.addEventListener("pp-profile", on); return () => window.removeEventListener("pp-profile", on); }, []);
+  useEffect(() => {
+    if (!signedIn) { setPhoto(null); return; }
+    let live = true, url: string | null = null;
+    profilePhotoApi.url().then((u) => { url = u; if (live) setPhoto(u); else if (u) URL.revokeObjectURL(u); });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [signedIn, photoTick]);
   const vids = useVideos();
   const newVideos = signedIn ? vids.unseen.length : 0;
   const logout = async () => { await civicIdentityApi.logout(); tokenStore.clear(); setIsOpenInput(false); };
@@ -113,6 +145,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
               <ThemeIcon className="w-3.5 h-3.5" />
               <span>{THEME_LABEL[theme]}</span>
             </button>
+            {signedIn && (who || photo) && <UserChip name={who} photo={photo} showName />}
             <button
               type="button"
               data-testid={signedIn ? "sign-out" : "sign-in"}
@@ -124,6 +157,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
           </div>
 
           <div className="flex items-center lg:hidden space-x-1 shrink-0">
+            {signedIn && (who || photo) && <UserChip name={who} photo={photo} />}
             <button
               type="button"
               data-testid={signedIn ? "sign-out-mobile" : "sign-in-mobile"}

@@ -23,6 +23,7 @@ async function finishEmailSignUp(page: Page, email: string, pin = '4821') {
   await page.getByTestId('su-otp-next').click();
   await page.getByTestId('su-pin').fill(pin);
   await page.getByTestId('su-submit').click();
+  await page.getByTestId('photo-skip').click(); // the optional profile photo step
   await expect(page.getByTestId('civic-signed-in')).toBeVisible();
 }
 
