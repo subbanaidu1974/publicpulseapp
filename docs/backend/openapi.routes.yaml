@@ -2689,6 +2689,15 @@ paths:
       responses:
         "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/survey-admin/responses":
+    get:
+      operationId: get_api_v1_civic_survey_admin_responses
+      tags: ["Pulse surveys"]
+      x-auth: unclassified
+      x-source: "server/civic/surveys/adminResponses.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/surveys":
     get:
       operationId: get_api_v1_civic_surveys

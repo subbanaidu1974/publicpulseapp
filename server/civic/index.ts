@@ -6,6 +6,7 @@ import { issuesRouter } from "./issues/routes";
 import { channelsRouter } from "./channels/routes";
 import { adminRouter, auditRouter } from "./admin/routes";
 import { surveysRouter } from "./surveys";
+import { surveyAdminRouter } from "./surveys/adminResponses";
 import { consultationsRouter } from "./consultations";
 import { eciRouter } from "./eci";
 import { getKeys, migrate, requireRole } from "./core";
@@ -70,6 +71,7 @@ export function createCivicRouter(): Router {
   r.use("/notify", notifyRouter); // verified-sender government notifications (server/civic/notify, docs/NOTIFICATIONS.md)
   r.use("/eci", eciRouter); // election commission officer board: four work streams, requirements, budget, schedule (server/civic/eci)
   r.use("/consultations", consultationsRouter); // bill consultations (server/civic/consultations, docs/CONSULTATIONS.md)
+  r.use("/survey-admin", surveyAdminRouter); // admin-only response counts (no answers, no breakdowns)
   r.use("/surveys", surveysRouter); // Pulse Surveys: registry, credential, published figures (server/civic/surveys)
   if (demoEnabled()) r.use("/demo", createDemoRouter()); // S-166: ready-made personas, no registration; non-production AND CIVIC_DEMO_PERSONAS=1 only (server/civic/demo.ts)
   if (e2eSeedEnabled()) r.use("/e2e", createE2eSeedRouter()); // Playwright only: NODE_ENV!=production AND CIVIC_E2E_SEED=1 (server/civic/e2e-seed.ts)

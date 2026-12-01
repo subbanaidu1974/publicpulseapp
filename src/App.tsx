@@ -15,6 +15,7 @@ import PollGate from "./components/civic/PollGate";
 import PollsAdmin from "./components/civic/consoles/PollsAdmin";
 import VideosAdmin from "./components/civic/consoles/VideosAdmin";
 import EciConsole from "./components/civic/consoles/EciConsole";
+import SurveyResponsesAdmin from "./components/civic/consoles/SurveyResponsesAdmin";
 import MediaAdmin from "./components/civic/consoles/MediaAdmin";
 import ConstituencySearch from "./components/ConstituencySearch";
 import HomePage from "./components/pages/HomePage";
@@ -76,6 +77,9 @@ function AppInner() {
   // Election commission officer board (#/eci-officer). Its own route, like the other admin screens, so the lite civic bundle does not carry it.
   const [eciRoute, setEciRoute] = useState(() => { try { return window.location.hash === "#/eci-officer"; } catch { return false; } });
   useEffect(() => { const on = () => setEciRoute(window.location.hash === "#/eci-officer"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  // Admin-only survey response counts (#/survey-responses): counts only, its own route for the same bundle-budget reason.
+  const [surveyRespRoute, setSurveyRespRoute] = useState(() => { try { return window.location.hash === "#/survey-responses"; } catch { return false; } });
+  useEffect(() => { const on = () => setSurveyRespRoute(window.location.hash === "#/survey-responses"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   useEffect(() => { const on = () => setMediaAdminRoute(window.location.hash === "#/media-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [notifyRoute, setNotifyRoute] = useState(() => { try { return isNotifyHash(window.location.hash); } catch { return false; } });
   useEffect(() => {
@@ -151,7 +155,7 @@ function AppInner() {
       <Navbar currentTab={currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        {pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
+        {pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
           <ProfilePage route={profileRoute} onBack={() => { if (window.history.length > 1) window.history.back(); else closeProfile(); }} />
         ) : (<>
         {currentTab === "home" && <HomePage theme={theme} />}
@@ -162,6 +166,7 @@ function AppInner() {
           <h1 className="text-2xl font-bold">Publish a survey</h1>
           <PollsAdmin />
           <p><a data-testid="videos-admin-link-home" href="#/videos-admin" className="underline font-bold">Send a video to all members</a></p>
+          <p><a data-testid="survey-responses-link-home" href="#/survey-responses" className="underline font-bold">Survey responses (counts by survey)</a></p>
           <p><a data-testid="eci-admin-link-home" href="#/eci-officer" className="underline font-bold">Election commission officer board</a></p>
           <p><a data-testid="media-admin-link-home" href="#/media-admin" className="underline font-bold">Media sources, reports and silence windows</a></p>
           <button type="button" data-testid="admin-more" onClick={openAll} className="min-h-[44px] min-w-[44px] px-4 py-2 text-sm font-bold border border-black bg-white text-black">Other tools (all sections)</button>

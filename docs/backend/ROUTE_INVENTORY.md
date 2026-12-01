@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 370 routes in 22 groups.
+Total: 371 routes in 22 groups.
 
 ## Admin and audit (14)
 
@@ -421,10 +421,11 @@ Total: 370 routes in 22 groups.
 | POST | `/photos/submissions` | `/api/v1 (public)` | `server/photo-submissions.ts` |
 | GET | `/data-freshness` | `/api/v1 (ops)` | `server/refresh.ts` |
 
-## Pulse surveys (19)
+## Pulse surveys (20)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
+| GET | `/responses` | `/api/v1/civic/survey-admin` | `server/civic/surveys/adminResponses.ts` |
 | GET | `/:id/credential/eligibility` | `/api/v1/civic/surveys` | `server/civic/surveys/credential.ts` |
 | GET | `/:id/credential/key` | `/api/v1/civic/surveys` | `server/civic/surveys/credential.ts` |
 | POST | `/:id/credential/request` | `/api/v1/civic/surveys` | `server/civic/surveys/credential.ts` |
