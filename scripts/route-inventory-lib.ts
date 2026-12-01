@@ -18,7 +18,7 @@ export const MOUNT: Record<string, string> = {
   "server/civic/notify/routes.ts": "/api/v1/civic/notify", "server/civic/consultations/registry.ts": "/api/v1/civic/consultations",
   "server/civic/consultations/report.ts": "/api/v1/civic/consultations", "server/civic/consultations/feedback.ts": "/api/v1/civic/consultations",
   "server/civic/consultations/staff.ts": "/api/v1/civic/consultations", "server/civic/surveys/registry.ts": "/api/v1/civic/surveys",
-  "server/civic/surveys/credential.ts": "/api/v1/civic/surveys", "server/civic/surveys/results.ts": "/api/v1/civic/surveys",
+  "server/civic/surveys/adminResponses.ts": "/api/v1/civic/survey-admin", "server/civic/surveys/credential.ts": "/api/v1/civic/surveys", "server/civic/surveys/results.ts": "/api/v1/civic/surveys",
   "server/civic/demo.ts": "/api/v1/civic/demo (dev only)", "server/civic/e2e-seed.ts": "/api/v1/civic/e2e (test only)", "server/civic/index.ts": "/api/v1/civic", "server/civic/providers/sms.ts": "/api/v1/civic/channels/sms-receipt",
   "server/api.ts": "/api/v1 (public)", "server/analytics-api.ts": "/api/v1 (public)", "server/geo-api.ts": "/api/v1 (public)",
   "server/people-api.ts": "/api/v1 (public)", "server/history/api.ts": "/api/v1 (public)", "server/countday/router.ts": "/api/v1/countday",

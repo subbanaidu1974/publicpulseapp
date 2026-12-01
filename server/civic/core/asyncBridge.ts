@@ -16,6 +16,7 @@ import { getStore } from "./stores";
  */
 let cached: { handle: unknown; db: Db } | null = null;
 let cachedIssues: { handle: unknown; db: Db } | null = null;
+let cachedSurvey: { handle: unknown; db: Db } | null = null;
 export function identityDb(): Db {
   migrate(); // idempotent and cheap once applied; creates the store the first time
   const handle = getStore("identity");
@@ -29,4 +30,12 @@ export function issuesDb(): Db {
   const handle = getStore("issues");
   if (!cachedIssues || cachedIssues.handle !== handle) cachedIssues = { handle, db: new SqliteDb(handle, false) };
   return cachedIssues.db;
+}
+
+/** The same bridge for the SURVEY store: an async `Db` over the connection the legacy survey code uses. Used so far only for read-only counts (admin responses screen). */
+export function surveyDb(): Db {
+  migrate();
+  const handle = getStore("survey");
+  if (!cachedSurvey || cachedSurvey.handle !== handle) cachedSurvey = { handle, db: new SqliteDb(handle, false) };
+  return cachedSurvey.db;
 }
