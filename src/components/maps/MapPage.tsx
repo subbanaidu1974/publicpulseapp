@@ -13,7 +13,7 @@ import {
   type MapLevel, type MapRoute, type MetricId, type Row, type SeatLite,
 } from "./mapModel";
 
-type Theme = "beige" | "dark" | "dark-beige" | "earth-yellow";
+import { isDark, type Theme } from "../../lib/themes";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const METRIC_KEY: Record<MetricId, Key> = {
@@ -31,7 +31,7 @@ function writeHash(r: MapRoute, replace = false) {
 export default function MapPage({ theme }: { theme: Theme }) {
   const { state, config, setState } = useStateCtx();
   const { t, lang } = useT();
-  const dark = theme === "dark" || theme === "dark-beige";
+  const dark = isDark(theme);
   const [route, setRoute] = useState<MapRoute>(() => readHash() ?? { state, level: "district" });
   const [metric, setMetric] = useState<MetricId>("winner");
   const [sort, setSort] = useState<{ by: "name" | "value"; dir: 1 | -1 }>({ by: "name", dir: 1 });

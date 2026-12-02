@@ -20,6 +20,7 @@ async function toSignupPhone(page: Page, base: string) {
   if (!(await nav.isVisible())) await page.locator('#mobile-menu-toggle').click();
   await page.getByTestId('nav-civic').click();
   await page.getByTestId('civic-signup-btn').click();
+  await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
   await page.getByTestId('consent-notice-check').check();
   await page.getByTestId('consent-notice-accept').click();
   await expect(page.getByTestId('su-phone')).toBeVisible();

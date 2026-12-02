@@ -34,6 +34,7 @@ for (const lang of ['en', 'te'] as const) {
       expect(await axe(page), 'login').toEqual([]);
       await openCivic(page, lang);
       await page.getByTestId('civic-signup-btn').click();
+      await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
       await expect(page.getByTestId('consent-notice')).toBeVisible();
       expect(await axe(page), 'consent').toEqual([]);
       await page.getByTestId('consent-notice-check').check();
@@ -48,6 +49,7 @@ for (const lang of ['en', 'te'] as const) {
       await openCivic(page, lang);
       await assertTouchTargets(page);
       await page.getByTestId('civic-signup-btn').click();
+      await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
       await expect(page.getByTestId('consent-notice')).toBeVisible();
       await assertTouchTargets(page);
       await openCivicSignedIn(page, request, lang);
@@ -68,6 +70,8 @@ for (const lang of ['en', 'te'] as const) {
 test('@E2E-57 keyboard: sign-up and the report form work without a mouse', async ({ page }) => {
   await openCivic(page);
   await page.getByTestId('civic-signup-btn').focus();
+  await page.keyboard.press('Enter');
+  await page.getByTestId('su-type-citizen').focus(); // the type step, by keyboard
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('consent-notice')).toBeVisible();
   await page.getByTestId('consent-notice-check').focus();

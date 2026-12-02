@@ -18,7 +18,7 @@ import MyReports from "./MyReports";
 import LoginFlow from "./LoginFlow";
 import DemoPersonas from "./DemoPersonas";
 import AddPhone from "./AddPhone";
-import SignUpFlow from "./SignUpFlow";
+import SignUpFlow, { type SignupExtras } from "./SignUpFlow";
 import { Btn } from "./ui";
 import { SurveysLink, NotifyLink, ConsultationsLink, ScopeLink } from "./CrossLinks";
 
@@ -44,7 +44,7 @@ function deepLink(): { invite?: string; activate?: string } {
 
 /** Civic tab root. Lite by design: no map, no images; registers the PWA-lite service worker and manifest. */
 /** adminHome: what an admin lands on (the survey page, its heading and an "other tools" button). It receives a function that opens the full tabbed page. The full app passes it in; the lite entry does not, so the admin screens stay out of the small lite bundle. */
-export default function CivicHome({ adminHome, photoStep, photoSection }: { adminHome?: (openAllTools: () => void) => ReactNode; photoStep?: (done: () => void) => ReactNode; photoSection?: ReactNode } = {}) {
+export default function CivicHome({ adminHome, signupExtras, photoSection }: { adminHome?: (openAllTools: () => void) => ReactNode; signupExtras?: SignupExtras; photoSection?: ReactNode } = {}) {
   const c = useCivicT();
   const [session, setSession] = useState<Session | null>(() => { const t = tokenStore.get(); return t ? { token: t } : null; });
   const [view, setView] = useState<View>("choose");
@@ -106,7 +106,7 @@ export default function CivicHome({ adminHome, photoStep, photoSection }: { admi
             </div>
             <DemoPersonas onDone={setSession} />
           </div>
-        ) : view === "signup" ? <SignUpFlow onDone={setSession} photoStep={photoStep} /> : <LoginFlow onDone={setSession} onForgot={() => setView("recover")} />
+        ) : view === "signup" ? <SignUpFlow onDone={setSession} extras={signupExtras} /> : <LoginFlow onDone={setSession} onForgot={() => setView("recover")} />
       ) : (
         <>
           <p data-testid="civic-signed-in" role="status" className={adminOnly ? "sr-only" : "text-sm"}>{c("c.welcome")}</p>

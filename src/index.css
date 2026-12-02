@@ -594,3 +594,84 @@
 }
 .dark .pp-place-label span { color: #f3ead8; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
 .pp-village-label span { font-size: 10.5px; font-weight: 500; }
+
+
+/* ------------------------------------------------------------------------------------------------------------------------------------
+   BRIGHT THEMES: sunrise, ocean, midnight (src/lib/themes.ts). One rule set; each theme is only its palette below.
+   The four original themes above are untouched. These rules recolour the same utility classes the pages already use, round and lift
+   the bordered cards (a magazine-card look, like the Media and Survey pages), colour the primary buttons and the page headings with the
+   theme's accent, and keep every tap target at least 44px.
+   ------------------------------------------------------------------------------------------------------------------------------------ */
+.sunrise {
+  --t-bg: #FFF6EA; --t-bg2: #FFE9D2; --t-card: #FFFFFF; --t-soft: #FFEBD6; --t-ink: #2B1A12; --t-muted: #6B4A3A; --t-line: #E58A3A; --t-line-soft: rgba(229, 138, 58, 0.35);
+  --t-accent: #C2255C; --t-accent-ink: #FFFFFF; --t-accent2: #F59F00; --t-head: #A61E4D; --t-link: #B42318; --t-shadow: rgba(194, 37, 92, 0.22);
+}
+.ocean {
+  --t-bg: #EAF7F8; --t-bg2: #D3EEF2; --t-card: #FFFFFF; --t-soft: #DDF1F4; --t-ink: #0B2A33; --t-muted: #3F6670; --t-line: #3FA7B8; --t-line-soft: rgba(63, 167, 184, 0.35);
+  --t-accent: #0E7490; --t-accent-ink: #FFFFFF; --t-accent2: #38BDF8; --t-head: #0B4F6C; --t-link: #0B5C8A; --t-shadow: rgba(14, 116, 144, 0.22);
+}
+.midnight {
+  --t-bg: #0E1020; --t-bg2: #171A36; --t-card: #1A1D36; --t-soft: #242850; --t-ink: #F2F3FF; --t-muted: #B4B9E0; --t-line: #6670D6; --t-line-soft: rgba(102, 112, 214, 0.45);
+  --t-accent: #C6FF3D; --t-accent-ink: #101225; --t-accent2: #FF4FA3; --t-head: #C6FF3D; --t-link: #8FD3FF; --t-shadow: rgba(0, 0, 0, 0.55);
+}
+
+.themed {
+  background-color: var(--t-bg) !important;
+  background-image: linear-gradient(180deg, var(--t-bg2) 0, var(--t-bg) 320px) !important;
+  background-repeat: no-repeat;
+  color: var(--t-ink) !important;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.themed, .themed * { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+
+/* surfaces */
+.themed .bg-\[\#F9F7F2\], .themed .bg-\[\#FAF8F5\], .themed .bg-white { background-color: var(--t-card) !important; color: var(--t-ink) !important; }
+.themed .bg-\[\#FAF8F5\]\/50 { background-color: color-mix(in srgb, var(--t-card) 55%, transparent) !important; }
+.themed .bg-\[\#E5E2D9\]\/20, .themed .bg-\[\#E5E2D9\]\/30, .themed .bg-slate-100, .themed .bg-slate-50 { background-color: var(--t-soft) !important; }
+
+/* text */
+.themed .text-black, .themed .text-\[\#121212\], .themed .text-slate-900, .themed .text-slate-800, .themed .text-slate-700 { color: var(--t-ink) !important; }
+.themed .text-\[\#121212\]\/80, .themed .text-\[\#121212\]\/70, .themed .text-\[\#121212\]\/60, .themed .text-slate-650, .themed .text-slate-600, .themed .text-slate-550, .themed .text-slate-500 { color: var(--t-muted) !important; }
+.themed a.underline, .themed .underline { color: var(--t-link) !important; }
+.themed h1 { color: var(--t-head) !important; }
+.themed main h2, .themed main h3 { color: var(--t-head) !important; }
+.themed main h1::after { content: ""; display: block; width: 72px; height: 6px; margin-top: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--t-accent), var(--t-accent2)); }
+
+/* Midnight: the pale warning tints would leave light text on a pale box, so they become dark panels with the normal text colour. */
+.midnight :is(.bg-red-50, .bg-red-100, .bg-amber-50, .bg-amber-100, .bg-yellow-100, .bg-emerald-50), .midnight :is(.bg-red-50, .bg-red-100, .bg-amber-50, .bg-amber-100, .bg-yellow-100, .bg-emerald-50) * { background-color: var(--t-soft) !important; color: var(--t-ink) !important; }
+
+/* borders: the black rules become the theme's colour */
+.themed .border-black, .themed .border-black\/80 { border-color: var(--t-line) !important; }
+.themed .border-black\/10, .themed .border-black\/15, .themed .border-black\/20, .themed .border-black\/30, .themed .border-b-black\/15, .themed .border-y-black\/80,
+.themed .border-r-black\/10, .themed .border-l-black\/10, .themed .border-dashed { border-color: var(--t-line-soft) !important; }
+
+/* primary buttons and chips: black fill becomes the accent */
+.themed .bg-black { background-color: var(--t-accent) !important; color: var(--t-accent-ink) !important; border-color: var(--t-accent) !important; }
+.themed .bg-black * { color: inherit !important; }
+.themed .hover\:bg-black:hover { background-color: var(--t-accent) !important; color: var(--t-accent-ink) !important; }
+.themed .hover\:text-\[\#F9F7F2\]:hover, .themed .hover\:text-white:hover { color: var(--t-accent-ink) !important; }
+.themed .hover\:bg-transparent:hover { background-color: transparent !important; color: var(--t-ink) !important; }
+.themed ::selection { background: var(--t-accent); color: var(--t-accent-ink); }
+
+/* magazine cards: bordered boxes get rounded corners and a soft lift; controls are rounder; the navigation bar gets an accent rule */
+.themed .border.border-black:is(.p-2, .p-3, .p-4, .p-5, .p-6) { border-radius: 16px; box-shadow: 0 8px 22px -12px var(--t-shadow); }
+.themed button.border, .themed a.border, .themed [role="tab"] { border-radius: 12px; }
+.themed select, .themed textarea, .themed input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) {
+  border-radius: 12px; min-height: 44px; border-color: var(--t-line) !important; background-color: var(--t-card) !important; color: var(--t-ink) !important;
+}
+.themed nav#app-navbar { border-bottom: 3px solid var(--t-accent) !important; }
+.themed nav#app-navbar button, .themed nav#app-navbar select { min-height: 40px; }
+.themed table { border-radius: 12px; }
+
+/* focus is always visible, in the accent colour */
+.themed :focus-visible { outline: 3px solid var(--t-accent2); outline-offset: 2px; }
+
+/* narrow screens: a little more air and larger text for readable, thumb-friendly pages */
+@media (max-width: 640px) {
+  .themed { font-size: 17px; }
+  .themed main h1 { line-height: 1.15; }
+  .themed .border.border-black:is(.p-2, .p-3, .p-4, .p-5, .p-6) { border-radius: 14px; }
+}
+
+/* charts and maps keep their own colours; midnight also carries the `dark` class so the dark chart rules above apply. Under midnight the card fills above win by specificity. */

@@ -7,12 +7,16 @@ import ConsentNotice from "./ConsentNotice";
 import GrievanceContact from "./GrievanceContact";
 import { Btn, ErrorNote, Field, TextInput } from "./ui";
 
-type Step = "consent" | "phone" | "otp" | "pin" | "photo";
+type Step = "type" | "consent" | "phone" | "otp" | "pin" | "photo";
+export type SignupType = "citizen" | "media" | "party";
+/** What the main app adds to sign-up: a type chooser first, a banner per type, and the photo and next-steps pages after. Left out by the lite build. */
+export interface SignupExtras { chooser: (pick: (t: SignupType) => void) => ReactNode; header: (t: SignupType, change: () => void) => ReactNode; after: (t: SignupType, done: () => void) => ReactNode }
 
 /** Consent notice first (before any data is collected), then phone, OTP and a personal PIN, then an optional profile photo (the account exists by then, so the upload is signed in). */
-export default function SignUpFlow({ onDone, photoStep }: { onDone: (s: Session) => void; photoStep?: (done: () => void) => ReactNode }) {
+export default function SignUpFlow({ onDone, extras }: { onDone: (s: Session) => void; extras?: SignupExtras }) {
   const c = useCivicT();
-  const [step, setStep] = useState<Step>("consent");
+  const [step, setStep] = useState<Step>(extras ? "type" : "consent");
+  const [utype, setUtype] = useState<SignupType>("citizen");
   const [consentVersion, setConsentVersion] = useState("");
   const [phone, setPhone] = useState("");
   const [via, setVia] = useState<"phone" | "email">("phone"); // S-165: people with no phone can use an email address instead
@@ -45,6 +49,8 @@ export default function SignUpFlow({ onDone, photoStep }: { onDone: (s: Session)
     <form data-testid="signup-flow" className="space-y-4 max-w-md" onSubmit={(e) => e.preventDefault()} aria-label={c("c.signup")}>
       <h2 className="text-xl font-bold">{c("c.signup")}</h2>
       <p className="text-sm">{c("c.scam")}</p>
+      {step === "type" && extras?.chooser((t) => { setUtype(t); setStep("consent"); })}
+      {extras && step !== "type" && step !== "photo" && extras.header(utype, () => setStep("type"))}
       {step === "consent" && (
         <>
           <ConsentNotice purpose="signup" onAccept={(n) => { setConsentVersion(n.version); setStep("phone"); }} />
@@ -91,11 +97,11 @@ export default function SignUpFlow({ onDone, photoStep }: { onDone: (s: Session)
           </Field>
           <Btn data-testid="su-submit" disabled={busy || pin.length < 4} onClick={() => run(async () => {
             const s = via === "email" ? await civicIdentityApi.signUpEmail({ email: email.trim(), otp, pin, consentVersion }) : await civicApi.signUp({ phone, otp, pin, consentVersion });
-            tokenStore.set(s.token); photoStep ? (setCreated(s), setStep("photo")) : onDone(s);
+            tokenStore.set(s.token); extras ? (setCreated(s), setStep("photo")) : onDone(s);
           })}>{c("c.submit")}</Btn>
         </>
       )}
-      {step === "photo" && photoStep?.(() => onDone(created!))}
+      {step === "photo" && extras?.after(utype, () => onDone(created!))}
       {shed && <ShedNotice shed={shed} testid="signup-shed" onRetry={() => setShed(null)} />}
       <ErrorNote msg={err} />
     </form>

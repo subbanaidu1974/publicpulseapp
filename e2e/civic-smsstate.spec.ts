@@ -8,6 +8,7 @@ test.describe('honest SMS state on sign-up (S-164)', () => {
   test('@E2E-188 a send that failed says so (not "code sent"), the person can ask again at once, and a queued code says it may be late', async ({ page }) => {
     await openCivic(page, 'en');
     await page.getByTestId('civic-signup-btn').click();
+    await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
     await page.getByTestId('consent-notice-check').check();
     await page.getByTestId('consent-notice-accept').click();
     await page.getByTestId('su-phone').fill(randomPhone());
@@ -35,6 +36,7 @@ test.describe('honest SMS state on sign-up (S-164)', () => {
   test('@E2E-188 the messages are available in Telugu', async ({ page }) => {
     await openCivic(page, 'te');
     await page.getByTestId('civic-signup-btn').click();
+    await page.getByTestId('su-type-citizen').click(); // sign-up now starts by asking who is signing up
     await page.getByTestId('consent-notice-check').check();
     await page.getByTestId('consent-notice-accept').click();
     await page.getByTestId('su-phone').fill(randomPhone());
