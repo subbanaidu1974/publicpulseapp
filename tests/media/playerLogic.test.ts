@@ -80,3 +80,30 @@ describe("Watch list age filter and default live channel", () => {
     expect(defaultLive([c("cand-live-tv9", null, channelLive), c("cand-live-ntv", null, "https://www.youtube.com/watch?v=aaaaaaaaaaa")])?.id).toBe("cand-live-ntv"); // an admin-set video link goes first
   });
 });
+
+import { latestEntry } from "../../src/components/media/playerLogic";
+describe("the video Watch starts with", () => {
+  const e = (key: string, at: string | null) => ({ key, kind: "youtube" as const, title: key, by: "x", src: "x", at });
+  it("is the most recently posted one, ignoring entries with no valid time", () => {
+    expect(latestEntry([e("a", "2026-12-03T01:00:00Z"), e("b", "2026-12-03T05:00:00Z"), e("c", null), e("d", "nonsense")])?.key).toBe("b");
+    expect(latestEntry([e("c", null)])).toBeNull();
+    expect(latestEntry([])).toBeNull();
+  });
+});
+
+import { followingEntry, youtubeFinished } from "../../src/components/media/playerLogic";
+describe("playing through the Watch list", () => {
+  const e = (key: string) => ({ key, kind: "youtube" as const, title: key, by: "x", src: "x" });
+  it("goes to the following row and stops at the end", () => {
+    const l = [e("a"), e("b")];
+    expect(followingEntry(l, "a")?.key).toBe("b");
+    expect(followingEntry(l, "b")).toBeNull();
+    expect(followingEntry(l, "gone")).toBeNull();
+  });
+  it("moves on only when the YouTube player says finished or unplayable", () => {
+    expect(youtubeFinished('{"event":"onStateChange","info":0}')).toBe(true);
+    expect(youtubeFinished('{"event":"infoDelivery","info":{"playerState":0}}')).toBe(true);
+    expect(youtubeFinished('{"event":"onError","info":150}')).toBe(true);
+    for (const x of ['{"event":"onStateChange","info":1}', '{"event":"infoDelivery","info":{"currentTime":3}}', "not json", "null", undefined]) expect(youtubeFinished(x)).toBe(false);
+  });
+});

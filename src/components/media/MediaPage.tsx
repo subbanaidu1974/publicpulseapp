@@ -67,7 +67,7 @@ export default function MediaPage() {
       <section role="tabpanel" id="media-panel-news" aria-labelledby="media-tab-news" data-testid="media-panel-news" hidden={sec !== "news"}>{sec === "news" && <NewsList />}</section>
       <section role="tabpanel" id="media-panel-watch" aria-labelledby="media-tab-watch" data-testid="media-panel-watch" hidden={sec !== "watch"}>
         <div className="space-y-6">
-          {sec === "watch" && <WatchPlayer own={vids.items} />}
+          {sec === "watch" && <WatchPlayer own={vids.items} autoStart={chose} />}
           {vids.signedIn && (
             <section aria-labelledby="lib-h" data-testid="video-library" className="space-y-3">
               <h3 id="lib-h" className="text-lg font-bold">{t("m.lib.h")}</h3>

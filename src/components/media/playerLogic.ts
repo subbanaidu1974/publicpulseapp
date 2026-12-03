@@ -85,3 +85,26 @@ export function defaultLive<T extends { id: string; stream_url: string | null; h
   // A channel an admin gave a specific video link goes first: the per-channel live embed often answers "unavailable".
   return ok.find((c) => !youtubeLiveChannelOf(c.stream_url!)) ?? ok[0] ?? null;
 }
+
+/** The most recently posted entry (by its time), else null when no entry has a valid time. Pure. */
+export function latestEntry(list: WatchEntry[]): WatchEntry | null {
+  let best: WatchEntry | null = null, bestT = -Infinity;
+  for (const e of list) { const t = e.at ? Date.parse(e.at) : NaN; if (t > bestT) { best = e; bestT = t; } }
+  return best;
+}
+
+/** The entry after `key` in the list as shown, without wrapping: the list plays through once. Null at the end, or when `key` is not in the list. Pure. */
+export function followingEntry(list: WatchEntry[], key: string): WatchEntry | null {
+  const i = list.findIndex((e) => e.key === key);
+  return i < 0 ? null : list[i + 1] ?? null;
+}
+
+/** True for a message from YouTube's embed player saying the video finished or cannot be played (so the list should move on). Pure. */
+export function youtubeFinished(data: unknown): boolean {
+  let m: { event?: unknown; info?: unknown };
+  try { m = typeof data === "string" ? JSON.parse(data) : (data as typeof m); } catch { return false; }
+  if (!m || typeof m !== "object") return false;
+  if (m.event === "onError") return true;
+  if (m.event === "onStateChange") return m.info === 0;
+  return m.event === "infoDelivery" && (m.info as { playerState?: unknown } | null)?.playerState === 0;
+}

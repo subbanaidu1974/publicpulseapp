@@ -522,6 +522,7 @@ test.describe('Watch player with a video list (S-243)', () => {
     let sid = '';
     let framed = 0;
     await page.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title>' }); });
+    await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }));
     await page.route('https://media.example.org/watch-list.wav', (r) => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav() }));
     try {
       const s = await (await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { kind: 'news', name_en: `List TV ${tag}`, site_url: 'https://www.youtube.com/@listtv', feed_url: base + '/feed', allow: 'headline', state: 'BOTH', permission_note: 'Channel owner confirmed in writing, 24 Nov 2026', permission_date: '2026-11-24', contact: 'tv@list.example' } })).json();
@@ -532,8 +533,9 @@ test.describe('Watch player with a video list (S-243)', () => {
       await openCivicAs(page, m.token);
       await (await mediaNav(page)).click();
       await page.getByTestId('media-tab-watch').click();
-      await expect(page.getByTestId('wp-video')).toBeVisible(); // our own first video is ready in the stage
-      expect(await page.getByTestId('wp-video').evaluate((v: HTMLMediaElement) => v.paused)).toBe(true); // and does not start by itself
+      await expect(page.getByTestId('wp-video')).toBeVisible(); // the latest video (our own, approved just now) is in the stage
+      await expect(page.getByTestId('wp-video')).toHaveJSProperty('autoplay', true); // and is started for the reader who chose the tab
+      await expect(page.getByTestId('wp-auto-note')).toBeVisible();
       const items = page.getByTestId('wp-item');
       await expect(items.filter({ hasText: vt })).toHaveAttribute('data-kind', 'own');
       await expect(items.filter({ hasText: `News video one ${tag}` })).toHaveAttribute('data-kind', 'youtube');
@@ -541,13 +543,22 @@ test.describe('Watch player with a video list (S-243)', () => {
       await items.filter({ hasText: `News video two ${tag}` }).click();
       await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/bbbbbbbbbbb/);
       await expect(page.getByTestId('wp-title')).toHaveText(`News video two ${tag}`);
+      await expect(items.filter({ hasText: `News video two ${tag}` }).getByTestId('wp-thumb')).toHaveAttribute('src', 'https://i.ytimg.com/vi/bbbbbbbbbbb/mqdefault.jpg');
+      // The YouTube player says it finished: the following row starts by itself.
+      await expect.poll(() => page.frames().some((f) => f.url().includes('/embed/bbbbbbbbbbb'))).toBe(true);
+      await page.frames().find((f) => f.url().includes('/embed/bbbbbbbbbbb'))!.evaluate(() => parent.postMessage(JSON.stringify({ event: 'onStateChange', info: 0 }), '*'));
+      await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/aaaaaaaaaaa.*autoplay=1/);
+      await items.filter({ hasText: `News video two ${tag}` }).click();
       await expect(items.filter({ hasText: `News video two ${tag}` })).toHaveAttribute('aria-current', 'true');
       await page.getByTestId('wp-next').click(); // the next row: the other news video
       await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/aaaaaaaaaaa/);
       await page.getByTestId('wp-next').click(); // wraps to the first row, our own video
       await expect(page.getByTestId('wp-video')).toBeVisible();
       await expect(page.getByTestId('wp-yt-frame')).toHaveCount(0);
-      expect(await page.getByTestId('wp-video').evaluate((v: HTMLMediaElement) => v.paused)).toBe(true); // never starts by itself
+      expect(await page.getByTestId('wp-video').evaluate((v: HTMLMediaElement) => v.paused)).toBe(true); // a video the reader moved to does not start by itself
+      await page.getByTestId('wp-video').dispatchEvent('ended'); // when it finishes, the following row starts
+      await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/bbbbbbbbbbb.*autoplay=1/);
+      await page.getByTestId('wp-prev').click();
       await page.getByTestId('wp-prev').click(); // back past the start wraps to the last row
       await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/aaaaaaaaaaa/);
       await page.setViewportSize({ width: 1280, height: 800 });
