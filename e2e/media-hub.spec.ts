@@ -543,6 +543,7 @@ test.describe('Watch player with a video list (S-243)', () => {
       await items.filter({ hasText: `News video two ${tag}` }).click();
       await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', /embed\/bbbbbbbbbbb/);
       await expect(page.getByTestId('wp-title')).toHaveText(`News video two ${tag}`);
+      expect((await page.getByTestId('wp-by').locator('..').boundingBox())!.width).toBeGreaterThanOrEqual(150); // the channel name is not squeezed beside the buttons on a phone
       await expect(items.filter({ hasText: `News video two ${tag}` }).getByTestId('wp-thumb')).toHaveAttribute('src', 'https://i.ytimg.com/vi/bbbbbbbbbbb/mqdefault.jpg');
       // The YouTube player says it finished: the following row starts by itself.
       await expect.poll(() => page.frames().some((f) => f.url().includes('/embed/bbbbbbbbbbb'))).toBe(true);
