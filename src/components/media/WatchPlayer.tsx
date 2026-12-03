@@ -4,15 +4,18 @@ import { videocastApi, type VideoItem } from "../../api/videocast";
 import { useT } from "../../i18n";
 import { useStateCtx } from "../../state/StateContext";
 import { mediaText as mt, type MediaKey } from "./mediaText";
-import { buildPlaylist, recentOnly, stepEntry, WATCH_RECENT_HOURS, type WatchEntry } from "./playerLogic";
+import { buildPlaylist, followingEntry, latestEntry, recentOnly, youtubeFinished, stepEntry, WATCH_RECENT_HOURS, type WatchEntry } from "./playerLogic";
 
 type Filter = "all" | "own" | "youtube";
+const YT = "https://www.youtube-nocookie.com";
 
-/** A drawn tile, not a picture from YouTube: loading YouTube's thumbnails would contact YouTube before anyone chose to play. */
-function Tile({ e, big }: { e: WatchEntry; big?: boolean }) {
+/** The picture beside a row: YouTube's own thumbnail for a YouTube video (loaded only as the row comes into view, with no referrer), else a drawn tile. */
+function Tile({ e }: { e: WatchEntry }) {
+  const [broken, setBroken] = useState(false);
   return (
-    <span aria-hidden="true" className={`relative grid shrink-0 place-items-center overflow-hidden rounded-xl text-white ${big ? "w-full aspect-video" : "w-[168px] aspect-video"} ${e.kind === "own" ? "bg-gradient-to-br from-neutral-900 to-neutral-600" : "bg-gradient-to-br from-red-900 to-neutral-800"}`}>
-      <span className="grid h-9 w-9 place-items-center rounded-full bg-black/60"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
+    <span aria-hidden="true" className={`relative grid shrink-0 place-items-center overflow-hidden rounded-xl text-white w-[120px] sm:w-[168px] aspect-video ${e.kind === "own" ? "bg-gradient-to-br from-neutral-900 to-neutral-600" : "bg-gradient-to-br from-red-900 to-neutral-800"}`}>
+      {e.kind === "youtube" && !broken && <img data-testid="wp-thumb" alt="" src={`https://i.ytimg.com/vi/${e.src}/mqdefault.jpg`} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-cover" />}
+      <span className="relative grid h-9 w-9 place-items-center rounded-full bg-black/60"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
       <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 text-[10px] font-bold">{e.kind === "own" ? (e.media === "audio" ? "♪" : "▶") : "YouTube"}</span>
     </span>
   );
@@ -22,9 +25,9 @@ function Tile({ e, big }: { e: WatchEntry; big?: boolean }) {
  * Watch tab, laid out like a video site's watch page: a large rounded stage with the title, the channel row and a description box under it, and a list of
  * related videos with filter chips beside it (below it on a phone). The list is our own approved videos (signed-in members) plus YouTube videos from news
  * sources an admin switched on. Own videos play from their file; YouTube videos load only YouTube's no-cookie embed once a row is chosen.
- * No recommendations, no autoplay of the next video, nothing remembered about what a person watched.
+ * The latest video starts when the reader chooses the tab, and when a video finishes the next one in the list starts (a checkbox turns that off). No recommendations, nothing remembered about what a person watched.
  */
-export default function WatchPlayer({ own }: { own: VideoItem[] }) {
+export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem[]; autoStart?: boolean }) {
   const { lang } = useT();
   const { state } = useStateCtx();
   const t = (k: MediaKey) => mt(lang, k);
@@ -32,21 +35,53 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
   const [key, setKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [err, setErr] = useState(false);
-  const [demo, setDemo] = useState<WatchEntry[]>([]);
+  const [newsDone, setNewsDone] = useState(false);
+  const [auto, setAuto] = useState<string | null>(null); // the entry that was started for the reader; cleared by any choice of their own
+  const started = useRef(false);
+  const [playNext, setPlayNext] = useState(true);
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const advanceRef = useRef<() => void>(() => undefined);
   const counted = useRef<string | null>(null);
-  useEffect(() => { let live = true; mediaApi.news(state).then((d) => { if (live) setNews(d.items); }).catch(() => undefined); return () => { live = false; }; }, [state]);
-  useEffect(() => { let live = true; mediaApi.demoVideos().then((d) => { if (live) setDemo(d.videos.map((v): WatchEntry => ({ key: "demo:" + v.id, kind: "own", title: v.title, by: v.credit, src: v.media_url, media: "video", note: null, when: null }))); }).catch(() => undefined); return () => { live = false; }; }, []);
+  useEffect(() => { let live = true; mediaApi.news(state).then((d) => { if (live) setNews(d.items); }).catch(() => undefined).finally(() => { if (live) setNewsDone(true); }); return () => { live = false; }; }, [state]);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" });
   const list = useMemo(() => recentOnly(buildPlaylist(
-    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null })), ...demo],
+    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null, at: v.live_at }))],
     news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  )), [own, news, demo, lang]);
+  )), [own, news, lang]);
   const hours = WATCH_RECENT_HOURS;
   const shown = list.filter((e) => filter === "all" || e.kind === filter);
   // Our own first video is shown ready in the stage (it is from our own server and does not start by itself). A YouTube video waits until a row is chosen.
   const cur = list.find((e) => e.key === key) ?? (key === null && list[0]?.kind === "own" ? list[0] : null);
-  const choose = (e: WatchEntry | null) => { setErr(false); setKey(e ? e.key : null); };
+  // When the reader has just chosen the Watch tab, the latest video starts once. A tab restored after a reload starts nothing.
+  useEffect(() => {
+    if (!autoStart || !newsDone || started.current) return;
+    const l = latestEntry(list);
+    if (!l) return;
+    started.current = true;
+    if (key === null) { setAuto(l.key); setKey(l.key); }
+  }, [autoStart, newsDone, list, key]);
+  const choose = (e: WatchEntry | null) => { started.current = true; setAuto(null); setErr(false); setKey(e ? e.key : null); };
+  // The list plays through: when the video in the stage finishes, the following row starts (never wrapping back to the top).
+  advanceRef.current = () => {
+    if (!playNext || !cur) return;
+    const n = followingEntry(shown, cur.key);
+    if (!n) return;
+    started.current = true; setErr(false); setAuto(n.key); setKey(n.key);
+  };
+  // YouTube's player reports its state to the page by message once we say we are listening; no script from YouTube is loaded into this page.
+  useEffect(() => {
+    if (cur?.kind !== "youtube") return;
+    let done = false;
+    const on = (ev: MessageEvent) => { if (!done && ev.origin === YT && ev.source === frame.current?.contentWindow && youtubeFinished(ev.data)) { done = true; advanceRef.current(); } };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [cur?.key, cur?.kind]);
+  const listen = () => {
+    const w = frame.current?.contentWindow;
+    w?.postMessage(JSON.stringify({ event: "listening", id: "wp", channel: "widget" }), YT);
+    for (const e of ["onStateChange", "onError"]) w?.postMessage(JSON.stringify({ event: "command", func: "addEventListener", args: [e], id: "wp", channel: "widget" }), YT);
+  };
   const chip = (f: Filter, label: string) => (
     <button key={f} type="button" data-testid={`wp-chip-${f}`} aria-pressed={filter === f} onClick={() => setFilter(f)}
       className={`rounded-lg px-3 py-1.5 text-sm font-semibold min-h-[36px] ${filter === f ? "bg-black text-white" : "bg-black/10 text-black"}`}>{label}</button>
@@ -59,11 +94,13 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="space-y-3 min-w-0" data-testid="wp-stage">
             {!cur && <div className="aspect-video w-full overflow-hidden rounded-xl bg-black text-white grid place-items-center p-4 text-center text-sm" data-testid="wp-placeholder">{t("m.wp.pick")}</div>}
-            {cur?.kind === "youtube" && <iframe key={cur.key} data-testid="wp-yt-frame" title={cur.title} src={`https://www.youtube-nocookie.com/embed/${cur.src}?rel=0&playsinline=1`} referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen" allowFullScreen className="w-full aspect-video rounded-xl border-0 bg-black" />}
+            {cur?.kind === "youtube" && <iframe key={cur.key + (cur.key === auto ? ":auto" : "")} data-testid="wp-yt-frame" ref={frame} onLoad={listen} title={cur.title} src={`https://www.youtube-nocookie.com/embed/${cur.src}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}${cur.key === auto ? "&autoplay=1" : ""}`} referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; autoplay" allowFullScreen className="w-full aspect-video rounded-xl border-0 bg-black" />}
             {cur?.kind === "own" && (
-              <video key={cur.key} data-testid="wp-video" aria-label={cur.title} src={cur.src} controls preload="metadata" playsInline className={cur.media === "audio" ? "w-full h-14 rounded-xl bg-black" : "w-full aspect-video rounded-xl bg-black"}
+              <video key={cur.key + (cur.key === auto ? ":auto" : "")} data-testid="wp-video" aria-label={cur.title} src={cur.src} controls autoPlay={cur.key === auto} onEnded={() => advanceRef.current()} preload="metadata" playsInline className={cur.media === "audio" ? "w-full h-14 rounded-xl bg-black" : "w-full aspect-video rounded-xl bg-black"}
                 onPlay={() => { if (counted.current !== cur.key) { counted.current = cur.key; if (cur.key.startsWith("own:")) videocastApi.view(cur.key.slice(4)).catch(() => undefined); } }} onError={() => setErr(true)} />
             )}
+            {cur && cur.key === auto && <p className="text-xs" data-testid="wp-auto-note">{t(cur.kind === "youtube" ? "m.wp.auto.yt" : "m.wp.auto")}</p>}
+            {cur && <label className="inline-flex items-center gap-2 min-h-[44px] text-sm"><input type="checkbox" data-testid="wp-playnext" checked={playNext} onChange={(e) => setPlayNext(e.target.checked)} />{t("m.wp.playnext")}</label>}
             {err && <p role="alert" className="text-sm font-bold" data-testid="wp-error">{t("m.error.remote")}</p>}
             {cur && (
               <div className="space-y-3">
@@ -86,6 +123,7 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
           </div>
           <div className="min-w-0 space-y-3">
             <div role="group" aria-label={t("m.wp.filters")} className="flex flex-wrap gap-2">{chip("all", t("m.wp.all"))}{chip("own", t("m.wp.own"))}{chip("youtube", t("m.wp.yt"))}</div>
+            {shown.some((e) => e.kind === "youtube") && <p className="text-xs" data-testid="wp-thumbs-note">{t("m.wp.thumbs")}</p>}
             <h4 className="sr-only" id="wp-list-h">{t("m.wp.upnext")} ({shown.length})</h4>
             <ul aria-labelledby="wp-list-h" data-testid="wp-list" className="space-y-3 lg:max-h-[75vh] lg:overflow-y-auto">
               {shown.map((e) => (

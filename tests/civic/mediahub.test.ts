@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
-import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, demoVideos, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
+import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
 import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFor, recallVideo, afterSilence } from "../../server/civic/videocast";
 import { videocastRouter } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
@@ -393,13 +393,6 @@ describe("demo news preview (S-245) @E2E-240", () => {
     const prev = process.env.NODE_ENV; process.env.NODE_ENV = "production";
     try { await ensureDemoNews(NOW); expect((await newsFor(undefined, NOW)).items).toHaveLength(0); } finally { process.env.NODE_ENV = prev; }
   });
-  it("offers three sample clips from our own server only when the demo is on", async () => {
-    expect(demoVideos()).toEqual([]);
-    process.env.CIVIC_DEMO_NEWS = "1";
-    const v = demoVideos();
-    expect(v).toHaveLength(3);
-    expect(v.every((x) => x.media_url.startsWith("/demo/") && /demo, not news/.test(x.title))).toBe(true);
-  });
   it("adds one labelled sample source with five sample headlines, no real outlet, refreshed each call without duplicates", async () => {
     process.env.CIVIC_DEMO_NEWS = "1";
     await ensureDemoNews(NOW); await ensureDemoNews(new Date(NOW.getTime() + 3600_000));
@@ -456,7 +449,7 @@ describe("harvested candidates: live channels, news feeds and video channels, al
   const CH = /^UC[A-Za-z0-9_-]{22}$/;
   it("fifteen live channels exist off, each with a youtube.com/channel/UC.../live stream address and no permission, and none shows to members", async () => {
     const { getSource } = await import("../../server/civic/mediahub");
-    const ids = ["ntv", "tv9", "sakshi", "10tv", "tv5", "abn", "v6", "tnews", "mahaa", "etv", "ddnews", "sansad", "ddsaptagiri", "aljazeera", "dw"];
+    const ids = ["ntv", "tv9", "sakshi", "10tv", "tv5", "v6", "tnews", "mahaa", "etv", "ddnews", "sansad", "ddsaptagiri", "aljazeera", "dw"];
     for (const k of ids) {
       const c = await getSource(`cand-live-${k}`);
       expect(c.kind).toBe("live");
@@ -466,6 +459,11 @@ describe("harvested candidates: live channels, news feeds and video channels, al
       await expect((async () => await enableSource(admin().id, `cand-live-${k}`, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect(await liveChannels()).toEqual([]);
+  });
+  it("the ABN Telugu live candidate points at the chosen live video, still off with no permission", async () => {
+    const { getSource } = await import("../../server/civic/mediahub");
+    const c = await getSource("cand-live-abn");
+    expect([c.stream_url, c.enabled, c.permission_note]).toEqual(["https://www.youtube.com/watch?v=HoYsWagMFfE", 0, null]);
   });
   it("twenty-one news feeds and eight video channels exist off with no permission, and newsFor shows nothing", async () => {
     const { getSource } = await import("../../server/civic/mediahub");

@@ -230,6 +230,14 @@ INSERT INTO mhub_sources (id,kind,name_en,name_te,site_url,feed_url,stream_url,a
  ('cand-ytv-trt','news','TRT World (YouTube videos)','టీఆర్‌టీ వరల్డ్ (యూట్యూబ్ వీడియోలు)','https://www.youtube.com/channel/UC7fWeaHhqgM4Ry-RMpM2YYw','https://www.youtube.com/feeds/videos.xml?channel_id=UC7fWeaHhqgM4Ry-RMpM2YYw',NULL,'headline','BOTH','system','2026-11-27T00:00:00.000Z');
 `);
 
+// The ABN Telugu live candidate points at the live video the owner chose (2026-12-03), because the per-channel live embed answers "unavailable".
+// Only the address changes: no permission is recorded and nothing is switched on. A channel an admin has already recorded permission for is left alone
+// (its link is changed in Media admin, which needs a second admin).
+registerMigration("mhub_012_abn_live_video", `
+UPDATE mhub_sources SET stream_url = 'https://www.youtube.com/watch?v=HoYsWagMFfE'
+ WHERE id = 'cand-live-abn' AND stream_url = 'https://www.youtube.com/channel/UC_2irx_BQR7RsBKmUV9fePQ/live' AND (permission_note IS NULL OR enabled_by = 'preview-setting');
+`);
+
 export const MIN_COUNT_SHOWN = 10;
 export const NEWS_KEEP_DAYS = 7, STALE_HOURS = 6, REFRESH_MINUTES = 15;
 const MAX_ITEMS_PER_FETCH = 50, MAX_FEED_BYTES = 1_000_000, FETCH_TIMEOUT_MS = 8000;
@@ -552,13 +560,6 @@ export async function ensureDemoNews(now: Date = new Date()): Promise<void> {
   }
 }
 
-/** Three short sample clips (made for the preview, files in public/demo) so the Watch tab can be played before any real video is cleared. */
-export const demoVideos = () => demoNewsEnabled() ? [
-  { id: "demo-1", title: "Sample clip 1: how to read a result sheet (demo, not news)", media_url: "/demo/sample-1.webm", credit: "People Pulse demo clip" },
-  { id: "demo-2", title: "Sample clip 2: where to report a local issue (demo, not news)", media_url: "/demo/sample-2.webm", credit: "People Pulse demo clip" },
-  { id: "demo-3", title: "Sample clip 3: how a survey result is published (demo, not news)", media_url: "/demo/sample-3.webm", credit: "People Pulse demo clip" },
-] : [];
-
 /* ---------------- routes ---------------- */
 
 export const mediaRouter = Router();
@@ -578,7 +579,6 @@ mediaRouter.get("/news", wrap(async (req, res) => {
   res.json(await newsFor(typeof req.query.state === "string" ? req.query.state : undefined));
 }));
 mediaRouter.get("/preview", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ preview: previewSourcesEnabled() }); }));
-mediaRouter.get("/demo-videos", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ videos: demoVideos() }); }));
 mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await applyPreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));
 mediaRouter.post("/click", wrap(async (req, res) => { await countClick(str(req.body?.kind), str(req.body?.id)); res.json({ ok: true }); }));
 mediaRouter.post("/report", requireAuth, wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));

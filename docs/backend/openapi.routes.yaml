@@ -2005,15 +2005,6 @@ paths:
       responses:
         "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
-  "/civic/media/demo-videos":
-    get:
-      operationId: get_api_v1_civic_media_demo_videos
-      tags: ["Media hub (news, live, reports)"]
-      x-auth: unclassified
-      x-source: "server/civic/mediahub/index.ts"
-      responses:
-        "200": { description: Success }
-        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/live":
     get:
       operationId: get_api_v1_civic_media_live

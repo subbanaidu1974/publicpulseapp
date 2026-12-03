@@ -19,10 +19,10 @@ export function buildCsp(dev: boolean): string {
     // React inline style attributes and Leaflet positioning need inline styles.
     "style-src": ["'self'", "'unsafe-inline'"],
     "font-src": ["'self'", "data:"],
-    "img-src": ["'self'", "data:", "blob:"], // no third-party image host: maps are drawn from our own boundary data
+    "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com"], // the one third-party image host: YouTube thumbnails in the Media Watch list. Maps are drawn from our own boundary data
     "media-src": ["'self'", "blob:", ...mediaVideoHosts().map((h) => `https://${h}`)],
     "connect-src": dev ? ["'self'", "ws:", "wss:"] : ["'self'"],
-    "frame-src": ["https://www.youtube-nocookie.com"], // only YouTube's own embed player, and only after a member taps Play
+    "frame-src": ["https://www.youtube-nocookie.com"], // only YouTube's own embed player, (the Media tab may start it when the reader chooses Watch or Live)
     "worker-src": ["'self'", "blob:"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
