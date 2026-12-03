@@ -78,7 +78,7 @@ export function recentOnly(list: WatchEntry[], now: number = Date.now(), hours: 
 }
 
 /** The Telugu news channels tried first, in order, for the channel the Live tab starts with. */
-export const DEFAULT_LIVE_IDS = ["cand-live-tv9", "cand-live-ntv", "cand-live-sakshi", "cand-live-10tv", "cand-live-tv5", "cand-live-abn", "cand-live-mahaa"] as const;
+export const DEFAULT_LIVE_IDS = ["cand-live-abn", "cand-live-tv9", "cand-live-ntv", "cand-live-sakshi", "cand-live-10tv", "cand-live-tv5", "cand-live-mahaa"] as const;
 /** The channel the Live tab starts on its own: the first of DEFAULT_LIVE_IDS that is in the list and playable, else null (nothing starts by itself). Pure. */
 export function defaultLive<T extends { id: string; stream_url: string | null; health_ok: boolean | null }>(list: T[]): T | null {
   const ok = DEFAULT_LIVE_IDS.map((id) => list.find((x) => x.id === id)).filter((c): c is T => !!c && !!c.stream_url && c.health_ok !== false);

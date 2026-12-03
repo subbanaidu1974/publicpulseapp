@@ -72,6 +72,7 @@ describe("Watch list age filter and default live channel", () => {
   it("starts the first playable Telugu channel from the preferred order, else nothing", () => {
     const c = (id: string, ok: boolean | null = null, url: string | null = "https://x") => ({ id, stream_url: url, health_ok: ok });
     expect(defaultLive([c("cand-live-ntv"), c("cand-live-tv9")])?.id).toBe("cand-live-tv9");
+    expect(defaultLive([c("cand-live-tv9"), c("cand-live-abn")])?.id).toBe("cand-live-abn");
     expect(defaultLive([c("cand-live-tv9", false), c("cand-live-ntv")])?.id).toBe("cand-live-ntv");
     expect(defaultLive([c("cand-live-tv9", null, null)])).toBeNull();
     expect(defaultLive([c("random-channel")])).toBeNull();

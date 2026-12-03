@@ -456,7 +456,7 @@ describe("harvested candidates: live channels, news feeds and video channels, al
   const CH = /^UC[A-Za-z0-9_-]{22}$/;
   it("fifteen live channels exist off, each with a youtube.com/channel/UC.../live stream address and no permission, and none shows to members", async () => {
     const { getSource } = await import("../../server/civic/mediahub");
-    const ids = ["ntv", "tv9", "sakshi", "10tv", "tv5", "abn", "v6", "tnews", "mahaa", "etv", "ddnews", "sansad", "ddsaptagiri", "aljazeera", "dw"];
+    const ids = ["ntv", "tv9", "sakshi", "10tv", "tv5", "v6", "tnews", "mahaa", "etv", "ddnews", "sansad", "ddsaptagiri", "aljazeera", "dw"];
     for (const k of ids) {
       const c = await getSource(`cand-live-${k}`);
       expect(c.kind).toBe("live");
@@ -466,6 +466,11 @@ describe("harvested candidates: live channels, news feeds and video channels, al
       await expect((async () => await enableSource(admin().id, `cand-live-${k}`, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect(await liveChannels()).toEqual([]);
+  });
+  it("the ABN Telugu live candidate points at the chosen live video, still off with no permission", async () => {
+    const { getSource } = await import("../../server/civic/mediahub");
+    const c = await getSource("cand-live-abn");
+    expect([c.stream_url, c.enabled, c.permission_note]).toEqual(["https://www.youtube.com/watch?v=HoYsWagMFfE", 0, null]);
   });
   it("twenty-one news feeds and eight video channels exist off with no permission, and newsFor shows nothing", async () => {
     const { getSource } = await import("../../server/civic/mediahub");
