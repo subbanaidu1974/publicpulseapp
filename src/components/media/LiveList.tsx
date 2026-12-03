@@ -1,17 +1,17 @@
 import { Fragment, useEffect, useState } from "react";
 import { mediaApi, type LiveChannel } from "../../api/mediahub";
 import { useT } from "../../i18n";
-import { youtubeIdOf, youtubeLiveChannelOf } from "./playerLogic";
+import { defaultLive, youtubeIdOf, youtubeLiveChannelOf } from "./playerLogic";
 import ReportButton from "./ReportButton";
 import { mediaText as mt, type MediaKey } from "./mediaText";
 
 const playable = (c: LiveChannel) => !!c.stream_url && c.health_ok !== false;
 
 /** The embedded live player (stage). Nothing is requested from the channel or YouTube until the person taps Play. */
-function Stage({ c, name }: { c: LiveChannel; name: string }) {
+function Stage({ c, name, auto }: { c: LiveChannel; name: string; auto?: boolean }) {
   const { lang } = useT();
   const t = (k: MediaKey) => mt(lang, k);
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(!!auto);
   const [err, setErr] = useState(false);
   const ytChannel = c.stream_url ? youtubeLiveChannelOf(c.stream_url) : null;
   const yt = ytChannel ? null : c.stream_url ? youtubeIdOf(c.stream_url) : null;
@@ -32,13 +32,15 @@ function Stage({ c, name }: { c: LiveChannel; name: string }) {
         )}
       </div>
       {!on && !down && <p className="text-xs">{t("m.yt.note")}</p>}
+      {on && !down && auto && <p className="text-xs" data-testid="live-auto-note">{t("m.live.auto")}</p>}
       {on && !down && <button type="button" data-testid="live-hide" onClick={() => setOn(false)} className="border border-black px-3 py-1 text-sm font-bold min-h-[44px]">{t("m.live.hide")}</button>}
     </div>
   );
 }
 
 /** Live channels (S-228): channels that confirmed we may show them. A player stage on top, the channel list below it; the official site is always offered. */
-export default function LiveList() {
+/** `autoStart` is true only when the person has just chosen the Live tab (not when the tab is restored on a reload): then the default Telugu channel starts at once. */
+export default function LiveList({ autoStart = false }: { autoStart?: boolean }) {
   const { lang } = useT();
   const t = (k: MediaKey) => mt(lang, k);
   const [list, setList] = useState<LiveChannel[] | null>(null);
@@ -53,12 +55,14 @@ export default function LiveList() {
     </div>
   );
   const nameOf = (c: LiveChannel) => (lang === "te" && c.name_te) || c.name_en;
-  const cur = list.find((c) => c.id === sel) ?? list.find(playable) ?? list[0];
+  const first = defaultLive(list);
+  const cur = list.find((c) => c.id === sel) ?? first ?? list.find(playable) ?? list[0];
+  const auto = autoStart && !!first && cur.id === first.id && sel === null;
   return (
     <div className="space-y-3" data-testid="live-list">
       <h3 className="text-lg font-bold">{t("m.live.h")}</h3>
       <p className="text-xs">{t("m.live.note")}</p>
-      <Fragment key={cur.id}><Stage c={cur} name={nameOf(cur)} /></Fragment>
+      <Fragment key={cur.id}><Stage c={cur} name={nameOf(cur)} auto={auto} /></Fragment>
       <ul className="space-y-2">
         {list.map((c) => (
           <li key={c.id} data-testid="live-channel" data-current={c.id === cur.id ? "1" : "0"} className={`border p-3 space-y-1 ${c.id === cur.id ? "border-2 border-black" : "border-black"}`}>

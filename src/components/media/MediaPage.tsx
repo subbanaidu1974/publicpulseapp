@@ -24,9 +24,10 @@ export default function MediaPage() {
   // Something new from us opens that section first, once, and never after the reader has chosen a section themselves.
   const [jumped, setJumped] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [chose, setChose] = useState(false); // true once the reader has chosen a tab in this page view (a tab restored after a reload does not start anything)
   useEffect(() => { let on = true; mediaApi.preview().then((r) => { if (on) setPreview(!!r.preview); }).catch(() => undefined); return () => { on = false; }; }, []);
   useEffect(() => { if (!jumped && vids.unseen.length) { setJumped(true); setSec("ours"); } }, [jumped, vids.unseen.length]);
-  const pick = (s: Section) => { setJumped(true); setSec(s); try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
+  const pick = (s: Section) => { setChose(true); setJumped(true); setSec(s); try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
   const onKey = (e: KeyboardEvent) => {
     const i = SECTIONS.indexOf(sec);
     const n = e.key === "ArrowRight" ? SECTIONS[(i + 1) % SECTIONS.length] : e.key === "ArrowLeft" ? SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length] : e.key === "Home" ? SECTIONS[0] : e.key === "End" ? SECTIONS[SECTIONS.length - 1] : null;
@@ -78,7 +79,7 @@ export default function MediaPage() {
           <MediaPlayer />
         </div>
       </section>
-      <section role="tabpanel" id="media-panel-live" aria-labelledby="media-tab-live" data-testid="media-panel-live" hidden={sec !== "live"}>{sec === "live" && <LiveList />}</section>
+      <section role="tabpanel" id="media-panel-live" aria-labelledby="media-tab-live" data-testid="media-panel-live" hidden={sec !== "live"}>{sec === "live" && <LiveList autoStart={chose} />}</section>
       <section role="tabpanel" id="media-panel-ours" aria-labelledby="media-tab-ours" data-testid="media-panel-ours" hidden={sec !== "ours"}>
         {!vids.signedIn ? <div className="space-y-2" data-testid="media-ours-signin"><h3 className="text-lg font-bold">{t("m.ours.h")}</h3><p className="text-sm">{t("m.ours.signin")}</p></div>
           : (vids.items.length || vids.corrections.length) ? <div className="space-y-3"><h3 className="text-lg font-bold">{t("m.ours.h")}</h3>{sec === "ours" && <VideoCards items={vids.items} corrections={vids.corrections} />}</div>

@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 374 routes in 22 groups.
+Total: 375 routes in 22 groups.
 
 ## Admin and audit (14)
 
@@ -294,7 +294,7 @@ Total: 374 routes in 22 groups.
 | GET | `/moderation/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 | GET | `/officer/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 
-## Media hub (news, live, reports) (17)
+## Media hub (news, live, reports) (18)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -308,6 +308,7 @@ Total: 374 routes in 22 groups.
 | POST | `/admin/sources/:id/enable` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/admin/sources/:id/permission` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/admin/sources/:id/refresh` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
+| POST | `/admin/sources/:id/stream` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/admin/videos` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/click` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | GET | `/demo-videos` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |

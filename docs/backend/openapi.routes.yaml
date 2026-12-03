@@ -1976,6 +1976,17 @@ paths:
       responses:
         "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/admin/sources/{id}/stream":
+    post:
+      operationId: post_api_v1_civic_media_admin_sources_id_stream
+      tags: ["Media hub (news, live, reports)"]
+      x-auth: unclassified
+      x-source: "server/civic/mediahub/index.ts"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/videos":
     post:
       operationId: post_api_v1_civic_media_admin_videos

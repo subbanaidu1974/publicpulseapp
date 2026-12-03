@@ -271,7 +271,7 @@ export function youtubeId(link: string): string | null {
   try {
     const u = new URL(link);
     const h = u.hostname.toLowerCase();
-    const id = h === "youtu.be" ? u.pathname.slice(1) : (h === "www.youtube.com" || h === "youtube.com" || h === "m.youtube.com") ? (u.pathname === "/watch" ? (u.searchParams.get("v") ?? "") : u.pathname.startsWith("/shorts/") ? u.pathname.slice(8) : "") : "";
+    const id = h === "youtu.be" ? u.pathname.slice(1) : (h === "www.youtube.com" || h === "youtube.com" || h === "m.youtube.com") ? (u.pathname === "/watch" ? (u.searchParams.get("v") ?? "") : u.pathname.startsWith("/shorts/") ? u.pathname.slice(8) : u.pathname.startsWith("/live/") ? u.pathname.slice(6) : "") : "";
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
   } catch { return null; }
 }
@@ -333,10 +333,31 @@ export async function recordPermission(adminId: string, id: string, body: Record
   return await getSource(id);
 }
 
-/** Switching on needs the permission record AND a different admin than the one who added it or recorded the permission. */
+/**
+ * Today's live video for a live channel: YouTube's per-channel live embed often says "unavailable", so an admin can paste the link of the video that is
+ * streaming now (watch, youtu.be or /live/ link), or the channel's own live address to go back to it. The channel must already have a permission record.
+ * Because this changes what members see, the channel is switched OFF and a different admin switches it on. Nothing is fetched from YouTube here.
+ */
+export async function setStreamLink(adminId: string, id: string, raw: unknown): Promise<Src> {
+  const s = await getSource(id);
+  if (s.kind !== "live") throw new Bad("not_live", "only a live channel has a stream link");
+  if (!s.permission_note || !s.contact || !s.permission_date) throw new Bad("permission_missing", "record the permission for this channel first");
+  const link = str(raw);
+  const vid = youtubeId(link);
+  if (!vid && !isYoutubeLiveChannel(link)) throw new Bad("bad_youtube", "paste a YouTube live video link (youtube.com/watch?v=..., youtube.com/live/... or youtu.be/...) or the channel's /channel/UC.../live address");
+  const stream = vid ? `https://www.youtube.com/watch?v=${vid}` : checkUrl("stream address", link);
+  await st().setStream(id, stream, STREAM_EDITOR + adminId);
+  audit(adminId, "media.source.stream", "mhub-source:" + id, { video: vid ?? "channel", was_on: s.enabled === 1 });
+  return await getSource(id);
+}
+/** Marks, on a switched-off source, which admin last changed its stream link (that admin cannot switch it on). Replaced by the enabler's id when switched on. */
+const STREAM_EDITOR = "link:";
+
+/** Switching on needs the permission record AND a different admin than the one who added it, recorded the permission or last changed its stream link. */
 export async function enableSource(adminId: string, id: string, now: Date = new Date()): Promise<Src> {
   const s = await getSource(id);
-  if (s.created_by === adminId || s.permission_by === adminId) throw new Bad("same_person", "a different admin must switch a source on");
+  if (s.created_by === adminId || s.permission_by === adminId || s.enabled_by === STREAM_EDITOR + adminId) throw new Bad("same_person", "a different admin must switch a source on");
+  if (s.permission_note === PREVIEW_NOTE && !previewSourcesEnabled()) throw new Bad("permission_missing", "this channel only has the development preview note; record the real permission first");
   const date = s.permission_date ? new Date(s.permission_date) : null;
   if (!s.permission_note || !s.contact || !date || Number.isNaN(date.getTime()) || date.getTime() > now.getTime() + 86_400_000)
     throw new Bad("permission_missing", "record the permission first: a note saying why we may show it, the date it was given, and a contact at the source");
@@ -564,11 +585,12 @@ mediaRouter.post("/report", requireAuth, wrap(async (req, res) => { await report
 
 mediaRouter.get("/admin/sources", ...adminOnly, wrap(async (req, res) => {
   const rows = await st().allSources();
-  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts() });
+  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts() });
 }));
 mediaRouter.post("/admin/videos", ...adminOnly, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
 mediaRouter.post("/admin/sources", ...adminOnly, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
 mediaRouter.post("/admin/sources/:id/permission", ...adminOnly, wrap(async (req, res) => { await recordPermission(req.person!.id, String(req.params.id), req.body ?? {}); res.json({ ok: true }); }));
+mediaRouter.post("/admin/sources/:id/stream", ...adminOnly, wrap(async (req, res) => { await setStreamLink(req.person!.id, String(req.params.id), req.body?.link); res.json({ ok: true }); }));
 mediaRouter.post("/admin/sources/:id/enable", ...adminOnly, wrap(async (req, res) => { await enableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 mediaRouter.post("/admin/sources/:id/disable", ...adminOnly, wrap(async (req, res) => { await disableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 mediaRouter.post("/admin/sources/:id/refresh", ...adminOnly, wrap(async (req, res) => { res.json(await refreshSource(String(req.params.id))); }));
