@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
-import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, demoVideos, applyPreviewSources, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
+import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, demoVideos, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
 import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFor, recallVideo, afterSilence } from "../../server/civic/videocast";
 import { videocastRouter } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
@@ -544,5 +544,32 @@ describe("more harvested candidates, all switched off (S-284 to S-286) @E2E-246"
     for (const k of live) { const c = await getSource(`cand-live-${k}`); expect([c.kind, c.enabled, c.permission_note]).toEqual(["live", 0, null]); expect(c.stream_url).toMatch(/\/channel\/UC[A-Za-z0-9_-]{22}\/live$/); }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
     expect(await liveChannels()).toEqual([]);
+  });
+});
+
+describe("a live channel's current video link (admin)", () => {
+  const LIVE = { kind: "live", name_en: "Link TV", site_url: "https://one.example.net/", stream_url: "https://www.youtube.com/channel/UCPXTXMecYqnRKNdqdVOGSFg/live", permission_note: "Confirmed in writing by the channel", permission_date: "2026-11-21", contact: "desk@one.example.net" };
+
+  it("saves a video link, switches the channel off, and only a different admin can switch it on again", async () => {
+    const a = admin(), b = admin(), c = admin();
+    const ch = await addSource(a.id, LIVE, NOW); await enableSource(b.id, ch.id, NOW);
+    await setStreamLink(c.id, ch.id, "https://www.youtube.com/live/abcdefghijk?si=x");
+    expect(await liveChannels()).toEqual([]);
+    await expect(enableSource(c.id, ch.id, NOW)).rejects.toThrow(/different admin/);
+    await enableSource(b.id, ch.id, NOW);
+    expect((await liveChannels())[0].stream_url).toBe("https://www.youtube.com/watch?v=abcdefghijk");
+  });
+
+  it("refuses other addresses, news sources, channels without a permission record, and non-admins", async () => {
+    const a = admin(), b = admin();
+    const ch = await addSource(a.id, LIVE, NOW);
+    await expect(setStreamLink(b.id, ch.id, "https://streams.example.org/x.m3u8")).rejects.toThrow(/YouTube/);
+    await expect(setStreamLink(b.id, ch.id, "https://evil.example.com/watch?v=abcdefghijk")).rejects.toThrow(/YouTube/);
+    const news = await addSource(a.id, NEWS, NOW);
+    await expect(setStreamLink(b.id, news.id, "https://youtu.be/abcdefghijk")).rejects.toThrow(/live channel/);
+    const bare = await addSource(a.id, { ...LIVE, name_en: "No record", permission_note: undefined, permission_date: undefined, contact: undefined }, NOW);
+    await expect(setStreamLink(b.id, bare.id, "https://youtu.be/abcdefghijk")).rejects.toThrow(/permission/);
+    expect((await call("POST", "/m/admin/sources/" + ch.id + "/stream", mkPerson().token, { link: "https://youtu.be/abcdefghijk" })).status).toBe(403);
+    expect((await call("POST", "/m/admin/sources/" + ch.id + "/stream", b.token, { link: "https://youtu.be/abcdefghijk" })).status).toBe(200);
   });
 });

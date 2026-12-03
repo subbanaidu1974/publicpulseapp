@@ -56,7 +56,7 @@ export function youtubeLiveChannelOf(raw: string): string | null {
 }
 
 /** One row of the Watch playlist: our own broadcast video (plays from its file) or a YouTube video (plays in YouTube's own embed). */
-export interface WatchEntry { key: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null }
+export interface WatchEntry { key: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null; at?: string | null }
 /** Own videos first (newest first as given), then YouTube news; the same YouTube video is listed once. No history, no recommendation: the order is fixed. */
 export function buildPlaylist(own: WatchEntry[], yt: WatchEntry[]): WatchEntry[] {
   const seen = new Set<string>();
@@ -67,4 +67,21 @@ export function stepEntry(list: WatchEntry[], key: string | null, dir: 1 | -1): 
   if (!list.length) return null;
   const i = list.findIndex((e) => e.key === key);
   return list[i < 0 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length];
+}
+
+/** How far back the Watch list reaches for YouTube news videos. Our own approved videos are not filtered by age. */
+export const WATCH_RECENT_HOURS = 12;
+/** Keeps YouTube entries posted within the last WATCH_RECENT_HOURS (an entry with no valid time is dropped); own entries pass through. Pure. */
+export function recentOnly(list: WatchEntry[], now: number = Date.now(), hours: number = WATCH_RECENT_HOURS): WatchEntry[] {
+  const from = now - hours * 3_600_000;
+  return list.filter((e) => { if (e.kind !== "youtube") return true; const t = e.at ? Date.parse(e.at) : NaN; return Number.isFinite(t) && t >= from && t <= now + 300_000; });
+}
+
+/** The Telugu news channels tried first, in order, for the channel the Live tab starts with. */
+export const DEFAULT_LIVE_IDS = ["cand-live-tv9", "cand-live-ntv", "cand-live-sakshi", "cand-live-10tv", "cand-live-tv5", "cand-live-abn", "cand-live-mahaa"] as const;
+/** The channel the Live tab starts on its own: the first of DEFAULT_LIVE_IDS that is in the list and playable, else null (nothing starts by itself). Pure. */
+export function defaultLive<T extends { id: string; stream_url: string | null; health_ok: boolean | null }>(list: T[]): T | null {
+  const ok = DEFAULT_LIVE_IDS.map((id) => list.find((x) => x.id === id)).filter((c): c is T => !!c && !!c.stream_url && c.health_ok !== false);
+  // A channel an admin gave a specific video link goes first: the per-channel live embed often answers "unavailable".
+  return ok.find((c) => !youtubeLiveChannelOf(c.stream_url!)) ?? ok[0] ?? null;
 }

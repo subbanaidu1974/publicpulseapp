@@ -23,6 +23,7 @@ export const mediaApi = {
   adminAddVideoLink: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/videos", { method: "POST", body }),
   adminAddSource: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/sources", { method: "POST", body }),
   adminPermission: (id: string, body: { permission_note: string; permission_date: string; contact: string }) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/permission`, { method: "POST", body }),
+  adminStream: (id: string, link: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/stream`, { method: "POST", body: { link } }),
   adminEnable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/enable`, { method: "POST" }),
   adminDisable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   adminRefresh: (id: string) => call<{ added: number }>(`/media/admin/sources/${encodeURIComponent(id)}/refresh`, { method: "POST" }),

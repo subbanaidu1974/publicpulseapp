@@ -26,6 +26,19 @@ function PermissionForm({ id, onDone, say: sayIt }: { id: string; onDone: (m: st
   );
 }
 
+function StreamForm({ id, current, onDone, say: sayIt }: { id: string; current: string | null; onDone: (m: string) => void; say: (e: unknown) => string }) {
+  const [link, setLink] = useState("");
+  const [e, setE] = useState<string | null>(null);
+  return (
+    <div className="space-y-1 border-t border-black/30 pt-2" data-testid="ma-stream-form">
+      <p className="text-xs break-all" data-testid="ma-stream-current">Plays now: {current ?? "no stream address"}</p>
+      {e && <p role="alert" className="text-sm font-bold">{e}</p>}
+      <Field id={`ma-sl-${id}`} label="Link of the video that is live now (YouTube). Saving switches the channel off until a different admin switches it on."><TextInput id={`ma-sl-${id}`} data-testid="ma-stream-link" inputMode="url" value={link} onChange={(x) => setLink(x.target.value)} /></Field>
+      <Btn secondary data-testid="ma-stream-save" disabled={!link.trim()} onClick={async () => { setE(null); try { await mediaApi.adminStream(id, link.trim()); setLink(""); onDone("Live link saved and the channel switched off. A different admin switches it on."); } catch (x) { setE(sayIt(x)); } }}>Save live link</Btn>
+    </div>
+  );
+}
+
 export default function MediaAdmin() {
   const src = useGuarded(() => mediaApi.adminSources());
   const rep = useGuarded(() => mediaApi.adminReports());
@@ -94,6 +107,7 @@ export default function MediaAdmin() {
                 {s.kind === "live" && <span>{s.health_ok === null ? "stream not checked" : s.health_ok ? "stream ok" : "stream down"}</span>}
               </div>
               {!s.enabled && !s.permission_note && <PermissionForm id={s.id} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
+              {s.kind === "live" && s.permission_note && <StreamForm id={s.id} current={s.stream_url} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
               <div className="flex flex-wrap items-center gap-2">
                 {!s.enabled && <Btn data-testid="ma-enable" disabled={s.mine} title={s.mine ? "A different admin must switch a source on" : undefined} onClick={() => act(() => mediaApi.adminEnable(s.id), "Switched on.", src.reload)}>Switch on</Btn>}
                 {!s.enabled && s.mine && <span className="text-xs">You added this; another admin must switch it on.</span>}

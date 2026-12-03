@@ -41,6 +41,7 @@ export class MediaHubStore {
   async enabledLive(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'live' AND enabled = 1 ORDER BY name_en")).map((r) => norm(r)!); }
   async dueIds(beforeIso: string): Promise<string[]> { return (await this.db.all<{ id: string }>("SELECT id FROM mhub_sources WHERE kind = 'news' AND feed_url IS NOT NULL AND enabled = 1 AND (last_fetch_at IS NULL OR last_fetch_at < ?)", [beforeIso])).map((r) => r.id); }
   async setPermission(id: string, note: string, date: string, contact: string, by: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET permission_note = ?, permission_date = ?, contact = ?, permission_by = ? WHERE id = ?", [note, date, contact, by, id]); }
+  async setStream(id: string, url: string, by: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET stream_url = ?, enabled = 0, enabled_by = ?, health_ok = NULL, health_at = NULL WHERE id = ?", [url, by, id]); }
   async enable(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 1, enabled_by = ?, enabled_at = ? WHERE id = ?", [by, at, id]); }
   async disable(id: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 0 WHERE id = ?", [id]); }
   async clearFeed(id: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET feed_url = NULL, last_ok_at = ? WHERE id = ?", [at, id]); }

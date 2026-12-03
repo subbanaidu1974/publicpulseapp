@@ -4,7 +4,7 @@ import { videocastApi, type VideoItem } from "../../api/videocast";
 import { useT } from "../../i18n";
 import { useStateCtx } from "../../state/StateContext";
 import { mediaText as mt, type MediaKey } from "./mediaText";
-import { buildPlaylist, stepEntry, type WatchEntry } from "./playerLogic";
+import { buildPlaylist, recentOnly, stepEntry, WATCH_RECENT_HOURS, type WatchEntry } from "./playerLogic";
 
 type Filter = "all" | "own" | "youtube";
 
@@ -37,11 +37,12 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
   useEffect(() => { let live = true; mediaApi.news(state).then((d) => { if (live) setNews(d.items); }).catch(() => undefined); return () => { live = false; }; }, [state]);
   useEffect(() => { let live = true; mediaApi.demoVideos().then((d) => { if (live) setDemo(d.videos.map((v): WatchEntry => ({ key: "demo:" + v.id, kind: "own", title: v.title, by: v.credit, src: v.media_url, media: "video", note: null, when: null }))); }).catch(() => undefined); return () => { live = false; }; }, []);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" });
-  const list = useMemo(() => buildPlaylist(
+  const list = useMemo(() => recentOnly(buildPlaylist(
     [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null })), ...demo],
-    news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at) })),
+    news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [own, news, demo, lang]);
+  )), [own, news, demo, lang]);
+  const hours = WATCH_RECENT_HOURS;
   const shown = list.filter((e) => filter === "all" || e.kind === filter);
   // Our own first video is shown ready in the stage (it is from our own server and does not start by itself). A YouTube video waits until a row is chosen.
   const cur = list.find((e) => e.key === key) ?? (key === null && list[0]?.kind === "own" ? list[0] : null);
@@ -53,6 +54,7 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
   return (
     <section aria-labelledby="wp-h" data-testid="watch-player" className="space-y-3">
       <h3 id="wp-h" className="sr-only">{t("m.wp.h")}</h3>
+      <p className="text-xs" data-testid="wp-recent">{t("m.wp.recent").replace("{h}", String(hours))}</p>
       {!list.length ? <p className="text-sm" data-testid="wp-empty">{t("m.wp.none")}</p> : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="space-y-3 min-w-0" data-testid="wp-stage">

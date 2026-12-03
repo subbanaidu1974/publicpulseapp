@@ -59,3 +59,23 @@ describe("youtubeLiveChannelOf (S-282) @E2E-243", () => {
     for (const u of [`http://www.youtube.com/channel/${id}/live`, `https://evil.example.net/channel/${id}/live`, `https://www.youtube.com/channel/${id}`, "https://www.youtube.com/channel/UCshort/live", "https://www.youtube.com/@DDnews/live", "nope"]) expect(youtubeLiveChannelOf(u)).toBeNull();
   });
 });
+
+import { recentOnly, defaultLive } from "../../src/components/media/playerLogic";
+describe("Watch list age filter and default live channel", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const yt = (key: string, at: string | null) => ({ key, kind: "youtube" as const, title: key, by: "x", src: "x", at });
+  it("keeps YouTube videos from the last 12 hours, drops older, undated and future-dated ones, and never filters our own", () => {
+    const own = { key: "own:1", kind: "own" as const, title: "o", by: "x", src: "x" };
+    const out = recentOnly([own, yt("new", "2026-12-02T03:00:00Z"), yt("edge", "2026-12-02T00:00:01Z"), yt("old", "2026-12-01T23:59:59Z"), yt("none", null), yt("bad", "nonsense"), yt("future", "2026-12-03T00:00:00Z")], now);
+    expect(out.map((e) => e.key)).toEqual(["own:1", "new", "edge"]);
+  });
+  it("starts the first playable Telugu channel from the preferred order, else nothing", () => {
+    const c = (id: string, ok: boolean | null = null, url: string | null = "https://x") => ({ id, stream_url: url, health_ok: ok });
+    expect(defaultLive([c("cand-live-ntv"), c("cand-live-tv9")])?.id).toBe("cand-live-tv9");
+    expect(defaultLive([c("cand-live-tv9", false), c("cand-live-ntv")])?.id).toBe("cand-live-ntv");
+    expect(defaultLive([c("cand-live-tv9", null, null)])).toBeNull();
+    expect(defaultLive([c("random-channel")])).toBeNull();
+    const channelLive = "https://www.youtube.com/channel/UCPXTXMecYqnRKNdqdVOGSFg/live";
+    expect(defaultLive([c("cand-live-tv9", null, channelLive), c("cand-live-ntv", null, "https://www.youtube.com/watch?v=aaaaaaaaaaa")])?.id).toBe("cand-live-ntv"); // an admin-set video link goes first
+  });
+});
