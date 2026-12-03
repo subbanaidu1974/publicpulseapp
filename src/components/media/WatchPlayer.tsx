@@ -32,16 +32,14 @@ export default function WatchPlayer({ own }: { own: VideoItem[] }) {
   const [key, setKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [err, setErr] = useState(false);
-  const [demo, setDemo] = useState<WatchEntry[]>([]);
   const counted = useRef<string | null>(null);
   useEffect(() => { let live = true; mediaApi.news(state).then((d) => { if (live) setNews(d.items); }).catch(() => undefined); return () => { live = false; }; }, [state]);
-  useEffect(() => { let live = true; mediaApi.demoVideos().then((d) => { if (live) setDemo(d.videos.map((v): WatchEntry => ({ key: "demo:" + v.id, kind: "own", title: v.title, by: v.credit, src: v.media_url, media: "video", note: null, when: null }))); }).catch(() => undefined); return () => { live = false; }; }, []);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" });
   const list = useMemo(() => recentOnly(buildPlaylist(
-    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null })), ...demo],
+    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null }))],
     news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  )), [own, news, demo, lang]);
+  )), [own, news, lang]);
   const hours = WATCH_RECENT_HOURS;
   const shown = list.filter((e) => filter === "all" || e.kind === filter);
   // Our own first video is shown ready in the stage (it is from our own server and does not start by itself). A YouTube video waits until a row is chosen.
