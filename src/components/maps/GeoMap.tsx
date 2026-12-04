@@ -33,15 +33,41 @@ export default function GeoMap(p: GeoMapProps) {
   const cb = useRef(p);
   cb.current = p;
   const fitted = useRef<GeoCollection | null>(null);
+  const touched = useRef(false); // the person has used the map: stop re-fitting it
+
+  // show the whole collection. A box with no size (hidden tab or pane, not laid out yet) is left alone: Leaflet would zoom all the way in.
+  const fit = () => {
+    const m = map.current, g = layer.current, box = el.current;
+    if (!m || !g || !box || box.clientWidth < 50 || box.clientHeight < 50) return;
+    m.invalidateSize({ animate: false });
+    const b = g.getBounds();
+    if (b.isValid()) m.fitBounds(b, { padding: [8, 8], animate: false });
+  };
 
   // create the map once
   useEffect(() => {
-    if (!el.current) return;
-    const m = L.map(el.current, { attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25, preferCanvas: false });
+    const box = el.current;
+    if (!box) return;
+    const m = L.map(box, { attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25, preferCanvas: false });
     m.attributionControl.setPrefix(false);
     m.setView([16.5, 79.5], 6); // placeholder view until polygons arrive
     map.current = m;
-    return () => { m.remove(); map.current = null; layer.current = null; };
+    const use = () => { touched.current = true; };
+    const used = ["pointerdown", "keydown", "dblclick"] as const;
+    for (const e of used) box.addEventListener(e, use, true);
+    // Leaflet only notices window resizes: follow the box itself, and re-fit until the person takes over the view
+    const watch = new ResizeObserver(() => {
+      if (!box.clientWidth || !box.clientHeight) return;
+      if (touched.current) m.invalidateSize({ animate: false });
+      else fit();
+    });
+    watch.observe(box);
+    return () => {
+      watch.disconnect();
+      for (const e of used) box.removeEventListener(e, use, true);
+      m.remove(); map.current = null; layer.current = null; fitted.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // self-hosted OpenStreetMap background when the server has it (S-191); plain shapes otherwise
@@ -81,8 +107,8 @@ export default function GeoMap(p: GeoMapProps) {
     layer.current = g;
     if (fitted.current !== p.collection) {
       fitted.current = p.collection;
-      const b = g.getBounds();
-      if (b.isValid()) m.fitBounds(b, { padding: [8, 8], animate: false });
+      touched.current = false;
+      fit();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.collection]);
