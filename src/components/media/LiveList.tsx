@@ -68,8 +68,10 @@ export default function LiveList({ autoStart = false }: { autoStart?: boolean })
           <li key={c.id} data-testid="live-channel" data-current={c.id === cur.id ? "1" : "0"} className={`border p-3 space-y-1 ${c.id === cur.id ? "border-2 border-black" : "border-black"}`}>
             <button type="button" data-testid="live-pick" aria-current={c.id === cur.id ? "true" : undefined} onClick={() => setSel(c.id)} className="text-left font-bold break-words min-h-[44px] w-full"><span data-testid="live-name">{nameOf(c)}</span></button>
             {/* The channel's own site is always offered. We never host or re-stream; a stream plays here only if the channel gave an official stream address. */}
-            <a data-testid="live-link" href={c.site_url} target="_blank" rel="noopener noreferrer" className="underline text-sm font-bold inline-flex min-h-[44px] items-center" onClick={() => { mediaApi.click("live", c.id).catch(() => undefined); }}>{t("m.live.open")}</a>
-            <ReportButton kind="live" id={c.id} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <a data-testid="live-link" href={c.site_url} target="_blank" rel="noopener noreferrer" className="underline text-sm font-bold inline-flex min-h-[44px] items-center" onClick={() => { mediaApi.click("live", c.id).catch(() => undefined); }}>{t("m.live.open")}</a>
+              <ReportButton kind="live" id={c.id} />
+            </div>
           </li>
         ))}
       </ul>
