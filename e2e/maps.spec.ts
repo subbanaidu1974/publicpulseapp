@@ -172,6 +172,25 @@ test.describe("maps: choropleth (S-96)", () => {
     await expect(page.getByTestId("map-page")).toBeVisible();
     await expect(page).toHaveURL(/#\/map\/TG$/);
   });
+
+  test("@E2E-111 home map that had no size when the outlines arrived shows the whole state once it is laid out", async ({ page }) => {
+    // A hidden pane or tab can lay the page out with no size; hold the map hidden until the outlines are on it.
+    await page.addInitScript(() => {
+      const s = document.createElement("style"); s.id = "pp-hold"; s.textContent = "[data-testid=home-map]{display:none !important}";
+      new MutationObserver((_, o) => { if (document.head) { document.head.appendChild(s); o.disconnect(); } }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto("/?state=TG");
+    const paths = page.locator("[data-testid=home-map] path.leaflet-interactive");
+    await expect(paths).toHaveCount(33);
+    await page.evaluate(() => document.getElementById("pp-hold")?.remove());
+    // every district outline lies inside the map box: not zoomed into a corner of one of them
+    await expect.poll(() => page.evaluate(() => {
+      const map = document.querySelector("[data-testid=home-map]")!.getBoundingClientRect();
+      const r = [...document.querySelectorAll("[data-testid=home-map] path.leaflet-interactive")].map((p) => p.getBoundingClientRect());
+      const w = Math.max(...r.map((b) => b.right)) - Math.min(...r.map((b) => b.left));
+      return r.every((b) => b.left >= map.left - 1 && b.right <= map.right + 1 && b.top >= map.top - 1 && b.bottom <= map.bottom + 1) && w > map.width / 3;
+    })).toBe(true);
+  });
 });
 
 test.describe("maps: drill-down and overlays (S-97)", () => {
