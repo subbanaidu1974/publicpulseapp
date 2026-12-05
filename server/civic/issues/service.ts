@@ -445,7 +445,6 @@ export async function appeal(issueId: string, personId: string, reason: string |
 const DECISION_ALIAS: Record<string, string> = { approve: "release", reject: "takedown" };
 export const isModeratorAsync = async (actor: string): Promise<boolean> => !!(await roleOfAsync(actor, "moderator")) || safeHasRole(actor, "admin");
 async function safeHasRole(actor: string, role: "admin"): Promise<boolean> { try { return await hasRoleAsync(actor, role); } catch { return false; } }
-export const isModerator = (actor: string) => !!roleOf(actor, "moderator") || (() => { try { return hasRole(actor, "admin"); } catch { return false; } })();
 
 /** Moderator decision on a held or taken-down issue. approve=release, reject=takedown, escalate hands it to an admin. Every call is audited and recorded for the curation metrics. */
 export async function moderate(issueId: string, actor: string, rawDecision: string, now = clock.now(), note?: string) {

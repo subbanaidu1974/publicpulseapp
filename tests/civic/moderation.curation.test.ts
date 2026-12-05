@@ -173,3 +173,18 @@ describe("lexicon curation (S-142)", () => {
     expect((await call("POST", "/moderation/lexicon/changes", "citizen", { op: "add", list: "abuse.en", term: "word2" })).status).toBe(403);
   });
 });
+
+describe("identical proposals (S-251)", () => {
+  it("@E2E-327 two identical proposals arriving together leave one pending; a rejected term can be proposed again", async () => {
+    const propose = (who: string, term = "zorbleflax") => call("POST", "/moderation/lexicon/changes", who, { op: "add", list: "abuse.en", term });
+    const both = await Promise.all([propose("mod-1"), propose("mod-2", " ZorbleFlax ")]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM lexicon_change WHERE status='pending'").get()).toMatchObject({ c: 1 });
+    const id = both.find((r) => r.status === 201)!.body.id, other = both[0].status === 201 ? "mod-2" : "mod-1";
+    expect((await call("POST", `/moderation/lexicon/changes/${id}/review`, other, { decision: "reject" })).body.status).toBe("rejected");
+    const again = await propose("mod-3");
+    expect(again.status).toBe(201);
+    expect(again.body.id).not.toBe(id);
+    expect((await propose("mod-1")).status).toBe(409);
+  });
+});

@@ -39,9 +39,9 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   r.get("/export", (req, res, next) => {
     const gate = pub.exportRateAllow(req.ip ?? "-");
     if (!gate.ok) { res.set("Retry-After", String(gate.retryAfterSec)); return void res.status(429).json({ error: "export rate limit reached", retry_after_seconds: gate.retryAfterSec }); }
-    wrap((_rq, rs) => {
+    wrap(async (_rq, rs) => {
       const csv = String(req.query.format ?? "ndjson") === "csv";
-      const { rows, next_cursor } = pub.exportRows(req.query);
+      const { rows, next_cursor } = await pub.exportRowsAsync(req.query);
       rs.set({ "Content-Type": csv ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="issues.${csv ? "csv" : "ndjson"}"` });
       if (next_cursor) rs.set("X-Next-Cursor", next_cursor);
       rs.send(csv ? pub.toCsv(rows) : pub.toNdjson(rows));

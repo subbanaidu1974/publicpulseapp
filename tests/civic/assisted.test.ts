@@ -97,9 +97,9 @@ describe("feature off by default (S-49)", () => {
     const { a, b } = await setup();
     const r = await record(a, b);
     expect(r.status).toBe(201);
-    expect(publicIssue(r.body.id).channel).toBe("assisted");
+    expect((await publicIssue(r.body.id)).channel).toBe("assisted");
     process.env.ASSISTED_ENABLED = "0";
-    expect(() => publicIssue(r.body.id)).toThrow(/not found/);
+    await expect(publicIssue(r.body.id)).rejects.toThrow(/not found/);
   });
 });
 
@@ -232,8 +232,8 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     const org = person([]);
     const organic = await call(org.token, "POST", "/issues", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Hand pump broken near the school ground " + fresh() });
     expect(organic.status, JSON.stringify(organic.body)).toBe(201);
-    expect(feedPage({}).events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
-    expect(listIssues({}).items.map((i: any) => i.id)).toEqual([organic.body.id]);
+    expect((await feedPage({})).events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
+    expect((await listIssues({})).items.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect(exportRows({}).rows.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect((await call(null, "GET", "/issues/feed")).body.events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
     expect(JSON.stringify(await departmentMetrics())).not.toContain(rec.body.id);

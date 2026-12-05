@@ -25,6 +25,10 @@ export class LexiconChanges {
   async pending(op: string, list: string): Promise<ChangeRow[]> {
     return (await this.db.all<ChangeRow>("SELECT * FROM lexicon_change WHERE status = 'pending' AND op = ? AND list = ?", [op, list])).map((r) => this.fix(r));
   }
+  /** Terms of the proposals already decided (applied or rejected) for one operation and list. */
+  async closedTerms(op: string, list: string): Promise<string[]> {
+    return (await this.db.all<{ term: string }>("SELECT term FROM lexicon_change WHERE status <> 'pending' AND op = ? AND list = ?", [op, list])).map((r) => r.term);
+  }
   /** One proposal; inside a transaction `lock` holds the row so two reviewers cannot both read the same approvals. */
   async get(id: string, lock = false): Promise<ChangeRow | undefined> {
     const sql = "SELECT * FROM lexicon_change WHERE id = ?";
