@@ -116,6 +116,11 @@ export class CoreStore {
   lockPerson(id: string): Promise<Row | undefined> { return this.db.get<Row>(this.db.forUpdate("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL"), [id]); }
   async raiseToT2(personId: string): Promise<void> { await this.db.run("UPDATE persons SET tier = 'T2' WHERE id = ?", [personId]); }
 
+  /** The issues module's officer_role claim rows for a person (kept in the identity store; read for scope grants). */
+  legacyOfficerClaim(personId: string, role: string): Promise<{ department: string | null; jurisdiction_lgd: string | null } | undefined> {
+    return this.db.get("SELECT department, jurisdiction_lgd FROM officer_role WHERE person_id = ? AND role = ?", [personId, role]);
+  }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

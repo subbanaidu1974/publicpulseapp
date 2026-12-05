@@ -164,3 +164,9 @@ export class AuditStore {
   pendingAnchors(): Promise<AuditAnchor[]> { return this.anchorsOn(this.db, "pending"); }
   ackedAnchors(): Promise<AuditAnchor[]> { return this.ackedOn(this.db); }
 }
+
+/** How many audit entries each block-related action has (the integrity dashboard; counts only, no actors). */
+export async function blockActionCounts(db: Db): Promise<{ action: string; n: number }[]> {
+  const rows = await db.all<{ action: string; n: number | string }>("SELECT action, COUNT(*) AS n FROM audit_log WHERE action LIKE '%block%' GROUP BY action ORDER BY action");
+  return rows.map((r) => ({ action: r.action, n: Number(r.n) }));
+}

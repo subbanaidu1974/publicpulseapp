@@ -45,6 +45,16 @@ function suite(label: string, make: () => Promise<TestDb>): void {
       } finally { await done(); }
     });
 
+    it("reads the officer claim that scope grants also look at", async () => {
+      const { db, done } = await make();
+      try {
+        await db.run("INSERT INTO officer_role (person_id, role, department, jurisdiction_lgd, label) VALUES (?,?,?,?,?)", ["o", "officer", "water", null, "water@any"]);
+        const core = new CoreStore(db);
+        expect(await core.legacyOfficerClaim("o", "officer")).toEqual({ department: "water", jurisdiction_lgd: null });
+        expect(await core.legacyOfficerClaim("o", "moderator")).toBeUndefined();
+      } finally { await done(); }
+    });
+
     it("a phone is added only to an account without one", async () => {
       const { db, done } = await make();
       try {

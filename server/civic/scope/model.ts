@@ -12,7 +12,9 @@
  * grant that is asked to resolve it first (callers answer 400 unknown_unit). Fail closed: scoped roles without the needed jurisdiction
  * (a politician with no constituency) cover nothing.
  */
-import { getDb, getStore, listRolesDetailed } from "../core";
+import { getDb, getStore, listRolesDetailed, listRolesDetailedAsync } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { CoreStore } from "../../data/repos/core";
 import type { RoleName } from "../core";
 import { ancestors, getUnit, villageConstituencies } from "../geo/service";
 import type { Unit } from "../geo/service";
@@ -60,6 +62,18 @@ export function grantsOf(personId: string, role: RoleName): Grant[] {
   if (role === "officer" || role === "moderator") {
     try {
       const l = getDb().prepare("SELECT department, jurisdiction_lgd FROM officer_role WHERE person_id = ? AND role = ?").get(personId, role) as { department: string | null; jurisdiction_lgd: string | null } | undefined;
+      if (l) out.push({ role, jurisdiction: l.jurisdiction_lgd || null, department: l.department || null });
+    } catch { /* legacy table not created */ }
+  }
+  return out;
+}
+
+/** Same as grantsOf on the async data layer. */
+export async function grantsOfAsync(personId: string, role: RoleName): Promise<Grant[]> {
+  const out: Grant[] = (await listRolesDetailedAsync(personId)).filter((r) => r.role === role).map((r) => ({ role, jurisdiction: r.jurisdiction, department: r.department }));
+  if (role === "officer" || role === "moderator") {
+    try {
+      const l = await new CoreStore(identityDb()).legacyOfficerClaim(personId, role);
       if (l) out.push({ role, jurisdiction: l.jurisdiction_lgd || null, department: l.department || null });
     } catch { /* legacy table not created */ }
   }

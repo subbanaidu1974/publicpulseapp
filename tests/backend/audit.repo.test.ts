@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { audit, auditPublicEntries, getKeys, getStore, migrate as migrateCivic, redactAuditFor, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { MysqlDb, SqliteDb, auditGrants, copyTables, migrate, parseMysqlUrl, DbError, type Db } from "../../server/data";
-import { AuditStore, type AuditLogRow } from "../../server/data/repos/audit";
+import { AuditStore, blockActionCounts, type AuditLogRow } from "../../server/data/repos/audit";
 import { auditMigrations } from "../../server/data/schema/audit";
 
 /** S-253: the audit chain on the data layer. SQLite always; MySQL 8.4 (including real least-privilege users) when MYSQL_TEST_URL is set. */
@@ -36,6 +36,15 @@ afterEach(() => { vi.useRealTimers(); resetDbForTests(); });
 function suite(label: string, make: () => Promise<Made>): void {
   describe(`audit store on ${label} (S-253) @E2E-303`, { timeout: 120_000 }, () => {
     const legacy = () => { resetDbForTests(); migrateCivic(); return new SqliteDb(getStore("audit"), false); };
+
+    it("counts block-related actions by name, without actors", async () => {
+      const { db, done } = await make();
+      try {
+        const repo = new AuditStore(db, getKeys());
+        for (const action of ["sms.block", "login", "ip.blocked", "sms.block"]) await repo.append("someone", action, "x");
+        expect(await blockActionCounts(db)).toEqual([{ action: "ip.blocked", n: 1 }, { action: "sms.block", n: 2 }]);
+      } finally { await done(); }
+    });
 
     it("writes the same bytes as the synchronous writer for the same input and time", async () => {
       const { db, done } = await make();
