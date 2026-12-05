@@ -3,6 +3,13 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+// S-248: server code reaches a database through server/data. The files that still import node:sqlite are the ratchet list that
+// tests/backend/syncDbGuard.test.ts keeps (it only shrinks), plus the SQLite adapter itself and the legacy/async bridge.
+const legacySync = JSON.parse(readFileSync(path.join(import.meta.dirname, "tests", "backend", "legacy-sync-db-files.json"), "utf8")).files;
+const NO_SQLITE = "Use the async data layer (server/data, `Db`) instead of node:sqlite (S-248). See docs/backend/README.md.";
 
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**", "coverage/**", "playwright-report/**", "test-results/**", "data/**", "public/**", "**/*.cjs", "scripts/_probe*.ts"] },
@@ -30,6 +37,18 @@ export default tseslint.config(
       "no-async-promise-executor": "off",
       "no-prototype-builtins": "off",
       "prefer-const": "warn",
+    },
+  },
+  {
+    files: ["server/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["server/data/sqliteAdapter.ts", "server/civic/core/asyncBridge.ts", ...legacySync],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "node:sqlite", message: NO_SQLITE }, { name: "sqlite", message: NO_SQLITE }] }],
+      "no-restricted-syntax": ["error",
+        { selector: "ImportExpression[source.value='node:sqlite']", message: NO_SQLITE },
+        { selector: "CallExpression[callee.name='require'][arguments.0.value='node:sqlite']", message: NO_SQLITE },
+        { selector: "CallExpression[callee.property.name='getBuiltinModule'][arguments.0.value='node:sqlite']", message: NO_SQLITE },
+      ],
     },
   },
 );
