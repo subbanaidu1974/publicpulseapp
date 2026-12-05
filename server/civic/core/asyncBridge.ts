@@ -32,6 +32,18 @@ export function issuesDb(): Db {
   return cachedIssues.db;
 }
 
+let cachedAudit: { handle: unknown; db: Db } | null = null;
+/** The same bridge for the AUDIT store. */
+export function auditDb(): Db {
+  migrate();
+  const handle = getStore("audit");
+  if (!cachedAudit || cachedAudit.handle !== handle) cachedAudit = { handle, db: new SqliteDb(handle, false) };
+  return cachedAudit.db;
+}
+
+/** The bridge of a store other than identity, by name. */
+export function otherStoreDb(store: "issues" | "survey" | "audit"): Db { return store === "issues" ? issuesDb() : store === "survey" ? surveyDb() : auditDb(); }
+
 /** The same bridge for the SURVEY store: an async `Db` over the connection the legacy survey code uses. Used so far only for read-only counts (admin responses screen). */
 export function surveyDb(): Db {
   migrate();

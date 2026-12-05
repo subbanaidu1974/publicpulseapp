@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
+  audit, collectErasureSubjects, collectErasureSubjectsAsync, drainErasureOutbox, drainErasureOutboxAsync, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
   runIdentityErasureHooks, runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
@@ -681,17 +681,17 @@ export function deleteAccount(personId: string): { hooks: string[]; audit_rows_r
   return { hooks, audit_rows_redacted: r.auditRedacted, pending_cross_store: pending };
 }
 
-/** Same as deleteAccount with stage 1 on the async data layer: one transaction, hooks with an async twin use it. Stage 2 (other stores, audit redaction) is unchanged. */
+/** Same as deleteAccount on the async data layer: stage 1 is one transaction, and both stages use a hook's async twin when it has one. Audit redaction is unchanged. */
 export async function deleteAccountAsync(personId: string): Promise<{ hooks: string[]; audit_rows_redacted: number; pending_cross_store: boolean }> {
   let outboxId = "";
   let identityHooks: string[] = [];
   await identityDb().tx(async (t) => {
-    const subjects = collectErasureSubjects(personId); // before the hooks delete the identity-side links
+    const subjects = await collectErasureSubjectsAsync(personId, t); // before the hooks delete the identity-side links
     identityHooks = await runIdentityErasureHooksAsync(personId, t);
     await new CoreStore(t).erasePerson(personId, new Date().toISOString());
     outboxId = await enqueueStoreErasureAsync(personId, subjects, t);
   });
-  const r = drainErasureOutbox(outboxId);
+  const r = await drainErasureOutboxAsync(outboxId);
   const hooks = [...identityHooks, ...r.storeHooks];
   const pending = r.done === 0;
   audit("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
