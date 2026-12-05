@@ -11,7 +11,7 @@ import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
 import { OtpStore } from "../../data/repos/otp";
 import { IdentityStore } from "../../data/repos/identity";
-import { PinFailureStore } from "../../data/repos/pinFailures";
+import { PinFailureStore, settlePinAttempt } from "../../data/repos/pinFailures";
 import { RateStore } from "../../data/repos/rate";
 import { CoreStore } from "../../data/repos/core";
 import { identityDb } from "../core/asyncBridge";
@@ -526,16 +526,11 @@ export async function checkPin(p: PersonRow, pin: string, now = new Date(), sour
   if (row?.locked_until && new Date(row.locked_until).getTime() > t) return "locked";
   const ceilingKey = "pin:person:" + p.id;
   if (!row?.ok_at && (await rateCountAsync(ceilingKey, PIN_CEILING_WINDOW_MS, t)) >= pinCeiling()) return "limited";
-  let failed = row && !row.locked_until ? row.failed : 0; // an expired lock starts a fresh streak
-  if (!isPendingActivation(p) && p.pin_salt && p.pin_hash && await verifyPinAsync(pin, p.pin_salt, p.pin_hash)) {
-    await st.success(p.id, sk, now.toISOString());
-    return "ok";
-  }
-  await rateAllowAsync(ceilingKey, Number.MAX_SAFE_INTEGER, PIN_CEILING_WINDOW_MS, t); // record the wrong attempt
-  failed += 1;
-  const lock = failed >= LOCKOUT_AFTER ? new Date(t + LOCKOUT_MS).toISOString() : null;
-  await st.failure(p.id, sk, failed, lock, now.toISOString());
-  if (!lock) return "wrong";
+  const good = !isPendingActivation(p) && !!p.pin_salt && !!p.pin_hash && await verifyPinAsync(pin, p.pin_salt, p.pin_hash);
+  // The decision is taken again inside one transaction: other attempts may have been settled while this PIN was being hashed.
+  const { result, failed } = await settlePinAttempt(identityDb(), { personId: p.id, sourceKey: sk, good, now: t,
+    ceilingKey: getKeys().hmac("rate", ceilingKey), ceilingWindowMs: PIN_CEILING_WINDOW_MS, ceiling: pinCeiling(), lockoutAfter: LOCKOUT_AFTER, lockoutMs: LOCKOUT_MS });
+  if (result !== "just_locked") return result;
   audit("system", "pin.lockout", "person:" + p.id, { attempts: failed });
   if (p.phone_enc && await rateAllowAsync("pinnotice:" + p.id, 1, LOCKOUT_MS, t)) {
     // Tell the SIM holder (the number's owner). Never include any PIN or who set it.
