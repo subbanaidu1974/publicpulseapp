@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerMigration, requireAuth } from "../core";
+import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
@@ -520,5 +520,9 @@ registerErasureHook("households", (personId) => {
       }
     }
   });
+  if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
+});
+registerErasureHookAsync("households", async (personId, tdb) => {
+  const dissolved = await tdb.tx(async (t) => { const s = new HouseholdStore(t); await s.detachPerson(personId); return s.eraseHead(personId); });
   if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
 });

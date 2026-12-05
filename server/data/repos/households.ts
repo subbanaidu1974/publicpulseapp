@@ -57,6 +57,30 @@ export class HouseholdStore {
   /** The identity PIN, set when an invitee who had none accepts (the PIN lives in the persons table). */
   async setPin(personId: string, salt: string, hash: string): Promise<void> { await this.run("UPDATE persons SET pin_salt = ?, pin_hash = ? WHERE id = ?", [salt, hash, personId]); }
 
+  // ---- account erasure ----
+  /** The person leaves every household footprint: pending head transfers cancelled, membership removed, invites they accepted unlinked. */
+  async detachPerson(personId: string): Promise<void> {
+    await this.run("UPDATE hh_transfer SET status='cancelled' WHERE status='pending' AND (from_person = ? OR to_person = ?)", [personId, personId]);
+    await this.run("DELETE FROM hh_member WHERE person_id = ?", [personId]);
+    await this.run("UPDATE hh_invite SET accepted_person_id = NULL WHERE accepted_person_id = ?", [personId]);
+  }
+  async oldestAdult(householdId: string): Promise<{ id: string; person_id: string } | undefined> {
+    return await this.one("SELECT id, person_id FROM hh_member WHERE household_id = ? AND status='accepted' ORDER BY created_at LIMIT 1", [householdId]) as { id: string; person_id: string } | undefined;
+  }
+  /**
+   * A departing head: the oldest accepted adult member becomes head; with none, the household and its dependents are removed. Returns the id of
+   * the household that was removed, or null. Call inside a transaction.
+   */
+  async eraseHead(personId: string): Promise<string | null> {
+    const h = await this.byHead(personId);
+    if (!h) return null;
+    const next = await this.oldestAdult(h.id);
+    if (!next) { await this.dissolve(h.id); return h.id; }
+    await this.deleteMember(next.id);
+    await this.setHead(h.id, next.person_id);
+    return null;
+  }
+
   // ---- invites and the cool-down list ----
   async invite(id: string): Promise<Row | undefined> { return nums(await this.one("SELECT * FROM hh_invite WHERE id = ?", [id]), "created_at", "expires_at"); }
   async inviteState(id: string): Promise<{ status: string; expires_at: number } | undefined> { return nums(await this.one("SELECT status, expires_at FROM hh_invite WHERE id = ?", [id]), "expires_at") as { status: string; expires_at: number } | undefined; }

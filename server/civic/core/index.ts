@@ -742,6 +742,8 @@ function joined<T>(store: StoreName, name: string, db: Db, fn: () => T, held?: (
 export function collectErasureSubjects(personId: string): string[] {
   return [...new Set(subjectProviders.flatMap((p) => p.fn(personId)))];
 }
+/** Registered identity-store hooks, in run order, and whether each has an async twin (ported modules must). */
+export const identityErasureHookTwins = (): { name: string; hasAsync: boolean }[] => erasureHooks.map((h) => ({ name: h.name, hasAsync: !!h.asyncFn }));
 /** Identity-store hooks only (run inside the caller's identity transaction). Returns the hook names. */
 export function runIdentityErasureHooks(personId: string): string[] {
   const ran: string[] = [];

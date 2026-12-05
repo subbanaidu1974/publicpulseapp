@@ -10,6 +10,7 @@ import {
 import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
 import { OtpStore } from "../../data/repos/otp";
+import { IdentityStore } from "../../data/repos/identity";
 import { PinFailureStore } from "../../data/repos/pinFailures";
 import { RateStore } from "../../data/repos/rate";
 import { CoreStore } from "../../data/repos/core";
@@ -637,13 +638,15 @@ export function hasResponded(personId: string, surveyId: string): boolean {
   return !!getDb().prepare("SELECT 1 AS x FROM has_responded WHERE person_id = ? AND survey_id = ?").get(personId, surveyId);
 }
 
+const redactedRef = (): string => "redacted:" + crypto.randomBytes(8).toString("hex");
 // Redact has_responded references: keep the row (turnout counts stay right) but unlink it from the person.
 registerErasureHook("identity.has_responded", (personId) => {
   const d = getDb();
   const rows = d.prepare("SELECT survey_id FROM has_responded WHERE person_id = ?").all(personId) as { survey_id: string }[];
   const upd = d.prepare("UPDATE has_responded SET person_id = ? WHERE person_id = ? AND survey_id = ?");
-  for (const r of rows) upd.run("redacted:" + crypto.randomBytes(8).toString("hex"), personId, r.survey_id);
+  for (const r of rows) upd.run(redactedRef(), personId, r.survey_id);
 });
+registerErasureHookAsync("identity.has_responded", async (personId, db) => { await new IdentityStore(db).unlinkResponses(personId, redactedRef); });
 registerErasureHook("identity.pin_failures", (personId) => { getDb().prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("identity.pin_failures", (personId, db) => new PinFailureStore(db).clearPerson(personId));
 registerErasureHook("identity.attestations", (personId) => {
@@ -651,6 +654,7 @@ registerErasureHook("identity.attestations", (personId) => {
   d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(personId);
   d.prepare("UPDATE attestations SET attestor_id = 'redacted' WHERE attestor_id = ?").run(personId);
 });
+registerErasureHookAsync("identity.attestations", (personId, db) => new IdentityStore(db).eraseAttestations(personId));
 
 /**
  * Erase an account (S-74: stores are separate, so this is staged).
