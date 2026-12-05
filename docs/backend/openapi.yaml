@@ -121,6 +121,31 @@ paths:
         "302": { description: Redirect to a short-lived signed URL }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /civic/media/report:
+    post:
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /civic/media/admin/sources:
+    get:
+      description: |
+        Media sources, newest first. Without limit and cursor the answer is unpaged, as before; with either, it is one page and carries next_cursor.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "400": { $ref: "#/components/responses/Error" }
+  /civic/media/admin/reports:
+    get:
+      description: |
+        Member reports, open first, then newest. Without limit and cursor the answer is unpaged, as before; with either, it is one page and carries next_cursor.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "400": { $ref: "#/components/responses/Error" }
   /civic/media/videos:
     get:
       tags: [media]

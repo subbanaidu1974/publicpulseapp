@@ -41,6 +41,13 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 
 **Idempotency.** Writes a client may retry (report an issue, "me too", submit a survey answer, report a media item, finish an upload) accept `Idempotency-Key` (a UUID, kept 24 hours). The same key and body returns the first result; a different body with the same key is 422. Existing one-per-person rules (for example one report per person per item) stay and remain the real guard.
 
+**What of these three is built (S-265, first part).** The helpers are `server/http/errors.ts`, `paging.ts` and `idempotency.ts`; today only the media hub uses them.
+- Errors: the media hub's own refusals and failures carry all four fields. A sign-in or role refusal still comes from the shared guards in their older shape, and other modules are unchanged.
+- Paging: `GET /civic/media/admin/sources` (newest first) and `/admin/reports` (open first, then newest) page when asked with `limit` or `cursor`. They keep their own field names (`sources`, `reports`) and add `next_cursor`; without either parameter the answer is as before, including the cap of 100 reports. A report resolved while someone is paging moves to the resolved part of the list.
+- Idempotency: `POST /civic/media/report`. A repeat with the same key and body gets the saved answer with `Idempotency-Replayed: true`; another body is 422 `idempotency_key_reused`; a repeat while the first still runs is 409 `idempotency_in_progress`. JSON answers of 2xx and settled 4xx are saved for 24 hours, encrypted, under a keyed hash of person, method, path and key, in a database of its own (`CIVIC_IDEMPOTENCY_DB`). The record is not written in one transaction with the route's own write, so the route's own duplicate rule stays the real guard.
+- Anonymous survey and broadcast answers must not get this middleware: a person-scoped record would tie a person to an answer that is built to have no person. A retry there needs a design tied to the anonymous credential.
+- Browsers on another origin cannot send the header yet: `Access-Control-Allow-Headers` in `server/security.ts` lists `Content-Type, Authorization` only.
+
 **Caching.** Public GETs set `ETag` and `Cache-Control` (versioned snapshots `immutable`, listings `max-age` with `stale-while-revalidate`). Civic GETs are `no-store`. `If-None-Match` is honoured.
 
 **Rate limits.** Per-IP and per-session buckets, returned in `RateLimit-*` headers; stricter on sign-in, codes and uploads (existing limits are kept; story S-264 moves the counters to a shared store).

@@ -37,6 +37,11 @@ export class MediaHubStore {
   async source(id: string): Promise<SourceRow | undefined> { return norm(await this.db.get<SourceRow>("SELECT * FROM mhub_sources WHERE id = ?", [id])); }
   async sourceExists(id: string): Promise<boolean> { return !!(await this.db.get("SELECT 1 AS x FROM mhub_sources WHERE id = ?", [id])); }
   async allSources(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources ORDER BY created_at DESC")).map((r) => norm(r)!); }
+  /** Newest first, `limit` rows after the sort key (created_at, id) of the last row already seen (S-265 paging). */
+  async sourcesAfter(after: [string, string] | null, limit: number): Promise<SourceRow[]> {
+    const where = after ? "WHERE created_at < ? OR (created_at = ? AND id < ?)" : "";
+    return (await this.db.all<SourceRow>(`SELECT * FROM mhub_sources ${where} ORDER BY created_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [after[0], after[0], after[1]] : [])).map((r) => norm(r)!);
+  }
   async enabledNewsSources(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'news' AND enabled = 1")).map((r) => norm(r)!); }
   async enabledLive(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'live' AND enabled = 1 ORDER BY name_en")).map((r) => norm(r)!); }
   async dueIds(beforeIso: string): Promise<string[]> { return (await this.db.all<{ id: string }>("SELECT id FROM mhub_sources WHERE kind = 'news' AND feed_url IS NOT NULL AND enabled = 1 AND (last_fetch_at IS NULL OR last_fetch_at < ?)", [beforeIso])).map((r) => r.id); }
@@ -91,6 +96,13 @@ export class MediaHubStore {
   openReport(id: string): Promise<{ kind: string; item_id: string } | undefined> { return this.db.get("SELECT kind, item_id FROM mhub_reports WHERE id = ? AND status = 'open'", [id]); }
   async closeReports(kind: string, itemId: string, by: string, at: string, resolution: string): Promise<void> { await this.db.run("UPDATE mhub_reports SET status = 'resolved', resolved_by = ?, resolved_at = ?, resolution = ? WHERE kind = ? AND item_id = ? AND status = 'open'", [by, at, resolution, kind, itemId]); }
   reports(): Promise<Record<string, unknown>[]> { return this.db.all("SELECT id, kind, item_id, reason, note, created_at, status, resolution FROM mhub_reports ORDER BY (status = 'open') DESC, created_at DESC LIMIT 100"); }
+
+  /** Open reports first, then newest: `limit` rows after the sort key (open 1/0, created_at, id) of the last row already seen (S-265 paging). */
+  reportsAfter(after: [number, string, string] | null, limit: number): Promise<Record<string, unknown>[]> {
+    const open = "(CASE WHEN status = 'open' THEN 1 ELSE 0 END)";
+    const where = after ? `WHERE ${open} < ? OR (${open} = ? AND (created_at < ? OR (created_at = ? AND id < ?)))` : "";
+    return this.db.all(`SELECT id, kind, item_id, reason, note, created_at, status, resolution FROM mhub_reports ${where} ORDER BY ${open} DESC, created_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [after[0], after[0], after[1], after[1], after[2]] : []);
+  }
 
   // ---- development preview ----
   async previewOn(at: string, note: string, date: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 1, enabled_by = 'preview-setting', enabled_at = ?, permission_note = ?, permission_date = ?, contact = 'preview@example.invalid' WHERE id LIKE 'cand-%' AND enabled = 0 AND permission_note IS NULL", [at, note, date]); }

@@ -19,6 +19,9 @@
  *   GET  /admin/reports           admin: reports, open first
  *   POST /admin/reports/:id/resolve  admin: {action: "dismiss"|"takedown"}
  *   GET  /admin/numbers           admin: aggregate counts per item (hidden under the minimum)
+ *
+ * S-265: errors are {error, code, message, request_id}; POST /report takes an optional Idempotency-Key; the two admin lists page when asked with
+ * ?limit= or ?cursor= (and answer exactly as before when not asked).
  */
 import crypto from "node:crypto";
 import express, { Router } from "express";
@@ -29,6 +32,9 @@ import { isProductionEnv } from "../guards";
 import { mediaVideoHosts } from "../../security";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
 import { recallVideo } from "../videocast";
+import { sendError } from "../../http/errors";
+import { idempotent } from "../../http/idempotency";
+import { PageError, pageOf, parsePage } from "../../http/paging";
 
 registerMigration("mhub_001_core", `
 CREATE TABLE mhub_sources (
@@ -245,7 +251,7 @@ const REASONS = ["wrong", "partisan", "offensive", "broken", "other"] as const;
 
 class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
-const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
+const fail = (res: express.Response, status: number, code: string, message: string): void => sendError(res, status, code, message);
 const st = (): MediaHubStore => new MediaHubStore(identityDb());
 const isLocal = (h: string) => h === "localhost" || h === "127.0.0.1";
 
@@ -463,7 +469,7 @@ export async function checkStream(id: string, fetcher: Fetcher = realFetch, now:
   const s = await getSource(id);
   if (s.kind !== "live" || !s.stream_url) throw new Bad("no_stream", "this channel has no stream address to check");
   if (youtubeId(s.stream_url) || isYoutubeLiveChannel(s.stream_url)) throw new Bad("youtube_unchecked", "a YouTube stream plays in YouTube's own player; we cannot check it from here");
-  let ok = false;
+  let ok: boolean;
   try { const r = await fetcher(s.stream_url, { method: "HEAD", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); ok = r.ok; } catch { ok = false; }
   await st().setHealth(id, ok, now.toISOString());
   return ok;
@@ -566,7 +572,8 @@ export const mediaRouter = Router();
 mediaRouter.use(express.json({ limit: "16kb" }));
 const wrap = (fn: (req: express.Request, res: express.Response) => void | Promise<void>) => (req: express.Request, res: express.Response): void => {
   Promise.resolve().then(() => fn(req, res)).catch((e) => {
-    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_enabled", "already_reported"].includes(e.code) ? 409 : e.code === "fetch_failed" ? 502 : 400, e.code, e.message);
+    if (e instanceof PageError) fail(res, 400, e.code, e.message);
+    else if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_enabled", "already_reported"].includes(e.code) ? 409 : e.code === "fetch_failed" ? 502 : 400, e.code, e.message);
     else { console.error(e); fail(res, 500, "error", "server error"); }
   });
 };
@@ -581,11 +588,13 @@ mediaRouter.get("/news", wrap(async (req, res) => {
 mediaRouter.get("/preview", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ preview: previewSourcesEnabled() }); }));
 mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await applyPreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));
 mediaRouter.post("/click", wrap(async (req, res) => { await countClick(str(req.body?.kind), str(req.body?.id)); res.json({ ok: true }); }));
-mediaRouter.post("/report", requireAuth, wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
+mediaRouter.post("/report", requireAuth, idempotent(), wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
 
 mediaRouter.get("/admin/sources", ...adminOnly, wrap(async (req, res) => {
-  const rows = await st().allSources();
-  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts() });
+  const page = parsePage(req.query, "mhub-sources", ["string", "string"]);
+  const cut = page && pageOf(await st().sourcesAfter(page.after as [string, string] | null, page.limit + 1), page, "mhub-sources", (s) => [s.created_at, s.id]);
+  const rows = cut ? cut.rows : await st().allSources();
+  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 mediaRouter.post("/admin/videos", ...adminOnly, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
 mediaRouter.post("/admin/sources", ...adminOnly, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
@@ -595,9 +604,11 @@ mediaRouter.post("/admin/sources/:id/enable", ...adminOnly, wrap(async (req, res
 mediaRouter.post("/admin/sources/:id/disable", ...adminOnly, wrap(async (req, res) => { await disableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 mediaRouter.post("/admin/sources/:id/refresh", ...adminOnly, wrap(async (req, res) => { res.json(await refreshSource(String(req.params.id))); }));
 mediaRouter.post("/admin/sources/:id/check", ...adminOnly, wrap(async (req, res) => { res.json({ ok: await checkStream(String(req.params.id)) }); }));
-mediaRouter.get("/admin/reports", ...adminOnly, wrap(async (_req, res) => {
-  const rows = await st().reports();
-  res.json({ reports: rows });
+mediaRouter.get("/admin/reports", ...adminOnly, wrap(async (req, res) => {
+  const page = parsePage(req.query, "mhub-reports", ["number", "string", "string"]);
+  if (!page) return void res.json({ reports: await st().reports() });
+  const cut = pageOf(await st().reportsAfter(page.after as [number, string, string] | null, page.limit + 1), page, "mhub-reports", (r) => [r.status === "open" ? 1 : 0, String(r.created_at), String(r.id)]);
+  res.json({ reports: cut.rows, next_cursor: cut.next_cursor });
 }));
 mediaRouter.post("/admin/reports/:id/resolve", ...adminOnly, wrap(async (req, res) => { await resolveReport(req.person!.id, String(req.params.id), req.body?.action); res.json({ ok: true }); }));
 mediaRouter.get("/admin/numbers", ...adminOnly, wrap(async (_req, res) => { res.json(await numbers()); }));
