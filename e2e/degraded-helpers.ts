@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -9,14 +10,25 @@ import path from 'node:path';
  */
 export interface Instance { url: string; stop: () => Promise<void> }
 
-export async function startServer(port: number, extra: Record<string, string>): Promise<Instance> {
+/** A port nothing is listening on. Never fix a port number: both projects run a spec file at the same time, in separate workers. */
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '0.0.0.0', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
+  });
+}
+
+export async function startServer(requested: number | undefined, extra: Record<string, string>): Promise<Instance> {
+  const port = requested ?? await freePort();
   const env: NodeJS.ProcessEnv = {
     ...process.env, PORT: String(port), DISABLE_HMR: 'true',
     CIVIC_EXPOSE_DEV_OTP: '1', CIVIC_E2E_SEED: '1', CIVIC_OTP_IP_LIMIT: '1000', CIVIC_OTP_NET_LIMIT: '1000', RATE_LIMIT_BURST: '100000', RATE_LIMIT_PER_SEC: '100000',
     CIVIC_DB: path.join(os.tmpdir(), `civic-e2e-degraded-${port}-${process.pid}-${Date.now()}.db`),
+    ...(process.env.E2E_BUILT === '1' ? { SERVE_BUILT: '1' } : {}),
     ...extra,
   };
-  const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], { env, cwd: process.cwd(), stdio: 'ignore', windowsHide: true });
+  const child: ChildProcess = spawn(process.execPath, process.env.E2E_BUILT === '1' ? ['dist/server.cjs'] : ['--import', 'tsx', 'server.ts'], { env, cwd: process.cwd(), stdio: 'ignore', windowsHide: true });
   const url = `http://localhost:${port}`;
   const deadline = Date.now() + 120_000;
   for (;;) {

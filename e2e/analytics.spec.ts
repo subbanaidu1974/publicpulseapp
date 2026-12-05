@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /** Turnout, comparison, history, by-elections and cited party changes (S-112, S-115, S-116, S-117, S-120). Real AP/TG snapshot. */
 
@@ -316,6 +316,15 @@ test.describe('panchayat elections (S-203, S-219)', () => {
   });
 });
 
+/** Open the first district and wait for its mandal table: the district rows stay on screen (and clickable) until the next level has loaded. */
+async function openDistrict(page: Page) {
+  const level = page.getByTestId('panchayat-groups').locator('caption');
+  await expect(level).toHaveText(/\S/);
+  const districtLevel = (await level.textContent())!;
+  await page.getByTestId('panchayat-group').first().getByTestId('panchayat-open').click();
+  await expect(level).not.toHaveText(districtLevel);
+}
+
 test.describe('panchayat browse by place and trends (S-213, S-214, S-215) on sample data', () => {
   test('@E2E-214 sample data is labelled loudly, districts open to mandals and then to panchayats, and unmatched or conflicting units are reported', async ({ page, request }) => {
     const api = await request.get('/api/v1/analytics/panchayat/TG/units');
@@ -337,7 +346,7 @@ test.describe('panchayat browse by place and trends (S-213, S-214, S-215) on sam
     await expect(page.getByTestId('panchayat-join')).toContainText(/1 not matched, 1 in conflict, of 14/);
     await expect(page.getByTestId('panchayat-join')).toContainText(/Sample New Village/);
 
-    await groups.first().getByTestId('panchayat-open').click();
+    await openDistrict(page);
     await expect(page.getByTestId('panchayat-crumbs')).toContainText(names[0]);
     const mandals = page.getByTestId('panchayat-group');
     await expect(mandals.first()).toBeVisible();
@@ -390,7 +399,7 @@ test.describe('panchayat browse by place and trends (S-213, S-214, S-215) on sam
     await expect(page.getByTestId('panchayat-fixture')).toContainText(/[ఀ-౿]/);
     await page.getByTestId('panchayat-search').fill('Sample New Village');
     await page.getByTestId('panchayat-search').fill('');
-    await page.getByTestId('panchayat-group').first().getByTestId('panchayat-open').click();
+    await openDistrict(page);
     await page.getByTestId('panchayat-group').first().getByTestId('panchayat-open').click();
     const first = page.getByTestId('panchayat-unit').first().locator('th').first();
     await expect(first).toContainText(/[ఀ-౿]/); // matched units show the directory's Telugu name

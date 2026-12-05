@@ -9,7 +9,7 @@ test.describe.configure({ mode: 'serial' });
 let capped: Instance;
 test.beforeAll(async () => {
   test.setTimeout(180_000);
-  capped = await startServer(4806, { CIVIC_SMS_HOURLY_BUDGET: '1' });
+  capped = await startServer(undefined, { CIVIC_SMS_HOURLY_BUDGET: '1' });
 });
 test.afterAll(async () => { await capped?.stop(); });
 

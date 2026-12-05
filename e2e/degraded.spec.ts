@@ -11,8 +11,8 @@ let degraded: Instance, queueing: Instance;
 test.beforeAll(async () => {
   test.setTimeout(240_000);
   [degraded, queueing] = await Promise.all([
-    startServer(4802, { CIVIC_DEGRADED: '1', CIVIC_DEGRADED_RETRY_SECONDS: '6' }),
-    startServer(4803, { CIVIC_SMS_HOURLY_BUDGET: '10', CIVIC_OTP_MIN_BURST: '1' }),
+    startServer(undefined, { CIVIC_DEGRADED: '1', CIVIC_DEGRADED_RETRY_SECONDS: '6' }),
+    startServer(undefined, { CIVIC_SMS_HOURLY_BUDGET: '10', CIVIC_OTP_MIN_BURST: '1' }),
   ]);
 });
 test.afterAll(async () => { await Promise.all([degraded?.stop(), queueing?.stop()]); });

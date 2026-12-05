@@ -3,6 +3,7 @@ import path from 'node:path';
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, bearer } from './civic-seed';
 import { openCivic } from './civic-helpers';
+import { useOwnServer } from './own-server';
 
 /**
  * Recorded journey (S-223): the demo ADMIN publishes a survey (a broadcast poll) and it reaches every other demo user.
@@ -10,7 +11,7 @@ import { openCivic } from './civic-helpers';
  * Users context  -> every-user-must-answer.webm   (Resident, Volunteer, Government officer, Journalist, one after another, through the real sign-in screen)
  * For each user: the survey pops up over the whole app, it cannot be dismissed, Submit stays off until the question is answered, and after submitting
  * the person reaches the app and is not asked again. The admin is never blocked. The admin then sees 4 answers and closes the survey.
- * Run it with:  npm run e2e:poll-all-videos   (one worker: an open poll blocks signed-in sessions in other specs).
+ * Run it with:  npm run e2e:poll-all-videos   (one worker, so one video is recorded at a time).
  */
 const OUT = path.resolve('test-results', 'videos', 'broadcast-poll-all-users');
 const B = `${API}/broadcast`;
@@ -22,6 +23,7 @@ const USERS = [
   { key: 'journalist', name: 'Journalist' },
 ] as const;
 test.describe.configure({ mode: 'serial' });
+useOwnServer(test); // an open poll blocks every signed-in person on the server, so this file does not share one
 
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 async function recorded(browser: Browser, name: string): Promise<{ ctx: BrowserContext; page: Page; save: () => Promise<string> }> {

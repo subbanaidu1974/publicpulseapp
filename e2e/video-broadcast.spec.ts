@@ -3,6 +3,7 @@ import path from 'node:path';
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
 import { clickMediaNav, openCivic, signOut } from './civic-helpers';
+import { useOwnServer } from './own-server';
 
 /**
  * Recorded journey (S-230, S-231): an admin proposes a video, a DIFFERENT admin approves it, and every signed-in member then sees it in the Media tab.
@@ -20,6 +21,7 @@ const MEMBERS = [
   { key: 'journalist', name: 'Journalist' },
 ] as const;
 test.describe.configure({ mode: 'serial' });
+useOwnServer(test); // approved videos and switched-on channels are shown to everyone on the server, so this file does not share one
 
 function wav(seconds = 3): Buffer {
   const rate = 8000, n = rate * seconds, data = Buffer.alloc(n);
