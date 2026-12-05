@@ -104,7 +104,7 @@ const mediaId = (r: string | null) => (r?.startsWith("media:") ? r.slice(6) : nu
 export async function publicIssue(id: string, now = clock.now()) {
   const core = new IssueCore(issuesDb()), reads = new IssueReads(issuesDb());
   const i = await core.get(id);
-  if (!i || i.moderation !== "ok" || (i.channel === "assisted" && !assistedVisible())) throw new HttpError(404, "issue not found");
+  if (!i || i.moderation !== "ok" || (i.channel === "assisted" && !(await assistedVisible()))) throw new HttpError(404, "issue not found");
   const place = await createPlaceResolverAsync(now)(i.village_lgd);
   const timeline = (await reads.timeline(id)).map(e => ({ type: e.type, status: e.status, at: e.at }));
   const support = await core.support(id);

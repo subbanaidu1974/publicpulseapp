@@ -11,7 +11,7 @@
  *  GET  /switch, POST /switch/requests, POST /switch/requests/:id/approve|reject    admin + TOTP, dual control (the kill switch)
  */
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
-import { hasRole, requireAuth } from "../core";
+import { hasRoleAsync, requireAuth } from "../core";
 import { requireMfa } from "../admin/routes";
 import { HttpError } from "../issues/service";
 import { assistedState } from "./config";
@@ -23,11 +23,12 @@ export function createAssistedRouter(auth: RequestHandler = requireAuth): Router
   const r = Router();
   const disabled = (res: Response) => void res.status(404).json({ error: "assisted participation is not available", code: "assisted_disabled" });
   r.use((req, res, next) => {
-    const s = assistedState();
-    if (!s.env || s.reason === "no_sunset" || s.reason === "sunset_passed") return disabled(res);
-    if (req.path.startsWith("/switch")) return next(); // the kill switch can be lifted while it is engaged
-    if (!s.on) return disabled(res);
-    next();
+    assistedState().then((s) => {
+      if (!s.env || s.reason === "no_sunset" || s.reason === "sunset_passed") return disabled(res);
+      if (req.path.startsWith("/switch")) return next(); // the kill switch can be lifted while it is engaged
+      if (!s.on) return disabled(res);
+      next();
+    }).catch(next);
   });
   r.use(express.json({ limit: "16kb" }));
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
@@ -41,14 +42,14 @@ export function createAssistedRouter(auth: RequestHandler = requireAuth): Router
   const pid = (req: Request) => req.person!.id;
   const ip = (req: Request) => req.ip ?? "-";
 
-  r.get("/my-pair", auth, wrap((req) => { if (!hasRole(pid(req), "volunteer")) throw new HttpError(403, "volunteer role required", { code: "role_required" }); return svc.myPair(pid(req)); }));
+  r.get("/my-pair", auth, wrap(async (req) => { if (!(await hasRoleAsync(pid(req), "volunteer"))) throw new HttpError(403, "volunteer role required", { code: "role_required" }); return svc.myPair(pid(req)); }));
 
-  r.post("/records", auth, wrap((req, res) => {
+  r.post("/records", auth, wrap(async (req, res) => {
     const h = String(req.headers["x-assist-partner-authorization"] ?? "");
     const m = /^Bearer\s+(\S+)$/i.exec(h);
-    const partner = m ? svc.personFromToken(m[1]) : null;
+    const partner = m ? await svc.personFromToken(m[1]) : null;
     if (!partner) throw new HttpError(401, "the second assistant must be signed in on this request", { code: "partner_auth_required" });
-    for (const p of [pid(req), partner]) if (!hasRole(p, "volunteer")) throw new HttpError(403, "both assistants must be enrolled volunteers", { code: "not_a_volunteer" });
+    for (const p of [pid(req), partner]) if (!(await hasRoleAsync(p, "volunteer"))) throw new HttpError(403, "both assistants must be enrolled volunteers", { code: "not_a_volunteer" });
     res.status(201);
     return svc.recordIssue(pid(req), partner, req.body ?? {});
   }));
@@ -79,10 +80,9 @@ export function createAssistedRouter(auth: RequestHandler = requireAuth): Router
   r.post("/delete-requests/:id/reject", auth, wrap((req) => ctl.decideDeletion(pid(req), req.params.id, false)));
 
   const adminOnly: RequestHandler = (req, res, next) => auth(req, res, () => {
-    if (!hasRole(pid(req), "admin")) return void res.status(403).json({ error: "forbidden: admin role required" });
-    next();
+    hasRoleAsync(pid(req), "admin").then((ok) => (ok ? next() : void res.status(403).json({ error: "forbidden: admin role required" }))).catch(next);
   });
-  r.get("/switch", adminOnly, wrap((req) => sw.switchView(sw.switchStatus(new Date(), pid(req)), pid(req))));
+  r.get("/switch", adminOnly, wrap(async (req) => sw.switchView(await sw.switchStatus(new Date(), pid(req)), pid(req))));
   r.post("/switch/requests", adminOnly, requireMfa, wrap((req, res) => { res.status(201); return sw.requestSwitch(pid(req), req.body?.action, req.body?.reason); }));
   r.post("/pairs/:id/reinstate-request", adminOnly, requireMfa, wrap((req, res) => { res.status(201); return ctl.requestPairReinstate(pid(req), req.params.id, req.body?.reason); }));
   r.post("/switch/requests/:id/approve", adminOnly, requireMfa, wrap((req) => sw.decideSwitch(pid(req), req.params.id, true)));
