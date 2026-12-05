@@ -121,11 +121,6 @@ export function roleOf(personId: string, role: string, scopeUnit?: string): Role
     return { role, department: pick?.department ?? null, jurisdiction_lgd: pick?.jurisdiction ?? null, label: `${role}@${pick?.jurisdiction ?? "any"}` };
   } catch { return null; } // core roles table not migrated
 }
-/** Does this role's jurisdiction cover the village (unit is the village itself or an ancestor)? */
-function covers(r: Role, village: string): boolean {
-  if (!r.jurisdiction_lgd) return true;
-  return inUnit(village, r.jurisdiction_lgd);
-}
 /** Is the village inside the unit: the unit is the village itself, an administrative ancestor, or a constituency it belongs to? */
 export function inUnit(village: string, unit: string, now?: Date): boolean {
   return ancestors(village, now).some(u => u.lgd === unit) || villageConstituencies(village, now).some(u => u.lgd === unit);

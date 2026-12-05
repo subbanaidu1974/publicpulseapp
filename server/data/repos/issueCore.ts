@@ -79,7 +79,10 @@ export class IssueCore {
 
   // ---- appeals ----
   async pendingAppeal(issueId: string): Promise<{ id: string } | undefined> { return this.db.get<{ id: string }>("SELECT id FROM issue_appeal WHERE issue_id = ? AND status = 'pending'", [issueId]); }
+  /** An issue's appeals get strictly increasing times (a tie is moved on by a millisecond), so "the latest appeal" means the same on both engines. */
   async insertAppeal(a: { id: string; issue_id: string; person_id: string; reason: string; at: string }): Promise<void> {
+    const last = (await this.db.get<{ at: string | null }>("SELECT MAX(at) AS at FROM issue_appeal WHERE issue_id = ?", [a.issue_id]))?.at;
+    if (last && last >= a.at) a = { ...a, at: new Date(Date.parse(last) + 1).toISOString() };
     await this.db.run("INSERT INTO issue_appeal (id, issue_id, person_id, reason, status, at, decided_at) VALUES (?,?,?,?,?,?,NULL)", [a.id, a.issue_id, a.person_id, a.reason, "pending", a.at]);
   }
   /** A moderator's decision closes the issue's pending appeal. */
@@ -90,6 +93,8 @@ export class IssueCore {
     await this.db.run("INSERT INTO moderation_action (id,issue_id,actor_id,decision,note,reasons,at) VALUES (?,?,?,?,?,?,?)", [a.id, a.issue_id, a.actor_id, a.decision, a.note, a.reasons, a.at]);
   }
   async insertRebuttal(r: { id: string; issue_id: string; officer_tag: string; text: string; at: string; author_id: string }): Promise<void> {
+    // two responses in the same instant keep the order they arrived in: the later one is moved on by a millisecond
+    while (await this.db.get("SELECT 1 AS x FROM officer_rebuttal WHERE issue_id = ? AND at = ?", [r.issue_id, r.at])) r = { ...r, at: new Date(Date.parse(r.at) + 1).toISOString() };
     await this.db.run("INSERT INTO officer_rebuttal (id,issue_id,officer_tag,text,at,author_id) VALUES (?,?,?,?,?,?)", [r.id, r.issue_id, r.officer_tag, r.text, r.at, r.author_id]);
   }
 }

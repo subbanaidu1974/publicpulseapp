@@ -47,6 +47,10 @@ onBothEngines("issue public and moderation reads", "@E2E-326", (on) => {
     expect((await reads.appealsOf("h2")).map((a) => a.status)).toEqual(["release"]);
     await core.insertAppeal({ id: "ap0", issue_id: "h2", person_id: "x", reason: "again", at: T3 });
     expect((await reads.appealsOf("h2")).map((a) => a.status)).toEqual(["pending", "release"]);
+    await core.closeAppeals("h2", "uphold", T3);
+    await core.insertAppeal({ id: "aa", issue_id: "h2", person_id: "x", reason: "third", at: T3 });
+    await core.closeAppeals("h2", "release", T3);
+    expect((await reads.appealsOf("h2")).map((a) => a.status)).toEqual(["release", "uphold", "release"]); // newest first even when filed in the same instant
   }));
 
   it("the timeline is in event order and rebuttals in time order", () => on(async (db) => {
