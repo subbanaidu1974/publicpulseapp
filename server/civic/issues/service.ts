@@ -12,7 +12,8 @@ import type { Db } from "../../data/types";
 import { IssueCore } from "../../data/repos/issueCore";
 import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituencies, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
-import { MediaError, attachMedia, claimMedia, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
+import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
+import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_MAP } from "./categories";
 import { callStore } from "../channels/callstore";
 import { runExclusive } from "../../shared/lease";
@@ -215,17 +216,17 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     lat = b.lat; lon = b.lon;
   }
   // photo_ref / voice_ref: "media:<id>" from POST /issues/media (owned by the reporter), or a legacy opaque key (e.g. IVR audio key)
-  const refOf = (v: unknown, kind: "photo" | "voice") => {
+  const refOf = async (v: unknown, kind: "photo" | "voice") => {
     if (v === undefined) return { media: null as string | null, key: null as string | null };
     if (typeof v !== "string") throw new HttpError(400, `invalid ${kind}_ref`);
     if (v.startsWith("media:")) {
-      try { return { media: claimMedia(v, personId, kind) as string | null, key: v as string | null }; }
+      try { return { media: (await claimMediaAsync(v, personId, kind)) as string | null, key: v as string | null }; }
       catch (e) { if (e instanceof MediaError) throw new HttpError(e.status, e.message); throw e; }
     }
     if (!/^[\w\-./]{1,200}$/.test(v)) throw new HttpError(400, `invalid ${kind}_ref`);
     return { media: null as string | null, key: v as string | null };
   };
-  const ph = refOf(b.photo_ref, "photo"), vo = refOf(b.voice_ref, "voice");
+  const ph = await refOf(b.photo_ref, "photo"), vo = await refOf(b.voice_ref, "voice");
 
   // dedupe against open, visible issues in the same village and category
   const text = tokens(`${en} ${te}`);
@@ -246,9 +247,14 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
   const me = reporterPseudonym(id, personId); // the issues store never sees the person id
   // S-147: public coordinates are rounded (~111 m); the exact point is kept encrypted, internal, and expires
   const gps = lat !== null && lon !== null;
-  // The issue, the reporter's own support row and the first event go in together or not at all.
+  // The issue, the reporter's own support row, the first event and the uploads go in together or not at all.
+  let taken: "photo" | "voice" | null = null; // set when another report attached the same upload first
   await issuesDb().tx(async (tx) => {
-    const c = core(tx);
+    const c = core(tx), uploads = new IssueMedia(tx);
+    taken = null;
+    for (const [kind, m] of [["photo", ph.media], ["voice", vo.media]] as const) {
+      if (m && !(await uploads.attachIfFree(m, id))) { taken = kind; throw new Error("upload already attached"); }
+    }
     await c.insert({
       id, category: b.category!, desc_en: en || null, desc_te: te || null, photo_ref: ph.key, voice_ref: vo.key,
       lat: gps ? roundCoord(lat!) : null, lon: gps ? roundCoord(lon!) : null, village_lgd: v.lgd, department: cat.department,
@@ -257,9 +263,7 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     });
     await c.addMeToo(id, me, t, 1);
     if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
-  }, { retries: 1 });
-  if (ph.media) attachMedia(ph.media, id);
-  if (vo.media) attachMedia(vo.media, id);
+  }, { retries: 1 }).catch((e) => { if (taken) throw new HttpError(400, `invalid ${taken} reference`); throw e; });
   linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
   audit(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
   return { id, merged: false as const, held, status: "Reported" };
