@@ -482,13 +482,14 @@ export const EMAIL_ONLY_FLAG = "email_only";
 const BLOCKING_FLAGS = ["recently_reissued", "voip", PENDING_FLAG, EMAIL_ONLY_FLAG];
 export const isPendingActivation = (p: Pick<PersonRow, "flags">): boolean => (JSON.parse(p.flags) as string[]).includes(PENDING_FLAG);
 /** Eligibility for any Pulse Survey: past the 14-day age gate, no blocking number-intelligence flag, not deleted. */
-export function isSurveyEligible(personId: string, now: Date = new Date()): boolean {
-  const p = getPerson(personId);
-  if (!p) return false;
-  if (new Date(p.eligible_from).getTime() > now.getTime()) return false;
-  const flags = JSON.parse(p.flags) as string[];
-  return !flags.some((f) => BLOCKING_FLAGS.includes(f));
-}
+export function isSurveyEligible(personId: string, now: Date = new Date()): boolean { return eligible(getPerson(personId), now); }
+
+const eligible = (p: PersonRow | undefined, now: Date): boolean => {
+  if (!p || new Date(p.eligible_from).getTime() > now.getTime()) return false;
+  return !(JSON.parse(p.flags) as string[]).some((f) => BLOCKING_FLAGS.includes(f));
+};
+/** Same as isSurveyEligible on the async data layer. */
+export async function isSurveyEligibleAsync(personId: string, now: Date = new Date()): Promise<boolean> { return eligible(await getPersonAsync(personId), now); }
 
 /** Admin/ops operation (no HTTP route): enrol a volunteer, optionally with an organisation id for independence checks. */
 export function grantVolunteer(personId: string, org?: string): void {
@@ -586,39 +587,49 @@ export type AttestResult =
   | { ok: true; tier: Tier; independent_attestors: number }
   | { ok: false; status: number; error: string };
 
-export function attest(attestorId: string, subjectId: string, now = new Date()): AttestResult {
-  const d = getDb();
-  const a = getPerson(attestorId);
-  if (!a || a.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can attest" };
-  if (attestorId === subjectId) return { ok: false, status: 403, error: "cannot attest yourself" };
-  const s = getPerson(subjectId);
-  if (!s) return { ok: false, status: 404, error: "person not found" };
-  if (!s.residence_declared_at) return { ok: false, status: 409, error: "person has not declared a residence" };
-  if (a.phone_hash && a.phone_hash === s.phone_hash) return { ok: false, status: 403, error: "attestor shares a SIM with the person" };
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
-  const used = (d.prepare("SELECT COUNT(*) AS c FROM attestations WHERE attestor_id = ? AND ts >= ?").get(attestorId, dayStart) as { c: number }).c;
-  if (used >= attestQuota()) return { ok: false, status: 429, error: "daily attestation quota reached" };
-  // S-136: whoever enrolled the person (the volunteer, or anyone from that volunteer's organisation) is not an independent attestor.
-  const enr = d.prepare(`SELECT e.volunteer_id AS vid, v.org AS org FROM enrolments e LEFT JOIN persons v ON v.id = e.volunteer_id
-                         WHERE e.person_id = ? AND e.status IN ('activated','legacy') ORDER BY e.created_at DESC LIMIT 1`).get(subjectId) as { vid: string; org: string | null } | undefined;
-  if (enr && (enr.vid === attestorId || (a.org && enr.org === a.org))) return { ok: false, status: 409, error: "attestors must be independent of the volunteer who enrolled this person" };
-  const existing = d.prepare(
-    `SELECT a.attestor_id AS aid, p.phone_hash AS ph, p.org AS org FROM attestations a LEFT JOIN persons p ON p.id = a.attestor_id WHERE a.subject_id = ?`)
-    .all(subjectId) as unknown as { aid: string; ph: string | null; org: string | null }[];
-  if (existing.some((e) => e.aid === attestorId)) return { ok: false, status: 409, error: "already attested by you" };
-  for (const e of existing) {
-    if ((a.phone_hash && e.ph === a.phone_hash) || (a.org && e.org === a.org)) return { ok: false, status: 409, error: "attestors must be independent (different SIM and organisation)" };
-  }
-  d.prepare("INSERT INTO attestations (id, subject_id, attestor_id, ts) VALUES (?,?,?,?)").run(crypto.randomUUID(), subjectId, attestorId, now.toISOString());
-  const n = existing.length + 1;
-  let tier = s.tier;
-  if (n >= 2 && s.tier === "T1") {
-    tier = "T2";
-    d.prepare("UPDATE persons SET tier = 'T2' WHERE id = ?").run(subjectId);
-  }
-  // Attestor identity is logged here (actor) and is never returned to the attested person.
-  audit(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
-  return { ok: true, tier, independent_attestors: n };
+/**
+ * One volunteer confirms a declared residence; two independent ones make T2. The whole decision is one transaction that locks the attestor
+ * (daily quota) and the person (who has already attested), so simultaneous requests cannot both slip past a rule.
+ */
+export function attest(attestorId: string, subjectId: string, now = new Date()): Promise<AttestResult> {
+  return identityDb().tx(async (t): Promise<AttestResult> => {
+    const core = new CoreStore(t), marks = new IdentityStore(t);
+    const a = (await core.lockPerson(attestorId)) as PersonRow | undefined;
+    if (!a || a.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can attest" };
+    if (attestorId === subjectId) return { ok: false, status: 403, error: "cannot attest yourself" };
+    const s = (await core.lockPerson(subjectId)) as PersonRow | undefined;
+    if (!s) return { ok: false, status: 404, error: "person not found" };
+    if (!s.residence_declared_at) return { ok: false, status: 409, error: "person has not declared a residence" };
+    if (a.phone_hash && a.phone_hash === s.phone_hash) return { ok: false, status: 403, error: "attestor shares a SIM with the person" };
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+    if ((await marks.attestationsGivenSince(attestorId, dayStart)) >= attestQuota()) return { ok: false, status: 429, error: "daily attestation quota reached" };
+    // S-136: whoever enrolled the person (the volunteer, or anyone from that volunteer's organisation) is not an independent attestor.
+    const enr = await marks.enrolledBy(subjectId);
+    if (enr && (enr.vid === attestorId || (a.org && enr.org === a.org))) return { ok: false, status: 409, error: "attestors must be independent of the volunteer who enrolled this person" };
+    const existing = await marks.attestorsOf(subjectId);
+    if (existing.some((e) => e.aid === attestorId)) return { ok: false, status: 409, error: "already attested by you" };
+    for (const e of existing) {
+      if ((a.phone_hash && e.ph === a.phone_hash) || (a.org && e.org === a.org)) return { ok: false, status: 409, error: "attestors must be independent (different SIM and organisation)" };
+    }
+    await marks.addAttestation(crypto.randomUUID(), subjectId, attestorId, now.toISOString());
+    const n = existing.length + 1;
+    let tier = s.tier;
+    if (n >= 2 && s.tier === "T1") { tier = "T2"; await core.raiseToT2(subjectId); }
+    // Attestor identity is logged here (actor) and is never returned to the attested person.
+    audit(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
+    return { ok: true, tier, independent_attestors: n };
+  });
+}
+
+/** Declares (or changes) a residence: T1, and earlier attestations of a T2 person no longer apply. */
+export async function declareResidence(person: Pick<PersonRow, "id" | "tier">, residence: string, unit: string | null, now = new Date()): Promise<void> {
+  await identityDb().tx(async (t) => {
+    const core = new CoreStore(t);
+    await core.declareResidence(person.id, getKeys().encrypt("residence", residence), unit, now.toISOString());
+    if (person.tier === "T2") await new IdentityStore(t).dropAttestationsAbout(person.id);
+    await core.touchActive(person.id, now.toISOString());
+    audit(person.id, "residence.declare", "person:" + person.id, { unit: unit ?? "" });
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -637,6 +648,14 @@ export function markSurveyClosed(surveyId: string, closedAt: Date = new Date()):
 export function hasResponded(personId: string, surveyId: string): boolean {
   return !!getDb().prepare("SELECT 1 AS x FROM has_responded WHERE person_id = ? AND survey_id = ?").get(personId, surveyId);
 }
+/** Same as markResponded on the async data layer (mark and activity time together). */
+export async function markRespondedAsync(personId: string, surveyId: string, now: Date = new Date()): Promise<void> {
+  await identityDb().tx(async (t) => { await new IdentityStore(t).addResponded(personId, surveyId, now.toISOString()); await new CoreStore(t).touchActive(personId, now.toISOString()); });
+}
+export function markSurveyClosedAsync(surveyId: string, closedAt: Date = new Date()): Promise<void> { return new IdentityStore(identityDb()).setSurveyClosed(surveyId, closedAt.toISOString()); }
+export function hasRespondedAsync(personId: string, surveyId: string): Promise<boolean> { return new IdentityStore(identityDb()).responded(personId, surveyId); }
+/** Marks recent activity on the async data layer. */
+export function touchActiveAsync(personId: string, now: Date = new Date()): Promise<void> { return new CoreStore(identityDb()).touchActive(personId, now.toISOString()); }
 
 const redactedRef = (): string => "redacted:" + crypto.randomBytes(8).toString("hex");
 // Redact has_responded references: keep the row (turnout counts stay right) but unlink it from the person.

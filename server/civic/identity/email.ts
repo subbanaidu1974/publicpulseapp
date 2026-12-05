@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
-import { audit, createSessionAsync, getDb, getKeys, recordConsentAsync, requireAuth } from "../core";
+import { audit, createSessionAsync, getKeys, recordConsentAsync, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { getMail } from "../providers/mail";
@@ -26,7 +26,7 @@ import { hashCandidates } from "../providers/rehash";
 import {
   AGE_GATE_DAYS, E164_IN, EMAIL_ONLY_FLAG, OTP_TTL_MS, PIN_RE, lookupNumber, numberFlags, personsOnPhoneAsync, phoneHash, WEAK_PIN_MESSAGE, checkPin, consumeOtp, discardOtp, getPersonAsync, hashPinAsync,
   isPendingActivation, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys, otpNetworkLimit, otpRemainingMs, publicPerson, rateAllowAsync,
-  resetPinAsync, storeOtp, touchActive, verifyPinAsync, weakPinReason, OTP_NET_WINDOW_MS, hashPin,
+  resetPinAsync, storeOtp, touchActiveAsync, verifyPinAsync, weakPinReason, OTP_NET_WINDOW_MS, hashPin,
 } from "./service";
 import type { PersonRow } from "./service";
 import { capScale, requestContext, sourceKey } from "./network";
@@ -59,20 +59,7 @@ export const emailKey = (canonical: string): string => "email:" + canonical;
 export const emailHash = (canonical: string): string => getKeys().hmac("phone", emailKey(canonical));
 const emailHashCandidates = (canonical: string): string[] => hashCandidates("phone", emailKey(canonical));
 
-/** The live account on an address (at most one: the hash column is unique), found under any active key version. */
-export function personOnEmail(canonical: string): PersonRow | undefined {
-  const cands = emailHashCandidates(canonical);
-  const d = getDb();
-  const rows = d.prepare(`SELECT * FROM persons WHERE email_hash IN (${cands.map(() => "?").join(",")}) AND deleted_at IS NULL`).all(...cands) as unknown as PersonRow[];
-  const row = rows.sort((a, b) => cands.indexOf(a.email_hash as string) - cands.indexOf(b.email_hash as string))[0];
-  if (row && row.email_hash !== cands[0]) { // lazy move to the current key version, like personsOnPhone
-    d.prepare("UPDATE persons SET email_hash = ?, email_enc = ? WHERE id = ?").run(cands[0], getKeys().encrypt("phone", emailKey(canonical)), row.id);
-    row.email_hash = cands[0];
-  }
-  return row;
-}
-
-/** Same as personOnEmail on the async data layer. */
+/** The live account on an address (at most one: the hash column is unique), found under any active key version and moved to the current one. */
 export async function personOnEmailAsync(canonical: string): Promise<PersonRow | undefined> {
   const cands = emailHashCandidates(canonical);
   const rows = (await new CoreStore(identityDb()).onEmailHashes(cands)) as PersonRow[];
@@ -182,7 +169,7 @@ export function createEmailRouter(): Router {
     if (result === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your email", { limited: true });
     if (result === "ok") {
       (await loginSourceReset(key, "", src));
-      touchActive(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
+      await touchActiveAsync(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
       return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
     }
     if (result === "locked" || result === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. You can reset the PIN with a code sent to your email.", { locked: true });
@@ -207,8 +194,7 @@ export function createEmailRouter(): Router {
     const info = await lookupNumber(phone);
     if (info.voip) return fail(res, 403, "this number cannot be used on an account");
     const flags = [...(JSON.parse(me.flags) as string[]).filter((f) => f !== EMAIL_ONLY_FLAG), ...numberFlags(info)];
-    getDb().prepare("UPDATE persons SET phone_hash = ?, phone_enc = ?, flags = ? WHERE id = ? AND phone_hash IS NULL")
-      .run(phoneHash(phone), getKeys().encrypt("phone", phone), JSON.stringify(flags), me.id);
+    if (!(await new CoreStore(identityDb()).addPhone(me.id, phoneHash(phone), getKeys().encrypt("phone", phone), JSON.stringify(flags)))) return fail(res, 409, "this account already has a phone number", { code: "phone_already_set" });
     audit(me.id, "phone.add", "person:" + me.id, { flagged: flags.length > 0 });
     res.json({ person: publicPerson((await getPersonAsync(me.id))!) });
   }));

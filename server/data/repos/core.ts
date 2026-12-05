@@ -104,6 +104,18 @@ export class CoreStore {
   /** Retention: clears the encrypted phone copy and records when; the keyed phone hash stays so sign-in keeps working. */
   async clearPhoneCopy(personId: string, atIso: string): Promise<number> { return Number((await this.db.run("UPDATE persons SET phone_enc = NULL, phone_purged_at = ? WHERE id = ?", [atIso, personId])).changes); }
 
+  /** A declared residence (encrypted by the caller) puts the person in T1; call inside a transaction with what depends on it. */
+  async declareResidence(personId: string, residenceEnc: string, unit: string | null, atIso: string): Promise<void> {
+    await this.db.run("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?", [residenceEnc, unit, atIso, personId]);
+  }
+  /** Adds a phone to an account that has none (the e-mail upgrade path). False when it already had one. */
+  async addPhone(personId: string, hash: string, enc: string, flagsJson: string): Promise<boolean> {
+    return Number((await this.db.run("UPDATE persons SET phone_hash = ?, phone_enc = ?, flags = ? WHERE id = ? AND phone_hash IS NULL", [hash, enc, flagsJson, personId])).changes) > 0;
+  }
+  /** Reads the person with a row lock; call inside a transaction. */
+  lockPerson(id: string): Promise<Row | undefined> { return this.db.get<Row>(this.db.forUpdate("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL"), [id]); }
+  async raiseToT2(personId: string): Promise<void> { await this.db.run("UPDATE persons SET tier = 'T2' WHERE id = ?", [personId]); }
+
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }
   /** A versioned consent of a person (purpose such as signup, household_invite, minor_dependent). */

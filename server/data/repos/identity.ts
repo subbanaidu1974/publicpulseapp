@@ -1,8 +1,35 @@
 /** Small identity tables on the data layer (S-250): survey turnout marks and residence attestations. Same SQL on SQLite and MySQL. */
-import type { Db } from "../types";
+import { DbError, type Db } from "../types";
 
 export class IdentityStore {
   constructor(private db: Db) {}
+
+  // ---- residence attestations (T2) ----
+  async attestationsGivenSince(attestorId: string, sinceIso: string): Promise<number> {
+    return Number((await this.db.get<{ c: number | string }>("SELECT COUNT(*) AS c FROM attestations WHERE attestor_id = ? AND ts >= ?", [attestorId, sinceIso]))!.c);
+  }
+  /** Who already attested this person, with each attestor's phone hash and organisation (for the independence rule). */
+  attestorsOf(subjectId: string): Promise<{ aid: string; ph: string | null; org: string | null }[]> {
+    return this.db.all("SELECT a.attestor_id AS aid, p.phone_hash AS ph, p.org AS org FROM attestations a LEFT JOIN persons p ON p.id = a.attestor_id WHERE a.subject_id = ?", [subjectId]);
+  }
+  /** The volunteer who enrolled the person (activated or imported enrolments), with that volunteer's organisation. */
+  enrolledBy(subjectId: string): Promise<{ vid: string; org: string | null } | undefined> {
+    return this.db.get("SELECT e.volunteer_id AS vid, v.org AS org FROM enrolments e LEFT JOIN persons v ON v.id = e.volunteer_id WHERE e.person_id = ? AND e.status IN ('activated','legacy') ORDER BY e.created_at DESC LIMIT 1", [subjectId]);
+  }
+  async addAttestation(id: string, subjectId: string, attestorId: string, atIso: string): Promise<void> {
+    await this.db.run("INSERT INTO attestations (id, subject_id, attestor_id, ts) VALUES (?,?,?,?)", [id, subjectId, attestorId, atIso]);
+  }
+  /** Earlier confirmations of a residence stop applying (the person declared another one). */
+  async dropAttestationsAbout(subjectId: string): Promise<void> { await this.db.run("DELETE FROM attestations WHERE subject_id = ?", [subjectId]); }
+
+  // ---- survey turnout marks (one row per person and survey, no answer content) ----
+  async addResponded(personId: string, surveyId: string, atIso: string): Promise<void> {
+    try { await this.db.run("INSERT INTO has_responded (person_id, survey_id, ts) VALUES (?,?,?)", [personId, surveyId, atIso]); }
+    catch (e) { if (!(e instanceof DbError && e.kind === "unique")) throw e; } // already marked: the first time stands
+  }
+  async responded(personId: string, surveyId: string): Promise<boolean> { return !!(await this.db.get("SELECT 1 AS x FROM has_responded WHERE person_id = ? AND survey_id = ?", [personId, surveyId])); }
+  /** Retention runs from this date for the survey's respondents. */
+  async setSurveyClosed(surveyId: string, atIso: string): Promise<void> { await this.db.upsert("survey_closures", { survey_id: surveyId, closed_at: atIso }, ["survey_id"], ["closed_at"]); }
 
   /**
    * Account erasure: every "this person responded" row is kept (turnout counts stay right) but moved to a random reference that `newRef`

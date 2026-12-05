@@ -3,13 +3,13 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
 import {
-  audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
+  audit, auditPrivilegedRead, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount, deleteAccountAsync,
   discardOtp, getPersonAsync, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
   numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhoneAsync, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembersAsync,
-  smsBudgetAllow, smsHourlyBudget, storeOtp, touchActive, verifyPinAsync, weakPinReason,
+  smsBudgetAllow, smsHourlyBudget, storeOtp, touchActiveAsync, declareResidence, verifyPinAsync, weakPinReason,
 } from "./service";
 import type { OtpPurpose, SmsDelivery } from "./service";
 import { capScale, requestContext, sourceKey } from "./network";
@@ -170,7 +170,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   if (r === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your number", { limited: true });
   if (r === "ok") {
     (await loginSourceReset(phone, personId, src));
-    touchActive(target.id); audit(target.id, "login", "person:" + target.id, {});
+    await touchActiveAsync(target.id); audit(target.id, "login", "person:" + target.id, {});
     return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
   }
   if (r === "locked" || r === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. The number's owner has been told and can reset the PIN with a code.", { locked: true });
@@ -244,12 +244,7 @@ identityRouter.post("/residence", requireAuth, wrap(async (req, res) => {
   if (residence.length < 2 || residence.length > 200) return fail(res, 400, "residence must be 2 to 200 characters");
   const unit = str(req.body?.unit_id).slice(0, 64) || null;
   const p = (await getPersonAsync(req.person!.id))!;
-  const d = getDb();
-  d.prepare("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?")
-    .run(getKeys().encrypt("residence", residence), unit, new Date().toISOString(), p.id);
-  if (p.tier === "T2") d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(p.id); // moved: earlier confirmations no longer apply
-  touchActive(p.id);
-  audit(p.id, "residence.declare", "person:" + p.id, { unit: unit ?? "" });
+  await declareResidence(p, residence, unit);
   res.json({ person: publicPerson((await getPersonAsync(p.id))!) });
 }));
 
@@ -261,7 +256,7 @@ identityRouter.get("/attest/requests", requireAuth, wrap(async (req, res) => {
 }));
 
 identityRouter.post("/attest", requireAuth, wrap(async (req, res) => {
-  const r = attest(req.person!.id, str(req.body?.person_id));
+  const r = await attest(req.person!.id, str(req.body?.person_id));
   if ("error" in r) return fail(res, r.status, r.error);
   res.json({ ok: true, tier: r.tier, independent_attestors: r.independent_attestors });
 }));

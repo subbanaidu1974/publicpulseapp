@@ -312,7 +312,7 @@ describe("households: volunteer enrolment (S-136)", () => {
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
     await activate(code, otp, "4821");
     getDb().prepare("UPDATE persons SET residence_declared_at=?, tier='T1' WHERE id=?").run(new Date().toISOString(), r.body.personId);
-    const res = attest(vol.id, r.body.personId);
+    const res = await attest(vol.id, r.body.personId);
     expect("error" in res && res.status).toBe(409);
     const picked = await sampleEnrolmentsForRecheck({ fraction: 1, rng: () => 0 });
     expect(picked).toContainEqual({ enrolment_id: r.body.enrolmentId, person_id: r.body.personId, volunteer_id: vol.id, context_kind: "shg", context_ref: "shg-7" });
