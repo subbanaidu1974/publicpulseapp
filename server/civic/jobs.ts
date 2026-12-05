@@ -88,8 +88,7 @@ function baseJobs(): JobDef[] {
       name: "sweep", intervalMs: Math.max(1000, Number(process.env.CIVIC_SWEEP_INTERVAL_MS) || 10 * MIN), run: (now) => {
         if (process.env.CIVIC_SWEEP === "0") return { skipped: "CIVIC_SWEEP=0" };
         if (isIssueSweeperRunning()) return { skipped: "owned by the issue sweeper" };
-        const s = sweep(now);
-        return { confirmed: s.confirmed.length, reopened: s.reopened.length, escalated: s.escalated.length, mediaPurged: s.mediaPurged };
+        return sweep(now).then((s) => ({ confirmed: s.confirmed.length, reopened: s.reopened.length, escalated: s.escalated.length, mediaPurged: s.mediaPurged }));
       },
     },
   ];

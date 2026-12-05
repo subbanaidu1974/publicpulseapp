@@ -191,8 +191,8 @@ describe("photo and voice intake (S-24)", () => {
     const mine = await up("p9", jpeg(), { "content-type": "image/jpeg" });
     await call("POST", "/", "p9", { category: "water", village_lgd: "DEMO-V-BPL", description_en: "Dry tap here", photo_ref: mine.body.ref });
 
-    expect(sweep(new Date(T0.getTime() + 3600_000)).mediaPurged).toBe(0);
-    expect(sweep(new Date(T0.getTime() + 2 * 86400_000)).mediaPurged).toBe(1); // unattached orphan
+    expect((await sweep(new Date(T0.getTime() + 3600_000))).mediaPurged).toBe(0);
+    expect((await sweep(new Date(T0.getTime() + 2 * 86400_000))).mediaPurged).toBe(1); // unattached orphan
     expect(stored(orphan.body.id)).toEqual([]);
     expect(stored(a.body.id)).toHaveLength(1);
 
@@ -200,7 +200,7 @@ describe("photo and voice intake (S-24)", () => {
     expect(stored(mine.body.id)).toEqual([]);
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media WHERE owner_id='p9'").get()).toMatchObject({ c: 0 });
 
-    expect(sweep(new Date(T0.getTime() + 181 * 86400_000)).mediaPurged).toBe(1); // retention elapsed
+    expect((await sweep(new Date(T0.getTime() + 181 * 86400_000))).mediaPurged).toBe(1); // retention elapsed
     expect(stored(a.body.id)).toEqual([]);
   });
 });

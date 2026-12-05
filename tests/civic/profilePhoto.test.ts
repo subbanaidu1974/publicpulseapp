@@ -84,8 +84,8 @@ describe("profile photo", () => {
 
   it("is never attachable to a report, is kept past the normal media retention, and goes with the account", async () => {
     await put("p1", jpeg());
-    expect(sweep(new Date(T0.getTime() + 2 * 86400_000)).mediaPurged).toBe(0); // not purged as an unattached upload
-    expect(sweep(new Date(T0.getTime() + 400 * 86400_000)).mediaPurged).toBe(0); // nor when issue photos expire
+    expect((await sweep(new Date(T0.getTime() + 2 * 86400_000))).mediaPurged).toBe(0); // not purged as an unattached upload
+    expect((await sweep(new Date(T0.getTime() + 400 * 86400_000))).mediaPurged).toBe(0); // nor when issue photos expire
     expect((await get("p1")).status).toBe(200);
     runErasureHooks("p1");
     expect(files()).toEqual([]);

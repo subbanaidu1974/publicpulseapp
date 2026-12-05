@@ -236,7 +236,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect(listIssues({}).items.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect(exportRows({}).rows.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect((await call(null, "GET", "/issues/feed")).body.events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
-    expect(JSON.stringify(departmentMetrics())).not.toContain(rec.body.id);
+    expect(JSON.stringify(await departmentMetrics())).not.toContain(rec.body.id);
     expect(q("SELECT COUNT(*) c FROM issue WHERE channel='assisted' AND moderation='ok'")[0].c).toBe(1);
     // detail carries the channel; the segment is separate and labelled
     expect((await call(null, "GET", `/issues/${rec.body.id}`)).body).toMatchObject({ channel: "assisted" });
@@ -249,7 +249,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect(seg.body.items[0]).not.toHaveProperty("support");
     // officers still see and work them, marked
     grantOfficer("off-1", "officer", null, null, "officer");
-    expect(officerQueue("off-1").items.find((i: any) => i.id === rec.body.id)).toMatchObject({ channel: "assisted" });
+    expect((await officerQueue("off-1")).items.find((i: any) => i.id === rec.body.id)).toMatchObject({ channel: "assisted" });
   });
 
   it("an organic report never merges into an assisted one, and nobody can add 'me too' to an assisted report", async () => {

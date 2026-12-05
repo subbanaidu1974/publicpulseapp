@@ -199,7 +199,7 @@ describe("GPS rounding policy (S-147)", () => {
     expect(row.gps_enc).not.toContain("16.2404");
     expect(row.gps_exact_until).toBe(new Date(T0.getTime() + 30 * 86400_000).toISOString());
     clock.now = () => new Date(T0.getTime() + 31 * 86400_000);
-    sweep();
+    await sweep();
     const after = getStore("issues").prepare("SELECT lat, gps_enc FROM issue WHERE id=?").get(a.body.id) as any;
     expect(after.gps_enc).toBeNull();
     expect(after.lat).toBe(16.24); // the rounded public point stays

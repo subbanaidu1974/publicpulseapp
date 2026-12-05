@@ -36,15 +36,15 @@ describe("scheduled sweep (S-25)", () => {
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
     clock.now = () => at(10);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect((getStore("issues").prepare("SELECT esc_level l FROM issue WHERE id=?").get(id) as any).l).toBe(0);
     clock.now = () => at(80); // past the 72 h SLA
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect((getStore("issues").prepare("SELECT esc_level l FROM issue WHERE id=?").get(id) as any).l).toBe(1);
     // a failing sweep is logged, not thrown, and the timer keeps running
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     clock.now = () => { throw new Error("boom"); };
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(err).toHaveBeenCalled();
     expect(isIssueSweeperRunning()).toBe(true);
     stopIssueSweeper();
@@ -69,24 +69,24 @@ describe("scheduled sweep (S-25)", () => {
 });
 
 describe("escalation includes the constituency liaison (S-25)", () => {
-  it("chain is village, mandal, district, constituency, state", () => {
-    expect(escalationChain("DEMO-V-KLR").map((u) => u.level)).toEqual(["village", "mandal", "district", "constituency", "state"]);
-    expect(escalationChain("DEMO-V-KLR").find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-TNL");
+  it("chain is village, mandal, district, constituency, state", async () => {
+    expect((await escalationChain("DEMO-V-KLR")).map((u) => u.level)).toEqual(["village", "mandal", "district", "constituency", "state"]);
+    expect((await escalationChain("DEMO-V-KLR")).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-TNL");
     // split village: the lowest LGD code is the liaison
-    expect(escalationChain("DEMO-V-BPL").find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-PTR");
+    expect((await escalationChain("DEMO-V-BPL")).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-PTR");
     // effective dating: Angalakuduru moved from Tenali to Ponnur on 2026-01-01
-    expect(escalationChain("DEMO-V-ANM", new Date("2025-06-01")).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-TNL");
-    expect(escalationChain("DEMO-V-ANM", new Date("2026-06-01")).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-PTR");
+    expect((await escalationChain("DEMO-V-ANM", new Date("2025-06-01"))).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-TNL");
+    expect((await escalationChain("DEMO-V-ANM", new Date("2026-06-01"))).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-PTR");
     // no constituency link: the step is skipped
     getStore("issues").prepare("DELETE FROM village_constituency WHERE village_lgd='DEMO-V-HNK'").run();
-    expect(escalationChain("DEMO-V-HNK").map((u) => u.level)).toEqual(["village", "mandal", "district", "state"]);
+    expect((await escalationChain("DEMO-V-HNK")).map((u) => u.level)).toEqual(["village", "mandal", "district", "state"]);
   });
 
   it("escalates village -> mandal -> district -> constituency -> state, audited, re-arming at the top", async () => {
     const id = (await reportIssue("rep", { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer burnt out" }, T0)).id; // 48 h SLA
     const lvl = () => getStore("issues").prepare("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?").get(id) as any;
     const steps = [[49, "DEMO-M-KLP", 1], [98, "DEMO-D-GNT", 2], [147, "DEMO-C-TNL", 3], [196, "DEMO-S-AP", 4], [245, "DEMO-S-AP", 4]] as const;
-    for (const [h, j, l] of steps) { sweep(at(h)); expect(lvl()).toMatchObject({ j, l }); }
+    for (const [h, j, l] of steps) { await sweep(at(h)); expect(lvl()).toMatchObject({ j, l }); }
     const rows = getStore("audit").prepare("SELECT meta FROM audit_log WHERE action='issue.escalate' ORDER BY seq").all() as any[];
     expect(rows.map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);
   });
