@@ -1,14 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { useOwnServer } from "./own-server";
+import { test } from "./own-server";
 
 // A server of its own with its own count-day directory: the spec seeds SYNTHETIC snapshots there. The directory is process-wide state of a
 // server, so on a shared one a second count-day spec (or the other project) would overwrite the snapshots under this one.
 test.describe.configure({ mode: "serial" });
-const own = useOwnServer(test);
+test.use({ serverName: "countday" });
 
-test.beforeAll(() => {
-  execFileSync(process.execPath, ["--import", "tsx", "scripts/countday-ingest.ts", "--state", "AP", "--source", "fixture", "--steps", "3", "--acs", "8", "--dir", own.countdayDir], { stdio: "pipe" });
+test.beforeAll(({ ownServer }) => {
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/countday-ingest.ts", "--state", "AP", "--source", "fixture", "--steps", "3", "--acs", "8", "--dir", ownServer.countdayDir], { stdio: "pipe" });
 });
 
 test("@E2E-50 count-day page shows synthetic banner, labels and never 'won' for partial counts", async ({ page }) => {

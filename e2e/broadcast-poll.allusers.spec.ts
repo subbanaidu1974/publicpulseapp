@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, bearer } from './civic-seed';
 import { openCivic } from './civic-helpers';
-import { useOwnServer } from './own-server';
+import { test } from './own-server';
 
 /**
  * Recorded journey (S-223): the demo ADMIN publishes a survey (a broadcast poll) and it reaches every other demo user.
@@ -23,7 +23,7 @@ const USERS = [
   { key: 'journalist', name: 'Journalist' },
 ] as const;
 test.describe.configure({ mode: 'serial' });
-useOwnServer(test); // an open poll blocks every signed-in person on the server, so this file does not share one
+test.use({ serverName: 'poll-allusers' }); // an open poll blocks every signed-in person on the server, so this file does not share one
 
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 async function recorded(browser: Browser, name: string): Promise<{ ctx: BrowserContext; page: Page; save: () => Promise<string> }> {

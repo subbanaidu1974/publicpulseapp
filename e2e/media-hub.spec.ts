@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
 import { openCivic } from './civic-helpers';
 import { revealNav } from './helpers';
-import { useOwnServer } from './own-server';
+import { test } from './own-server';
 
 /** S-287: on a wide screen a news item is a tile that opens on request; on a phone the swipe card shows everything already. */
 async function openTile(item: Locator) {
@@ -26,7 +26,7 @@ const OUT = path.resolve('test-results', 'videos', 'media-hub');
 const SIZE = { width: 1280, height: 720 };
 const LIVE_STREAM = 'https://media.example.org/live-channel.wav';
 test.describe.configure({ mode: 'serial' });
-useOwnServer(test); // approved videos and switched-on channels are shown to everyone on the server, so this file does not share one
+test.use({ serverName: 'media-hub' }); // approved videos and switched-on channels are shown to everyone on the server, so this file does not share one
 
 function wav(seconds = 3): Buffer {
   const rate = 8000, n = rate * seconds, data = Buffer.alloc(n);

@@ -1,13 +1,13 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { API, bearer } from './civic-seed';
 import { openCivic } from './civic-helpers';
-import { useOwnServer } from './own-server';
+import { test } from './own-server';
 
 // A broadcast poll blocks every signed-in person while it is open, so this file runs against its own server, and each test closes what it opened
 // (and the suite closes any leftovers first).
 test.describe.configure({ mode: 'serial' });
-useOwnServer(test);
+test.use({ serverName: 'polls' });
 const B = `${API}/broadcast`;
 
 async function adminToken(request: APIRequestContext): Promise<string> {

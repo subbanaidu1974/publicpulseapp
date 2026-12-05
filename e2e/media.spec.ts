@@ -1,12 +1,12 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openHome, revealNav } from './helpers';
-import { useOwnServer } from './own-server';
+import { test } from './own-server';
 
 /** Media tab shell (S-224) and the free media player (S-227). */
 // The empty states are only true on a server where no other spec has switched a channel or video on, so this file has its own (and one worker).
 test.describe.configure({ mode: 'default' });
-useOwnServer(test);
+test.use({ serverName: 'media-shell' });
 
 /** One second of a 440 Hz tone as a mono 8-bit 8 kHz WAV, built here so the test needs no media file. */
 function wav(seconds = 1): Buffer {

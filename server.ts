@@ -67,9 +67,13 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     log.info(`Server fully operational on http://localhost:${PORT}`, { port: PORT, mode: dev ? "dev" : "production-bundle" });
   });
+  // Node closes an idle connection after 5 s by default. A client or proxy that reuses it at that moment gets "connection reset", so keep idle
+  // connections longer than any proxy in front does (60 s is the usual figure); headersTimeout must stay above keepAliveTimeout.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 
 startServer().catch((error) => {

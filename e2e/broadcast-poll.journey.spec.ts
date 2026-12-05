@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, bearer } from './civic-seed';
 import { openCivic } from './civic-helpers';
-import { useOwnServer } from './own-server';
+import { test } from './own-server';
 
 /**
  * Recorded end-to-end journey for broadcast polls (S-185, S-186): one browser context for the ADMIN and one for the USER, each recorded to its own
@@ -15,7 +15,7 @@ const OUT = path.resolve('test-results', 'videos', 'broadcast-poll');
 const B = `${API}/broadcast`;
 const SIZE = { width: 1280, height: 720 };
 test.describe.configure({ mode: 'serial' });
-useOwnServer(test); // an open poll blocks every signed-in person on the server, so this file does not share one
+test.use({ serverName: 'poll-journey' }); // an open poll blocks every signed-in person on the server, so this file does not share one
 
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 async function recorded(browser: Browser, name: string): Promise<{ ctx: BrowserContext; page: Page; save: () => Promise<string> }> {
