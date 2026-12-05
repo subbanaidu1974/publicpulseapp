@@ -96,9 +96,9 @@ Signed like the SMS calls; per-call deadline `CIVIC_KMS_TIMEOUT_MS`; circuit bre
 
 | Purpose | After rotating | Tool |
 |---|---|---|
-| `phone` (persons.phone_hash + phone_enc) | rehash | `rehashTable(PHONE_REHASH)` |
-| `reporter-pseudonym`, `actor-pseudonym`, `issue-link` | re-key issues store + link ledger | `rehashPseudonyms()` |
-| `otp`, `rate`, `pinsrc`, `session` | cleared (users re-request a code / sign in again) | `clearEphemeral(purpose)` |
+| `phone` (persons.phone_hash + phone_enc) | rehash | `await rehashTable(PHONE_REHASH)` |
+| `reporter-pseudonym`, `actor-pseudonym`, `issue-link` | re-key issues store + link ledger | `await rehashPseudonyms()` |
+| `otp`, `rate`, `pinsrc`, `session` | cleared (users re-request a code / sign in again) | `await clearEphemeral(purpose)` |
 | other encrypt-only purposes | old ciphertext stays readable; re-encrypt lazily or with a table helper | |
 | `audit` | do not rotate | |
 

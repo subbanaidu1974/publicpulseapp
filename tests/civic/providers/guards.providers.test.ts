@@ -176,7 +176,7 @@ describe("provider installation from the environment (S-62/63/64)", () => {
       const res = await fetch(base + "/channels/sms-receipt", { method: "POST", headers: signedHeaders("rcpt", body), body });
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ applied: 1 });
-      expect(gw.status(r.idempotencyKey)!.state).toBe("delivered");
+      expect((await gw.status(r.idempotencyKey))!.state).toBe("delivered");
       const bad = await fetch(base + "/channels/sms-receipt", { method: "POST", headers: signedHeaders("nope", body), body });
       expect(bad.status).toBe(401);
       expect((getDb().prepare("SELECT COUNT(*) c FROM sms_ledger").get() as { c: number }).c).toBe(1);

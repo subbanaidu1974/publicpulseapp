@@ -31,9 +31,9 @@ const people = () => PHONES.map((ph, i) => createPerson({ phone: ph, pin: "7391"
 const stored = () => (getDb().prepare("SELECT id, phone_hash AS h, phone_enc AS e FROM persons ORDER BY created_at, id").all() as { id: string; h: string; e: string }[]);
 
 describe("dual-hash rotation helper (S-64)", () => {
-  it("@E2E-79 before rotation a dry run reports everything current and changes nothing", () => {
+  it("@E2E-79 before rotation a dry run reports everything current and changes nothing", async () => {
     people();
-    const r = rehashTable(PHONE_REHASH);
+    const r = (await rehashTable(PHONE_REHASH));
     expect(r).toMatchObject({ dryRun: true, scanned: 3, alreadyCurrent: 3, stale: 0, unrecoverable: 0, updated: 0 });
   });
 
@@ -51,11 +51,11 @@ describe("dual-hash rotation helper (S-64)", () => {
     expect(cands).toHaveLength(2);
     expect(getDb().prepare(`SELECT COUNT(*) c FROM persons WHERE phone_hash IN (${cands.map(() => "?").join(",")})`).get(...cands) as { c: number }).toEqual({ c: 1 });
 
-    const dry = rehashTable(PHONE_REHASH, { dryRun: true });
+    const dry = (await rehashTable(PHONE_REHASH, { dryRun: true }));
     expect(dry).toMatchObject({ dryRun: true, scanned: 4, alreadyCurrent: 1, stale: 3, fromOldVersion: 3, fromUnknown: 0, encStale: 3, updated: 0 });
     expect(stored().filter((r) => before.some((b) => b.id === r.id)).map((r) => r.h)).toEqual(before.map((b) => b.h)); // untouched
 
-    const real = rehashTable(PHONE_REHASH, { dryRun: false, batch: 2 }); // batching exercised
+    const real = (await rehashTable(PHONE_REHASH, { dryRun: false, batch: 2 })); // batching exercised
     expect(real).toMatchObject({ dryRun: false, stale: 3, updated: 3 });
     for (const [i, p] of ps.entries()) {
       const row = stored().find((r) => r.id === p.id)!;
@@ -64,7 +64,7 @@ describe("dual-hash rotation helper (S-64)", () => {
       expect(kp.decrypt("phone", row.e)).toBe(PHONES[i]);
     }
     // idempotent and resumable
-    expect(rehashTable(PHONE_REHASH, { dryRun: false })).toMatchObject({ stale: 0, updated: 0, alreadyCurrent: 4 });
+    expect((await rehashTable(PHONE_REHASH, { dryRun: false }))).toMatchObject({ stale: 0, updated: 0, alreadyCurrent: 4 });
     await kp.retire("phone", 1);
     expect(phoneHashCandidates(PHONES[0])).toHaveLength(1);
     expect(phoneHash(PHONES[0])).toBe(stored().find((r) => r.id === ps[0].id)!.h);
@@ -74,7 +74,7 @@ describe("dual-hash rotation helper (S-64)", () => {
     const [a] = people();
     getDb().prepare("UPDATE persons SET phone_enc = NULL WHERE id = ?").run(a.id);
     await kp.rotate("phone");
-    const r = rehashTable(PHONE_REHASH, { dryRun: false });
+    const r = (await rehashTable(PHONE_REHASH, { dryRun: false }));
     expect(r).toMatchObject({ unrecoverable: 1, stale: 2, updated: 2 });
   });
 
@@ -82,15 +82,15 @@ describe("dual-hash rotation helper (S-64)", () => {
     const [a] = people();
     getDb().prepare("UPDATE persons SET phone_hash = 'deadbeef' WHERE id = ?").run(a.id);
     await kp.rotate("phone");
-    const r = rehashTable(PHONE_REHASH, { dryRun: true });
+    const r = (await rehashTable(PHONE_REHASH, { dryRun: true }));
     expect(r.fromUnknown).toBe(1);
     expect(r.fromOldVersion).toBe(2);
   });
 
-  it("@E2E-79 with a v1 provider, hashCandidates degrades to the single current hash and rehash refuses", () => {
+  it("@E2E-79 with a v1 provider, hashCandidates degrades to the single current hash and rehash refuses", async () => {
     setKeyProvider({ hmac: (p, v) => "h:" + p + v, encrypt: (_p, v) => v, decrypt: (_p, v) => v });
     expect(hashCandidates("phone", "x")).toEqual(["h:phonex"]);
-    expect(() => rehashTable(PHONE_REHASH)).toThrow(/v2/);
+    await expect(rehashTable(PHONE_REHASH)).rejects.toThrow(/v2/);
   });
 
   it("@E2E-79 pseudonyms: rotating reporter/actor/issue-link keys is a tested dry run then an applied, idempotent re-key of both stores", async () => {
@@ -106,34 +106,34 @@ describe("dual-hash rotation helper (S-64)", () => {
 
     await kp.rotate("reporter-pseudonym"); await kp.rotate("actor-pseudonym"); await kp.rotate("issue-link");
     const snapshot = JSON.stringify([idb.prepare("SELECT reporter_id FROM issue").all(), getDb().prepare("SELECT link_key FROM issue_links ORDER BY link_key").all()]);
-    const dry = rehashPseudonyms();
+    const dry = (await rehashPseudonyms());
     expect(dry).toMatchObject({ dryRun: true, updatedRows: 0, unreadableLinks: 0 });
     expect(dry.stalePseudonymRows).toBe(4); // issue.reporter_id, issue_me_too.person_id, issue_media.owner_id, moderation_action.actor_id
     expect(dry.staleLinkKeys).toBe(3);
     expect(JSON.stringify([idb.prepare("SELECT reporter_id FROM issue").all(), getDb().prepare("SELECT link_key FROM issue_links ORDER BY link_key").all()])).toBe(snapshot);
 
-    const real = rehashPseudonyms({ dryRun: false });
+    const real = (await rehashPseudonyms({ dryRun: false }));
     expect(real.updatedRows).toBe(4 + 3);
     expect((idb.prepare("SELECT reporter_id r FROM issue WHERE id='ISS-1'").get() as { r: string }).r).toBe(reporterPseudonym("ISS-1", a.id));
     expect((idb.prepare("SELECT person_id p FROM issue_me_too").get() as { p: string }).p).toBe(reporterPseudonym("ISS-1", b.id));
     expect((idb.prepare("SELECT owner_id o FROM issue_media WHERE id='M-1'").get() as { o: string }).o).toBe(mediaOwnerPseudonym("M-1", a.id));
     expect((idb.prepare("SELECT actor_id o FROM moderation_action").get() as { o: string }).o).toBe(actorPseudonym(a.id));
     expect(myIssueIds(a.id)).toEqual(["ISS-1"]); // the link ledger still resolves
-    expect(rehashPseudonyms()).toMatchObject({ stalePseudonymRows: 0, staleLinkKeys: 0 });
+    expect((await rehashPseudonyms())).toMatchObject({ stalePseudonymRows: 0, staleLinkKeys: 0 });
     // old pseudonyms are gone, so the old key versions can be retired
     await kp.retire("reporter-pseudonym", 1); await kp.retire("actor-pseudonym", 1); await kp.retire("issue-link", 1);
     expect(myIssueIds(b.id)).toEqual(["ISS-1"]);
   });
 
-  it("@E2E-79 ephemeral keyed values (OTPs, sessions...) are cleared, not migrated; dry-run counts first", () => {
+  it("@E2E-79 ephemeral keyed values (OTPs, sessions...) are cleared, not migrated; dry-run counts first", async () => {
     const [a] = people();
     getDb().prepare("INSERT INTO otps (phone_hash, purpose, code_hash, expires_at, attempts) VALUES ('h','signup','c','2999',0)").run();
-    const dry = clearEphemeral("otp");
+    const dry = (await clearEphemeral("otp"));
     expect(dry).toEqual([{ purpose: "otp", dryRun: true, table: "otps", rows: 1 }]);
     expect((getDb().prepare("SELECT COUNT(*) c FROM otps").get() as { c: number }).c).toBe(1);
-    clearEphemeral("otp", { dryRun: false });
+    (await clearEphemeral("otp", { dryRun: false }));
     expect((getDb().prepare("SELECT COUNT(*) c FROM otps").get() as { c: number }).c).toBe(0);
-    expect(clearEphemeral("phone")).toEqual([]); // phone is migrated by rehashTable, never cleared
+    expect((await clearEphemeral("phone"))).toEqual([]); // phone is migrated by rehashTable, never cleared
     void a; void getKeys;
   });
 });

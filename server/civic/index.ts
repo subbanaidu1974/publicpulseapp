@@ -16,6 +16,7 @@ import { jobsStatus, startJobs } from "./jobs";
 import { createE2eSeedRouter, e2eSeedEnabled } from "./e2e-seed";
 import { createDemoRouter, demoEnabled } from "./demo";
 import { installProvidersFromEnv, requireKeysReady, startKeyWarmup } from "./providers/install";
+import { asyncRoute } from "../data/http";
 import { createSmsReceiptRouter, getSmsGateway } from "./providers/sms";
 import { isKeyProviderV2 } from "./providers/keys";
 import { getNumberIntelligence } from "./identity/service";
@@ -50,10 +51,10 @@ export function createCivicRouter(): Router {
   // route carries a larger base64-JSON limit (and raw/multipart handling).
   r.use("/issues", (req, res, next) => (req.method === "POST" && req.path === "/media" ? next() : express.json({ limit: CIVIC_JSON_LIMIT })(req, res, next)));
   r.get("/ops/jobs", requireRole("admin"), (_req, res) => { res.json(jobsStatus()); });
-  r.get("/ops/providers", requireRole("admin"), (_req, res) => {
+  r.get("/ops/providers", requireRole("admin"), asyncRoute(async (_req, res) => {
     const k = getKeys();
-    res.json({ keys: isKeyProviderV2(k) ? k.health() : { provider: "v1", ready: true }, sms: getSmsGateway()?.health() ?? null, numberIntelligence: (getNumberIntelligence() as { contract?: number }).contract === 2 ? "v2" : "v1/dev" });
-  });
+    res.json({ keys: isKeyProviderV2(k) ? k.health() : { provider: "v1", ready: true }, sms: (await getSmsGateway()?.health()) ?? null, numberIntelligence: (getNumberIntelligence() as { contract?: number }).contract === 2 ? "v2" : "v1/dev" });
+  }));
   r.use("/identity", identityRouter);
   r.use("/households", householdRouter);
   r.use("/geo", geoRouter);

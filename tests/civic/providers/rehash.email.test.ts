@@ -30,11 +30,11 @@ describe("email identity under key rotation (S-165)", () => {
     expect((await personOnEmailAsync(email))?.id).toBe(p.id); // dual-read finds the old hash and moves it
     expect(getDb().prepare("SELECT email_hash FROM persons WHERE id = ?").get(p.id)).toMatchObject({ email_hash: kp.hmacVersioned("phone", "email:" + email, 2) });
     const later = await createEmailPerson({ email: normalizeEmail("second@example.org")!, pin: "7392", consentVersion: "v1" });
-    const dry = rehashTable(EMAIL_REHASH, { dryRun: true });
+    const dry = (await rehashTable(EMAIL_REHASH, { dryRun: true }));
     expect(dry).toMatchObject({ scanned: 2, dryRun: true });
-    const real = rehashTable(EMAIL_REHASH, { dryRun: false });
+    const real = (await rehashTable(EMAIL_REHASH, { dryRun: false }));
     expect(real.unrecoverable).toBe(0);
-    expect(rehashTable(EMAIL_REHASH, { dryRun: true })).toMatchObject({ stale: 0, encStale: 0 });
+    expect((await rehashTable(EMAIL_REHASH, { dryRun: true }))).toMatchObject({ stale: 0, encStale: 0 });
     expect((await personOnEmailAsync(normalizeEmail("second@example.org")!))?.id).toBe(later.id);
   });
 });

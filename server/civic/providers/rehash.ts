@@ -17,12 +17,17 @@
  * their old hash, so retire the old version only once that number is understood.
  * Ephemeral keyed values (OTPs, rate counters, PIN failure counters, sessions) are cleared instead of migrated: `clearEphemeral`.
  */
-import { getKeys, getStore, runInStore, type StoreName } from "../core";
+import { getKeys, type StoreName } from "../core";
+import { identityDb, otherStoreDb } from "../core/asyncBridge";
+import type { Db } from "../../data";
+import { countLexiconReviewer, countPseudonym, countRows, emptyTable, hashPage, issueLinkRows, replaceHash, replaceIssueLink, replaceLexiconReviewer, replacePseudonym, staffIds } from "../../data/repos/providers";
 import { isKeyProviderV2, type KeyProviderV2 } from "./keys";
 
 export interface RehashSpec {
   name: string; store: StoreName; table: string;
   hashCol: string; encCol: string; hashPurpose: string; encPurpose: string;
+  /** Unique text column the table is walked by (default "id"). */
+  keyCol?: string;
   /** Extra SQL predicate (no user input). */
   where?: string;
 }
@@ -42,6 +47,8 @@ export interface RehashReport {
 
 const ctVersion = (ct: string): number => { const m = /^v2\.(\d+)\./.exec(ct); return m ? Number(m[1]) : 0; };
 
+const storeDb = (s: StoreName): Db => (s === "identity" ? identityDb() : otherStoreDb(s));
+
 function v2(): KeyProviderV2 {
   const k = getKeys();
   if (!isKeyProviderV2(k)) throw new Error("rehash needs a KeyProvider v2 (rotation is not available with the dev provider)");
@@ -56,20 +63,19 @@ export function hashCandidates(purpose: string, value: string): string[] {
 export const phoneHashCandidates = (e164: string): string[] => hashCandidates("phone", e164);
 
 /** Recompute one keyed-hash column from its encrypted source. dryRun (default) changes nothing. */
-export function rehashTable(spec: RehashSpec, o: { dryRun?: boolean; batch?: number; reencrypt?: boolean } = {}): RehashReport {
+export async function rehashTable(spec: RehashSpec, o: { dryRun?: boolean; batch?: number; reencrypt?: boolean } = {}): Promise<RehashReport> {
   const p = v2(), dryRun = o.dryRun !== false, batch = Math.max(1, o.batch ?? 500), reenc = o.reencrypt !== false;
   const cur = p.keyInfo(spec.hashPurpose).version, encCur = p.keyInfo(spec.encPurpose).version;
   const rep: RehashReport = { name: spec.name, dryRun, currentVersion: cur, scanned: 0, alreadyCurrent: 0, stale: 0, fromOldVersion: 0, fromUnknown: 0, encStale: 0, unrecoverable: 0, skippedNull: 0, updated: 0 };
-  const db = getStore(spec.store);
-  const sel = db.prepare(`SELECT rowid AS rid, ${spec.hashCol} AS h, ${spec.encCol} AS e FROM ${spec.table} WHERE rowid > ? ${spec.where ? "AND (" + spec.where + ")" : ""} ORDER BY rowid LIMIT ?`);
-  const upd = db.prepare(`UPDATE ${spec.table} SET ${spec.hashCol} = ?, ${spec.encCol} = ? WHERE rowid = ?`);
-  let after = 0;
+  const db = storeDb(spec.store);
+  const t = { table: spec.table, key: spec.keyCol ?? "id", hash: spec.hashCol, enc: spec.encCol, where: spec.where };
+  let after = "";
   for (;;) {
-    const rows = sel.all(after, batch) as { rid: number; h: string | null; e: string | null }[];
+    const rows = await hashPage(db, t, after, batch);
     if (!rows.length) break;
-    const writes: [string, string, number][] = [];
+    const writes: { key: string; oldEnc: string; hash: string; enc: string }[] = [];
     for (const r of rows) {
-      after = r.rid; rep.scanned++;
+      after = r.k; rep.scanned++;
       if (r.h == null) { rep.skippedNull++; continue; }
       if (r.e == null) { rep.unrecoverable++; continue; }
       let clear: string;
@@ -79,10 +85,10 @@ export function rehashTable(spec: RehashSpec, o: { dryRun?: boolean; batch?: num
       if (encOld) rep.encStale++;
       if (r.h === cands[0]) { rep.alreadyCurrent++; if (!(encOld && reenc)) continue; }
       else { rep.stale++; if (cands.includes(r.h)) rep.fromOldVersion++; else rep.fromUnknown++; }
-      writes.push([cands[0], reenc && encOld ? p.encrypt(spec.encPurpose, clear) : r.e, r.rid]);
+      writes.push({ key: r.k, oldEnc: r.e, hash: cands[0], enc: reenc && encOld ? p.encrypt(spec.encPurpose, clear) : r.e });
     }
     if (!dryRun && writes.length) {
-      runInStore(spec.store, () => { for (const w of writes) { upd.run(w[0], w[1], w[2]); rep.updated++; } });
+      rep.updated += await db.tx(async (x) => { let n = 0; for (const w of writes) n += await replaceHash(x, t, w.key, w.oldEnc, w.hash, w.enc); return n; });
     }
   }
   return rep;
@@ -102,55 +108,51 @@ const REPORTER_COLS: { table: string; col: string; issueCol: string }[] = [
  * Re-key the reporter / media / actor pseudonyms in the ISSUES store and the issue_links ledger in the IDENTITY store after rotating
  * "reporter-pseudonym", "actor-pseudonym" and/or "issue-link". Issues store first, then the link row, so a crash in between is repaired by a re-run.
  */
-export function rehashPseudonyms(o: { dryRun?: boolean } = {}): PseudonymRehashReport {
+export async function rehashPseudonyms(o: { dryRun?: boolean } = {}): Promise<PseudonymRehashReport> {
   const p = v2(), dryRun = o.dryRun !== false;
   const rep: PseudonymRehashReport = { dryRun, linksScanned: 0, staleLinkKeys: 0, stalePseudonymRows: 0, actorsScanned: 0, updatedRows: 0, unreadableLinks: 0 };
-  const idb = getStore("identity"), sdb = getStore("issues");
+  const idb = identityDb(), sdb = otherStoreDb("issues");
   const olderOf = (purpose: string) => p.activeVersions(purpose).slice(1);
   const rp = olderOf("reporter-pseudonym"), ap = olderOf("actor-pseudonym");
-  const exec = (store: StoreName, fn: () => number): number => (dryRun ? 0 : runInStore(store, fn));
-  const count = (sql: string, ...args: string[]): number => (sdb.prepare(sql).get(...args) as { n: number }).n;
 
-  const links = idb.prepare("SELECT rowid AS rid, person_id, link_key, kind, ref_enc FROM issue_links").all() as { rid: number; person_id: string; link_key: string; kind: string; ref_enc: string }[];
-  for (const l of links) {
+  for (const l of await issueLinkRows(idb)) {
     rep.linksScanned++;
     let ref: string;
     try { ref = (JSON.parse(p.decrypt("issue-link", l.ref_enc)) as { ref: string }).ref; } catch { rep.unreadableLinks++; continue; }
     const curKey = p.hmac("issue-link", `${l.person_id}|${l.kind}|${ref}`);
     // 1. issues-store pseudonyms for this (object, person)
-    const oldPs = (l.kind === "issue" ? rp.map((v) => p.hmacVersioned("reporter-pseudonym", `issue:${ref}:${l.person_id}`, v)) : rp.map((v) => p.hmacVersioned("reporter-pseudonym", `media:${ref}:${l.person_id}`, v)));
-    const newP = l.kind === "issue" ? p.hmac("reporter-pseudonym", `issue:${ref}:${l.person_id}`) : p.hmac("reporter-pseudonym", `media:${ref}:${l.person_id}`);
-    for (const oldP of oldPs) {
+    const object = l.kind === "issue" ? `issue:${ref}:${l.person_id}` : `media:${ref}:${l.person_id}`;
+    const newP = p.hmac("reporter-pseudonym", object);
+    for (const oldP of rp.map((v) => p.hmacVersioned("reporter-pseudonym", object, v))) {
       const targets = l.kind === "issue" ? REPORTER_COLS : [{ table: "issue_media", col: "owner_id", issueCol: "id" }];
       for (const t of targets) {
-        rep.stalePseudonymRows += count(`SELECT COUNT(*) AS n FROM ${t.table} WHERE ${t.issueCol} = ? AND ${t.col} = ?`, ref, oldP);
-        rep.updatedRows += exec("issues", () => Number(sdb.prepare(`UPDATE ${t.table} SET ${t.col} = ? WHERE ${t.issueCol} = ? AND ${t.col} = ?`).run(newP, ref, oldP).changes));
+        const of = { col: t.issueCol, id: ref };
+        rep.stalePseudonymRows += await countPseudonym(sdb, t.table, t.col, oldP, of);
+        if (!dryRun) rep.updatedRows += await replacePseudonym(sdb, t.table, t.col, oldP, newP, of);
       }
     }
     // 2. the link row itself (keyed link_key + ciphertext under the current versions)
     const staleKey = l.link_key !== curKey, staleEnc = /^v2\.(\d+)\./.exec(l.ref_enc)?.[1] !== String(p.keyInfo("issue-link").version);
     if (staleKey || staleEnc) {
       if (staleKey) rep.staleLinkKeys++;
-      rep.updatedRows += exec("identity", () => Number(idb.prepare("UPDATE issue_links SET link_key = ?, ref_enc = ? WHERE person_id = ? AND link_key = ?").run(curKey, p.encrypt("issue-link", JSON.stringify({ kind: l.kind, ref })), l.person_id, l.link_key).changes));
+      if (!dryRun) rep.updatedRows += await replaceIssueLink(idb, l.person_id, l.link_key, curKey, p.encrypt("issue-link", JSON.stringify({ kind: l.kind, ref })));
     }
   }
 
   // actor pseudonyms (staff): moderation, rebuttals, lexicon proposals
   if (ap.length) {
-    const staff = (idb.prepare("SELECT DISTINCT person_id FROM roles").all() as { person_id: string }[]).map((r) => r.person_id);
-    for (const person of staff) {
+    for (const person of await staffIds(idb)) {
       rep.actorsScanned++;
       const newA = p.hmac("actor-pseudonym", person);
       for (const v of ap) {
         const oldA = p.hmacVersioned("actor-pseudonym", person, v);
         const cols = [["officer_rebuttal", "author_id"], ["moderation_action", "actor_id"], ["lexicon_change", "proposer_id"]] as const;
         for (const [table, col] of cols) {
-          rep.stalePseudonymRows += count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col} = ?`, oldA);
-          rep.updatedRows += exec("issues", () => Number(sdb.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(newA, oldA).changes));
+          rep.stalePseudonymRows += await countPseudonym(sdb, table, col, oldA);
+          if (!dryRun) rep.updatedRows += await replacePseudonym(sdb, table, col, oldA, newA);
         }
-        // lexicon dual control stores reviewer pseudonyms inside text columns
-        rep.stalePseudonymRows += count("SELECT COUNT(*) AS n FROM lexicon_change WHERE instr(approvals, ?) > 0 OR rejected_by = ?", oldA, oldA);
-        rep.updatedRows += exec("issues", () => Number(sdb.prepare("UPDATE lexicon_change SET approvals = replace(approvals, ?, ?), rejected_by = CASE WHEN rejected_by = ? THEN ? ELSE rejected_by END WHERE instr(approvals, ?) > 0 OR rejected_by = ?").run(oldA, newA, oldA, newA, oldA, oldA).changes));
+        rep.stalePseudonymRows += await countLexiconReviewer(sdb, oldA);
+        if (!dryRun) rep.updatedRows += await replaceLexiconReviewer(sdb, oldA, newA);
       }
     }
   }
@@ -164,11 +166,14 @@ const EPHEMERAL: Record<string, { store: StoreName; table: string }[]> = {
   pinsrc: [{ store: "identity", table: "pin_failures" }], session: [{ store: "identity", table: "sessions" }],
 };
 /** Purposes whose keyed values are short-lived: after a rotation they are cleared (users re-request a code / sign in again), not migrated. */
-export function clearEphemeral(purpose: string, o: { dryRun?: boolean } = {}): { purpose: string; dryRun: boolean; table: string; rows: number }[] {
+export async function clearEphemeral(purpose: string, o: { dryRun?: boolean } = {}): Promise<{ purpose: string; dryRun: boolean; table: string; rows: number }[]> {
   const dryRun = o.dryRun !== false;
-  return (EPHEMERAL[purpose] ?? []).map((t) => {
-    const n = (getStore(t.store).prepare(`SELECT COUNT(*) AS n FROM ${t.table}`).get() as { n: number }).n;
-    if (!dryRun) runInStore(t.store, () => getStore(t.store).prepare(`DELETE FROM ${t.table}`).run());
-    return { purpose, dryRun, table: t.table, rows: n };
-  });
+  const out: { purpose: string; dryRun: boolean; table: string; rows: number }[] = [];
+  for (const t of EPHEMERAL[purpose] ?? []) {
+    const db = storeDb(t.store);
+    const rows = await countRows(db, t.table);
+    if (!dryRun) await emptyTable(db, t.table);
+    out.push({ purpose, dryRun, table: t.table, rows });
+  }
+  return out;
 }

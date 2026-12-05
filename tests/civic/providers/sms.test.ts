@@ -87,11 +87,11 @@ describe("SMS provider internals (S-63)", () => {
     const p = new ManagedSmsProvider(tr, { requireTemplates: false, maxAttempts: 50, now: () => t, backoffBaseMs: 1, backoffCapMs: 1, timeoutMs: 100 });
     for (let i = 0; i < 8; i++) await p.send("+919876500001", "msg " + i);
     expect(tr.calls).toBe(5); // threshold, then the circuit is open and the vendor is not asked
-    expect(p.health()).toMatchObject({ breaker: "open", degraded: true });
+    expect((await p.health())).toMatchObject({ breaker: "open", degraded: true });
     t += 31_000; healthy = true;
     await p.runRetries(t + 10_000_000);
-    expect(p.health().breaker).toBe("closed");
-    expect(p.health().retrying).toBe(0);
+    expect((await p.health()).breaker).toBe("closed");
+    expect((await p.health()).retrying).toBe(0);
   });
 
   it("@E2E-78 a transport that ignores its timeout is still cut off by the gateway deadline", async () => {
@@ -119,12 +119,12 @@ describe("SMS provider internals (S-63)", () => {
     let t = 1_000_000;
     const p = new ManagedSmsProvider(tr, { requireTemplates: false, now: () => t });
     await p.send("+919876500004", "dead one");
-    expect(p.deadLetters()[0].hasPayload).toBe(true);
+    expect((await p.deadLetters())[0].hasPayload).toBe(true);
     t += 2 * 86_400_000;
-    expect(p.purge(t)).toEqual({ payloads: 1, rows: 0 });
-    expect(p.deadLetters()[0].hasPayload).toBe(false);
+    expect((await p.purge(t))).toEqual({ payloads: 1, rows: 0 });
+    expect((await p.deadLetters())[0].hasPayload).toBe(false);
     t += 100 * 86_400_000;
-    expect(p.purge(t).rows).toBe(1);
+    expect((await p.purge(t)).rows).toBe(1);
   });
 
   it("@E2E-78 the receipt endpoint answers 503 without a provider, 401 for bad signatures and 400 for garbage", async () => {
@@ -146,13 +146,13 @@ describe("SMS provider internals (S-63)", () => {
     } finally { await mock.close(); srv.closeAllConnections?.(); srv.close(); }
   });
 
-  it("@E2E-78 smsDegraded() mirrors the installed provider's health for the UI notice", async () => {
-    expect(smsDegraded()).toBe(false);
+  it("@E2E-78 (await smsDegraded()) mirrors the installed provider's health for the UI notice", async () => {
+    expect((await smsDegraded())).toBe(false);
     const tr = scripted(async () => { throw new ProviderError("down", "http", 503); });
     const p = new ManagedSmsProvider(tr, { requireTemplates: false });
     setSmsGateway(p);
     await p.send("+919876500005", "x");
-    expect(smsDegraded()).toBe(true);
+    expect((await smsDegraded())).toBe(true);
   });
 
   it("@E2E-78 HttpSmsProvider refuses plain http in production and a missing secret", () => {

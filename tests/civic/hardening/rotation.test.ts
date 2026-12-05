@@ -90,11 +90,11 @@ describe("online phone-key rotation (S-161)", () => {
     for (const [ph, pin] of [[A, "4821"], [B, "5827"], [C, "6203"]]) ids[ph] = (await signupVia(call, ph, pin)).id;
     await kp.rotate("phone");
     await call("POST", "/login", { phone: A, pin: "4821" }); // one row migrates lazily, the others by the job
-    const dry = rehashTable(PHONE_REHASH, { dryRun: true });
+    const dry = (await rehashTable(PHONE_REHASH, { dryRun: true }));
     expect(dry).toMatchObject({ stale: 2, alreadyCurrent: 1, unrecoverable: 0 });
-    const real = rehashTable(PHONE_REHASH, { dryRun: false });
+    const real = (await rehashTable(PHONE_REHASH, { dryRun: false }));
     expect(real).toMatchObject({ stale: 2, updated: 2 }); // the lazily migrated row is already current (hash and ciphertext)
-    expect(rehashTable(PHONE_REHASH, { dryRun: true })).toMatchObject({ stale: 0, encStale: 0 });
+    expect((await rehashTable(PHONE_REHASH, { dryRun: true }))).toMatchObject({ stale: 0, encStale: 0 });
     await kp.retire("phone", 1);
     expect(phoneHashCandidates(A)).toHaveLength(1);
     for (const [ph, pin] of [[A, "4821"], [B, "5827"], [C, "6203"]]) {
