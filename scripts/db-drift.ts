@@ -1,14 +1,15 @@
 /**
  * Schema drift check (S-249): compares a live MySQL database with what the migrations of one schema create. Exit 0 no drift, 1 drift, 2 could not check.
- *   DB_DRIFT_URL=mysql://user:pass@host:port/database npx tsx scripts/db-drift.ts <identity|issues>
+ *   DB_DRIFT_URL=mysql://user:pass@host:port/database npx tsx scripts/db-drift.ts <identity|issues|audit>
  * DB_DRIFT_REFERENCE_URL names the server where the throw-away reference database is made (it needs CREATE and DROP DATABASE). Use a server
  * of the same MySQL version; when unset, the live server is used, which is only acceptable for a local or staging database.
  */
 import { MysqlDb, checkDrift, formatDrift, parseMysqlUrl, type Migration } from "../server/data";
+import { auditMigrations } from "../server/data/schema/audit";
 import { identityMysqlMigrations } from "../server/data/schema/identity";
 import { issuesMysqlMigrations } from "../server/data/schema/issues";
 
-export const SCHEMAS: Record<string, () => Migration[]> = { identity: identityMysqlMigrations, issues: issuesMysqlMigrations };
+export const SCHEMAS: Record<string, () => Migration[]> = { identity: identityMysqlMigrations, issues: issuesMysqlMigrations, audit: auditMigrations };
 
 export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env, log: (s: string) => void = console.log): Promise<number> {
   const list = SCHEMAS[argv[0] ?? ""];

@@ -39,6 +39,7 @@ import { CoreStore, type SessionInfo } from "../../data/repos/core";
 import { identityDb } from "./asyncBridge";
 import type { Db } from "../../data";
 import { scrubAuditMeta } from "./auditscrub";
+import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../../data/auditChain";
 
 export { SCRUBBED, auditScrubCount, findAuditViolations, maskPhones, resetAuditScrubCount, scrubAuditMeta } from "./auditscrub";
 
@@ -396,20 +397,10 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 // Limits: someone with DB write access AND the audit key can rebuild the chain; the external anchor (head hash
 // published to a sink outside the DB) is what detects that.
 
-const REDACTED = "[redacted]";
-
-export function canonicalJson(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
-  const o = v as Record<string, unknown>;
-  return "{" + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalJson(o[k])).join(",") + "}";
-}
-const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
-const GENESIS = "0".repeat(64);
-
-function rowHash(prev: string, r: { seq: number; ts: string; action: string; actor_d: string; object_d: string; meta_d: string }): string {
-  return sha256(prev + canonicalJson({ seq: r.seq, ts: r.ts, action: r.action, actor_d: r.actor_d, object_d: r.object_d, meta_d: r.meta_d }));
-}
+const REDACTED = AUDIT_REDACTED;
+const GENESIS = AUDIT_GENESIS;
+const rowHash = auditRowHash; // shared with the data-layer audit repository (server/data/auditChain.ts), so both write the same bytes
+export { canonicalJson };
 
 /** Append to the hash-chained audit log. Phone numbers, PINs, OTPs, tokens and response contents never reach the log: scrubAuditMeta redacts them (S-160, T-31). */
 export function audit(actor: string, action: string, object: string, meta?: Record<string, unknown>): void {

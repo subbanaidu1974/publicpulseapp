@@ -5,3 +5,5 @@ export { copyTables, verifyTables, digestTable, type CopyResult, type VerifyResu
 export { migrate, migrationStatus, checksumOf, type Migration, type MigrationStatus } from "./migrate";
 export { checkDrift, diffSchemas, expectedSchema, formatDrift, snapshotSchema, type DriftReport, type SchemaDiff, type SchemaSnapshot } from "./drift";
 export { classify, policyViolations } from "./policy";
+export { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "./auditChain";
+export { auditGrants, mysqlAccount, type AuditUsers } from "./grants";

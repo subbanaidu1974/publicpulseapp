@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classify, policyViolations, type Migration } from "../../server/data";
 import { retryConnect } from "../../server/data/mysqlAdapter";
+import { auditMigrations } from "../../server/data/schema/audit";
 import { identityMysqlMigrations } from "../../server/data/schema/identity";
 import { issuesMysqlMigrations } from "../../server/data/schema/issues";
 
@@ -33,7 +34,7 @@ describe("expand-then-contract policy (S-249) @E2E-302", () => {
     expect(classify("DROP TABLE a")).toEqual({ expands: [], contracts: ["DROP"] });
   });
   it("every data-layer migration list in the repository follows the policy", () => {
-    expect(policyViolations([...identityMysqlMigrations(), ...issuesMysqlMigrations()])).toEqual([]);
+    expect(policyViolations([...identityMysqlMigrations(), ...issuesMysqlMigrations(), ...auditMigrations()])).toEqual([]);
   });
 });
 
