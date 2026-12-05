@@ -9,6 +9,8 @@ import { assessText, needsReview } from "./moderation";
 import { MediaError, attachMedia, claimMedia, purgeExpiredMedia, retentionPolicy, roundCoord } from "./media";
 import { CATEGORY_MAP } from "./categories";
 import { pruneIvrCalls } from "../channels/callstore";
+import { sharedConfigured } from "../../shared/db";
+import { runExclusive } from "../../shared/lease";
 
 export { assessText, needsReview };
 
@@ -394,9 +396,13 @@ let sweepTimer: ReturnType<typeof setInterval> | null = null;
 export function startIssueSweeper(intervalMs = Number(process.env.CIVIC_SWEEP_INTERVAL_MS) || 10 * 60_000): boolean {
   if (process.env.NODE_ENV === "test" || process.env.CIVIC_SWEEP === "0") return false;
   if (sweepTimer) return true;
+  const every = Math.max(1000, intervalMs);
   sweepTimer = setInterval(() => {
-    try { sweep(); } catch (e) { console.error("[civic] issue sweep failed:", (e as Error).message); }
-  }, Math.max(1000, intervalMs));
+    const failed = (e: unknown) => console.error("[civic] issue sweep failed:", (e as Error).message);
+    // with several servers only the holder of the "sweep" lease sweeps (S-266); a single server sweeps at once, as before
+    if (sharedConfigured()) return void runExclusive("sweep", { intervalMs: every }, () => sweep()).catch(failed);
+    try { sweep(); } catch (e) { failed(e); }
+  }, every);
   sweepTimer.unref();
   return true;
 }

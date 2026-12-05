@@ -4,6 +4,9 @@
  * audit entry and updates the per-job status table (jobsStatus / GET /api/v1/civic/ops/jobs).
  * verifyAuditChain breakage raises an alarm: an audit entry plus `alarm` in the status until a later verification passes.
  * The issue `sweep` job defers to startIssueSweeper when that timer is running, so the sweep is never double-run.
+ * Several servers (S-266): with a shared store configured (server/shared/db.ts) a job runs only on the server that holds its lease, once per
+ * interval; if the lease store cannot be reached the job is not run and is recorded as failed. Jobs in PER_PROCESS report on the process
+ * itself and run everywhere. Without a shared store nothing changes. tests/civic/jobs.lease.test.ts lists every timer in server/.
  */
 import { anchorAuditHead, audit, drainErasureOutbox, pendingErasureCount, verifyAuditChain } from "./core";
 import { purgeExpiredAsync } from "./identity/service";
@@ -12,6 +15,10 @@ import { eraseDependentsAt18, expireInvites } from "./households/routes";
 import { purgeExpiredMediaAsync } from "./issues/media";
 import { isIssueSweeperRunning, sweep } from "./issues/service";
 import { closeDueSurveys } from "./surveys/registry";
+import { identityDb } from "./core/asyncBridge";
+import { ErasureQueue } from "../data/repos/erasureQueue";
+import { sharedConfigured } from "../shared/db";
+import { runExclusive } from "../shared/lease";
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 
@@ -29,6 +36,21 @@ let defs: JobDef[] = [];
 let timers: ReturnType<typeof setInterval>[] = [];
 let started = false;
 
+/** Each of these sets state of THIS process (the alarm and the flag shown by /readyz), so every server runs them. */
+export const PER_PROCESS: ReadonlySet<string> = new Set(["verifyAuditChain", "dataFreshness"]);
+/** A younger erasure is still being worked inline by the server that accepted it. */
+export const ERASURE_CLAIM_GRACE_MS = MIN;
+
+/** With several servers, each pending erasure row is claimed before it is worked, so two servers never work one row. */
+async function drainClaimed(now: Date): Promise<{ done: number; failed: number; pending: number }> {
+  let done = 0, failed = 0;
+  for (const id of await new ErasureQueue(identityDb()).dueIds(new Date(now.getTime() - ERASURE_CLAIM_GRACE_MS).toISOString())) {
+    const r = await runExclusive("erasure:" + id, { intervalMs: 0, once: true, now: () => clockFn().getTime() }, () => drainErasureOutbox(id));
+    if (r.ran) { done += r.value.done; failed += r.value.failed; }
+  }
+  return { done, failed, pending: pendingErasureCount() };
+}
+
 const short = (m: string) => m.replace(/\s+/g, " ").slice(0, 200);
 
 export function defaultJobs(): JobDef[] {
@@ -45,7 +67,7 @@ function baseJobs(): JobDef[] {
     { name: "eraseDependentsAt18", intervalMs: DAY, run: async (now) => ({ erased: await eraseDependentsAt18(now) }) },
     { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: expirePendingEnrolments(now) }; } },
     // S-74: the second step of account erasure (issue-store unlinking, audit redaction) is retried until it succeeds.
-    { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: () => { const r = drainErasureOutbox(); return { done: r.done, failed: r.failed, pending: pendingErasureCount() }; } },
+    { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: (now) => { if (sharedConfigured()) return drainClaimed(now); const r = drainErasureOutbox(); return { done: r.done, failed: r.failed, pending: pendingErasureCount() }; } },
     { name: "anchorAuditHead", intervalMs: HOUR, run: () => { const a = anchorAuditHead(); return a ? { seq: a.seq } : { seq: null }; } },
     {
       name: "verifyAuditChain", intervalMs: HOUR, run: (now) => {
@@ -94,11 +116,21 @@ export function runJob(name: string, now: Date = clockFn()): boolean {
     s.running = false; s.runs++; s.lastRunAt = now.toISOString();
     try { audit("system", "job.run", "job:" + name, { ok: s.lastOk, error: s.lastError, ms: Date.now() - t0 }); } catch { /* audit must not break a job */ }
   };
-  let result: unknown;
-  try { result = d.run(now); } catch (e) { done(false, null, e); return true; }
-  // A job on the async data layer returns a promise: it stays "running" until it settles, then records the same way. Synchronous jobs finish here, as before.
-  if (result instanceof Promise) { result.then((r) => done(true, r, null), (e) => done(false, null, e)); return true; }
-  done(true, result, null);
+  const body = (settled: () => void): void => {
+    const end = (ok: boolean, result: unknown, error: unknown): void => { done(ok, result, error); settled(); };
+    let result: unknown;
+    try { result = d.run(now); } catch (e) { end(false, null, e); return; }
+    // A job on the async data layer returns a promise: it stays "running" until it settles, then records the same way. Synchronous jobs finish here, as before.
+    if (result instanceof Promise) { result.then((r) => end(true, r, null), (e) => end(false, null, e)); return; }
+    end(true, result, null);
+  };
+  // The sweep job only reports "owned by the issue sweeper" when that timer runs here: it must not take the lease the sweeper needs.
+  const local = PER_PROCESS.has(d.name) || (d.name === "sweep" && isIssueSweeperRunning());
+  if (local || !sharedConfigured()) { body(() => undefined); return true; }
+  // The lease is timed on the scheduler's clock, starting at this run's own time.
+  const offset = now.getTime() - clockFn().getTime();
+  runExclusive(d.name, { intervalMs: d.intervalMs, now: () => clockFn().getTime() + offset }, () => new Promise<void>((r) => body(r)))
+    .then((r) => { if (!r.ran) s.running = false; }, (e) => done(false, null, e));
   return true;
 }
 
