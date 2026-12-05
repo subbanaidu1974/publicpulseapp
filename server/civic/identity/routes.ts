@@ -257,7 +257,7 @@ identityRouter.get("/attest/requests", requireAuth, wrap(async (req, res) => {
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers can see attestation requests");
   auditPrivilegedRead(me.id, "attest_requests", "volunteer attestation queue");
-  res.json({ requests: listAttestRequests(me.id) });
+  res.json({ requests: await listAttestRequests(me.id) });
 }));
 
 identityRouter.post("/attest", requireAuth, wrap(async (req, res) => {
@@ -288,10 +288,10 @@ identityRouter.get("/volunteer/enrolments", requireAuth, wrap(async (req, res) =
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
   auditPrivilegedRead(me.id, "enrolments", "volunteer lists own enrolments");
-  res.json({ enrolments: listEnrolmentsOf(me.id) });
+  res.json({ enrolments: await listEnrolmentsOf(me.id) });
 }));
 identityRouter.post("/volunteer/enrolments/:id/cancel", requireAuth, wrap(async (req, res) => {
-  if (!cancelEnrolment(req.person!.id, str(req.params.id))) return fail(res, 404, "no pending enrolment with that id");
+  if (!(await cancelEnrolment(req.person!.id, str(req.params.id)))) return fail(res, 404, "no pending enrolment with that id");
   res.json({ ok: true });
 }));
 
@@ -302,10 +302,10 @@ identityRouter.get("/volunteer/rechecks", requireAuth, wrap(async (req, res) => 
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
   auditPrivilegedRead(me.id, "enrolment_rechecks", "volunteer lists re-check tasks");
-  res.json({ rechecks: listRecheckTasks(me.id) });
+  res.json({ rechecks: await listRecheckTasks(me.id) });
 }));
 identityRouter.post("/volunteer/rechecks/:id/result", requireAuth, wrap(async (req, res) => {
-  const r = submitRecheckResult(req.person!.id, str(req.params.id), str(req.body?.outcome));
+  const r = await submitRecheckResult(req.person!.id, str(req.params.id), str(req.body?.outcome));
   if ("error" in r) return fail(res, r.status, r.error);
   res.json({ ok: true, outcome: (r as { outcome: string }).outcome });
 }));
