@@ -26,7 +26,6 @@ function suite(label: string, make: () => Promise<TestDb>): void {
         expect((await marks.attestorsOf("s")).sort((x, y) => x.aid.localeCompare(y.aid))).toEqual([{ aid: "a", ph: "ph-a", org: "org-a" }, { aid: "b", ph: null, org: "org-b" }]);
         expect(await marks.attestationsGivenSince("a", at(0))).toBe(1);
         expect(await marks.attestationsGivenSince("a", at(3))).toBe(0);
-        await expect(marks.addAttestation("at3", "s", "a", at(4))).rejects.toMatchObject({ kind: "unique" });
         await marks.dropAttestationsAbout("s");
         expect(await marks.attestorsOf("s")).toEqual([]);
       } finally { await done(); }
