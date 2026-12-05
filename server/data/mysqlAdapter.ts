@@ -31,6 +31,17 @@ function toDbError(e: unknown): DbError {
   return new DbError(kind, String(err.message ?? e), code, e);
 }
 
+/**
+ * A connection that never finished its handshake has sent no statement, so opening it again is safe. mysql2 reports this as "connect ETIMEDOUT"
+ * (the code alone is not enough: a timeout during a statement must never be repeated).
+ */
+export const isConnectTimeout = (e: unknown): boolean => /^connect ETIMEDOUT/.test(String((e as { message?: string } | null)?.message ?? ""));
+export async function retryConnect<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let n = 1; ; n++) {
+    try { return await fn(); } catch (e) { if (!isConnectTimeout(e) || n >= attempts) throw e; }
+  }
+}
+
 const bind = (p?: Param[]): (string | number | bigint | null)[] => (p ?? []).map((v) => (typeof v === "boolean" ? (v ? 1 : 0) : v));
 
 function upsertSql(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none"): { sql: string; params: Param[] } {
@@ -47,7 +58,7 @@ type Exec = Pool | PoolConnection;
 
 async function run1(x: Exec, sql: string, p?: Param[]): Promise<RunResult> {
   try {
-    const [r] = await x.query(sql, bind(p));
+    const [r] = await retryConnect(() => x.query(sql, bind(p)));
     const h = r as { affectedRows?: number; insertId?: number };
     return { changes: Number(h.affectedRows ?? 0), lastId: /^\s*insert/i.test(sql) && h.insertId ? Number(h.insertId) : null };
   } catch (e) { throw toDbError(e); }
@@ -94,11 +105,13 @@ export class MysqlDb implements Db {
     this.pool = mysql.createPool(opts);
   }
   async get<T>(sql: string, p?: Param[]) { const rows = await this.all<T>(sql, p); return rows[0]; }
-  async all<T>(sql: string, p?: Param[]) { try { const [r] = await this.pool.query(sql, bind(p)); return r as T[]; } catch (e) { throw toDbError(e); } }
+  async all<T>(sql: string, p?: Param[]) { try { const [r] = await retryConnect(() => this.pool.query(sql, bind(p))); return r as T[]; } catch (e) { throw toDbError(e); } }
   run(sql: string, p?: Param[]) { return run1(this.pool, sql, p); }
   async exec(sql: string) {
     // Multi-statement text needs its own connection with multipleStatements on.
-    const c = await mysql.createConnection({ host: this.opts.host, port: this.opts.port, user: this.opts.user, password: this.opts.password, database: this.opts.database, charset: "utf8mb4", ssl: this.opts.ssl, multipleStatements: true });
+    let c: mysql.Connection;
+    try { c = await retryConnect(() => mysql.createConnection({ host: this.opts.host, port: this.opts.port, user: this.opts.user, password: this.opts.password, database: this.opts.database, charset: "utf8mb4", ssl: this.opts.ssl, multipleStatements: true })); }
+    catch (e) { throw toDbError(e); }
     try { await c.query(sql); } catch (e) { throw toDbError(e); } finally { await c.end(); }
   }
   async upsert(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none") { const u = upsertSql(table, row, keys, update); return run1(this.pool, u.sql, u.params); }
@@ -107,7 +120,7 @@ export class MysqlDb implements Db {
     const attempts = Math.max(1, opts.retries ?? 3);
     for (let n = 1; ; n++) {
       let c: PoolConnection;
-      try { c = await this.pool.getConnection(); } catch (e) { throw toDbError(e); }
+      try { c = await retryConnect(() => this.pool.getConnection()); } catch (e) { throw toDbError(e); }
       try {
         await c.query("START TRANSACTION");
         const r = await fn(new MysqlTx(c));
@@ -123,7 +136,7 @@ export class MysqlDb implements Db {
   }
   /** Advisory lock for jobs that must run on one server at a time (migrations). Returns a release function, or null when not obtained in time. */
   async lock(name: string, seconds = 60): Promise<(() => Promise<void>) | null> {
-    const c = await this.pool.getConnection();
+    const c = await retryConnect(() => this.pool.getConnection());
     const [r] = await c.query("SELECT GET_LOCK(?, ?) AS got", [name, seconds]);
     if (!(r as { got: number }[])[0]?.got) { c.release(); return null; }
     return async () => { try { await c.query("SELECT RELEASE_LOCK(?)", [name]); } finally { c.release(); } };
