@@ -20,9 +20,16 @@ Design only. The baseline is the 347 routes in [ROUTE_INVENTORY.md](ROUTE_INVENT
 ## 3. Conventions (target; existing routes are brought in line when touched, story S-265)
 **Versioning.** Path prefix `/api/v1`. Response header `X-API-Version`. Deprecations carry `Deprecation` and `Sunset` headers.
 
-**Authentication.** `Authorization: Bearer <session token>`; tokens are opaque, server-side sessions (existing). Admin actions additionally need a fresh second factor (existing). No credentials in query strings.
+**Authentication.** `Authorization: Bearer <session token>`; tokens are opaque, server-side sessions (existing). Some admin actions additionally need a fresh second factor (labelled `admin+mfa` below); others today need the admin role only. No credentials in query strings.
 
 **Authorisation.** Every route declares one of `public`, `member`, `role:<name>[+scope]`, `admin`, `admin+mfa`, `webhook`. The declaration is data (a table in code, exported into the contract), and a test fails if a mounted route has none (S-263).
+
+The table is `server/authz/table.ts`; it records what each route does and enforces nothing itself. `tests/authz/` walks the running application (not the source), fails on a route without a label or a label without a route, and probes the refusals over HTTP: no session, a person with no role, a person holding every other role, an admin without a second factor, an unsigned webhook. Outside production the server also logs unlabelled routes at start-up. A new route needs a line in the table.
+
+What the table shows as it stands today, recorded for a decision and deliberately not changed by S-263:
+- A second factor is asked for role changes, break-glass requests, officer verify and reject, notification admin writes and the assisted-participation switch. Media sources, video broadcasts, broadcast polls, people takedowns, photo decisions, count-day approvals, hamlet review and survey administration need the admin role only.
+- The telephone webhooks accept unsigned calls outside production when neither a signing secret nor an address list is configured.
+- A few role routes validate input or look the item up before the role check, so a signed-in person without the role can get 400 or 404 instead of 403.
 
 **Errors.** One JSON shape, already used by most routes:
 ```json
