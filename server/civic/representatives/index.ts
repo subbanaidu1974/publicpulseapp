@@ -25,7 +25,7 @@ import { audit, auditPrivilegedRead, requireAuth } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type PublicIssue } from "../../data/repos/representatives";
 import { actorPseudonym } from "../core/pseudonyms";
-import { rateAllow, rateAllowAsync } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
 import { grantsOf, scopeCovers } from "../scope/model";
 import { assessText } from "../issues/moderation";
 import { isModeratorAsync } from "../issues/service";
@@ -186,8 +186,10 @@ const wrap = (fn: (req: Request, res: Response) => unknown | Promise<unknown>) =
 const pid = (req: Request) => req.person!.id;
 const idParam = (req: Request) => str(req.params.id).slice(0, 64);
 
-representativesRouter.get("/schemes", (req, res) => {
-  if (!rateAllow("rep-schemes:" + (req.ip || "?"), 60, 60_000)) return void res.status(429).json({ error: "too many requests; wait and retry" });
+representativesRouter.get("/schemes", async (req, res, next) => {
+  let ok: boolean;
+  try { ok = await rateAllowAsync("rep-schemes:" + (req.ip || "?"), 60, 60_000); } catch (e) { return next(e); }
+  if (!ok) return void res.status(429).json({ error: "too many requests; wait and retry" });
   res.set("Cache-Control", "public, max-age=3600");
   res.json({ schemes: schemeRegistry(), max_tags: 3 });
 });

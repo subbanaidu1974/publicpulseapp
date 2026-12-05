@@ -4,7 +4,7 @@
  * (see ./store.ts, ./switch.ts); `target` names the pair, record or area.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { audit, auditPrivilegedRead, hasRoleAsync } from "../core";
+import { audit, auditPrivilegedRead } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { AssistedStore, type PairRow } from "../../data/repos/assisted";
 import { DbError, type Db } from "../../data/types";
