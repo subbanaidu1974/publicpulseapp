@@ -41,12 +41,18 @@ import { validateGrantUnitAsync } from "../scope/model";
 import { confirmMfa, enrolMfa, mfaStatus, verifyMfa } from "./mfa";
 import { breakGlassError, getBreakGlass, publicBreakGlass } from "./breakglass";
 import { KNOWN_PURPOSES } from "../providers/keys";
+import { sendError } from "../../http/errors";
+import { PageError, encodeCursor, pageOf, parsePage } from "../../http/paging";
 
 export * from "./mfa";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const REQUEST_TTL_MS = 72 * 60 * 60 * 1000;
-const fail = (res: Response, status: number, error: string, extra: Record<string, unknown> = {}) => { res.status(status).json({ error, ...extra }); };
+const DEFAULT_CODES: Record<number, string> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict", 410: "gone", 422: "unprocessable", 429: "rate_limited" };
+/** S-265: the body a route always sent ({error: text, ...extra}) plus `code` (the route's own, else one by status), `message` and `request_id`. */
+const fail = (res: Response, status: number, error: string, extra: Record<string, unknown> = {}) => {
+  sendError(res, status, typeof extra.code === "string" ? extra.code : DEFAULT_CODES[status] ?? (status < 500 ? "bad_request" : "error"), error, { error, ...extra });
+};
 const wrap = (fn: (req: Request, res: Response) => Promise<void> | void) => async (req: Request, res: Response) => {
   try { await fn(req, res); } catch (e) { if (!res.headersSent) fail(res, 500, "internal error"); void e; }
 };
@@ -145,9 +151,13 @@ const expireRequests = (): Promise<void> => store().expire(new Date().toISOStrin
 adminRouter.get(["/roles/requests", "/role-requests"], requireRole("admin"), wrap(async (req, res) => {
   await expireRequests();
   const status = str(req.query.status) || "pending";
-  const rows = (await store().requests(status)) as Record<string, unknown>[];
+  // S-265: with `limit` or `cursor` the queue is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 200).
+  let page;
+  try { page = parsePage(req.query, "role-requests", ["string", "string"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.message, { code: e.code }); throw e; }
+  const cut = page && pageOf((await store().requestsAfter(status, page.after as [string, string] | null, page.limit + 1)) as Record<string, string>[], page, "role-requests", (r) => [r.created_at, r.id]);
+  const rows = cut ? cut.rows : ((await store().requests(status)) as Record<string, unknown>[]);
   auditPrivilegedRead(req.person!.id, "role_requests", "admin lists dual-control queue");
-  res.json({ requests: rows.map(publicRequest) });
+  res.json({ requests: rows.map(publicRequest), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 
 adminRouter.post(["/roles/requests", "/role-requests"], requireRole("admin"), requireMfa, wrap(async (req, res) => {
@@ -290,7 +300,12 @@ auditRouter.get("/summary", pubLimit("summary", 60), wrap(async (_req, res) => {
 }));
 
 auditRouter.get("/entries", pubLimit("entries", 60), wrap(async (req, res) => {
-  res.json(await auditPublicEntriesAsync(Number(req.query.from) || 1, Number(req.query.limit) || 200));
+  // S-265: `cursor` continues where `next_cursor` of the last page stopped (limit then follows the shared 1..200 rule); without `cursor` the old `from`,
+  // `limit` (to 500) and `next_from` work as before, and `next_cursor` is added to every answer.
+  let page;
+  try { page = req.query.cursor === undefined ? null : parsePage(req.query, "audit-entries", ["number"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.message, { code: e.code }); throw e; }
+  const out = await auditPublicEntriesAsync(page?.after ? Number(page.after[0]) : Number(req.query.from) || 1, page ? page.limit : Number(req.query.limit) || 200);
+  res.json({ ...out, next_cursor: out.next_from === null ? null : encodeCursor("audit-entries", [out.next_from]) });
 }));
 
 auditRouter.get("/verify", pubLimit("verify", 6), wrap(async (_req, res) => {

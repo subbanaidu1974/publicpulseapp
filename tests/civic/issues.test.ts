@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import express from "express";
@@ -266,5 +267,68 @@ describe("moderation and appeals (S-27)", () => {
     expect(audits("issue.release")).toHaveLength(1);
     const types = (await call("GET", "/feed")).body.events.map((e: any) => e.type);
     expect(types).toContain("taken_down");
+  });
+});
+
+describe("shared API helpers on the issue routes (S-265) @E2E-373", () => {
+  const send = async (method: string, p: string, who: string, body?: unknown, key?: string) => {
+    const r = await fetch(base + p, { method, headers: { "content-type": "application/json", "x-person": who, ...(key ? { "idempotency-key": key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as any, replayed: r.headers.get("idempotency-replayed"), rid: r.headers.get("x-request-id") };
+  };
+  const issueCount = () => (getStore("issues").prepare("SELECT COUNT(*) AS c FROM issue").get() as { c: number }).c;
+  const mk = () => ({ category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply", lat: 16.24, lon: 80.15 });
+
+  it("a report sent twice with one Idempotency-Key is one report and the same answer; a different body with that key is refused", async () => {
+    const key = crypto.randomUUID();
+    const first = await send("POST", "/", "key-p1", mk(), key);
+    expect(first.status).toBe(201);
+    const again = await send("POST", "/", "key-p1", mk(), key);
+    expect(again).toMatchObject({ status: 201, replayed: "true" });
+    expect(again.body).toEqual(first.body);
+    expect(issueCount()).toBe(1);
+    expect((await send("POST", "/", "key-p1", { ...mk(), description_en: "Something else entirely" }, key)).body).toMatchObject({ code: "idempotency_key_reused" });
+    expect(issueCount()).toBe(1);
+  });
+
+  it("the same key from another person is another request, and a key that is not a UUID is refused before anything runs", async () => {
+    const key = crypto.randomUUID();
+    const a = await send("POST", "/", "key-pa", mk(), key);
+    const b = await send("POST", "/", "key-pb", { ...mk(), village_lgd: "DEMO-V-BPL" }, key);
+    expect(a.replayed).toBeNull();
+    expect(b.replayed).toBeNull();
+    expect(a.body.id).not.toBe(b.body.id);
+    const bad = await send("POST", "/", "key-pa", mk(), "not-a-uuid");
+    expect(bad).toMatchObject({ status: 400, body: { code: "bad_idempotency_key" } });
+    expect(issueCount()).toBe(2);
+  });
+
+  it("simultaneous reports with one key make one report", async () => {
+    const key = crypto.randomUUID();
+    const all = await Promise.all([1, 2, 3, 4].map(() => send("POST", "/", "key-conc", mk(), key)));
+    expect(all.every((r) => r.status === 201 || (r.status === 409 && r.body.code === "idempotency_in_progress"))).toBe(true);
+    expect(all.filter((r) => r.status === 201).length).toBeGreaterThanOrEqual(1);
+    expect(issueCount()).toBe(1);
+  });
+
+  it("a me-too retried with its key gets the first answer; without a key the repeat is told it was not counted again, as before", async () => {
+    const a = await send("POST", "/", "key-owner", mk());
+    const key = crypto.randomUUID();
+    const first = await send("POST", `/${a.body.id}/me-too`, "key-fan", undefined, key);
+    expect(first.body.counted).toBe(true);
+    const retry = await send("POST", `/${a.body.id}/me-too`, "key-fan", undefined, key);
+    expect(retry).toMatchObject({ replayed: "true" });
+    expect(retry.body).toEqual(first.body);
+    expect((await send("POST", `/${a.body.id}/me-too`, "key-fan")).body.counted).toBe(false);
+  });
+
+  it("refusals keep their old text in `error` and gain code, message and the request id of the response", async () => {
+    const r = await send("POST", "/nope/me-too", "key-fan");
+    expect(r.status).toBe(404);
+    expect(r.body).toMatchObject({ error: "issue not found", code: "not_found", message: "issue not found" });
+    expect(r.body.request_id).toBe(r.rid);
+    const bad = await send("POST", "/", "key-fan", { category: "not-a-category" });
+    expect(bad.status).toBe(400);
+    expect(Object.keys(bad.body)).toEqual(expect.arrayContaining(["error", "code", "message", "request_id"]));
+    expect(typeof bad.body.error).toBe("string");
   });
 });

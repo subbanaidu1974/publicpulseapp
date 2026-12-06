@@ -88,3 +88,34 @@ npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic dat
 - Not in a dump: MySQL users and grants, server settings, uploaded files on disk, key material.
 - Schedule `backup` at least daily from the host and keep `binlog_expire_logs_seconds` longer than the oldest backup you may roll forward. Alerting on a missed backup is not built.
 - Measured on a developer laptop on 2026-12-05 with synthetic data (100,000 + 100,000 rows, 22 MB of dump): backup 0.5 s, restore 2.9 s, comparing every row 7.6 s. This says nothing about production size or hardware. Run the drill monthly on the real infrastructure and record the result.
+
+## 9. Restore, as run on 2026-12-05 (SQLite stores)
+
+The commands of sections 1 and 3 were run on a developer laptop against throwaway stores (`CIVIC_DB`, `CIVIC_BACKUP_DIR`, `CIVIC_AUDIT_ANCHOR_FILE` and `CIVIC_MEDIA_DIR` pointed at an empty scratch folder, the public dev backup key):
+
+```
+npm run backup          # four .enc files and one manifest written, rotated=0
+npm run restore-drill   # restore-drill: OK ... stores=4 tables=14 auditChecked=0
+```
+
+The stores held a handful of rows, so this proves the commands work and says nothing about time at production size. The drill is not yet scheduled anywhere, and nobody has run it on the real host with the real key.
+
+## 10. Failover
+
+**Not rehearsed. Nothing below has been run.** Today there is one app server and SQLite files on one volume, so failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
+
+- App server lost, state intact: start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz`, move the proxy. With several servers (docs/DEPLOYMENT.md section 8, not yet the live setup) the proxy skips a server that fails `/readyz`; replace it and do nothing else.
+- Database server lost (once on MySQL): restore the newest set into a NEW database (section 8), check it, then point the `*_URL` settings at it and restart. Binary-log recovery (`pitr`) is untested and needs the logs off the lost host (section 8).
+- Read replica lost: public issue lists read `CIVIC_ISSUES_READ_DB_URL` and fall back to the primary if the replica errors (docs/backend/READ_PERFORMANCE.md). Unset the variable to stop trying it. **Open decision for the owner:** a replica can show an issue for a short time after a moderator took it down; the detail page reads the primary, the list pages do not.
+- Recovery targets (lose under 5 minutes, recover in under 1 hour) are proposals the owner has not confirmed.
+
+## 11. Key rotation
+
+- Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out).
+- Phone hash, pseudonyms, session and other per-purpose keys: `docs/PROVIDERS.md` section "Rotation" lists what each costs and the online procedure (`rotate`, dry run of `rehashTable`, real run, `retire`). The `audit` purpose is not rotated. Tested in `tests/civic/hardening/rotation.test.ts`; never done on production data.
+- Database passwords: a store user can hold two passwords while services restart (`RETAIN CURRENT PASSWORD`, then `DISCARD OLD PASSWORD`); the test is in `tests/backend/dbSecurity.test.ts` and needs `MYSQL_TEST_URL`. Update `PP_MIGRATE_<NAME>_PASSWORD` for the migration job at the same time (docs/DEPLOYMENT.md section 10).
+- After any rotation: take a backup, run `npm run restore-drill`, record who and when in the access register.
+
+## 12. Incident
+
+First response is the table in section 6. A suspected breach, an `auditChain` alarm or exposed key goes to `docs/BREACH_RUNBOOK.md` (its legal timelines are an unconfirmed draft). A bad deploy: section 5 for a migration, `docs/DEPLOYMENT.md` section 9 for a rolling update. Write down the time, what was seen, what was done and the data-loss window as you go.

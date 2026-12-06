@@ -18,7 +18,7 @@ import { signerFromKeys } from "../../server/countday/signer";
 import { loadLinks } from "../../server/countday/links";
 import { buildHistory } from "../../server/history/store";
 import { mkAdmin } from "../civic/notify/helpers";
-import { adminJourney, assistedJourney, broadcastJourney, householdWritesJourney, identityJourney, moderationJourney, notifyWritesJourney, operationsJourney, staffJourney } from "./journeys";
+import { adminJourney, assistedJourney, broadcastJourney, householdWritesJourney, identityJourney, mediaStoreJourney, moderationJourney, notifyWritesJourney, operationsJourney, staffJourney } from "./journeys";
 import { consultationJourney, filesJourney, householdJourney, notifyJourney, publicRequestsJourney, surveyJourney } from "./seeds";
 import { concrete, listen, setProbeEnv } from "../authz/probe";
 import { buildWorld, holder, inputsFor, VILLAGE, type World } from "../authz/world";
@@ -136,6 +136,7 @@ async function record(base: string, world: World): Promise<Run> {
   await assistedJourney(ask);
   await staffJourney(ask);
   await operationsJourney(ask, process.env.COUNTDAY_DIR!);
+  await mediaStoreJourney(ask);
 
   /* ---- reads that need a query or a real id ---- */
   const found = await get("/contestants", { query: "q=reddy" });

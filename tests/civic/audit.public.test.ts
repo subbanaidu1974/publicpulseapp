@@ -63,6 +63,29 @@ describe("public audit views (S-144)", () => {
     expect(page.entries).toHaveLength(3); expect(page.next_from).toBe(4);
     expect((await get("/entries?from=4&limit=500")).body.next_from).toBeNull();
   });
+
+  it("@E2E-372 /audit/entries pages with an opaque cursor as well as from/next_from, and the old parameters answer as before", async () => {
+    for (let i = 0; i < 7; i++) audit("a", "x.y", "o");
+    const old = await get("/entries?from=1&limit=3");
+    expect(old.body.next_from).toBe(4);
+    expect(typeof old.body.next_cursor).toBe("string");
+    const seen: number[] = old.body.entries.map((e: any) => e.seq);
+    let cursor: string | null = old.body.next_cursor;
+    while (cursor) {
+      const page = await get(`/entries?limit=3&cursor=${cursor}`);
+      expect(page.status).toBe(200);
+      expect(page.body.entries.length).toBeLessThanOrEqual(3);
+      seen.push(...page.body.entries.map((e: any) => e.seq));
+      cursor = page.body.next_cursor;
+    }
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // the cursor alone uses the default size, and the last page has no cursor
+    expect((await get(`/entries?cursor=${old.body.next_cursor}`)).body.next_cursor).toBeNull();
+    // the old limit of up to 500 still works without a cursor; with a cursor the shared 200 cap applies
+    expect((await get("/entries?limit=500")).status).toBe(200);
+    expect((await get(`/entries?limit=201&cursor=${old.body.next_cursor}`))).toMatchObject({ status: 400, body: { code: "bad_limit" } });
+    expect((await get("/entries?cursor=garbage"))).toMatchObject({ status: 400, body: { code: "bad_cursor" } });
+  });
 });
 
 describe("anchor sinks (S-144)", () => {

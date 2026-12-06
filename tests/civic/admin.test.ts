@@ -156,3 +156,68 @@ describe("admin roles (S-140)", () => {
     expect(hasRole(p.id, "officer", "lgd-99")).toBe(true);
   });
 });
+
+describe("shared API helpers on the admin lists (S-265) @E2E-372", () => {
+  /** Walks a paged list to its end, checking every page. */
+  async function walk(token: string, p: string, field: string, limit: number): Promise<Record<string, any>[]> {
+    const out: Record<string, any>[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 100; i++) {
+      const r = await call(token, "GET", `${p}${p.includes("?") ? "&" : "?"}limit=${limit}${cursor ? "&cursor=" + cursor : ""}`);
+      expect(r.status).toBe(200);
+      expect(r.body[field].length).toBeLessThanOrEqual(limit);
+      out.push(...r.body[field]);
+      cursor = r.body.next_cursor;
+      if (cursor === null) return out;
+      expect(r.body[field]).toHaveLength(limit);
+    }
+    throw new Error("the paging never ended");
+  }
+
+  it("the role-request queue is unchanged without paging, and pages newest first without gaps or repeats with it", async () => {
+    const a = await adminWithMfa();
+    const ids: string[] = [];
+    for (let n = 0; n < 5; n++) {
+      const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "district moderator " + n }, { "x-totp-code": a.code() });
+      expect(r.status).toBe(201);
+      ids.push(r.body.id);
+    }
+    // make two requests share one creation time, so the tie-break by id is what keeps the order stable
+    getDb().prepare("UPDATE role_requests SET created_at = (SELECT created_at FROM role_requests WHERE id = ?) WHERE id = ?").run(ids[1], ids[2]);
+    const plain = await call(a.token, "GET", "/role-requests");
+    expect(plain.body.requests).toHaveLength(5);
+    expect(plain.body).not.toHaveProperty("next_cursor");
+    const paged = await walk(a.token, "/role-requests", "requests", 2);
+    expect(paged.map((r) => r.id).sort()).toEqual([...ids].sort());
+    expect(new Set(paged.map((r) => r.id)).size).toBe(5);
+    const whole = await call(a.token, "GET", "/role-requests?limit=200");
+    expect(whole.body.requests).toHaveLength(5);
+    expect(whole.body.next_cursor).toBeNull();
+    // the paged order is newest first
+    const times = paged.map((r) => r.created_at);
+    expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it("a bad limit or cursor is a 400 with the shared error body; a cursor from another list is refused; non-admins are refused first", async () => {
+    const a = await adminWithMfa();
+    for (const q of ["limit=0", "limit=201", "limit=x", "cursor=not-a-cursor"]) {
+      const r = await call(a.token, "GET", "/role-requests?" + q);
+      expect(r.status, q).toBe(400);
+      expect(Object.keys(r.body).sort()).toEqual(["code", "error", "message", "request_id"]);
+      expect(["bad_limit", "bad_cursor"]).toContain(r.body.code);
+    }
+    const mine = await call(null, "GET", "/role-requests?limit=1");
+    expect(mine.status).toBe(401);
+    expect((await call(mk().token, "GET", "/role-requests?limit=1")).status).toBe(403);
+  });
+
+  it("refusals keep their old `error` text and add code, message and request_id", async () => {
+    const a = await adminWithMfa();
+    const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "x" }, { "x-totp-code": a.code() });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ error: "reason (5 to 300 characters) is required", code: "bad_request", message: "reason (5 to 300 characters) is required" });
+    expect(typeof r.body.request_id).toBe("string");
+    // a route's own code is kept
+    expect((await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "enough" })).body).toMatchObject({ code: "mfa_required" });
+  });
+});

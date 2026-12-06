@@ -14,13 +14,14 @@ import { buildApiApp } from "../../server/security";
 import { contractKey, runScenarios, type Run, type Sample } from "./scenarios";
 
 /** `immutable` is a promise that the bytes behind the address never change: only for addresses that name a version. */
-const VERSIONED = ["GET /countday/{state}/snapshots/{seq}"];
+const VERSIONED = ["GET /civic/media/blob", "GET /countday/{state}/snapshots/{seq}"]; // the blob address carries the digest of the bytes (object key public/<sha256>-<id>)
 
 /** Civic reads that another party may keep, because they hold only what is published to everyone. A new one is a decision, not an accident. */
 const CIVIC_PUBLIC_COPIES = [
   "GET /civic/consultations", "GET /civic/consultations/{id}", "GET /civic/consultations/{id}/clauses/{n}", "GET /civic/consultations/{id}/clauses/{n}/audio/{group}",
   "GET /civic/consultations/{id}/closing-report", "GET /civic/consultations/{id}/comments", "GET /civic/consultations/{id}/figures", "GET /civic/consultations/{id}/log",
   "GET /civic/issues", "GET /civic/issues/categories", "GET /civic/issues/export", "GET /civic/issues/feed", "GET /civic/issues/{id}",
+  "GET /civic/media/blob", "GET /civic/media/{mediaId}/content", // a ready public object (here a poster) is published to everyone; a private one is `no-store`
   "GET /civic/officers/domains", "GET /civic/representatives/schemes",
   "GET /civic/surveys", "GET /civic/surveys/registry/log", "GET /civic/surveys/{id}", "GET /civic/surveys/{id}/credential/key", "GET /civic/surveys/{id}/results", "GET /civic/surveys/{id}/results/method",
 ];

@@ -46,6 +46,19 @@ describe("UT-docker Dockerfile and compose basics (Docker itself is not required
     expect(dc).toMatch(/TRUST_PROXY/);
   });
 
+  it("@E2E-84 the image carries the migration job and the MySQL baselines it reads, and the replicas file runs the job once before the servers (S-275)", () => {
+    expect(JSON.parse(read("package.json")).scripts.build).toMatch(/scripts\/db-migrate\.ts/);
+    expect(df).toMatch(/COPY --from=build \/app\/server\/data\/schema\/\*\.mysql\.sql \.\/dist\/scripts\//);
+    const rc = read("docker-compose.replicas.yml");
+    expect(rc).toMatch(/dist\/scripts\/db-migrate\.cjs/);
+    expect(rc).toMatch(/restart: "no"/);
+    expect(rc).toMatch(/condition: service_completed_successfully/);
+    expect(rc).toMatch(/replicas: 3/);
+    expect(rc).toMatch(/\/readyz/);
+    expect(rc).toMatch(/NOT YET RUNNABLE/);
+    expect(read("deploy/nginx.replicas.conf")).toMatch(/proxy_pass http:\/\/\$upstream:3000/);
+  });
+
   it("@E2E-84 the documented deployment guide exists and names the production guards and TRUST_PROXY", () => {
     const d = read("docs/DEPLOYMENT.md");
     for (const w of ["TRUST_PROXY", "CIVIC_BACKUP_KEY", "assertProductionSafe", "India", "TLS", "/readyz"]) expect(d, w).toContain(w);

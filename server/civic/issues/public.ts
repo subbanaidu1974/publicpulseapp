@@ -17,6 +17,7 @@ import { HttpError, clock } from "./service";
 import type { Db } from "../../data/types";
 import { officialReplyFor } from "../representatives/store";
 import { assistedVisible } from "../assisted/config";
+import { publicReadDb } from "../../data/readonly";
 
 // ---------- categories ----------
 export function categoriesPayload() {
@@ -138,7 +139,7 @@ export async function feedPage(q: Record<string, unknown>, now = clock.now()) {
   const { place, match } = await villagePredicate(f, now);
   const since = Number(q.cursor ?? q.since) || 0;
   const limit = clampLimit(q.limit, 200, 500);
-  const reads = new IssueReads(issuesDb());
+  const reads = new IssueReads(publicReadDb("issues", issuesDb())); // S-268: the optional read-only database (none exists), else the primary
   const byUnit = UNIT_KEYS.some(k => f[k]);
   const events: any[] = [];
   let cursor = since, exhausted = false;
@@ -192,7 +193,7 @@ async function pageIssues(q: Record<string, unknown>, now: Date, defLimit: numbe
   const f = parseFilters(q);
   const { place, match } = await villagePredicate(f, now);
   const { limit, cur, where, params, needFilter } = listQuery(q, f, defLimit, maxLimit);
-  const reads = new IssueReads(issuesDb());
+  const reads = new IssueReads(publicReadDb("issues", issuesDb()));
   const out: any[] = [];
   let pos = cur, more = false;
   scan: for (;;) {
