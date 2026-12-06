@@ -21,8 +21,18 @@ export const test = base.extend<object, { serverName: string; ownServer: OwnServ
     const countdayDir = path.join(dir, 'countday');
     const lexicon = path.join(dir, 'moderation-lexicon.json');
     fs.copyFileSync(path.resolve('data/civic/moderation-lexicon.json'), lexicon);
-    const port = await freePort();
-    const server = await startServer(port, serverEnv(port, { civicDb: path.join(dir, 'civic.db'), lexicon, countdayDir }, process.env.E2E_BUILT === '1'));
+    // A free port is only free until something else takes it: between freePort() closing its probe and the server binding, another process
+    // (a parallel worker's server) can grab the number and the server exits at once. That is a race in finding a port, not a fault in the
+    // server, so an early exit gets a fresh port, a few times. A server that really cannot start still fails after the last attempt.
+    let server: Awaited<ReturnType<typeof startServer>> | undefined;
+    for (let attempt = 1; !server; attempt++) {
+      const port = await freePort();
+      try {
+        server = await startServer(port, serverEnv(port, { civicDb: path.join(dir, 'civic.db'), lexicon, countdayDir }, process.env.E2E_BUILT === '1'));
+      } catch (e) {
+        if (attempt >= 3 || !String(e).includes('exited early')) throw e;
+      }
+    }
     try {
       await provide({ url: server.url, countdayDir });
     } finally {
