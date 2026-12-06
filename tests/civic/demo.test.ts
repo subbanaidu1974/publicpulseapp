@@ -71,6 +71,13 @@ describe("demo personas, no registration (S-166)", () => {
     expect((await call("POST", "/demo/login", {})).status).toBe(400);
   });
 
+  it("@E2E-191 two simultaneous first sign-ins of one persona make one account", async () => {
+    process.env.CIVIC_DEMO_PERSONAS = "1"; process.env.NODE_ENV = "test";
+    const [a, b, c] = await Promise.all([1, 2, 3].map(() => call("POST", "/demo/login", { persona: "officer" })));
+    expect(new Set([a.json.person.id, b.json.person.id, c.json.person.id]).size).toBe(1);
+    expect((getDb().prepare("SELECT COUNT(*) c FROM persons WHERE label = 'demo:officer'").get() as { c: number }).c).toBe(1);
+  });
+
   it("@E2E-191 the verified resident can take surveys, the new and email-only residents cannot, and a demo account cannot sign in by phone", async () => {
     process.env.CIVIC_DEMO_PERSONAS = "1"; process.env.NODE_ENV = "test";
     const ver = await call("POST", "/demo/login", { persona: "resident_verified" });

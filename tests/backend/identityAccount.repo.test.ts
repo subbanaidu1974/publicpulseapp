@@ -31,6 +31,21 @@ function suite(label: string, make: () => Promise<TestDb>): void {
       } finally { await done(); }
     });
 
+    it("a person is found by label (live only) and can be moved back in time for seeds", async () => {
+      const { db, done } = await make();
+      try {
+        await person(db, "d", null); await person(db, "e", null);
+        await db.run("UPDATE persons SET label = ? WHERE id = ?", ["demo:x", "d"]);
+        await db.run("UPDATE persons SET label = ?, deleted_at = ? WHERE id = ?", ["demo:gone", at(1), "e"]);
+        const core = new CoreStore(db);
+        expect(await core.idByLabel("demo:x")).toBe("d");
+        expect(await core.idByLabel("demo:gone")).toBeUndefined();
+        expect(await core.idByLabel("demo:none")).toBeUndefined();
+        await core.backdate("d", at(2), at(3));
+        expect(await core.person("d")).toMatchObject({ created_at: at(2), eligible_from: at(3) });
+      } finally { await done(); }
+    });
+
     it("the enroller is the latest activated enrolment, and a locked person is only a live one", async () => {
       const { db, done } = await make();
       try {

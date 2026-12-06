@@ -12,8 +12,11 @@
  */
 import express, { Router } from "express";
 import crypto from "node:crypto";
-import { ROLE_NAMES, audit, createSession, getDb, getKeys, grantRole, recordConsent, type RoleName } from "./core";
-import { AGE_GATE_DAYS, getPerson, publicPerson, touchActive } from "./identity/service";
+import { ROLE_NAMES, audit, createSessionAsync, getKeys, grantRoleAsync, recordConsentAsync, type RoleName } from "./core";
+import { identityDb } from "./core/asyncBridge";
+import { CoreStore } from "../data/repos/core";
+import { asyncRoute } from "../data/http";
+import { AGE_GATE_DAYS, getPersonAsync, publicPerson } from "./identity/service";
 import { isLocalHost, isProductionEnv } from "./guards";
 
 export const DEMO_FLAG = "demo";
@@ -47,30 +50,39 @@ export const DEMO_PERSONAS: DemoPersona[] = [
 
 const ROLE_SET = new Set<string>(ROLE_NAMES);
 
+/** Persona creations in flight, so two simultaneous first sign-ins of one persona make one account (the label has no unique index). */
+const creating = new Map<string, Promise<string>>();
+
 /** Find or create the single account for a persona, and make sure it still holds its roles. */
-export function ensureDemoPerson(persona: DemoPersona): string {
-  const d = getDb();
+export async function ensureDemoPersonAsync(persona: DemoPersona): Promise<string> {
   const label = "demo:" + persona.key;
-  let row = d.prepare("SELECT id FROM persons WHERE label = ? AND deleted_at IS NULL").get(label) as { id: string } | undefined;
-  if (!row) {
-    const id = crypto.randomUUID();
-    const now = new Date();
-    const mature = persona.matureDays ? new Date(now.getTime() - persona.matureDays * 86_400_000) : now;
-    const flags = [DEMO_FLAG, ...(persona.emailOnly ? ["email_only"] : [])];
-    d.prepare(
-      `INSERT INTO persons (id, tier, phone_hash, phone_enc, pin_salt, pin_hash, label, flags, created_at, eligible_from)
-       VALUES (?, 'T0', NULL, NULL, NULL, NULL, ?, ?, ?, ?)`).run(id, label, JSON.stringify(flags), mature.toISOString(), new Date(mature.getTime() + AGE_GATE_DAYS * 86_400_000).toISOString());
-    if (persona.residence) {
-      d.prepare("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?")
-        .run(getKeys().encrypt("residence", "Demo village"), DEMO_VILLAGE, now.toISOString(), id);
-    }
-    touchActive(id, now);
-    recordConsent(id, "signup", "v1");
-    audit("system", "demo.persona_created", "person:" + id, { persona: persona.key });
-    row = { id };
+  let id = await new CoreStore(identityDb()).idByLabel(label);
+  if (!id) {
+    let p = creating.get(persona.key);
+    if (!p) { p = createDemoPerson(persona, label).finally(() => creating.delete(persona.key)); creating.set(persona.key, p); }
+    id = await p;
   }
-  for (const g of persona.roles) grantRole("system", row.id, g.role, g.jurisdiction ?? null, g.department ?? null);
-  return row.id;
+  for (const g of persona.roles) await grantRoleAsync("system", id, g.role, g.jurisdiction ?? null, g.department ?? null);
+  return id;
+}
+
+async function createDemoPerson(persona: DemoPersona, label: string): Promise<string> {
+  const existing = await new CoreStore(identityDb()).idByLabel(label);
+  if (existing) return existing;
+  const id = crypto.randomUUID();
+  const now = new Date();
+  const mature = persona.matureDays ? new Date(now.getTime() - persona.matureDays * 86_400_000) : now;
+  const flags = [DEMO_FLAG, ...(persona.emailOnly ? ["email_only"] : [])];
+  await identityDb().tx(async (t) => {
+    const st = new CoreStore(t);
+    await st.insertPerson({ id, phone_hash: null, phone_enc: null, email_hash: null, email_enc: null, pin_salt: null, pin_hash: null, label, flags: JSON.stringify(flags),
+      created_at: mature.toISOString(), eligible_from: new Date(mature.getTime() + AGE_GATE_DAYS * 86_400_000).toISOString() });
+    if (persona.residence) await st.declareResidence(id, getKeys().encrypt("residence", "Demo village"), DEMO_VILLAGE, now.toISOString());
+    await st.touchActive(id, now.toISOString());
+    await recordConsentAsync(id, "signup", "v1", t);
+  });
+  audit("system", "demo.persona_created", "person:" + id, { persona: persona.key });
+  return id;
 }
 
 export function createDemoRouter(): Router {
@@ -84,14 +96,15 @@ export function createDemoRouter(): Router {
   r.get("/personas", (_req, res) => {
     res.json({ personas: DEMO_PERSONAS.filter((p) => p.listed !== false).map((p) => ({ key: p.key, label: p.label, description: p.description, roles: p.roles.map((x) => x.role) })) });
   });
-  r.post("/login", (req, res) => {
+  r.post("/login", asyncRoute(async (req, res) => {
     const key = typeof req.body?.persona === "string" ? req.body.persona : "";
     const persona = DEMO_PERSONAS.find((p) => p.key === key);
     if (!persona || persona.roles.some((x) => !ROLE_SET.has(x.role))) return void res.status(400).json({ error: "unknown persona" });
-    const id = ensureDemoPerson(persona);
+    const id = await ensureDemoPersonAsync(persona);
     audit(id, "demo.login", "person:" + id, { persona: persona.key });
-    const me = getPerson(id)!;
-    res.json({ token: createSession(id, { label: "demo " + persona.key }), person: publicPerson(me), roles: persona.roles.map((x) => x.role), persona: persona.key });
-  });
+    const me = (await getPersonAsync(id))!;
+    res.json({ token: await createSessionAsync(id, { label: "demo " + persona.key }), person: publicPerson(me), roles: persona.roles.map((x) => x.role), persona: persona.key });
+  }));
   return r;
 }
+

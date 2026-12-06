@@ -41,6 +41,10 @@ export class CoreStore {
 
   /** The live person with this id (a deleted person is never returned). */
   person(id: string): Promise<Row | undefined> { return this.db.get<Row>("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL", [id]); }
+  /** The id of the live person with this label (the demo personas are found this way). */
+  async idByLabel(label: string): Promise<string | undefined> { return (await this.db.get<{ id: string }>("SELECT id FROM persons WHERE label = ? AND deleted_at IS NULL", [label]))?.id; }
+  /** Moves the account's creation (and its waiting-period end) into the past. Seeds and tests only. */
+  async backdate(personId: string, createdIso: string, eligibleIso: string): Promise<void> { await this.db.run("UPDATE persons SET created_at = ?, eligible_from = ? WHERE id = ?", [createdIso, eligibleIso, personId]); }
   /** Live people on one phone hash, oldest first. */
   onPhoneHash(hash: string): Promise<Row[]> { return this.db.all<Row>("SELECT * FROM persons WHERE phone_hash = ? AND deleted_at IS NULL ORDER BY created_at", [hash]); }
   /** Live people on any of several phone hashes (the key versions active during a rotation), oldest first. */
