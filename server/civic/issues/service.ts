@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { audit, getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
 import { IdentityStore } from "../../data/repos/identity";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { actorPseudonym, linkPerson, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
@@ -12,7 +12,7 @@ import { GeoStore } from "../../data/repos/geo";
 import type { IssueRow } from "../../data/repos/issueCore";
 import type { Db } from "../../data/types";
 import { IssueCore } from "../../data/repos/issueCore";
-import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituencies, villageConstituenciesAsync, type Unit } from "../geo/service";
+import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
 import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -111,22 +111,6 @@ export function grantRole(personId: string, role: "officer" | "moderator", depar
   getDb().prepare("INSERT OR REPLACE INTO officer_role VALUES (?,?,?,?,?)").run(personId, role, department, jurisdictionLgd, label ?? `${department ?? "any"}@${jurisdictionLgd ?? "any"}`);
 }
 export interface Role { role: string; department: string | null; jurisdiction_lgd: string | null; label: string }
-export function roleOf(personId: string, role: string, scopeUnit?: string): Role | null {
-  const local = (getDb().prepare("SELECT * FROM officer_role WHERE person_id=? AND role=?").get(personId, role) as unknown as Role | undefined) ?? null;
-  if (local) return local;
-  if (role !== "officer" && role !== "moderator") return null;
-  try {
-    if (!hasRole(personId, role)) return null;
-    // a core grant carries its department (S-141: verified officers are granted one); an unscoped grant (no department) acts for any
-    const grants = listRolesDetailed(personId).filter(r => r.role === role);
-    const pick = scopeUnit ? grants.find(g => !g.jurisdiction || inUnit(scopeUnit, g.jurisdiction)) ?? grants[0] : grants[0];
-    return { role, department: pick?.department ?? null, jurisdiction_lgd: pick?.jurisdiction ?? null, label: `${role}@${pick?.jurisdiction ?? "any"}` };
-  } catch { return null; } // core roles table not migrated
-}
-/** Is the village inside the unit: the unit is the village itself, an administrative ancestor, or a constituency it belongs to? */
-export function inUnit(village: string, unit: string, now?: Date): boolean {
-  return ancestors(village, now).some(u => u.lgd === unit) || villageConstituencies(village, now).some(u => u.lgd === unit);
-}
 
 /*
  * The same on the async data layer (S-251). officer_role is in the identity store, geography in the issues store: two separate reads.

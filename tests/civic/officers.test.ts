@@ -15,7 +15,7 @@ import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
-import { roleOf } from "../../server/civic/issues/service";
+import { roleOfAsync } from "../../server/civic/issues/service";
 
 let server: Server;
 let base = "";
@@ -284,7 +284,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     expect(ok.status).toBe(200);
     expect(hasRole(applicant.id, "officer", "DEMO-M-KLP")).toBe(true);
     expect(listRolesDetailed(applicant.id).find((r) => r.role === "officer")).toMatchObject({ jurisdiction: "DEMO-M-KLP", department: "Rural Water Supply" });
-    expect(roleOf(applicant.id, "officer")).toMatchObject({ department: "Rural Water Supply", jurisdiction_lgd: "DEMO-M-KLP" }); // the issue workflow honours the department
+    expect(await roleOfAsync(applicant.id, "officer")).toMatchObject({ department: "Rural Water Supply", jurisdiction_lgd: "DEMO-M-KLP" }); // the issue workflow honours the department
     const mine = await call(applicant.token, "GET", "/officers/applications/mine");
     expect(mine.body.applications[0]).toMatchObject({ status: "approved", letter_checked: true });
     const acts = (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
