@@ -145,4 +145,14 @@ The Browse by place section and the cycle table exist and work, but only on an i
 $env:PANCHAYAT_UNITS_DIR = (Resolve-Path e2e/fixtures/panchayat).Path; npm run dev
 ```
 
-- **Not built:** reservation categories, MPTC and ZPTC place matching (only gram panchayats are matched), electors-weighted turnout, a map, paging beyond 200 rows of a place.
+- **Not built:** MPTC and ZPTC place matching (only gram panchayats are matched), electors-weighted turnout, a map.
+
+## Matching, comparing and linking (S-213 to S-218)
+
+- **Matching.** A unit matches by LGD code (district and mandal must agree), or by district, mandal and name when that is unique. The directory gives no mandal for many gram panchayats (Telangana 5,809 of 12,760; Andhra Pradesh 2,571 of 13,327): those match only by code, and only when the name agrees too. Two rows claiming one panchayat are both conflicts.
+- **Match report.** `npx tsx scripts/panchayat-match.ts [--units <units-ST.json>] [--json <report.json>]` prints the rate, every unmatched unit and every conflict. Without `--units` it reads the sample, whose rate says nothing about real files. No real match rate exists yet.
+- **Reservation.** A unit may carry `reservation: { "category": "SC" | "ST" | "BC" | "GEN", "women": true | false }`, each only as the source states it. `GEN` means the source states the post is unreserved; a missing value is shown as "not stated". The cycle comparison shows each cycle's source, caveats and what differs from the cycle before.
+- **Party counts.** Gram panchayats count only units where `winner.partyBacked` is stated, labelled as backing. MPTC and ZPTC count `winner.party` as published. Parties are listed by name; the units with nothing stated are counted and shown.
+- **Browsing.** Lists are paged at 200 rows. The view (election, district, mandal, search, page) is kept in the address after `#/analytics/panchayat?` and can be shared.
+- **Constituency pages** list the seat's mandals (from `ac-units.json`) and the gram panchayats the directory puts under them. A mandal shared between seats is marked and listed whole under each. A panchayat shows a result only when a row of the newest loaded gram panchayat election was matched to it; otherwise "not loaded". API: `GET /api/v1/analytics/panchayat/:state/constituency/:acNo`.
+- **Telugu** strings of these screens are machine-drafted and need review by a native speaker. Server notes under the tables are in English only.
