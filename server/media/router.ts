@@ -10,6 +10,7 @@ import { Bad } from "../civic/videocast";
 import { isProductionEnv } from "../civic/guards";
 import { MediaError } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
+import { idempotent } from "../http/idempotency";
 import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
 import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
@@ -143,7 +144,8 @@ export function createMediaStoreRouter(): Router {
     res.json(await transcodeState(req.params.videoId));
   }));
 
-  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, handle(async (req, res) => {
+  // Idempotency-Key (S-265): a client that did not see the answer repeats the call with the same key and gets the same answer, instead of 409 already_completed.
+  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, idempotent(), handle(async (req, res) => {
     const out = await completeUpload(req.person!.id, req.params.uploadId);
     res.setHeader("Cache-Control", "no-store");
     res.json(out);
