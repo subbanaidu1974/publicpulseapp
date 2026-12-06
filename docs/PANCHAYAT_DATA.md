@@ -46,6 +46,56 @@ One file per state at `data/reference/panchayat/results-<ST>.json`. An election 
 
 `partyBacked` is filled only where the source states it. It is never inferred, and media or party claims are not used.
 
+## Importing an approved file (S-212)
+
+Unit rows enter only through `scripts/panchayat-import.ts` (code in `pipeline/panchayat/`):
+
+```powershell
+npx tsx scripts/panchayat-import.ts --mapping <mapping.json> --input <file>        # a file the owner supplied
+npx tsx scripts/panchayat-import.ts --mapping <mapping.json> --url <approved url>  # a fetch
+# add --dry-run to check without writing
+```
+
+The Commissions' file layouts are unknown, so none is built in. Each layout is described by a mapping file written when the file is in hand. No mapping for a real source exists yet.
+
+### Approvals
+
+`data/reference/panchayat/approved-sources.json` is committed **empty**. Nothing can be imported until the owner approves a source and an entry is added:
+
+| Field | Meaning |
+|---|---|
+| `id`, `state` | Name of the approval; `AP` or `TG` |
+| `url` and/or `sha256` | The exact URL approved for fetching, and/or the SHA-256 of the approved file's bytes. A supplied file is matched by its hash only |
+| `publisher`, `licence`, `terms`, `quality` | As the source states them; `quality` is `commission` or `secondary` |
+| `licenceKey` | A key already registered, with its evidence, in `data/reference/licences.json` |
+| `approvedBy`, `approvedOn` | Who approved it and when (`YYYY-MM-DD`) |
+| `retrieved` | Required for a supplied file: the day it was obtained. A fetch records the day it ran |
+| `fixture` | Tests only. The output is marked as a sample and cannot be written under `data/` |
+
+`--approvals <other list>` is accepted only for a dry run or an `--out` folder outside `data/`.
+
+### Mapping file
+
+```json
+{
+  "schema": 1, "format": "csv", "state": "TG",
+  "election": { "id": "tg-gp-2025", "level": "gp", "year": 2025, "period": "2025-12", "caveats": [] },
+  "columns": { "name": "<column>", "district": "<column>", "mandal": "<column>", "posts": "<column>", "reservationCategory": "<column>" },
+  "values": { "reservationCategory": { "<as the source writes it>": "SC" } }
+}
+```
+
+- `format` is `csv`, `xlsx` (needs `sheet`; `headerRow` is the non-empty row holding the headers, default 1) or `json` (`rowsPath` is the dot path to the list of rows).
+- Fields that can be mapped: `name`, `district`, `mandal`, `lgdCode`, `posts`, `contested`, `unopposed`, `turnoutPct`, `winnerName`, `partyBacked`, `party` (MPTC and ZPTC only), `reservationCategory` (`SC`, `ST`, `BC`, `GEN`), `reservationWomen`. `district`, `mandal` and `posts` may instead be one value for the whole file under `constants`.
+- `unopposed`, `reservationCategory` and `reservationWomen` need a `values` table. A value the table does not list stops the import. An empty cell means "not stated" and stays empty.
+- A file with any column or key that looks voter-level or personal is refused whole. This includes a column of elector totals (the pattern matches "elector"); remove such a column before approving the file.
+
+### What a run does
+
+It checks the approval (before anything is sent, for a URL), reads the file, applies the mapping, validates the result with `validatePanchayatFile`, and writes `data/reference/panchayat/units-<ST>.json`, adding the election and keeping each election's own source. For a real (not sample) file written there it also rewrites the dataset manifest and `docs/ATTRIBUTION.md`.
+
+A fetch makes two requests (`robots.txt`, then the file) with a generic User-Agent and a pause between them, follows no redirect, stops at 20 MB, and fetches nothing when `robots.txt` refuses the path or cannot be read. The terms of the site are not read by the tool: that is part of the owner's approval. The pipeline has only been run on invented test files and a local stub server.
+
 ## Elections targeted ("last few")
 
 Cycles below come from news reports found on 2026-11-25. **They are unverified** until the commission source is read (S-204). Dates and counts are to be taken from the source, not from this table.
@@ -66,7 +116,7 @@ Whether AP has held a newer round, and whether Telangana has held its parishad r
 
 1. **Foundation (done, S-203, S-219).** Section, data format, checks, API, tests, and party totals from a secondary source.
 2. **Source clearance (S-204, needs the owner; permission requests drafted in docs/PANCHAYAT_PERMISSION_REQUESTS.md, unsent).** The commission sites could not be opened by our tools. The owner reads each site's terms and either supplies result files or approves a written request for reuse. We send nothing ourselves. Any open-licence alternative (data.gov.in, a state open-data portal) is checked here.
-3. **Pipeline (S-212).** Turn approved files into the JSON above, validate, write manifest, licence and attribution entries. Tested on fixtures, never live sites.
+3. **Pipeline (S-212, built).** See "Importing an approved file". Tested on invented files, never live sites.
 4. **Load the cycles (S-205 to S-211).** Newest first: TG gram panchayat 2025, AP gram panchayat 2021, then parishad rounds, then earlier cycles.
 5. **Join to places (S-213).** Match units to LGD codes and Telugu names; report unmatched units, never guess.
 6. **Browse (S-214).** State, district, mandal, panchayat, with search by village name.
