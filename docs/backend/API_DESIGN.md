@@ -46,14 +46,18 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Paging: `GET /civic/media/admin/sources` (newest first) and `/admin/reports` (open first, then newest) page when asked with `limit` or `cursor`. They keep their own field names (`sources`, `reports`) and add `next_cursor`; without either parameter the answer is as before, including the cap of 100 reports. A report resolved while someone is paging moves to the resolved part of the list.
 - Idempotency: `POST /civic/media/report`. A repeat with the same key and body gets the saved answer with `Idempotency-Replayed: true`; another body is 422 `idempotency_key_reused`; a repeat while the first still runs is 409 `idempotency_in_progress`. JSON answers of 2xx and settled 4xx are saved for 24 hours, encrypted, under a keyed hash of person, method, path and key, in a database of its own (`CIVIC_IDEMPOTENCY_DB`). The record is not written in one transaction with the route's own write, so the route's own duplicate rule stays the real guard.
 - Anonymous survey and broadcast answers must not get this middleware: a person-scoped record would tie a person to an answer that is built to have no person. A retry there needs a design tied to the anonymous credential.
-- Browsers on another origin cannot send the header yet: `Access-Control-Allow-Headers` in `server/security.ts` lists `Content-Type, Authorization` only.
+- A browser on a listed origin (`CORS_ORIGINS`) may send the header.
 
 **Public media API v2, what is built (S-270, first part).** The v1 routes answer as before.
 - `GET /civic/media/videos` (signed in, like the v1 video list): the Watch library only, newest first, 50 a page by default and 200 at most. Every item is `kind: "link"`; `renditions` is empty and `poster_url`, `manifest_url`, `duration_ms` are null until we host and process video (S-258, S-260).
 - `GET /civic/media/news` with `limit` or `cursor`: every kept item in time order, with `next_cursor`.
-- Both carry a strong `ETag` over the bytes sent and answer 304 to a matching `If-None-Match`, with `Cache-Control: no-store`. A browser on another origin cannot send `If-None-Match` yet, for the same reason as above.
+- Both carry a strong `ETag` over the bytes sent and answer 304 to a matching `If-None-Match`, with `Cache-Control: no-store`. A browser on a listed origin may send `If-None-Match` and read `ETag`.
 
-**Caching.** Public GETs set `ETag` and `Cache-Control` (versioned snapshots `immutable`, listings `max-age` with `stale-while-revalidate`). Civic GETs are `no-store`. `If-None-Match` is honoured.
+**Caching** (S-268, checked by `tests/contract/caching.test.ts`).
+- Every public read says who may keep it; one that may be kept carries an `ETag` over its data, so it changes when the data changes, and answers a matching `If-None-Match` (also in a list, or weak) and `HEAD`. `GET /data-freshness` carries the time of the answer, so its tag is weak and covers everything but that time. One exception: consultation clause audio matches only its exact tag.
+- `immutable` is used only for count-day snapshots, whose address names the version.
+- A civic read that says nothing about caching is `no-store`. The civic reads another party may keep are the published ones listed in that test (consultations, surveys, public issues, schemes, officer domains). Two signed-in reads are not `no-store`: an issue photo (`private, max-age=3600`) and the journalist export, which answers with the same bytes and headers as the public export (`public, max-age=300`).
+- Not built: no read replica exists and public reads use the same store as writes; no index was added.
 
 **Rate limits.** Per-IP and per-session buckets, returned in `RateLimit-*` headers; stricter on sign-in, codes and uploads (existing limits are kept; story S-264 moves the counters to a shared store).
 

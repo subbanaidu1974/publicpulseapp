@@ -12,6 +12,7 @@ import { runRefresh, defaultSteps } from "../pipeline/refresh/stage";
 import { registerJob } from "./civic/jobs";
 import { alertFrom, computeFreshness, setFreshnessAlert } from "./freshness";
 import { recordRefreshRevision } from "./history/store";
+import { etagOf } from "./http/etag";
 import { log } from "./obs";
 
 export function createRefreshRouter(opts: { baseDir?: string; now?: () => Date } = {}): Router {
@@ -20,7 +21,11 @@ export function createRefreshRouter(opts: { baseDir?: string; now?: () => Date }
   router.get("/data-freshness", (_req, res) => {
     const report = computeFreshness(baseDir, (opts.now ?? (() => new Date()))());
     res.set("Cache-Control", "public, max-age=60");
-    res.json({ ...report, alert: alertFrom(report) });
+    const body = { ...report, alert: alertFrom(report) };
+    // The validator covers the data and not the time of this answer, so a copy stays current until a dataset, an age or a status changes. Weak:
+    // two answers with the same tag differ in generatedAt and checkedAt.
+    res.set("ETag", `W/${etagOf(JSON.stringify({ ...body, generatedAt: null, alert: { ...body.alert, checkedAt: null } }))}`);
+    res.json(body);
   });
   return router;
 }
