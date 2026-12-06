@@ -61,7 +61,7 @@ async function photo(who: { token: string }, tail: string): Promise<string> {
 const filesIn = (): string[] => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile() && e.name !== ".gitignore").map((e) => e.name) : []);
 const auditActions = (): string[] => (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
 
-describe("account erasure removes media (S-262) @E2E-396", () => {
+describe("account erasure removes media (S-262) @E2E-338", () => {
   it("unlinks and soft-deletes every file of the erased person at once, removes the bytes soon after, and leaves other people's files", async () => {
     const gone = mkPerson(), stays = mkPerson();
     const m1 = await photo(gone, "one"), m2 = await photo(gone, "two"), m3 = await photo(stays, "three");

@@ -38,7 +38,7 @@ async function add(w: World, purpose: "public_photo" | "issue_photo" | "video", 
   return { id, key, bytes };
 }
 
-describe("media content backup (SQLite content database) @E2E-397", () => {
+describe("media content backup (SQLite content database) @E2E-339", () => {
   it("writes an encrypted set that verifies, restores byte for byte, and passes the drill; quarantine is left out", async () => {
     const w = await world();
     try {
@@ -167,7 +167,7 @@ describe("media content backup (SQLite content database) @E2E-397", () => {
 });
 
 const URL_ = process.env.MYSQL_TEST_URL, CONTAINER = process.env.MYSQL_TEST_CONTAINER;
-if (URL_ && CONTAINER) describe("media content backup with a MySQL content database (real mysqldump through S-273) @E2E-397", { timeout: 120_000 }, () => {
+if (URL_ && CONTAINER) describe("media content backup with a MySQL content database (real mysqldump through S-273) @E2E-339", { timeout: 120_000 }, () => {
   it("dumps pp_dev5_* with dev2's tool, restores it into another database with equal rows, and still holds the objects", async () => {
     const name = "pp_dev5_" + crypto.randomBytes(4).toString("hex"), copy = name + "_r";
     const base = parseMysqlUrl(URL_);

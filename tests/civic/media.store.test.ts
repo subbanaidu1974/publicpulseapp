@@ -286,7 +286,7 @@ describe("local object store, content checks and scan windows (S-258) @E2E-395",
   });
 });
 
-describe("upload completion on the shared API helpers (S-265) @E2E-373", () => {
+describe("upload completion on the shared API helpers (S-265) @E2E-358", () => {
   const completeKeyed = async (token: string, id: string, key?: string) => {
     const r = await fetch(`${base}/uploads/${id}/complete`, { method: "POST", headers: { authorization: "Bearer " + token, ...(key ? { "idempotency-key": key } : {}) } });
     return { status: r.status, json: (await r.json()) as Record<string, any>, replayed: r.headers.get("idempotency-replayed"), rid: r.headers.get("x-request-id") };

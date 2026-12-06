@@ -57,7 +57,7 @@ const done = (id: string) => `${M}/uploads/${id}/complete`;
 const KEY = () => crypto.randomUUID();
 const audits = (): number => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'media.ready'").get() as { c: number }).c;
 
-describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-258) @E2E-395", () => {
+describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-258) @E2E-358", () => {
   it("the same key gives the same answer again and completes once; without a key the second call is still refused", async () => {
     const p = mkPerson();
     const id = await waiting(p, "a");

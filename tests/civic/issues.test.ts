@@ -270,7 +270,7 @@ describe("moderation and appeals (S-27)", () => {
   });
 });
 
-describe("shared API helpers on the issue routes (S-265) @E2E-373", () => {
+describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
   const send = async (method: string, p: string, who: string, body?: unknown, key?: string) => {
     const r = await fetch(base + p, { method, headers: { "content-type": "application/json", "x-person": who, ...(key ? { "idempotency-key": key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any, replayed: r.headers.get("idempotency-replayed"), rid: r.headers.get("x-request-id") };

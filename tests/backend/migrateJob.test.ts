@@ -10,7 +10,7 @@ const sharedSchema = (): JobSchema => JOB_SCHEMAS.find((s) => s.name === "shared
 const mem = () => SqliteDb.open(":memory:");
 const ids = (s: JobSchema) => s.migrations().map((m) => m.id);
 
-describe("migration job on SQLite (S-275) @E2E-361", () => {
+describe("migration job on SQLite (S-275) @E2E-356", () => {
   it("applies every migration of the databases that have one for this engine, once, and a second run finds nothing to do", async () => {
     const targets = [{ name: "shared", db: mem() }, { name: "history", db: mem() }, { name: "content", db: mem() }];
     const first = await runMigrationJob(targets);
@@ -76,7 +76,7 @@ describe("migration job on SQLite (S-275) @E2E-361", () => {
 
 const URL_ = process.env.MYSQL_TEST_URL;
 if (URL_) {
-  describe("migration job on MySQL (S-275) @E2E-361", { timeout: 120_000 }, () => {
+  describe("migration job on MySQL (S-275) @E2E-356", { timeout: 120_000 }, () => {
     it("two jobs started together apply each migration exactly once; a third finds nothing to do and --status exits 0", async () => {
       const name = "pp_dev4_" + crypto.randomBytes(5).toString("hex");
       const u = parseMysqlUrl(URL_);

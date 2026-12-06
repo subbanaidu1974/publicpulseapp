@@ -157,7 +157,7 @@ describe("admin roles (S-140)", () => {
   });
 });
 
-describe("shared API helpers on the admin lists (S-265) @E2E-372", () => {
+describe("shared API helpers on the admin lists (S-265) @E2E-357", () => {
   /** Walks a paged list to its end, checking every page. */
   async function walk(token: string, p: string, field: string, limit: number): Promise<Record<string, any>[]> {
     const out: Record<string, any>[] = [];

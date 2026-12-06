@@ -106,7 +106,7 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await l.byVideo(vid(1))).toBeUndefined();
       } finally { await done(); }
     });
-    it("the processing queue: only ready files are queued, one caller claims a video, a failure goes back until the attempts run out, and a dead run is requeued @E2E-399", async () => {
+    it("the processing queue: only ready files are queued, one caller claims a video, a failure goes back until the attempts run out, and a dead run is requeued @E2E-316", async () => {
       const { db, done } = await make();
       try {
         await migrateContent(db);
@@ -135,7 +135,7 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await l.byVideo(vid(2))).toMatchObject({ transcode_state: "ready", transcode_error: null });
       } finally { await done(); }
     });
-    it("erasing owners unlinks and soft-deletes their objects only, again and again without change, and lists them for the purge @E2E-396", async () => {
+    it("erasing owners unlinks and soft-deletes their objects only, again and again without change, and lists them for the purge @E2E-338", async () => {
       const { db, done } = await make();
       try {
         await migrateContent(db);

@@ -33,7 +33,7 @@ async function seed(db: Db): Promise<void> {
 
 const one = <T>(db: Db, sql: string, p: string[]) => db.get<T>(sql, p);
 
-onBothEngines("issues-store erasure queries", "@E2E-350", (on) => {
+onBothEngines("issues-store erasure queries", "@E2E-354", (on) => {
   it("unlinks the person everywhere in the issues store, keeps the public record and other people, and is idempotent", () => on(async (db) => {
     await seed(db);
     const er = new IssueErasure(db);

@@ -64,7 +64,7 @@ describe("public audit views (S-144)", () => {
     expect((await get("/entries?from=4&limit=500")).body.next_from).toBeNull();
   });
 
-  it("@E2E-372 /audit/entries pages with an opaque cursor as well as from/next_from, and the old parameters answer as before", async () => {
+  it("@E2E-357 /audit/entries pages with an opaque cursor as well as from/next_from, and the old parameters answer as before", async () => {
     for (let i = 0; i < 7; i++) audit("a", "x.y", "o");
     const old = await get("/entries?from=1&limit=3");
     expect(old.body.next_from).toBe(4);

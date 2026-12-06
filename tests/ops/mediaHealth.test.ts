@@ -51,7 +51,7 @@ function stub(failOn: "none" | "head" | "put" = "none") {
   return { s, log, local };
 }
 
-describe("object store readiness probe (S-267) @E2E-351", () => {
+describe("object store readiness probe (S-267) @E2E-355", () => {
   it("reads on every probe, writes and removes its own key only now and then, and leaves nothing behind", async () => {
     const { s, log, local } = stub();
     let t = 1_000_000;
@@ -75,7 +75,7 @@ describe("object store readiness probe (S-267) @E2E-351", () => {
   });
 });
 
-describe("media checks in /readyz (S-267) @E2E-351", () => {
+describe("media checks in /readyz (S-267) @E2E-355", () => {
   it("are not registered while uploads are off", async () => {
     registerMediaChecks({});
     expect(Object.keys((await ready()).body.checks)).toEqual(["db", "migrations", "auditChain", "dataProvenance"]);

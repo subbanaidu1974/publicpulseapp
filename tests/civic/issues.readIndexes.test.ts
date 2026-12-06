@@ -8,7 +8,7 @@ beforeEach(() => { resetDbForTests(); migrate(); });
 
 const names = READ_INDEXES.map((s) => /INDEX IF NOT EXISTS (\w+) ON/.exec(s)![1]);
 
-describe("read indexes of the issues store (S-268) @E2E-378", () => {
+describe("read indexes of the issues store (S-268) @E2E-359", () => {
   it("the migration creates every index of the list, once, without touching a table", async () => {
     const db = issuesDb();
     const have = (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'")).map((r) => r.name);

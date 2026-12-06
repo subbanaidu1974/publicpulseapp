@@ -25,7 +25,7 @@ async function fileDb(): Promise<{ db: Db; file: string }> {
   return { db, file };
 }
 
-describe("read-only database for public reads (S-268) @E2E-378", () => {
+describe("read-only database for public reads (S-268) @E2E-359", () => {
   it("readOnly answers reads and refuses every write, a second statement and a transaction that writes", async () => {
     const { db } = await fileDb();
     const ro = readOnly(db);

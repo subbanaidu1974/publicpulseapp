@@ -156,11 +156,11 @@ CREATE TABLE IF NOT EXISTS `issue` (
   `village_lgd` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `department` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `status` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
-  `moderation` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL DEFAULT ('ok'),
+  `moderation` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL DEFAULT 'ok',
   `reporter_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
-  `created_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `created_at` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `updated_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
-  `sla_due` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `sla_due` VARCHAR(190) COLLATE utf8mb4_bin,
   `esc_level` BIGINT NOT NULL DEFAULT 0,
   `jurisdiction_lgd` MEDIUMTEXT COLLATE utf8mb4_bin,
   `assigned_officer` MEDIUMTEXT COLLATE utf8mb4_bin,
@@ -178,18 +178,18 @@ CREATE TABLE IF NOT EXISTS `issue` (
 
 CREATE TABLE IF NOT EXISTS `issue_appeal` (
   `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
-  `issue_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `issue_id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `person_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `reason` MEDIUMTEXT COLLATE utf8mb4_bin,
-  `status` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
-  `at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `status` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `at` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `decided_at` MEDIUMTEXT COLLATE utf8mb4_bin,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE IF NOT EXISTS `issue_event` (
   `seq` BIGINT NOT NULL AUTO_INCREMENT,
-  `issue_id` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `issue_id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `type` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `status` MEDIUMTEXT COLLATE utf8mb4_bin,
   `village_lgd` MEDIUMTEXT COLLATE utf8mb4_bin,
@@ -319,7 +319,17 @@ CREATE INDEX `eci_stream_log_stream` ON `eci_stream_log` (`stream_id`, `seq`);
 
 CREATE INDEX `issue_channel` ON `issue` (`channel`);
 
+CREATE INDEX `issue_due` ON `issue` (`moderation`, `sla_due`, `id`);
+
+CREATE INDEX `issue_moderation` ON `issue` (`moderation`, `created_at`, `id`);
+
 CREATE INDEX `issue_village` ON `issue` (`village_lgd`, `category`);
+
+CREATE INDEX `issue_village_created` ON `issue` (`village_lgd`, `created_at`, `id`);
+
+CREATE INDEX `issue_appeal_issue` ON `issue_appeal` (`issue_id`, `status`, `at`);
+
+CREATE INDEX `issue_event_issue` ON `issue_event` (`issue_id`, `seq`);
 
 CREATE INDEX `issue_media_owner` ON `issue_media` (`owner_id`, `created_at`);
 

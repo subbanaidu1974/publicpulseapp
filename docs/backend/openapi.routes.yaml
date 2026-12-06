@@ -605,7 +605,7 @@ paths:
       x-auth: "public"
       x-source: "server/civic/admin/routes.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"entries":{"type":"array","items":{"type":"object","properties":{"class":{"type":"string"},"hash":{"type":"string"},"hour":{"type":"string"},"prev_hash":{"type":"string"},"seq":{"type":"integer"}},"required":["class","hash","hour","prev_hash","seq"],"additionalProperties":false}},"next_from":{"type":"integer"}},"required":["entries","next_from"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"entries":{"type":"array","items":{"type":"object","properties":{"class":{"type":"string"},"hash":{"type":"string"},"hour":{"type":"string"},"prev_hash":{"type":"string"},"seq":{"type":"integer"}},"required":["class","hash","hour","prev_hash","seq"],"additionalProperties":false}},"next_cursor":{"type":"string"},"next_from":{"type":"integer"}},"required":["entries","next_cursor","next_from"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/audit/head":
     get:
@@ -2237,7 +2237,7 @@ paths:
       parameters:
         - { name: mediaId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success }
+        "204": { description: "No body" }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
     get:
       operationId: get_api_v1_civic_media_mediaId
@@ -2248,7 +2248,7 @@ paths:
       parameters:
         - { name: mediaId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"content_type":{"type":"string"},"created_at":{"type":"string"},"id":{"type":"string"},"purpose":{"type":"string"},"size_bytes":{"type":"integer"},"state":{"type":"string"},"url":{"type":"string","nullable":true},"variants":{"type":"array","items":{}}},"required":["content_type","created_at","id","purpose","size_bytes","state","url","variants"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/{mediaId}/content":
     get:
@@ -2260,7 +2260,7 @@ paths:
       parameters:
         - { name: mediaId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"nullable":true} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/library-videos":
     get:
@@ -2270,7 +2270,7 @@ paths:
       x-auth-note: "answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"items":{"type":"array","items":{}},"next_cursor":{"nullable":true}},"required":["items","next_cursor"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"content_type":{"type":"string"},"created_at":{"type":"string"},"media_id":{"type":"string"},"media_state":{"type":"string"},"mine":{"type":"boolean"},"replaces":{"type":"string","nullable":true},"size_bytes":{"type":"integer"},"status":{"type":"string"},"title_en":{"type":"string"},"title_te":{"nullable":true},"transcode_error":{"nullable":true},"transcode_state":{"type":"string"},"video_id":{"type":"string"}},"required":["content_type","created_at","media_id","media_state","mine","replaces","size_bytes","status","title_en","title_te","transcode_error","transcode_state","video_id"],"additionalProperties":false}},"next_cursor":{"nullable":true}},"required":["items","next_cursor"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
     post:
       operationId: post_api_v1_civic_media_admin_library_videos
@@ -2278,8 +2278,10 @@ paths:
       x-auth: "admin+mfa"
       x-auth-note: "answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
+      requestBody:
+        content: { "application/json": { schema: {"type":"object","properties":{"confirm_neutral":{"type":"boolean"},"confirm_rights":{"type":"boolean"},"credit":{"type":"string"},"media_id":{"type":"string"},"note_en":{"type":"string"},"title_en":{"type":"string"}},"required":["confirm_neutral","confirm_rights","credit","media_id","note_en","title_en"],"additionalProperties":false} } }
       responses:
-        "200": { description: Success }
+        "201": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"status":{"type":"string"},"video_id":{"type":"string"}},"required":["media_id","status","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/library-videos/{videoId}/replace":
     post:
@@ -2290,8 +2292,10 @@ paths:
       x-source: "server/media/router.ts"
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { "application/json": { schema: {"type":"object","properties":{"confirm_neutral":{"type":"boolean"},"confirm_rights":{"type":"boolean"},"credit":{"type":"string"},"media_id":{"type":"string"},"note_en":{"type":"string"},"title_en":{"type":"string"}},"required":["confirm_neutral","confirm_rights","credit","media_id","note_en","title_en"],"additionalProperties":false} } }
       responses:
-        "200": { description: Success }
+        "201": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"replaces":{"type":"string"},"status":{"type":"string"},"video_id":{"type":"string"}},"required":["media_id","replaces","status","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/library-videos/{videoId}/takedown":
     post:
@@ -2302,8 +2306,10 @@ paths:
       x-source: "server/media/router.ts"
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { "application/json": { schema: {"type":"object","properties":{"note":{"type":"string"}},"required":["note"],"additionalProperties":false} } }
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"purged":{"type":"boolean"},"video_id":{"type":"string"}},"required":["media_id","purged","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/numbers":
     get:
@@ -2464,7 +2470,7 @@ paths:
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"original_playable":{"type":"boolean"},"renditions":{"type":"array","items":{}},"transcode_error":{"nullable":true},"transcode_state":{"type":"string"},"transcoder":{"type":"string"},"video_id":{"type":"string"}},"required":["media_id","original_playable","renditions","transcode_error","transcode_state","transcoder","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/blob":
     get:
@@ -2474,7 +2480,7 @@ paths:
       x-auth-note: "the signed download link is the authority, public objects only; answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"nullable":true} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
     put:
       operationId: put_api_v1_civic_media_blob
@@ -2483,7 +2489,7 @@ paths:
       x-auth-note: "the signed upload URL is the authority, no session; answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/click":
     post:
@@ -2541,8 +2547,10 @@ paths:
       x-auth: "member"
       x-auth-note: "answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
+      requestBody:
+        content: { "application/json": { schema: {"type":"object","properties":{"content_type":{"type":"string"},"filename":{"type":"string"},"purpose":{"type":"string"},"sha256":{"type":"string"},"size_bytes":{"type":"integer"}},"required":["content_type","filename","purpose","sha256","size_bytes"],"additionalProperties":false} } }
       responses:
-        "200": { description: Success }
+        "201": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"expires_at":{"type":"string"},"headers":{"type":"object","properties":{"content-type":{"type":"string"}},"required":["content-type"],"additionalProperties":false},"method":{"type":"string"},"upload_id":{"type":"string"},"url":{"type":"string"}},"required":["expires_at","headers","method","upload_id","url"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/uploads/{uploadId}/complete":
     post:
@@ -2553,8 +2561,10 @@ paths:
       x-source: "server/media/router.ts"
       parameters:
         - { name: uploadId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { "application/json": { schema: {"type":"object"} } }
       responses:
-        "200": { description: Success }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"state":{"type":"string"}},"required":["media_id","state"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/videos":
     get:

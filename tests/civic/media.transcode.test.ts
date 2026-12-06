@@ -20,7 +20,7 @@ import { mkAdmin, type Admin } from "./notify/helpers";
 const A = process.platform === "win32" ? "C:\\work" : "/work";
 const IN = path.join(A, "in", "input.mp4"), OUT = path.join(A, "out");
 
-describe("ffmpeg argument builder (S-260) @E2E-399", () => {
+describe("ffmpeg argument builder (S-260) @E2E-316", () => {
   it("builds fixed presets for 360p and 720p HLS and a poster, with no network, no shell and no metadata", () => {
     const [p360, p720] = RENDITIONS;
     const a = hlsArgs(IN, OUT, p360);
@@ -138,7 +138,7 @@ const NOW = () => new Date();
 /** Files below a folder (empty folders do not count; the local store leaves them). */
 const filesUnder = (d: string): string[] => (fs.existsSync(d) ? (fs.readdirSync(d, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile()).map((e) => e.name) : []);
 
-describe("video processing queue with the fake transcoder (S-260) @E2E-399", () => {
+describe("video processing queue with the fake transcoder (S-260) @E2E-316", () => {
   it("does nothing while no transcoder is configured: the state stays queued and the original plays", async () => {
     const a = mkAdmin(), b = mkAdmin();
     const { v } = await video(a, 1, b);

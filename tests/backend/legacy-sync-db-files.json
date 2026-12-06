@@ -29,10 +29,8 @@
     "server/civic/surveys/assisted.ts",
     "server/civic/surveys/credential.ts",
     "server/civic/surveys/eligibility.ts",
-    "server/civic/surveys/quota.ts",
     "server/civic/surveys/registry.ts",
     "server/civic/surveys/responses.ts",
-    "server/civic/surveys/results.ts",
     "server/civic/surveys/source.ts",
     "server/obs.ts"
   ]
