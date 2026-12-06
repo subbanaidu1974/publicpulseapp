@@ -131,6 +131,7 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/civic/issues/service.ts": "leased: the issue sweeper runs under the sweep lease",
     "server/civic/providers/sms.ts": "leased: the SMS retry loop; its other timer is a per-call deadline",
     "server/shared/lease.ts": "the lease heartbeat",
+    "server/shared/rate.ts": "the time limit on one shared rate-limit lookup",
     "server/civic/providers/keys.ts": "per process: refreshes this process's key cache",
     "server/civic/providers/install.ts": "per process: retries this process's key warm-up",
     "server/civic/surveys/responses.ts": "per process: delays this process's batch flush (the journal flush itself is not yet safe on a shared store: S-252)",

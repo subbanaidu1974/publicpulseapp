@@ -1,0 +1,86 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import mysql from "mysql2/promise";
+import { describe, expect, it } from "vitest";
+import { parseMysqlUrl, type Db } from "../../server/data";
+import { rateLimiter } from "../../server/security";
+import { openSharedDb, type SharedConfig } from "../../server/shared/db";
+import { sharedBuckets, sharedRateFallbacks } from "../../server/shared/rate";
+
+/** The public API limiter across two app instances sharing one store (S-264). SQLite file and, with MYSQL_TEST_URL, MySQL 8.4. */
+type Cluster = { open: () => Promise<Db>; done: () => Promise<void> };
+
+async function instance(opts: Parameters<typeof rateLimiter>[0]) {
+  const app = express();
+  app.use(rateLimiter(opts));
+  app.get("/x", (_req, res) => void res.json({ ok: true }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/x`;
+  return { get: () => fetch(url), close: () => new Promise((r) => server.close(r)) };
+}
+
+function suite(label: string, make: () => Promise<Cluster>): void {
+  describe(`shared edge limiter on ${label} @E2E-331`, { timeout: 60_000 }, () => {
+    it("two instances enforce one combined limit, with the same burst and refill, and store no address", async () => {
+      const c = await make();
+      const dbs: Db[] = [];
+      const clock = { t: 1_000_000 };
+      const limiter = async () => {
+        const db = await c.open(); dbs.push(db);
+        return instance({ burst: 6, perSecond: 1, now: () => clock.t, shared: sharedBuckets({ name: "api", burst: 6, perSecond: 1, db: async () => db, timeoutMs: 20_000 }) });
+      };
+      const a = await limiter(), b = await limiter();
+      try {
+        const first = await Promise.all(Array.from({ length: 16 }, (_, i) => (i % 2 ? a : b).get()));
+        expect(first.filter((r) => r.status === 200)).toHaveLength(6);
+        const refused = first.find((r) => r.status === 429)!;
+        expect(refused.headers.get("retry-after")).toBe("1");
+        expect(await refused.json()).toEqual({ error: "rate_limited", retryAfterSeconds: 1 });
+        clock.t += 2000; // two tokens come back, for both instances together
+        const later = [await a.get(), await b.get(), await a.get(), await b.get()];
+        expect(later.filter((r) => r.status === 200)).toHaveLength(2);
+        const rows = await dbs[0].all<{ key_hash: string; scope: string }>("SELECT key_hash, scope FROM edge_bucket");
+        expect(rows).toHaveLength(1);
+        expect(rows[0].scope).toBe("api");
+        expect(rows[0].key_hash).not.toContain("127.0.0.1");
+      } finally { await a.close(); await b.close(); for (const d of dbs) await d.close(); await c.done(); }
+    });
+  });
+}
+
+suite("a SQLite file", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "edge-"));
+  const cfg: SharedConfig = { engine: "sqlite", file: path.join(dir, "shared.db") };
+  return { open: () => openSharedDb(cfg), done: async () => fs.rmSync(dir, { recursive: true, force: true }) };
+});
+const URL_ = process.env.MYSQL_TEST_URL;
+if (URL_) suite("mysql", async () => {
+  const name = "pp_dev2_rl_" + crypto.randomBytes(5).toString("hex");
+  const u = parseMysqlUrl(URL_);
+  const root = await mysql.createConnection({ host: u.host, port: u.port, user: u.user, password: u.password });
+  await root.query(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
+  const url = new globalThis.URL(URL_); url.pathname = "/" + name;
+  return { open: () => openSharedDb({ engine: "mysql", url: url.toString() }), done: async () => { await root.query(`DROP DATABASE ${name}`); await root.end(); } };
+});
+
+describe("shared edge limiter without its store @E2E-332", () => {
+  it("falls back to each server's own bucket with the same limit, and counts the fallbacks", async () => {
+    const before = sharedRateFallbacks();
+    const s = await instance({ burst: 3, perSecond: 1 / 600, shared: sharedBuckets({ name: "api", burst: 3, perSecond: 1 / 600, db: () => Promise.reject(new Error("down")) }) });
+    try {
+      const statuses = [];
+      for (let i = 0; i < 6; i++) statuses.push((await s.get()).status);
+      expect(statuses).toEqual([200, 200, 200, 429, 429, 429]);
+      expect(sharedRateFallbacks() - before).toBe(3); // refused locally: the store is not asked
+    } finally { await s.close(); }
+  });
+  it("a store that does not answer in time does not hold the request", async () => {
+    const s = await instance({ burst: 3, perSecond: 1, shared: sharedBuckets({ name: "api", burst: 3, perSecond: 1, timeoutMs: 50, db: () => new Promise<Db>(() => undefined) }) });
+    try { expect((await s.get()).status).toBe(200); } finally { await s.close(); }
+  });
+});
