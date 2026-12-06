@@ -307,11 +307,6 @@ export function hashPin(pin: string, saltHex?: string): { salt: string; hash: st
   const hash = crypto.scryptSync(pin, salt, 32, SCRYPT_PARAMS).toString("hex");
   return { salt: salt.toString("hex"), hash };
 }
-export function verifyPin(pin: string, saltHex: string, hashHex: string): boolean {
-  const { hash } = hashPin(pin, saltHex);
-  const a = Buffer.from(hash, "hex"), b = Buffer.from(hashHex, "hex");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 
 // S-73: async scrypt runs on the libuv threadpool, so the event loop keeps serving other requests while PINs hash. A small semaphore
 // (CIVIC_SCRYPT_CONCURRENCY, default 4 = the default threadpool size) stops a login burst from starving fs/dns work on the same pool.

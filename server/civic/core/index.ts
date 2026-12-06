@@ -71,8 +71,8 @@ export { STORE_NAMES, STORE_TABLES, assertStorePlacement, backupStoreTo, closeSt
   registeredMigrations, runInStore, storeFile, storeMigrationStatus, tablesOf };
 export type { StoreName, StoreMigrationStatus };
 
-/** Online, consistent copy of the IDENTITY store (the historical `getDb()` database). See backupStoreTo for the other stores. */
-export function backupDbTo(dest: string): void { backupStoreTo("identity", dest); }
+/** (S-74) Readiness probe for ALL four stores (throws if any cannot answer). server.ts dbPing uses it. */
+export function pingStores(): void { for (const n of STORE_NAMES) getStore(n).prepare("SELECT 1").get(); }
 
 /** (S-72/S-74) Applied vs registered migrations, summed over the four stores (`stores` has the per-store detail). */
 export function migrationStatus(): { registered: number; applied: number; pending: string[]; drift: string[]; stores: Record<StoreName, StoreMigrationStatus> } {
@@ -84,8 +84,6 @@ export function migrationStatus(): { registered: number; applied: number; pendin
   };
 }
 
-/** (S-74) Readiness probe for ALL four stores (throws if any cannot answer). server.ts dbPing may call this instead of getDb(). */
-export function pingStores(): void { for (const n of STORE_NAMES) getStore(n).prepare("SELECT 1").get(); }
 
 /**
  * Run all registered migrations of every store, then verify store placement and (once) import a pre-split single database.
