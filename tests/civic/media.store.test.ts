@@ -211,7 +211,11 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
 
   it("when uploads are off every route passes through, and the ids never capture other paths under /media", async () => {
     const me = mkPerson();
-    for (const p of ["/videos", "/nothing-here", "/ABC/content"]) expect((await call("GET", p, me.token)).json.error).toBe("fell through");
+    for (const p of ["/nothing-here", "/ABC/content"]) expect((await call("GET", p, me.token)).json.error).toBe("fell through");
+    // /videos is the media hub's own v2 read (S-270): the store router must leave it to the hub, which answers with its list
+    const videos = await call("GET", "/videos", me.token);
+    expect(videos.status).toBe(200);
+    expect(Array.isArray(videos.json.items)).toBe(true);
     process.env.MEDIA_UPLOADS_ENABLED = "0";
     expect((await call("POST", "/uploads", me.token, ask(jpeg()))).json.error).toBe("fell through");
     expect((await call("GET", `/${"a".repeat(32)}`, me.token)).json.error).toBe("fell through");
