@@ -50,6 +50,14 @@ CREATE INDEX IF NOT EXISTS media_object_owner ON media_object(owner_id);`}
 
 export const MEDIA_MIGRATIONS: Migration[] = [
   { id: "media_001_objects", sql: { sqlite: TABLES(false), mysql: TABLES(true) } },
+  // S-262: the purge and the orphan sweeper look objects up by key.
+  {
+    id: "media_002_keys",
+    sql: {
+      sqlite: "CREATE INDEX IF NOT EXISTS media_object_key ON media_object(object_key);\nCREATE INDEX IF NOT EXISTS media_variant_key ON media_variant(object_key);",
+      mysql: "ALTER TABLE media_object ADD INDEX media_object_key (object_key);\nALTER TABLE media_variant ADD INDEX media_variant_key (object_key);",
+    },
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

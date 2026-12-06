@@ -102,3 +102,12 @@ Not built, or weaker than the table above:
 - No multipart upload: the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB).
 - Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
 - The scan runs inside the completion request; there is no worker queue yet.
+
+## 12. Retention and purge (S-262, partly)
+`server/media/purge.ts`, job `mediaPurge`, hourly. It also runs when uploads are switched off but a content database exists, so retention never stops silently.
+- Each row has a `retention_until` taken from an existing rule: `issue_photo` the issue-media period (180 days today, `data/civic/retention-policy.json`). Consultation audio has no stated retention period in the code or in RETENTION.md, so none is set (kept until taken down). Published material is kept until taken down. **No new retention period was introduced.**
+- Past its date a ready object is soft-deleted (unreadable). A citizen's private file is then removed at once (as issue media today); material an administrator published keeps `MEDIA_RECOVERY_DAYS` (default 7, the example in section 7) before its bytes go.
+- Uploads that never became ready (waiting, stuck while scanning, rejected) are purged after the existing unattached window (24 hours).
+- Orphan sweeper: objects older than that window that no row refers to. It stops and reports (`orphansHeld`) when the table is empty or more than 200 would go, since that points to the wrong database rather than leftovers.
+- `purgeMediaNow(id)` is the takedown purge: bytes and rows at once. The audit log records ids and counts (`media.purge`, `media.purged`), never content.
+- Not wired yet (wave 2): account erasure through the async outbox, and deleting media with the issue or consultation it belongs to.

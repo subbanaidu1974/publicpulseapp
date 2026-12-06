@@ -8,6 +8,7 @@ import { isProductionEnv } from "../civic/guards";
 import { MediaError } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
 import { LocalObjectStore } from "./objectStore";
+import "./purge"; // registers the hourly purge job
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */

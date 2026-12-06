@@ -53,6 +53,27 @@ export class MediaRepo {
     return (await this.db.run("UPDATE media_object SET state = 'deleted', deleted_at = ? WHERE id = ? AND state <> 'deleted'", [now, id])).changes === 1;
   }
 
+  /** Ready objects whose retention date has passed. */
+  async expiredReady(now: string, limit: number): Promise<MediaObjectRow[]> {
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'ready' AND retention_until IS NOT NULL AND retention_until <= ? ORDER BY retention_until LIMIT ${Math.floor(limit)}`, [now])).map(norm);
+  }
+  /** Uploads that never became ready (waiting, stuck while scanning, or rejected) and are older than the cutoff. */
+  async unattached(cutoff: string, limit: number): Promise<MediaObjectRow[]> {
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state IN ('pending','scanning','rejected') AND created_at < ? ORDER BY created_at LIMIT ${Math.floor(limit)}`, [cutoff])).map(norm);
+  }
+  /** Soft-deleted rows, oldest first (the caller applies the recovery window of each purpose). */
+  async deleted(limit: number): Promise<MediaObjectRow[]> {
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'deleted' ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+  }
+  /** The row and its variants go together. */
+  async hardDelete(id: string): Promise<void> {
+    await this.db.tx(async (tx) => { await tx.run("DELETE FROM media_variant WHERE media_id = ?", [id]); await tx.run("DELETE FROM media_object WHERE id = ?", [id]); });
+  }
+  async keyKnown(key: string): Promise<boolean> {
+    return !!(await this.db.get("SELECT 1 AS x FROM media_object WHERE object_key = ?", [key])) || !!(await this.db.get("SELECT 1 AS x FROM media_variant WHERE object_key = ?", [key]));
+  }
+  async count(): Promise<number> { return Number((await this.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM media_object"))!.c); }
+
   async addVariant(v: MediaVariantRow): Promise<void> {
     await this.db.upsert("media_variant", { ...v }, ["media_id", "variant"]);
   }

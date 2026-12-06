@@ -64,6 +64,26 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await r.get("m2")).toMatchObject({ state: "rejected", reject_reason: "hash_mismatch" });
       } finally { await done(); }
     });
+    it("the purge queries find expired, unattached and deleted rows, look keys up, and remove a row with its variants @E2E-396", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db);
+        const ready = async (id: string, retention: string | null) => { await r.insert(obj(id)); await r.claimPut(id, at(1)); await r.claimScan(id); await r.ready(id, { object_key: "private/" + id, stored_bytes: 5, stored_sha256: "d".repeat(64), completed_at: at(2), retention_until: retention }); };
+        await ready("e1", at(20)); await ready("e2", at(40)); await ready("e3", null);
+        expect((await r.expiredReady(at(30), 10)).map((x) => x.id)).toEqual(["e1"]);
+        expect((await r.expiredReady(at(59), 1)).map((x) => x.id)).toEqual(["e1"]);
+        await r.insert(obj("p1", { created_at: at(5) })); await r.insert(obj("p2", { created_at: at(15) }));
+        expect((await r.unattached(at(10), 10)).map((x) => x.id)).toEqual(["p1"]);
+        await r.softDelete("e2", at(8)); await r.softDelete("e3", at(7));
+        expect((await r.deleted(10)).map((x) => x.id)).toEqual(["e3", "e2"]);
+        await r.addVariant({ media_id: "e2", variant: "poster", object_key: "public/poster-e2.jpg", content_type: "image/jpeg", width: null, height: null, size_bytes: 3, sha256: "e".repeat(64) });
+        expect([await r.keyKnown("private/e1"), await r.keyKnown("public/poster-e2.jpg"), await r.keyKnown("private/zz")]).toEqual([true, true, false]);
+        expect(await r.count()).toBe(5);
+        await r.hardDelete("e2");
+        expect([await r.get("e2"), (await r.variants("e2")).length, await r.keyKnown("public/poster-e2.jpg"), await r.count()]).toEqual([undefined, 0, false, 4]);
+      } finally { await done(); }
+    });
     it("a variant is stored once per name and replaced on the same name", async () => {
       const { db, done } = await make();
       try {
