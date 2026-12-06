@@ -58,7 +58,7 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Every public read says who may keep it; one that may be kept carries an `ETag` over its data, so it changes when the data changes, and answers a matching `If-None-Match` (also in a list, or weak) and `HEAD`. `GET /data-freshness` carries the time of the answer, so its tag is weak and covers everything but that time. One exception: consultation clause audio matches only its exact tag.
 - `immutable` is used only for count-day snapshots, whose address names the version.
 - A civic read that says nothing about caching is `no-store`. The civic reads another party may keep are the published ones listed in that test (consultations, surveys, public issues, schemes, officer domains). Two signed-in reads are not `no-store`: an issue photo (`private, max-age=3600`) and the journalist export, which answers with the same bytes and headers as the public export (`public, max-age=300`).
-- Not built: no read replica exists and public reads use the same store as writes; no index was added.
+- Read performance (second part): five indexes on the issues store for the reads that scanned a table at 200,000 issues, with before and after numbers (SQLite, one laptop), and an optional read-only database for the public issue list and feed: `docs/backend/READ_PERFORMANCE.md`. No read replica exists; no MySQL plan was measured.
 
 **Rate limits.** Per-IP and per-session buckets, returned in `RateLimit-*` headers; stricter on sign-in, codes and uploads (existing limits are kept; story S-264 moves the counters to a shared store).
 

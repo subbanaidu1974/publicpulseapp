@@ -16,6 +16,7 @@ import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, r
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_MAP } from "./categories";
 import { callStore } from "../channels/callstore";
+import { READ_INDEXES } from "./readIndexes";
 import { runExclusive } from "../../shared/lease";
 
 export { assessText, needsReview };
@@ -72,6 +73,9 @@ registerMigration("issues_004_channel", `
 ALTER TABLE issue ADD COLUMN channel TEXT NOT NULL DEFAULT 'app';
 CREATE INDEX IF NOT EXISTS issue_channel ON issue(channel);
 `, "issues");
+
+// S-268: indexes for the reads that scanned a table at volume (numbers in docs/backend/READ_PERFORMANCE.md).
+registerMigration("issues_005_read_indexes", READ_INDEXES.join(";\n") + ";", "issues");
 
 // officer_role is a role table keyed to persons, so it lives in the identity store (the issues store only ever sees pseudonyms).
 registerMigration("issues_identity_001_officer_role", `
