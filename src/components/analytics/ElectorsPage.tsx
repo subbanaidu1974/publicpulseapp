@@ -63,7 +63,7 @@ export default function ElectorsPage() {
                 <option value="femaleLow">{a("an2.e.sortFL")}</option><option value="total">{a("an2.e.sortTotal")}</option>
               </select>
             </label>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-left border-collapse text-xs" data-testid="electors-table">
                 <caption className="sr-only">{a("an2.e.title")}</caption>
                 <thead><tr>{["#", a("an2.e.seat"), a("an2.e.male"), a("an2.e.female"), a("an2.e.third"), a("an2.e.total"), a("an2.e.ratio")].map((h) => <th key={h} scope="col" className="border-b border-black/30 py-1 pr-3 font-bold">{h}</th>)}</tr></thead>

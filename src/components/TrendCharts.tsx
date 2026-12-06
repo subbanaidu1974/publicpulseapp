@@ -32,7 +32,7 @@ function DataTable({ caption, head, rows }: { caption: string; head: string[]; r
   return (
     <details className="text-xs font-sans">
       <summary className="cursor-pointer underline text-[11px] py-1">{t("tr.table")}</summary>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0}>
         <table className="w-full text-left border-collapse mt-1">
           <caption className="sr-only">{caption}</caption>
           <thead><tr>{head.map((h) => <th key={h} scope="col" className="border-b border-black/30 py-1 pr-3 font-bold">{h}</th>)}</tr></thead>

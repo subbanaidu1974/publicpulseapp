@@ -150,7 +150,7 @@ export default function PartiesPage() {
                       <div className="p-2"><dt className="text-[10px] uppercase tracking-wide">{a("an2.p.seatsShown")}</dt><dd className="font-black text-lg">{seats}</dd></div>
                     </dl>
 
-                    <div className="overflow-x-auto p-3">
+                    <div className="overflow-x-auto p-3" tabIndex={0}>
                       <table className="w-full text-left border-collapse text-xs">
                         <caption className="sr-only">{p.code}</caption>
                         <thead><tr>{[a("an2.year"), a("an2.type"), a("an2.p.seats"), a("an2.p.contested"), a("an2.p.polled"), a("an2.p.share")].map((h) => <th key={h} scope="col" className="border-b border-black/30 py-1 pr-3 font-bold">{h}</th>)}</tr></thead>

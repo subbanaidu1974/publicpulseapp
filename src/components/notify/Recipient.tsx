@@ -147,7 +147,7 @@ function SettingsBody() {
       <section aria-labelledby="caps-h" className={card} data-testid="caps-panel">
         <h3 id="caps-h" className="font-bold text-lg">{t("caps.title")}</h3>
         <p className="text-sm">{t("caps.explain")}</p>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="text-sm w-full border-collapse">
             <caption className="sr-only">{t("caps.title")}</caption>
             <thead><tr><th scope="col" className="text-left p-1 border border-black/40">{t("caps.category")}</th><th scope="col" className="text-left p-1 border border-black/40">{t("caps.daily")}</th><th scope="col" className="text-left p-1 border border-black/40">{t("caps.weekly")}</th></tr></thead>

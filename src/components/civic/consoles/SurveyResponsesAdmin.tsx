@@ -20,7 +20,7 @@ export default function SurveyResponsesAdmin() {
       </div>
       <Gate state={q.state} onRetry={q.reload}>
         <p className="text-sm font-bold" data-testid="sra-total">{rows.length} surveys, {total} responses in all</p>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="w-full text-sm border border-black" data-testid="sra-table">
             <caption className="sr-only">Responses received by survey</caption>
             <thead><tr className="text-left bg-white">

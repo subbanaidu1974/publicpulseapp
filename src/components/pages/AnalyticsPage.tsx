@@ -59,7 +59,7 @@ export default function AnalyticsPage() {
           {marginal.error && <ErrorBanner inline message={marginal.error} onRetry={marginal.retry} />}
           {marginal.loading && <Loading />}
           {marginal.data && (marginal.data.seats.length === 0 ? <p className="text-xs font-sans">{t("el.empty")}</p> : (
-            <div className="overflow-x-auto max-h-80">
+            <div className="overflow-x-auto max-h-80" tabIndex={0}>
               <table className="w-full text-xs font-sans border-collapse">
                 <thead><tr className="text-left border-b border-black"><th className="py-1 pr-2">{t("fc.seat")}</th><th className="pr-2">{t("tr.party")}</th><th>{t("fc.margin")}</th></tr></thead>
                 <tbody>
@@ -86,7 +86,7 @@ export default function AnalyticsPage() {
         {census.error && <ErrorBanner inline message={census.error} onRetry={census.retry} />}
         {census.loading && <Loading />}
         {census.data && (census.data.rows.length === 0 ? <p className="text-xs font-sans">{t("cs.noCensus")}</p> : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0}>
             <table className="w-full text-xs font-sans border-collapse">
               <thead><tr className="text-left border-b border-black"><th className="py-1 pr-2">{t("an.district")}</th><th className="pr-2">{t("an.population")}</th><th className="pr-2">{t("an.literacy")}</th><th className="pr-2">SC</th><th>ST</th></tr></thead>
               <tbody>
