@@ -15,6 +15,8 @@ The app already has a working server (Express and TypeScript, about 347 routes, 
 | [MEDIA_STORAGE.md](MEDIA_STORAGE.md) | Where images and videos live, the options compared, the recommendation, the metadata tables and the upload flow |
 | [PUBLIC_DATASETS_DECISION.md](PUBLIC_DATASETS_DECISION.md) | Whether public election data stays in files or moves to MySQL, with the measurements (S-255) |
 | [CAPACITY_MEASUREMENTS.md](CAPACITY_MEASUREMENTS.md) | EXPLAIN, pool size and id format measurements on synthetic volume, and the one index they justified (S-274) |
+| [CUTOVER.md](CUTOVER.md) | The runbook of `npm run cutover`: plan, read-only window, copy, verify, rollback, and what is not done (S-256) |
+| [MYSQL_SUITES.md](MYSQL_SUITES.md) | `npm run test:mysql`, what the MySQL suites prove and do not prove, the proposed CI step, the civic load script (S-271) |
 | [openapi.routes.yaml](openapi.routes.yaml) | Generated OpenAPI paths for every route in the code (no shapes yet, auth labels come with S-263) |
 | [openapi.yaml](openapi.yaml) | A machine-readable contract for the shared rules and the new media endpoints (the rest of the paths are generated into openapi.routes.yaml by S-247) |
 
