@@ -34,6 +34,20 @@ export class MediaRepo {
     await this.db.run("INSERT INTO media_object (id, owner_id, purpose, state, content_type, size_bytes, sha256, owner_item, object_key, stored_bytes, stored_sha256, created_at, upload_expires_at, put_at, completed_at, retention_until, source_ref) VALUES (?,?,?, 'ready', ?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [o.id, o.owner_id, o.purpose, o.content_type, o.size_bytes, o.sha256, o.owner_item, o.object_key, o.size_bytes, o.sha256, o.created_at, o.created_at, o.created_at, o.completed_at, o.retention_until, o.source_ref]);
   }
+  /** The ready, public-purpose object (or variant) that owns this key, with the type to serve it as; undefined when none. */
+  async readyByKey(key: string): Promise<{ row: MediaObjectRow; content_type: string } | undefined> {
+    const own = await this.db.get<MediaObjectRow>("SELECT * FROM media_object WHERE object_key = ? AND state = 'ready'", [key]);
+    if (own) return { row: norm(own), content_type: own.content_type };
+    const v = await this.db.get<{ media_id: string; content_type: string }>("SELECT media_id, content_type FROM media_variant WHERE object_key = ?", [key]);
+    const parent = v && (await this.get(v.media_id));
+    return parent && parent.state === "ready" ? { row: parent, content_type: v!.content_type } : undefined;
+  }
+  /** Ready objects and their stored bytes per purpose and visibility-independent, plus rows waiting to be purged, for the usage report. */
+  async usage(): Promise<{ purpose: string; state: string; objects: number; bytes: number }[]> {
+    const rows = await this.db.all<{ purpose: string; state: string; objects: number; bytes: number | null }>("SELECT purpose, state, COUNT(*) AS objects, SUM(stored_bytes) AS bytes FROM media_object GROUP BY purpose, state ORDER BY purpose, state");
+    return rows.map((r) => ({ purpose: r.purpose, state: r.state, objects: Number(r.objects), bytes: Number(r.bytes ?? 0) }));
+  }
+  async variantBytes(): Promise<number> { return Number((await this.db.get<{ b: number | null }>("SELECT SUM(size_bytes) AS b FROM media_variant"))?.b ?? 0); }
   async bySource(ref: string): Promise<MediaObjectRow | undefined> {
     const r = await this.db.get<MediaObjectRow>("SELECT * FROM media_object WHERE source_ref = ?", [ref]);
     return r && norm(r);

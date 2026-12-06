@@ -92,5 +92,5 @@ export async function purgeMediaNow(id: string, actor: string, deps: PurgeDeps =
 }
 
 /** The job runs when uploads are on, or when a content database already exists (turning uploads off must not stop retention). */
-const hasContent = (): boolean => uploadsEnabled() || !!process.env.MEDIA_DB_URL || (contentDbFile() !== ":memory:" && fs.existsSync(contentDbFile()));
+export const hasContent = (): boolean => uploadsEnabled() || !!process.env.MEDIA_DB_URL || (contentDbFile() !== ":memory:" && fs.existsSync(contentDbFile()));
 registerJob({ name: "mediaPurge", intervalMs: HOUR, run: async (now) => (hasContent() ? runMediaPurge(now) : { skipped: true }) });

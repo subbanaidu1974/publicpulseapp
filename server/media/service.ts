@@ -15,6 +15,7 @@ import { rateAllowAsync } from "../civic/identity/service";
 import { decryptMedia, encryptMedia, getMediaScanner, MediaError, mediaPerDay, type ScanVerdict } from "../civic/issues/media";
 import type { Db } from "../data";
 import { contentDb } from "./db";
+import { publicUrl } from "./delivery";
 import { LocalObjectStore, type ObjectStore, type SignedRequest } from "./objectStore";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow } from "./repo";
@@ -171,10 +172,13 @@ export async function describeMedia(actor: Actor, id: string): Promise<MediaView
   const publicReady = isPublicRow(row) && row.state === "ready";
   if (!owns(row, actor.id) && !actor.isAdmin && !publicReady) throw notFound();
   const variants = row.state === "ready" ? await r.variants(id) : [];
+  const store = objectStore();
+  // Public objects get a cacheable link (S-261); where the store cannot make one the authorised content route stands in.
+  const link = async (key: string | null, type: string): Promise<string | null> => (publicReady && key ? ((await publicUrl(store, key, type)) ?? `/api/v1/civic/media/${id}/content`) : null);
   return {
     id, purpose: row.purpose, state: row.state, content_type: row.content_type, size_bytes: row.stored_bytes ?? row.size_bytes,
-    url: publicReady ? `/api/v1/civic/media/${id}/content` : null,
-    variants: variants.map((v) => ({ variant: v.variant, width: v.width, height: v.height, url: null })), created_at: row.created_at,
+    url: await link(row.object_key, row.content_type),
+    variants: await Promise.all(variants.map(async (v) => ({ variant: v.variant, width: v.width, height: v.height, url: await link(v.object_key, v.content_type) }))), created_at: row.created_at,
   };
 }
 

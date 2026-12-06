@@ -154,7 +154,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
     const late = await put(old.url, file);
     expect([late.status, late.json.code]).toEqual([403, "upload_url_expired"]);
     // The upload link is not a download link.
-    expect((await fetch(origin + t.url)).status).toBe(404);
+    expect((await fetch(origin + t.url)).status).toBe(403);
   });
 
   it("refuses at completion: another person, a different file, the wrong content, a file the scan rejects; nothing stays readable", async () => {
@@ -198,7 +198,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
     const pub = await call("GET", `/${id}/content`);
     expect(pub.status).toBe(200);
     expect(pub.headers.get("cache-control")).toBe("public, max-age=300");
-    expect((await call("GET", `/${id}`, other.token)).json.url).toBe(`/api/v1/civic/media/${id}/content`);
+    expect((await call("GET", `/${id}`, other.token)).json.url).toMatch(/^\/api\/v1\/civic\/media\/blob\?key=public%2F[0-9a-f]{64}-/);
     expect((await call("DELETE", `/${id}`, other.token)).status).toBe(404);
     expect((await call("DELETE", `/${id}`, admin.token)).status).toBe(204);
     expect((await call("GET", `/${id}/content`)).status).toBe(404);

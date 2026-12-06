@@ -8,7 +8,11 @@ import { isProductionEnv } from "../civic/guards";
 import { MediaError } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
 import { LocalObjectStore } from "./objectStore";
+import { contentDb } from "./db";
+import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
+import { MediaRepo } from "./repo";
+import { usageReport } from "./usage"; // also registers the daily budget check
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
@@ -73,6 +77,26 @@ export function createMediaStoreRouter(): Router {
         .catch((e) => sendError(res, e));
     });
   });
+
+  // The signed download link of the local store (S-261), for public objects only. The row is checked each time, so a takedown ends it at once.
+  mediaStoreRouter.get("/blob", (req: Request, res: Response, next: NextFunction) => {
+    const store = objectStore();
+    if (!(store instanceof LocalObjectStore)) return next("route");
+    const check = store.verify("GET", req.query as Record<string, unknown>);
+    if (check.ok === false) return sendError(res, new MediaError(403, check.reason === "expired" ? "the link has expired" : "the link is not valid", { code: check.reason === "expired" ? "link_expired" : "bad_signature" }));
+    (async () => {
+      const found = check.req.key.startsWith("public/") ? await new MediaRepo(await contentDb()).readyByKey(check.req.key) : undefined;
+      const data = found ? await store.get(check.req.key) : null;
+      if (!found || !data) throw new MediaError(404, "no such media", { code: "not_found" });
+      sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000));
+    })().catch((e) => sendError(res, e));
+  });
+
+  mediaStoreRouter.get("/admin/usage", requireAuth, handle(async (req, res) => {
+    if (!(await actorOf(req)).isAdmin) throw new MediaError(403, "only an administrator may read the usage report", { code: "forbidden" });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await usageReport());
+  }));
 
   mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, handle(async (req, res) => {
     const out = await completeUpload(req.person!.id, req.params.uploadId);
