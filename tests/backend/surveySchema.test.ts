@@ -21,6 +21,12 @@ describe("survey store MySQL schema is derived from the SQLite store @E2E-340", 
     const first = Object.keys(SURVEY_MYSQL_TRIGGERS)[0];
     expect(() => translateSurveyStore(objects.filter((o) => o.name !== first))).toThrow(/without a SQLite original/);
   });
+  it("indexes the response tables by survey, with only the survey id and the random response id in the key (S-274)", () => {
+    const ddl = surveyMysqlDdl();
+    expect(ddl).toContain("CREATE INDEX `idx_survey_response_survey` ON `survey_response` (`survey_id`);");
+    expect(ddl).toContain("CREATE INDEX `idx_survey_response_assisted_survey` ON `survey_response_assisted` (`survey_id`);");
+    expect(ddl).toMatch(/CREATE TABLE IF NOT EXISTS `survey_response` \(\s+`id` VARCHAR\(190\)[^\n]*\n\s+`survey_id` VARCHAR\(190\)/);
+  });
   it("lifts every REFERENCES clause into a named foreign key", () => {
     expect(splitForeignKeys("t", "CREATE TABLE t (a TEXT NOT NULL REFERENCES p(id), b TEXT)").keys).toEqual([{ table: "t", column: "a", refTable: "p", refColumn: "id" }]);
     expect(() => splitForeignKeys("t", "CREATE TABLE t (a TEXT, FOREIGN KEY (a) REFERENCES p(id))")).toThrow(/not understood/);

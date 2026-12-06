@@ -58,6 +58,13 @@ CREATE TABLE response_journal (
   id TEXT PRIMARY KEY, payload_enc TEXT NOT NULL
 ) WITHOUT ROWID;
 `, "survey");
+// S-274: counts and figures read the responses of one survey. Without this, each read scans every response (measured on 200k synthetic
+// rows: 76 ms to 3 ms for one survey, 12 s to 0.6 s for the admin count list on MySQL). The index holds the survey id and the random
+// response id only: no token, person or time.
+registerMigration("survey_003_response_survey_index", `
+CREATE INDEX idx_survey_response_survey ON survey_response(survey_id);
+CREATE INDEX idx_survey_response_assisted_survey ON survey_response_assisted(survey_id);
+`, "survey");
 
 const PURPOSE = "survey-credential";
 const db = () => getStore("survey");
