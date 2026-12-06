@@ -2,6 +2,7 @@
  * Media storage routes (S-258), mounted at /api/v1/civic/media after the media hub. Everything is behind MEDIA_UPLOADS_ENABLED=1 (off by
  * default): when off, requests pass straight through this router. Ids are constrained, so the hub's paths and `/videos` are never captured.
  */
+import crypto from "node:crypto";
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import { hasRoleAsync, requireAuth, requireRole } from "../civic/core";
 import { requireMfa } from "../civic/admin/routes";
@@ -10,6 +11,9 @@ import { Bad } from "../civic/videocast";
 import { isProductionEnv } from "../civic/guards";
 import { MediaError } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
+import { sendError as sendApiError } from "../http/errors";
+import { idempotent } from "../http/idempotency";
+import { matches } from "../http/etag";
 import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
 import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
@@ -25,13 +29,15 @@ export function mediaProductionProblems(): string[] {
   return storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : [];
 }
 
+const DEFAULT_CODES: Record<number, string> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict", 410: "gone", 413: "too_large", 415: "unsupported_type", 422: "unprocessable", 429: "rate_limited" };
+/** S-265: the body each refusal always had, plus `code` (the route's own, else one by status), `message` and `request_id`. */
 function sendError(res: Response, e: unknown): void {
   res.setHeader("Cache-Control", "no-store");
-  if (e instanceof MediaError) return void res.status(e.status).json({ error: e.message, ...e.extra });
+  if (e instanceof MediaError) return sendApiError(res, e.status, typeof e.extra?.code === "string" ? e.extra.code : DEFAULT_CODES[e.status] ?? (e.status < 500 ? "bad_request" : "error"), e.message, { error: e.message, ...e.extra });
   // The broadcast rules (text, limits, who may approve) answer in their own codes.
-  if (e instanceof Bad) return void res.status(e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400).json({ error: e.message, code: e.code });
+  if (e instanceof Bad) return sendApiError(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400, e.code, e.message, { error: e.message });
   console.error("[media]", (e as Error).message);
-  res.status(500).json({ error: "server error", code: "error" });
+  sendApiError(res, 500, "error", "server error", { error: "server error" });
 }
 const handle = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
   asyncRoute(async (req, res) => { try { await fn(req, res); } catch (e) { sendError(res, e); } });
@@ -45,7 +51,13 @@ async function actorOf(req: Request): Promise<Actor> {
   return { id, isAdmin, isReviewer: isAdmin || (await hasRoleAsync(id, "moderator")) };
 }
 
-function sendBytes(res: Response, data: Buffer, mime: string, cache: string, range?: string): void {
+/** `sha` (a public object's stored digest) becomes the ETag, so a copy that is still current is answered 304 without the bytes (S-268). */
+function sendBytes(res: Response, data: Buffer, mime: string, cache: string, range?: string, sha?: string | null, ifNoneMatch?: string): void {
+  if (sha) {
+    const etag = `"${sha}"`;
+    res.setHeader("ETag", etag);
+    if (matches(ifNoneMatch, etag)) { res.setHeader("Cache-Control", cache); return void res.status(304).end(); }
+  }
   res.setHeader("Content-Type", mime);
   res.setHeader("Content-Disposition", "inline");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -99,7 +111,7 @@ export function createMediaStoreRouter(): Router {
       const found = check.req.key.startsWith("public/") ? await new MediaRepo(await contentDb()).readyByKey(check.req.key) : undefined;
       const data = found ? await store.get(check.req.key) : null;
       if (!found || !data) throw new MediaError(404, "no such media", { code: "not_found" });
-      sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000));
+      sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000), undefined, found.row.object_key === check.req.key ? found.row.stored_sha256 : crypto.createHash("sha256").update(check.req.key).digest("hex"), req.get("If-None-Match")); // a variant: the key names its bytes
     })().catch((e) => sendError(res, e));
   });
 
@@ -136,7 +148,7 @@ export function createMediaStoreRouter(): Router {
     res.json(await transcodeState(req.params.videoId));
   }));
 
-  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, handle(async (req, res) => {
+  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, idempotent(), handle(async (req, res) => {
     const out = await completeUpload(req.person!.id, req.params.uploadId);
     res.setHeader("Cache-Control", "no-store");
     res.json(out);
@@ -151,7 +163,7 @@ export function createMediaStoreRouter(): Router {
   // Public material needs no session; private material needs one and the right to read it. Anything not `ready` does not exist here.
   mediaStoreRouter.get("/:mediaId/content", idParam("mediaId"), (req: Request, res: Response, next: NextFunction) => {
     readableRow(req.params.mediaId).then(async (row) => {
-      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300", req.headers.range);
+      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300", req.headers.range, row.stored_sha256, req.get("If-None-Match"));
       res.locals.mediaRow = row;
       next();
     }).catch((e) => sendError(res, e));

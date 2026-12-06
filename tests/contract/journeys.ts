@@ -476,3 +476,50 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
   try { await signed(`POST ${CH}/sms-receipt`, { receipts: [{ message_id: "invented-message", status: "delivered" }] }, "contract-test-receipt-secret"); }
   finally { setSmsGateway(null); if (receiptSecret === undefined) delete process.env.CIVIC_SMS_RECEIPT_SECRET; else process.env.CIVIC_SMS_RECEIPT_SECRET = receiptSecret; }
 }
+
+/**
+ * Uploads through the media store with MEDIA_UPLOADS_ENABLED=1 (S-247, S-258, S-269): a member's private photo (read, then deleted), a public
+ * poster (read through its signed link and the public content route), and library videos (register, state of processing, replace, take down).
+ * Every file is a few invented bytes with the right magic numbers, held in a temporary folder (MEDIA_STORE_DIR) that the run removes.
+ * The stand-ins: the local-folder object store (not an S3-compatible one) and the heuristic scanner (not a virus scanner).
+ */
+export async function mediaStoreJourney(ask: Asker): Promise<void> {
+  const M = `${C}/media`;
+  const a = mkAdmin(), b = mkAdmin(), member = holder();
+  const mp4 = (n: number) => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2", "latin1"), Buffer.alloc(3000, n)]);
+  const seg = (marker: number, body: Buffer) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
+  const poster = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, Buffer.from([8, 0, 16, 0, 16, 1, 1, 0x11, 0])), seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0])), Buffer.from("contract-poster"), Buffer.from([0xff, 0xd9])]);
+  const sha = (f: Buffer) => crypto.createHash("sha256").update(f).digest("hex");
+  /** Ticket, send to the signed URL, complete (with an Idempotency-Key, as a client that retries would). Returns the media id. */
+  const upload = async (token: string, purpose: string, file: Buffer, type: string): Promise<string> => {
+    const t = await ask(`POST ${M}/uploads`, { token, body: { purpose, filename: "contract" + (type === "video/mp4" ? ".mp4" : ".jpg"), content_type: type, size_bytes: file.length, sha256: sha(file) } });
+    const id = String(t.json.upload_id);
+    await ask(`PUT ${M}/blob`, { query: String(t.json.url).split("?")[1], raw: { type, bytes: file } });
+    await ask(`POST ${M}/uploads/:uploadId/complete`, { token, params: { uploadId: id }, body: {}, headers: { "idempotency-key": crypto.randomUUID() } });
+    return id;
+  };
+
+  /* a member's private photo: read by its owner, then deleted */
+  const photo = await upload(member.token, "issue_photo", jpegBytes(), "image/jpeg");
+  await ask(`GET ${M}/:mediaId`, { token: member.token, params: { mediaId: photo } });
+  await ask(`GET ${M}/:mediaId/content`, { token: member.token, params: { mediaId: photo } });
+  await ask(`DELETE ${M}/:mediaId`, { token: member.token, params: { mediaId: photo } });
+
+  /* a public poster: readable without a session, by its signed link and by the content route */
+  const pub = await upload(a.token, "video_poster", poster, "image/jpeg");
+  const view = await ask(`GET ${M}/:mediaId`, { token: member.token, params: { mediaId: pub } });
+  const link = String(view.json.url ?? "");
+  if (link.includes("/blob?")) await ask(`GET ${M}/blob`, { query: link.split("?")[1] });
+  await ask(`GET ${M}/:mediaId/content`, { params: { mediaId: pub } });
+
+  /* library videos: register (second factor), processing state, replace, take down; the second admin approves nothing here (the item stays pending) */
+  const code = (who: typeof a) => ({ "x-totp-code": who.code() });
+  const text = { title_en: "Contract test video", note_en: "Invented for a contract test", credit: "Invented for a contract test", confirm_neutral: true, confirm_rights: true };
+  const first = await upload(a.token, "video", mp4(1), "video/mp4");
+  const registered = await ask(`POST ${M}/admin/library-videos`, { token: a.token, headers: code(a), body: { media_id: first, ...text } });
+  const videoId = String(registered.json.video_id);
+  await ask(`GET ${M}/admin/videos/:videoId/transcode`, { token: a.token, params: { videoId } });
+  const second = await upload(a.token, "video", mp4(2), "video/mp4");
+  const replaced = await ask(`POST ${M}/admin/library-videos/:videoId/replace`, { token: b.token, headers: code(b), params: { videoId }, body: { media_id: second, ...text } });
+  await ask(`POST ${M}/admin/library-videos/:videoId/takedown`, { token: b.token, headers: code(b), params: { videoId: String(replaced.json.video_id) }, body: { note: "invented takedown for a contract test" } });
+}

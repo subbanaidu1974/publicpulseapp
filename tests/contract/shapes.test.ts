@@ -25,10 +25,7 @@ const routes = () => [...AUTHZ].filter(([k]) => k.includes(" /api/v1/") && !devO
 const publicGets = () => routes().filter(([k, r]) => k.startsWith("GET ") && parseLabel(r.auth).kind === "public").map(([k]) => contractKey(k));
 
 /** Public reads with no recorded shape, each with the reason. A new public read needs a request in scenarios.ts, not a line here. */
-const PUBLIC_WITHOUT_SHAPE: Record<string, string> = {
-  "GET /civic/media/blob": "answers only for a signed download link of a ready public object; uploads are off by default and no journey stores a public object yet (S-258, S-261)",
-  "GET /civic/media/{mediaId}/content": "answers 200 only for a ready public object or an authorised reader of a private one; no journey uploads a file yet (S-258)",
-};
+const PUBLIC_WITHOUT_SHAPE: Record<string, string> = {};
 
 describe("recorded shapes (S-247) @E2E-370", () => {
   it("every answer of a fresh run fits the recorded shape of its operation", () => {
