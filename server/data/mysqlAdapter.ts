@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import mysql, { type Pool, type PoolConnection, type PoolOptions } from "mysql2/promise";
 import { DbError, ident, type Db, type Param, type RunResult } from "./types";
 
@@ -5,14 +6,31 @@ export interface MysqlConfig {
   host: string; port?: number; user: string; password: string; database: string;
   /** Connections per instance (default 10). */
   poolSize?: number;
-  /** TLS on (required in production; the default is on unless host is localhost or 127.0.0.1). */
+  /** TLS. Always on for another machine (it cannot be switched off); optional, and off by default, for a database on this machine. */
   ssl?: boolean;
+  /** PEM text of the certificate authority that signed the server certificate; without it the system authorities are used. */
+  ca?: string;
+}
+
+export const isLoopbackHost = (host: string): boolean => host === "localhost" || host === "127.0.0.1" || host === "::1";
+
+/**
+ * The TLS settings of a connection (S-272); undefined means unencrypted, which is only possible on this machine. For another machine the
+ * certificate chain AND the host name are checked. mysql2 checks the name only when asked (`verifyIdentity`), and cannot check it for a
+ * bare IP address, so another machine must be named by a host name that is in its certificate.
+ */
+export function tlsOptions(cfg: Pick<MysqlConfig, "host" | "ssl" | "ca">): { rejectUnauthorized: true; verifyIdentity?: true; ca?: string } | undefined {
+  const local = isLoopbackHost(cfg.host);
+  if (!local && cfg.ssl === false) throw new Error(`TLS cannot be switched off for the database host ${cfg.host}`);
+  if (!local && isIP(cfg.host)) throw new Error(`name the database host ${cfg.host} by its host name: the server certificate cannot be checked against an address`);
+  if (!(cfg.ssl ?? !local)) return undefined;
+  return { rejectUnauthorized: true, ...(local ? {} : { verifyIdentity: true as const }), ...(cfg.ca ? { ca: cfg.ca } : {}) };
 }
 
 /** Parse mysql://user:pass@host:port/database (test and deployment configuration). */
 export function parseMysqlUrl(url: string, database?: string): MysqlConfig {
   const u = new URL(url);
-  return { host: u.hostname, port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: database ?? (u.pathname.replace(/^\//, "") || "mysql") };
+  return { host: u.hostname.replace(/^\[(.*)\]$/, "$1"), port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: database ?? (u.pathname.replace(/^\//, "") || "mysql") };
 }
 
 function toDbError(e: unknown): DbError {
@@ -90,7 +108,6 @@ export class MysqlDb implements Db {
   private pool: Pool;
   private opts: PoolOptions;
   constructor(cfg: MysqlConfig) {
-    const local = cfg.host === "localhost" || cfg.host === "127.0.0.1";
     const opts: PoolOptions = {
       host: cfg.host, port: cfg.port ?? 3306, user: cfg.user, password: cfg.password, database: cfg.database,
       connectionLimit: cfg.poolSize ?? 10, waitForConnections: true, queueLimit: 200, connectTimeout: 10_000,
@@ -99,7 +116,7 @@ export class MysqlDb implements Db {
       flags: ["+FOUND_ROWS"],
       // Counts and ids as numbers; no BigInt surprises. Timestamps are text columns (see types.ts), so nothing is converted.
       supportBigNumbers: true, bigNumberStrings: false, dateStrings: true, decimalNumbers: true,
-      ssl: (cfg.ssl ?? !local) ? { rejectUnauthorized: true } : undefined,
+      ssl: tlsOptions(cfg),
     };
     this.opts = opts;
     this.pool = mysql.createPool(opts);
