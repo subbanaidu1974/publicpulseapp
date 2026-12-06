@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, collectErasureSubjects, collectErasureSubjectsAsync, drainErasureOutbox, drainErasureOutboxAsync, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
+  audit, auditAsync, collectErasureSubjects, collectErasureSubjectsAsync, drainErasureOutbox, drainErasureOutboxAsync, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
   runIdentityErasureHooks, runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
@@ -408,7 +408,7 @@ export async function personsOnPhoneAsync(e164: string): Promise<PersonRow[]> {
       const enc = getKeys().encrypt("phone", e164);
       await identityDb().tx((t) => new CoreStore(t).rehashPhone(stale.map((r) => r.id), cands[0], enc));
       for (const r of stale) { r.phone_hash = cands[0]; r.phone_enc = enc; }
-      audit("system", "phone.rehash_lazy", "identity", { rows: stale.length });
+      await auditAsync("system", "phone.rehash_lazy", "identity", { rows: stale.length });
     }
   }
   return rows;
@@ -507,7 +507,7 @@ export async function checkPin(p: PersonRow, pin: string, now = new Date(), sour
   const { result, failed } = await settlePinAttempt(identityDb(), { personId: p.id, sourceKey: sk, good, now: t,
     ceilingKey: getKeys().hmac("rate", ceilingKey), ceilingWindowMs: PIN_CEILING_WINDOW_MS, ceiling: pinCeiling(), lockoutAfter: LOCKOUT_AFTER, lockoutMs: LOCKOUT_MS });
   if (result !== "just_locked") return result;
-  audit("system", "pin.lockout", "person:" + p.id, { attempts: failed });
+  await auditAsync("system", "pin.lockout", "person:" + p.id, { attempts: failed });
   if (p.phone_enc && await rateAllowAsync("pinnotice:" + p.id, 1, LOCKOUT_MS, t)) {
     // Tell the SIM holder (the number's owner). Never include any PIN or who set it.
     try { await getSms().send(getKeys().decrypt("phone", p.phone_enc), "People Pulse: sign-in for a person linked to your number was locked from one device after repeated wrong PINs. It unlocks automatically in 30 minutes. You can reset the PIN with a code sent to this number."); } catch { /* notification is best effort */ }
@@ -526,7 +526,7 @@ export async function resetPinAsync(personId: string, newPin: string): Promise<v
     await new PinFailureStore(t).clearPerson(personId);
     await new RateStore(t).reset(getKeys().hmac("rate", "pin:person:" + personId));
     await new CoreStore(t).revokeAll(personId);
-    audit(personId, "pin.recover", "person:" + personId, {});
+    await auditAsync(personId, "pin.recover", "person:" + personId, {});
   });
 }
 
@@ -574,7 +574,7 @@ export function attest(attestorId: string, subjectId: string, now = new Date()):
     let tier = s.tier;
     if (n >= 2 && s.tier === "T1") { tier = "T2"; await core.raiseToT2(subjectId); }
     // Attestor identity is logged here (actor) and is never returned to the attested person.
-    audit(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
+    await auditAsync(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
     return { ok: true, tier, independent_attestors: n };
   });
 }
@@ -586,7 +586,7 @@ export async function declareResidence(person: Pick<PersonRow, "id" | "tier">, r
     await core.declareResidence(person.id, getKeys().encrypt("residence", residence), unit, now.toISOString());
     if (person.tier === "T2") await new IdentityStore(t).dropAttestationsAbout(person.id);
     await core.touchActive(person.id, now.toISOString());
-    audit(person.id, "residence.declare", "person:" + person.id, { unit: unit ?? "" });
+    await auditAsync(person.id, "residence.declare", "person:" + person.id, { unit: unit ?? "" });
   });
 }
 
@@ -667,7 +667,7 @@ export async function deleteAccountAsync(personId: string): Promise<{ hooks: str
   const r = await drainErasureOutboxAsync(outboxId);
   const hooks = [...identityHooks, ...r.storeHooks];
   const pending = r.done === 0;
-  audit("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
+  await auditAsync("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
   return { hooks, audit_rows_redacted: r.auditRedacted, pending_cross_store: pending };
 }
 
@@ -700,6 +700,6 @@ export async function purgeExpiredAsync(now: Date = new Date(), windowDays: numb
     residence,
     phone_copies: phoneCopies,
   };
-  audit("system", "retention.purge", "identity", out);
+  await auditAsync("system", "retention.purge", "identity", out);
   return out;
 }

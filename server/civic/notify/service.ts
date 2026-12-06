@@ -4,7 +4,7 @@
  * All SQL is in server/data/repos/notify.ts (S-250); everything here that touches the database is async.
  */
 import crypto from "node:crypto";
-import { audit, canonicalJson, getKeys, hasRole, listRolesDetailed } from "../core";
+import { auditAsync, canonicalJson, getKeys, hasRole, listRolesDetailed } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { NotifyStore, type Row } from "../../data/repos/notify";
 import { E164_IN, personsOnPhone } from "../identity/service";
@@ -33,7 +33,7 @@ export async function requestOrg(admin: string, b: Row): Promise<{ id: string }>
   if (contact.length < 5 || contact.length > 200) E(400, "contact_required", "contact is required");
   const id = crypto.randomUUID();
   await st().insertOrg({ id, name, kind, letter_ref: letter, email_domain: domain, contact, requested_by: admin, at: iso() });
-  audit(admin, "notify.org.request", "notify_org:" + id, { kind });
+  await auditAsync(admin, "notify.org.request", "notify_org:" + id, { kind });
   return { id };
 }
 export async function decideOrg(admin: string, id: string, approve: boolean): Promise<Row> {
@@ -41,9 +41,9 @@ export async function decideOrg(admin: string, id: string, approve: boolean): Pr
   const o = await s.org(id);
   if (!o) E(404, "org_not_found");
   if (o!.status !== "pending") E(409, "already_decided", `organisation already ${o!.status}`);
-  if (o!.requested_by === admin) { audit(admin, "notify.org.self_approval_refused", "notify_org:" + id, {}); E(403, "dual_control", "a different admin must decide this organisation"); }
+  if (o!.requested_by === admin) { await auditAsync(admin, "notify.org.self_approval_refused", "notify_org:" + id, {}); E(403, "dual_control", "a different admin must decide this organisation"); }
   await s.decideOrg(id, approve ? "verified" : "rejected", admin, iso());
-  audit(admin, approve ? "notify.org.verify" : "notify.org.reject", "notify_org:" + id, { requested_by: o!.requested_by });
+  await auditAsync(admin, approve ? "notify.org.verify" : "notify.org.reject", "notify_org:" + id, { requested_by: o!.requested_by });
   return { id, status: approve ? "verified" : "rejected" };
 }
 export const listOrgs = (status?: string): Promise<Row[]> => st().listOrgs(status);
@@ -60,7 +60,7 @@ export async function requestSender(admin: string, b: Row): Promise<{ id: string
   if (await s.senderOpen(orgId, personId)) E(409, "duplicate", "already a sender or pending");
   const id = crypto.randomUUID();
   await s.insertSender({ id, org_id: orgId, person_id: personId, role, requested_by: admin, at: iso() });
-  audit(admin, "notify.sender.request", "person:" + personId, { org: orgId, role });
+  await auditAsync(admin, "notify.sender.request", "person:" + personId, { org: orgId, role });
   return { id };
 }
 export async function decideSender(admin: string, id: string, approve: boolean): Promise<Row> {
@@ -68,10 +68,10 @@ export async function decideSender(admin: string, id: string, approve: boolean):
   const x = await s.sender(id);
   if (!x) E(404, "sender_not_found");
   if (x!.status !== "pending") E(409, "already_decided", `sender already ${x!.status}`);
-  if (x!.requested_by === admin) { audit(admin, "notify.sender.self_approval_refused", "notify_sender:" + id, {}); E(403, "dual_control", "a different admin must decide this sender"); }
+  if (x!.requested_by === admin) { await auditAsync(admin, "notify.sender.self_approval_refused", "notify_sender:" + id, {}); E(403, "dual_control", "a different admin must decide this sender"); }
   if (x!.person_id === admin) E(403, "self_grant", "an admin cannot approve themselves as a sender");
   await s.decideSender(id, approve ? "active" : "rejected", admin, iso());
-  audit(admin, approve ? "notify.sender.approve" : "notify.sender.reject", "person:" + x!.person_id, { org: x!.org_id, requested_by: x!.requested_by });
+  await auditAsync(admin, approve ? "notify.sender.approve" : "notify.sender.reject", "person:" + x!.person_id, { org: x!.org_id, requested_by: x!.requested_by });
   return { id, status: approve ? "active" : "rejected" };
 }
 export async function revokeSender(admin: string, id: string): Promise<Row> {
@@ -79,12 +79,12 @@ export async function revokeSender(admin: string, id: string): Promise<Row> {
   const x = await s.sender(id);
   if (!x) E(404, "sender_not_found");
   await s.decideSender(id, "revoked", admin, iso());
-  audit(admin, "notify.sender.revoke", "person:" + x!.person_id, { org: x!.org_id });
+  await auditAsync(admin, "notify.sender.revoke", "person:" + x!.person_id, { org: x!.org_id });
   return { id, status: "revoked" };
 }
 export async function revokeCredential(admin: string, credId: string): Promise<Row> {
   if (!(await st().revokeCredential(credId, iso()))) E(404, "credential_not_found");
-  audit(admin, "notify.credential.revoke", "notify_credential:" + credId.slice(0, 16), {});
+  await auditAsync(admin, "notify.credential.revoke", "notify_credential:" + credId.slice(0, 16), {});
   return { ok: true };
 }
 export const listSenders = (status?: string): Promise<Row[]> => st().listSenders(status);
@@ -110,7 +110,7 @@ export async function engageKill(admin: string, b: Row): Promise<Row> {
   if (await s.killOpen(scope, orgId)) E(409, "already_engaged");
   const id = crypto.randomUUID();
   await s.insertKill({ id, scope, org_id: orgId, reason, by: admin, at: iso() });
-  audit(admin, "notify.kill.engage", "notify_kill:" + id, { scope, org: orgId });
+  await auditAsync(admin, "notify.kill.engage", "notify_kill:" + id, { scope, org: orgId });
   return { id, scope, org_id: orgId };
 }
 export async function requestRelease(admin: string, id: string): Promise<Row> {
@@ -119,7 +119,7 @@ export async function requestRelease(admin: string, id: string): Promise<Row> {
   if (!k) E(404, "kill_not_found");
   if (k!.released_at) E(409, "already_released");
   await s.requestRelease(id, admin, iso());
-  audit(admin, "notify.kill.release_request", "notify_kill:" + id, {});
+  await auditAsync(admin, "notify.kill.release_request", "notify_kill:" + id, {});
   return { id, release_requested_by: admin };
 }
 export async function approveRelease(admin: string, id: string): Promise<Row> {
@@ -128,9 +128,9 @@ export async function approveRelease(admin: string, id: string): Promise<Row> {
   if (!k) E(404, "kill_not_found");
   if (k!.released_at) E(409, "already_released");
   if (!k!.release_requested_by) E(409, "release_not_requested", "a release must be requested first");
-  if (k!.release_requested_by === admin) { audit(admin, "notify.kill.self_release_refused", "notify_kill:" + id, {}); E(403, "dual_control", "a different admin must approve the release"); }
+  if (k!.release_requested_by === admin) { await auditAsync(admin, "notify.kill.self_release_refused", "notify_kill:" + id, {}); E(403, "dual_control", "a different admin must approve the release"); }
   await s.approveRelease(id, admin, iso());
-  audit(admin, "notify.kill.release", "notify_kill:" + id, { requested_by: k!.release_requested_by });
+  await auditAsync(admin, "notify.kill.release", "notify_kill:" + id, { requested_by: k!.release_requested_by });
   return { id, released: true };
 }
 export const listKills = (): Promise<Row[]> => st().listKills();
@@ -187,7 +187,7 @@ export async function finishRegistration(personId: string, body: RegistrationInp
   const s = st();
   if (await s.credentialExists(v.credentialId)) E(409, "credential_exists");
   await s.insertCredential({ id: v.credentialId, person_id: personId, spki: v.spki, alg: v.alg, counter: v.counter, aaguid: v.aaguid, at: iso() });
-  audit(personId, "notify.credential.register", "person:" + personId, { alg: v.alg });
+  await auditAsync(personId, "notify.credential.register", "person:" + personId, { alg: v.alg });
   return { credential_id: v.credentialId, alg: v.alg };
 }
 const credentialsOf = (personId: string): Promise<Row[]> => st().credentialsOf(personId);
@@ -224,7 +224,7 @@ async function requireAssertion(personId: string, m: Row, purpose: string, a: As
 export async function logBlock(orgId: string | null, orgName: string, category: string, reason: string): Promise<void> {
   const bucket = new Date(Math.floor(nowFn.now().getTime() / 3_600_000) * 3_600_000).toISOString();
   await st().logBlock(bucket, orgId, orgName, category, reason);
-  audit("system", "notify.blocked", "notify_org:" + (orgId ?? "none"), { category, reason });
+  await auditAsync("system", "notify.blocked", "notify_org:" + (orgId ?? "none"), { category, reason });
 }
 export const publicBlockLog = (limit = 200, before?: number): Promise<Row[]> => st().blockLog(Math.min(Math.max(limit, 1), 500), before ?? Number.MAX_SAFE_INTEGER);
 
@@ -295,7 +295,7 @@ export async function createMessage(personId: string, b: Row): Promise<Row> {
   const id = crypto.randomUUID();
   const hash = messageHash({ org_id: s.org_id, category, target, title_en: titleEn, title_te: titleTe, text_en: en, text_te: te, template_id: templateId, slots, declaration });
   await st().insertMessage({ id, org_id: s.org_id, created_by: personId, category, state: target.state, district: target.district, target: JSON.stringify(target), title_en: titleEn, title_te: titleTe, text_en: en, text_te: te, template_id: templateId, slots: slots ? JSON.stringify(slots) : null, declaration: declaration ? JSON.stringify(declaration) : null, msg_hash: hash, approvals_required: required, mcc_window: gate.window, at: iso() });
-  audit(personId, "notify.message.create", "notify_message:" + id, { org: s.org_id, category, window: gate.window });
+  await auditAsync(personId, "notify.message.create", "notify_message:" + id, { org: s.org_id, category, window: gate.window });
   return { id, status: "pending_approval", msg_hash: hash, approvals_required: required, mcc_window: gate.window };
 }
 
@@ -322,14 +322,14 @@ export async function approveMessage(personId: string, id: string, assertion: As
   if (!m) return E(404, "message_not_found");
   const sg = await senderGate(personId, m.org_id, m.category);
   if (m.status !== "pending_approval") E(409, "bad_state", `message is ${m.status}`);
-  if (m.created_by === personId) { audit(personId, "notify.message.self_approval_refused", "notify_message:" + id, {}); E(403, "dual_control", "a different sender must approve this message"); }
+  if (m.created_by === personId) { await auditAsync(personId, "notify.message.self_approval_refused", "notify_message:" + id, {}); E(403, "dual_control", "a different sender must approve this message"); }
   if (await s.approvalExists(id, personId)) E(409, "already_approved");
   const cred = await requireAssertion(personId, m, "approve", assertion);
   await s.insertApproval(id, personId, iso(), cred);
   const n = await s.approvalCount(id);
   const done = n >= m.approvals_required;
   if (done) await s.setApproved(id, iso());
-  audit(personId, "notify.message.approve", "notify_message:" + id, { org: sg.org_id, approvals: n, of: m.approvals_required });
+  await auditAsync(personId, "notify.message.approve", "notify_message:" + id, { org: sg.org_id, approvals: n, of: m.approvals_required });
   return { id, status: done ? "approved" : "pending_approval", approvals: n, approvals_required: m.approvals_required };
 }
 
@@ -339,7 +339,7 @@ export async function cancelMessage(personId: string, id: string): Promise<Row> 
   if (!m || !(await activeSender(personId, m.org_id))) return E(404, "message_not_found");
   if (!["pending_approval", "approved"].includes(m.status)) E(409, "bad_state", `message is ${m.status}`);
   await s.cancelMessage(id);
-  audit(personId, "notify.message.cancel", "notify_message:" + id, {});
+  await auditAsync(personId, "notify.message.cancel", "notify_message:" + id, {});
   return { id, status: "cancelled" };
 }
 
@@ -377,7 +377,7 @@ export async function sendMessage(personId: string, id: string, assertion: Asser
   const payload = { v: 1, id: m.id, sender: { org_id: m.org_id, name: s.org_name }, category: m.category, target, title_en: m.title_en, title_te: m.title_te, text_en: m.text_en, text_te: m.text_te, msg_hash: m.msg_hash, sent_at: sentAt, expires_at: expires, ...(m.category === "emergency" || m.declaration ? { declared: !!m.declaration } : {}) };
   const sig = signPayload(payload);
   if (!(await store.claimSending(id, { sent_at: sentAt, expires_at: expires, signature: sig.signature, key_id: sig.key_id, key_version: sig.key_version, signed_payload: sig.canonical }))) E(409, "bad_state", "already being sent");
-  audit(personId, "notify.message.send", "notify_message:" + id, { org: m.org_id, category: m.category, audience: audience.length, key_id: sig.key_id });
+  await auditAsync(personId, "notify.message.send", "notify_message:" + id, { org: m.org_id, category: m.category, audience: audience.length, key_id: sig.key_id });
   const dm: DeliverableMessage = { id: m.id, category: m.category, org_name: s.org_name, title_en: m.title_en, title_te: m.title_te, text_en: m.text_en, text_te: m.text_te, signature: sig.signature, key_id: sig.key_id, sent_at: sentAt, expires_at: expires };
   const stats: Record<string, number> = { audience: audience.length, delivered: 0, deferred: 0, opted_out: 0, daily_cap: 0, weekly_cap: 0, none: 0, push_sent: 0, sms_sent: 0 };
   for (const pid of audience) {

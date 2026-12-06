@@ -6,8 +6,9 @@
  * Database users (server/data/grants.ts): the application may INSERT and SELECT rows but never UPDATE or DELETE them; redaction for erasure
  * runs as a separate user that may update only the clear columns and the `redacted` flag; the verifier may only SELECT.
  *
- * NOT yet used by the running application: `audit()` is called inside synchronous transactions all over the code and keeps writing to the
- * SQLite audit store until those callers are ported.
+ * The running application still writes through the synchronous `audit()` (SQLite audit store): it is called inside synchronous transactions all
+ * over the code. `auditAsync` (server/civic/core) is for callers that are async all the way up; it uses the synchronous writer until
+ * `useAuditWriter(db)` switches it to this store, which also makes the synchronous `audit()` refuse to run (the cutover, S-256).
  */
 import { scrubAuditMeta } from "../../civic/core/auditscrub";
 import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../auditChain";

@@ -4,7 +4,7 @@
  * reports "no_push_provider" so the SMS fallback applies and the inbox stays the in-app channel.
  */
 import crypto from "node:crypto";
-import { audit, getKeys, getSms } from "../core";
+import { auditAsync, getKeys, getSms } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { NotifyStore } from "../../data/repos/notify";
 import { getMail } from "../providers/mail";
@@ -96,7 +96,7 @@ export async function updatePrefs(personId: string, body: Record<string, unknown
   }
   if (body.push_blocked !== undefined) { if (typeof body.push_blocked !== "boolean") throw new PrefError("bad_push_blocked", "push_blocked must be true or false"); await d.setFlag(personId, "push_blocked", body.push_blocked); }
   await d.touchPerson(personId, ts);
-  audit(personId, "notify.prefs.update", "person:" + personId, {});
+  await auditAsync(personId, "notify.prefs.update", "person:" + personId, {});
   return getPrefs(personId);
 }
 
@@ -114,7 +114,7 @@ export async function setAntiPhish(personId: string, word: unknown): Promise<voi
   if (/[<>{}\\]|https?:|www\.|@|\d{4,}/i.test(w)) throw new PrefError("bad_word", "the word or phrase cannot contain links, symbols or long numbers");
   await ensurePerson(personId);
   await st().setAntiphish(personId, getKeys().encrypt("notify-antiphish", w), nowFn.now().toISOString());
-  audit(personId, "notify.antiphish.set", "person:" + personId, {});
+  await auditAsync(personId, "notify.antiphish.set", "person:" + personId, {});
 }
 export async function getAntiPhish(personId: string): Promise<string | null> {
   const r = await st().personPrefs(personId);

@@ -7,7 +7,7 @@
  * deleted outright. The enrolment context (volunteer, kind, ref) stays on the row for the T2 independence check and the re-check sampler.
  */
 import crypto from "node:crypto";
-import { audit, createSessionAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, runInTransaction } from "../core";
+import { audit, auditAsync, createSessionAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, runInTransaction } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { EnrolmentStore } from "../../data/repos/enrolment";
@@ -61,7 +61,7 @@ export async function expirePendingEnrolmentsAsync(now: Date = new Date()): Prom
   let n = 0;
   for (const id of await store().overdue(now.toISOString())) {
     if (!(await identityDb().tx((t) => new EnrolmentStore(t).end(id, "expired", PENDING_FLAG)))) continue;
-    audit("system", "enrolment.expired", "enrolment:" + id, {});
+    await auditAsync("system", "enrolment.expired", "enrolment:" + id, {});
     n++;
   }
   return n;
@@ -75,11 +75,11 @@ export async function createEnrolment(o: {
   if (!v || v.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can enrol adults" };
   await expirePendingEnrolmentsAsync(now);
   if ((await personsOnPhoneAsync(o.phone)).length > 0) {
-    audit(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "number_already_registered" });
+    await auditAsync(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "number_already_registered" });
     return { ok: false, status: 409, error: "this number already has an account", code: "number_registered" };
   }
   if (!(await rateAllowAsync(`enrol:${o.volunteerId}`, enrolQuota(), 24 * 60 * 60 * 1000))) {
-    audit(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "quota" });
+    await auditAsync(o.volunteerId, "volunteer_enrol_refused", "enrol", { reason: "quota" });
     return { ok: false, status: 429, error: "daily enrolment quota reached", code: "quota" };
   }
   if (!(await smsBudgetAllow(now.getTime()))) return { ok: false, status: 429, error: "sms capacity reached; try again later", code: "sms_budget", degraded: true };
@@ -104,7 +104,7 @@ export async function createEnrolment(o: {
     await discardOtp(o.phone, "enrol");
     return { ok: false, status: 502, error: "could not deliver the notice to the adult" };
   }
-  audit(o.volunteerId, "volunteer_enrolment", "person:" + personId, { contextKind: o.contextKind, contextRef: o.contextRef ?? null, notice: o.noticeVersion, status: "pending" });
+  await auditAsync(o.volunteerId, "volunteer_enrolment", "person:" + personId, { contextKind: o.contextKind, contextRef: o.contextRef ?? null, notice: o.noticeVersion, status: "pending" });
   return { ok: true, enrolmentId, personId, expiresAt: expires };
 }
 
@@ -128,7 +128,7 @@ export async function activateEnrolment(o: { code: string; otp: string; pin: str
     await new CoreStore(t).setPin(p.id, h.salt, h.hash, PENDING_FLAG);
     await s.startAccount(p.id, new Date(now.getTime() + AGE_GATE_DAYS * 86400000).toISOString(), now.toISOString());
     await recordConsentAsync(p.id, "signup", e.notice_version ?? "v1", t);
-    audit(p.id, "enrolment.activated", "enrolment:" + e.id, { volunteer: e.volunteer_id });
+    await auditAsync(p.id, "enrolment.activated", "enrolment:" + e.id, { volunteer: e.volunteer_id });
     return true;
   });
   if (!done) return bad;
@@ -149,7 +149,7 @@ export async function cancelEnrolment(volunteerId: string, enrolmentId: string):
     const s = new EnrolmentStore(t);
     return !!(await s.ownPending(volunteerId, enrolmentId)) && await s.end(enrolmentId, "cancelled", PENDING_FLAG);
   });
-  if (done) audit(volunteerId, "enrolment.cancelled", "enrolment:" + enrolmentId, {});
+  if (done) await auditAsync(volunteerId, "enrolment.cancelled", "enrolment:" + enrolmentId, {});
   return done;
 }
 
@@ -183,7 +183,7 @@ export async function sampleEnrolmentsForRecheck(o: { fraction?: number; sinceDa
     }
     return out;
   });
-  if (picked.length) audit("system", "enrolment.recheck_sampled", "enrolment", { count: picked.length });
+  if (picked.length) await auditAsync("system", "enrolment.recheck_sampled", "enrolment", { count: picked.length });
   return picked.map((c) => ({ enrolment_id: c.id, person_id: c.person_id, volunteer_id: c.volunteer_id, context_kind: c.context_kind, context_ref: c.context_ref }));
 }
 async function recordOn(db: Db, reviewerId: string, enrolmentId: string, outcome: "confirmed" | "disputed"): Promise<boolean> {
@@ -192,7 +192,7 @@ async function recordOn(db: Db, reviewerId: string, enrolmentId: string, outcome
     const e = await s.requested(enrolmentId);
     if (!e) return false;
     await s.setRecheck(enrolmentId, outcome, new Date().toISOString());
-    audit(reviewerId, "enrolment.recheck_" + outcome, "enrolment:" + enrolmentId, { volunteer: e.volunteer_id });
+    await auditAsync(reviewerId, "enrolment.recheck_" + outcome, "enrolment:" + enrolmentId, { volunteer: e.volunteer_id });
     return true;
   });
 }
@@ -242,7 +242,7 @@ export async function runRecheckSampler(o: { fraction?: number; now?: Date; rng?
   let expired = 0;
   for (const t of await store().overdueTasks(now.toISOString())) {
     if (!(await identityDb().tx((x) => new EnrolmentStore(x).expireTask(t.id, t.enrolment_id, now.toISOString())))) continue;
-    audit("system", "enrolment.recheck_expired", "enrolment:" + t.enrolment_id, { task: t.id });
+    await auditAsync("system", "enrolment.recheck_expired", "enrolment:" + t.enrolment_id, { task: t.id });
     expired++;
   }
   if (!(fraction > 0)) return { sampled: 0, tasks: 0, expired };
@@ -251,7 +251,7 @@ export async function runRecheckSampler(o: { fraction?: number; now?: Date; rng?
   let tasks = 0;
   for (const p of picked) {
     const id = crypto.randomUUID();
-    if (await store().addTask(id, p.enrolment_id, now.toISOString(), due)) { tasks++; audit("system", "enrolment.recheck_task", "enrolment:" + p.enrolment_id, { task: id, due }); }
+    if (await store().addTask(id, p.enrolment_id, now.toISOString(), due)) { tasks++; await auditAsync("system", "enrolment.recheck_task", "enrolment:" + p.enrolment_id, { task: id, due }); }
   }
   return { sampled: picked.length, tasks, expired };
 }

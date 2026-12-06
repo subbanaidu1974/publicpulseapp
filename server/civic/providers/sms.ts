@@ -25,7 +25,7 @@ import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import express, { Router } from "express";
-import { audit, getKeys, registerMigration, type SmsProvider } from "../core";
+import { auditAsync, getKeys, registerMigration, type SmsProvider } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { SmsLedger, type SmsRow } from "../../data/repos/providers";
@@ -302,7 +302,7 @@ export class ManagedSmsProvider implements SmsProviderV2 {
       }
       await ledger().dead(idem, used, tag, this.now());
       providerLog("sms", "dead_letter", { attempts: used, error: tag, template: row.template_id ?? "none" });
-      try { audit("system", "sms.dead_letter", idem.slice(0, 16), { template: row.template_id, attempts: used, error: tag }); } catch { /* audit must not break sending */ }
+      try { await auditAsync("system", "sms.dead_letter", idem.slice(0, 16), { template: row.template_id, attempts: used, error: tag }); } catch { /* audit must not break sending */ }
       return { state: "dead", idempotencyKey: idem, degraded: true, templateId: tpl?.id };
     }
   }
