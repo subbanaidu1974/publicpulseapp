@@ -11,6 +11,7 @@ import { demoProvenance, isProductionEnv } from "./server/civic/guards";
 import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
 import { installObservability } from "./server/shared/observability";
+import { readOnlyWindow } from "./server/data/readOnlyWindow";
 
 dotenv.config();
 installConsole(); // structured, redacted JSON logs for every console.* call (S-67)
@@ -39,6 +40,7 @@ async function startServer() {
     jobs: jobsStatus,
     demoProvenance,
   }));
+  app.use(readOnlyWindow()); // S-256: while the cutover window is on, every write answers 503 and reads carry on
   app.use(basemapRouter()); // S-191: self-hosted OpenStreetMap map background (404 when the file is not installed); before the API edge limiter, a map makes many small range requests
   app.use(api);
   if (!isProductionEnv()) reportUnlabelledRoutes([app, api], (m) => log.warn(m)); // S-263: a route with no authorisation label is said out loud
