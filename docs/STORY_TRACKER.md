@@ -7,18 +7,18 @@
 | Status | Count |
 |---|---|
 | done | 230 |
-| in_progress | 24 |
-| todo | 4 |
+| in_progress | 28 |
+| todo | 0 |
 | blocked | 27 |
 | retired | 2 |
 
 | Wave | Done | In progress | Todo | Blocked | Retired | Total (active) |
 |---|---|---|---|---|---|---|
 | B0 | 2 | 1 | 0 | 1 | 0 | 4 |
-| B1 | 1 | 5 | 1 | 0 | 0 | 7 |
+| B1 | 1 | 6 | 0 | 0 | 0 | 7 |
 | B2 | 0 | 5 | 0 | 1 | 0 | 6 |
 | B3 | 4 | 4 | 0 | 0 | 0 | 8 |
-| B4 | 0 | 3 | 3 | 1 | 0 | 7 |
+| B4 | 0 | 6 | 0 | 1 | 0 | 7 |
 | W1 | 13 | 0 | 0 | 0 | 0 | 13 |
 | W2 | 24 | 0 | 0 | 0 | 0 | 24 |
 | W3 | 33 | 0 | 0 | 0 | 0 | 33 |
@@ -31,8 +31,8 @@
 
 | Priority | Done | In progress | Todo | Blocked | Retired | Total (active) |
 |---|---|---|---|---|---|---|
-| P0 | 42 | 9 | 3 | 12 | 0 | 66 |
-| P1 | 88 | 7 | 1 | 8 | 0 | 104 |
+| P0 | 42 | 12 | 0 | 12 | 0 | 66 |
+| P1 | 88 | 8 | 0 | 8 | 0 | 104 |
 | P2 | 49 | 6 | 0 | 5 | 0 | 60 |
 | P3 | 3 | 2 | 0 | 2 | 0 | 7 |
 
@@ -42,7 +42,7 @@
 | Accessibility | 1 | 0 | 0 | 0 | 0 | 1 |
 | Admin | 2 | 0 | 0 | 0 | 0 | 2 |
 | Analytics | 7 | 0 | 0 | 0 | 0 | 7 |
-| Backend | 7 | 18 | 4 | 3 | 0 | 32 |
+| Backend | 7 | 22 | 0 | 3 | 0 | 32 |
 | Channels | 1 | 0 | 0 | 0 | 0 | 1 |
 | Civic | 20 | 0 | 0 | 0 | 0 | 20 |
 | Compliance | 5 | 0 | 0 | 4 | 0 | 9 |
@@ -331,7 +331,7 @@
 | S-253 | Backend | Port the audit store to MySQL with a locked chain-head row; INSERT and SELECT only for the application user; measure append throughput | claude | in_progress | E2E-303, E2E-304, E2E-315 | yes |
 | S-254 | Backend | Port content and operations tables (broadcast, videocast, mediahub, notify, count day, history, jobs) and decide the optional content schema | claude | done | E2E-344, E2E-345 | yes |
 | S-255 | Backend | Public datasets: decide files with CDN versus MySQL by measurement, load query-heavy history, keep GeoJSON as versioned files | claude | in_progress |  | yes |
-| S-256 | Backend | Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback | claude | todo | E2E-349, E2E-350 | yes |
+| S-256 | Backend | Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback | claude | in_progress | E2E-349, E2E-350 | yes |
 | S-257 | Backend | Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning | - | blocked |  | yes |
 | S-258 | Backend | Media service: presigned two-step upload, size and type caps, virus scan, EXIF removal, thumbnails, app-level encryption for citizen files, metadata tables | claude | in_progress | E2E-339, E2E-358, E2E-395 | yes |
 | S-259 | Backend | Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window | claude | in_progress | E2E-397 | yes |
@@ -346,12 +346,12 @@
 | S-268 | Backend | Read performance: ETag and cache headers on public GETs, read replica for public reads, hot-path indexes from the slow query log | claude | in_progress | E2E-359, E2E-378, E2E-379 | yes |
 | S-269 | Backend | Media admin API v2: uploads, transcode state, takedown and replace, with the existing approval and audit rules | claude | in_progress | E2E-399 | yes |
 | S-270 | Backend | Public media API v2: cursor paging, ETag, renditions and posters for the Watch and News tabs | claude | in_progress | E2E-375, E2E-376, E2E-377 | yes |
-| S-271 | Backend | Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers | claude | todo |  | yes |
+| S-271 | Backend | Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers | claude | in_progress |  | yes |
 | S-272 | Backend | Security: one least-privilege database user per schema, TLS, secrets manager, key rotation, threat model, optional separate instances for audit and identity | claude | in_progress | E2E-312, E2E-313 | yes |
 | S-273 | Backend | Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets | claude | in_progress | E2E-336, E2E-337 | yes |
 | S-274 | Backend | Capacity and tuning: pool sizes, index review, id format (CHAR(36) versus BINARY(16)), partitioning of high-volume tables, only if measured | claude | in_progress | E2E-340 | yes |
-| S-275 | Backend | Deployment: containers, several replicas, rolling deploy, migration job, rollback rehearsal, environment configuration | claude | todo | E2E-356 | yes |
-| S-276 | Backend | Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference | claude | todo | E2E-317 | yes |
+| S-275 | Backend | Deployment: containers, several replicas, rolling deploy, migration job, rollback rehearsal, environment configuration | claude | in_progress | E2E-356 | yes |
+| S-276 | Backend | Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference | claude | in_progress | E2E-317 | yes |
 | S-277 | Backend | Backend readiness review: every exit criterion in BACKEND_ROADMAP.md checked and signed; ties to the go-live review S-180 | claude | blocked |  | yes |
 | S-278 | Media | Google News topic feeds for Andhra Pradesh and Telangana (English and Telugu), loaded switched off | - | done | E2E-241 | yes |
 | S-279 | Media | Telugu news channels' YouTube videos for the Watch tab (NTV, TV9, 10TV, Sakshi, ABN, TV5, V6, T News, Mahaa, ETV AP), loaded switched off | - | done | E2E-242 | yes |

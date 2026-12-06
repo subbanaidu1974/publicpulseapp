@@ -3420,7 +3420,7 @@
       "epic": "Backend",
       "title": "Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "tests": [
         "E2E-349",
         "E2E-350"
@@ -3654,7 +3654,7 @@
       "epic": "Backend",
       "title": "Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "tests": [],
       "priority": "P0",
       "wave": "B4",
@@ -3710,7 +3710,7 @@
       "epic": "Backend",
       "title": "Deployment: containers, several replicas, rolling deploy, migration job, rollback rehearsal, environment configuration",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "tests": [
         "E2E-356"
       ],
@@ -3724,7 +3724,7 @@
       "epic": "Backend",
       "title": "Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "tests": [
         "E2E-317"
       ],
