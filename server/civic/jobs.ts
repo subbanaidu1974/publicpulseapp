@@ -14,7 +14,7 @@ import { expirePendingEnrolments } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
 import { purgeExpiredMediaAsync } from "./issues/media";
 import { isIssueSweeperRunning, sweep } from "./issues/service";
-import { closeDueSurveys } from "./surveys/registry";
+import { closeDueSurveysAsync } from "./surveys/registry";
 import { identityDb } from "./core/asyncBridge";
 import { ErasureQueue } from "../data/repos/erasureQueue";
 import { sharedConfigured } from "../shared/db";
@@ -82,7 +82,7 @@ function baseJobs(): JobDef[] {
         return { checked: v.checked };
       },
     },
-    { name: "closeDueSurveys", intervalMs: MIN, run: (now) => closeDueSurveys(now) }, // Pulse Surveys close at closes_at
+    { name: "closeDueSurveys", intervalMs: MIN, run: (now) => closeDueSurveysAsync(now) }, // Pulse Surveys close at closes_at
     { name: "purgeExpiredMedia", intervalMs: HOUR, run: async (now) => ({ purged: await purgeExpiredMediaAsync(now) }) },
     {
       name: "sweep", intervalMs: Math.max(1000, Number(process.env.CIVIC_SWEEP_INTERVAL_MS) || 10 * MIN), run: (now) => {

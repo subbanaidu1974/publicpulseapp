@@ -2,7 +2,9 @@
  * Equal-access creation quotas (DESIGN_2028 3.3, decision A2). Counted when a survey is first SUBMITTED to review, over a rolling
  * window, per organisation key: every party has the same limit under the same rule, so one party at its limit never affects another.
  */
-import { getStore } from "../core";
+import type { Db } from "../../data";
+import { SurveyRegistryStore } from "../../data/repos/surveyRegistry";
+import { sdb } from "./db";
 import { surveyPolicy } from "./types";
 import type { OrgKind, TopicClass } from "./types";
 
@@ -17,7 +19,8 @@ export function quotaKey(kind: OrgKind, orgCode: string | null, department: stri
   return creatorPseudonym;
 }
 
-export function quotaStatus(kind: OrgKind, key: string, topic: TopicClass, now: Date): QuotaStatus {
+/** Where an organisation stands: `db` is the survey store handle, or the open transaction when the count must hold a lock (see lockInTx). */
+export async function quotaStatus(kind: OrgKind, key: string, topic: TopicClass, now: Date, db: Db = sdb()): Promise<QuotaStatus> {
   const p = surveyPolicy();
   const rule = p.quota.kinds[kind];
   const cls = quotaClassOf(topic);
@@ -28,18 +31,15 @@ export function quotaStatus(kind: OrgKind, key: string, topic: TopicClass, now: 
   const limit = has(cls) ? rule.limits[cls] : has("*") ? rule.limits["*"] : null;
   if (limit === null || limit === undefined) return { ...base, allowed: true };
   const since = new Date(now.getTime() - p.quota.window_days * 86_400_000).toISOString();
-  const rows = (useTotal
-    ? getStore("survey").prepare("SELECT at FROM survey_quota_events WHERE org_kind = ? AND quota_key = ? AND at > ? ORDER BY at ASC").all(kind, key, since)
-    : getStore("survey").prepare("SELECT at FROM survey_quota_events WHERE org_kind = ? AND quota_key = ? AND quota_class = ? AND at > ? ORDER BY at ASC").all(kind, key, cls, since)) as unknown as { at: string }[];
+  const rows = await new SurveyRegistryStore(db).quotaEvents(kind, key, useTotal ? null : cls, since);
   const used = rows.length;
-  const resets = rows.length ? new Date(new Date(rows[0].at).getTime() + p.quota.window_days * 86_400_000).toISOString() : null;
+  const resets = rows.length ? new Date(new Date(rows[0]).getTime() + p.quota.window_days * 86_400_000).toISOString() : null;
   return { ...base, limit, used, remaining: Math.max(0, limit - used), resets_at: used >= limit ? resets : null, allowed: used < limit };
 }
 
 /** Record the consumption (idempotent per survey: a survey returned to draft and resubmitted is not counted twice). */
-export function consumeQuota(surveyId: string, kind: OrgKind, key: string, topic: TopicClass, now: Date): void {
-  getStore("survey").prepare("INSERT OR IGNORE INTO survey_quota_events (survey_id, org_kind, quota_key, quota_class, at) VALUES (?,?,?,?,?)")
-    .run(surveyId, kind, key, quotaClassOf(topic), now.toISOString());
+export async function consumeQuota(surveyId: string, kind: OrgKind, key: string, topic: TopicClass, now: Date, db: Db = sdb()): Promise<void> {
+  await new SurveyRegistryStore(db).consumeQuota(surveyId, kind, key, quotaClassOf(topic), now.toISOString());
 }
 
-export const hasConsumed = (surveyId: string): boolean => !!getStore("survey").prepare("SELECT 1 AS x FROM survey_quota_events WHERE survey_id = ?").get(surveyId);
+export const hasConsumed = (surveyId: string, db: Db = sdb()): Promise<boolean> => new SurveyRegistryStore(db).hasConsumed(surveyId);

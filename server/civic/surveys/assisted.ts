@@ -11,9 +11,11 @@
  * store (issues store, TTL minutes, encrypted person id). It holds the survey id and the keys pressed, never a person id or a PIN.
  */
 import { getDb } from "../core";
-import { checkEligibility, isIneligible, type EligibilityResult } from "./eligibility";
-import { enqueueResponse, type Answers, type Strata } from "./responses";
-import { getSurveyForResponse, listOpenSurveys, type ResponseQuestion, type SurveyForResponse } from "./source";
+import { identityDb } from "../core/asyncBridge";
+import { TurnoutMarks } from "../../data/repos/surveyTurnout";
+import { checkEligibility, checkEligibilityAsync, isIneligible, type EligibilityResult } from "./eligibility";
+import { enqueueResponse, enqueueResponseAsync, type Answers, type Strata } from "./responses";
+import { getSurveyForResponse, getSurveyForResponseAsync, listOpenSurveys, listOpenSurveysAsync, type ResponseQuestion, type SurveyForResponse } from "./source";
 import { credentialClock } from "./credential";
 
 export const ASSISTED_TOPICS = ["issue_service", "bill"] as const;
@@ -89,6 +91,60 @@ export function ivrSurveyStep(personId: string, state: string, digits: string | 
     const answers: Answers = {};
     qs.forEach((q, i) => { answers[q.id] = optionsFor(q).find((o) => o.digit === keys[i])!.id as string | number; });
     try { submitAssisted(personId, surveyId, answers, now); } catch (x) { if (x instanceof AssistedRefused) return { kind: "refused", code: x.code }; throw x; }
+    return { kind: "done" };
+  }
+  const q = qs[keys.length];
+  return {
+    kind: "ask", state: `svy:${surveyId}:${keys}`, notice: keys.length === 0 && !m,
+    question: { index: keys.length + 1, of: qs.length, text_en: q.text?.text_en ?? `Question ${keys.length + 1}`, text_te: q.text?.text_te ?? null, digits: optionsFor(q).map((o) => ({ digit: o.digit, label_en: o.label_en, label_te: o.label_te })) },
+  };
+}
+
+const marks = () => new TurnoutMarks(identityDb());
+// ---- the same on the async data layer (S-252): the survey store through the repositories, the person-side has_responded row through identity's async functions ----
+export async function listAssistedSurveysAsync(personId: string, now: Date = credentialClock.now()): Promise<SurveyForResponse[]> {
+  const out: SurveyForResponse[] = [];
+  for (const s of await listOpenSurveysAsync()) {
+    if (topicAllowedAssisted(s) && ivrReadable(s) && (await checkEligibilityAsync(personId, s, now)).ok && !(await marks().has(personId, s.id))) out.push(s);
+  }
+  return out;
+}
+
+/** Store one assisted response (final: one per person per survey). Throws AssistedRefused. The mark and the journalled answer are not one transaction (two stores): a failed journal gives the shot back. */
+export async function submitAssistedAsync(personId: string, surveyId: string, answers: Answers, now: Date = credentialClock.now()): Promise<void> {
+  const s = await getSurveyForResponseAsync(surveyId);
+  if (!s) throw new AssistedRefused("survey_not_found", 404, "no such survey");
+  if (!topicAllowedAssisted(s)) throw new AssistedRefused("channel_not_allowed", 403, "this topic cannot be answered by phone or with assistance; use the app");
+  const e = await checkEligibilityAsync(personId, s, now);
+  if (isIneligible(e)) throw new AssistedRefused(e.code, e.status, e.message);
+  const strata: Strata = { age_band: "NA", gender: "NS", tier: e.tier, quality: e.quality, mandal: e.mandal ?? "NA" };
+  if (!(await marks().mark(personId, surveyId, now.toISOString().slice(0, 10)))) throw new AssistedRefused("already_responded", 409, "already answered; the answer is final");
+  try { await enqueueResponseAsync({ survey_id: surveyId, answers, strata, kind: "assisted" }); }
+  catch (x) { await marks().unmark(personId, surveyId); throw x; } // not recorded: give the shot back
+}
+
+/** ivrSurveyStep on the data layer: the same turns, the same states. */
+export async function ivrSurveyStepAsync(personId: string, state: string, digits: string | undefined, now: Date = credentialClock.now()): Promise<IvrSurveyStep> {
+  let surveyId: string, keys: string;
+  const m = STATE_RE.exec(state);
+  if (m) { surveyId = m[1]; keys = m[2]; }
+  else {
+    const first = (await listAssistedSurveysAsync(personId, now))[0];
+    if (!first) return { kind: "none" };
+    surveyId = first.id; keys = "";
+  }
+  const s = await getSurveyForResponseAsync(surveyId);
+  if (!s) return { kind: "none" };
+  if (!topicAllowedAssisted(s)) return { kind: "refused", code: "channel_not_allowed" };
+  const qs = s.questions;
+  if (digits !== undefined && keys.length < qs.length) {
+    const opts = optionsFor(qs[keys.length]);
+    if (opts.some((o) => o.digit === digits)) keys += digits; // an invalid key re-asks the same question
+  }
+  if (keys.length >= qs.length) {
+    const answers: Answers = {};
+    qs.forEach((q, i) => { answers[q.id] = optionsFor(q).find((o) => o.digit === keys[i])!.id as string | number; });
+    try { await submitAssistedAsync(personId, surveyId, answers, now); } catch (x) { if (x instanceof AssistedRefused) return { kind: "refused", code: x.code }; throw x; }
     return { kind: "done" };
   }
   const q = qs[keys.length];

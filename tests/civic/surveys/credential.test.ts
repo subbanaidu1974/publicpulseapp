@@ -190,7 +190,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
     expect(late.status).toBe(409);
     expect(late.body.error).toBe("already_responded");
     expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(0);
-    expect(purgeCredentialIdem(new Date(T0.getTime() + 3_600_000))).toBe(0);
+    expect(await purgeCredentialIdem(new Date(T0.getTime() + 3_600_000))).toBe(0);
   }, 60_000);
 
   it("@E2E-38 account deletion removes the retry-window rows", async () => {

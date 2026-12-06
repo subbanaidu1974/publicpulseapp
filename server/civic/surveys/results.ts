@@ -9,7 +9,9 @@
  */
 import type { Request, Response } from "express";
 import { Router } from "express";
-import { audit, getStore, registerMigration, runInStore } from "../core";
+import { audit, registerMigration } from "../core";
+import { SurveyRegistryStore, type StoredFiguresRow } from "../../data/repos/surveyRegistry";
+import { sdb } from "./db";
 import { surveysAllowed } from "../../window";
 import { registerJob } from "../jobs";
 import { ancestors } from "../geo/service";
@@ -20,7 +22,7 @@ import {
   sha256Hex, stableStringify, type Level, type PathStep, type PublishPolicy, type PublishedTree,
 } from "./publish";
 import { qualityScore, samplingNote } from "./quality";
-import { getSurveyForResponse } from "./source";
+import { getSurveyForResponseAsync } from "./source";
 import { registryNow } from "./types";
 import { WEIGHT_CAP, categoryOf, designEffect, effectiveN, loadMarginals, rake, selectTargets, type MarginalsFile } from "./weights";
 
@@ -62,10 +64,11 @@ export interface FigureResponse {
   /** "high" for responses the number-intelligence check flagged (the stored quality flag "low"); null when unknown. */
   risk?: string | null;
 }
+/** Where the figures read their input. Tests install a plain synchronous fake; the survey store answers asynchronously. */
 export interface FigureSource {
-  surveyIds(): string[];
-  survey(id: string): FigureSurvey | null;
-  responses(id: string): FigureResponse[];
+  surveyIds(): string[] | Promise<string[]>;
+  survey(id: string): FigureSurvey | null | Promise<FigureSurvey | null>;
+  responses(id: string): FigureResponse[] | Promise<FigureResponse[]>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -221,7 +224,7 @@ export const clearGeoCache = (): void => geoCache.clear();
 // default source (survey store tables) and the test seam
 // ---------------------------------------------------------------------------------------------
 
-const sdb = () => getStore("survey");
+const store = () => new SurveyRegistryStore(sdb());
 let sourceOverride: FigureSource | null = null;
 /** Tests install a fake source; null restores the default (survey store). */
 export function setFigureSource(s: FigureSource | null): void { sourceOverride = s; }
@@ -234,19 +237,19 @@ function levelOfScope(units: Record<string, string[] | undefined>): Level {
 }
 
 const dbSource: FigureSource = {
-  surveyIds() {
-    try { return (sdb().prepare("SELECT id FROM surveys WHERE status IN ('open','closed') ORDER BY closes_at").all() as { id: string }[]).map((r) => r.id); } catch { return []; }
+  async surveyIds() {
+    try { return await store().figureSurveyIds(); } catch { return []; }
   },
-  survey(id) {
-    const s = getSurveyForResponse(id);
+  async survey(id) {
+    const s = await getSurveyForResponseAsync(id);
     if (!s) return null;
     let title: { title_en?: string; title_te?: string | null; closed_at?: string | null; election_choice?: number } = {};
-    try { title = (sdb().prepare("SELECT title_en, title_te, closed_at, election_choice FROM surveys WHERE id = ?").get(id) as typeof title) ?? {}; } catch { /* registry table not present */ }
+    try { title = (await store().figureTitle(id)) ?? {}; } catch { /* registry table not present */ }
     const labels = new Map<string, { label_en: string | null; label_te: string | null }>();
     const qtext = new Map<string, { text_en: string | null; text_te: string | null }>();
     try {
-      for (const o of sdb().prepare("SELECT o.* FROM survey_options o JOIN survey_questions q ON q.id = o.question_id WHERE q.survey_id = ?").all(id) as Record<string, unknown>[]) labels.set(String(o.id), { label_en: (o.label_en as string) ?? null, label_te: (o.label_te as string) ?? null });
-      for (const q of sdb().prepare("SELECT * FROM survey_questions WHERE survey_id = ?").all(id) as Record<string, unknown>[]) qtext.set(String(q.id), { text_en: (q.text_en as string) ?? null, text_te: (q.text_te as string) ?? null });
+      for (const o of await store().optionLabels(id)) labels.set(String(o.id), { label_en: o.label_en ?? null, label_te: o.label_te ?? null });
+      for (const q of await store().questionTexts(id)) qtext.set(String(q.id), { text_en: q.text_en ?? null, text_te: q.text_te ?? null });
     } catch { /* optional */ }
     const units = s.scope.units as Record<string, string[] | undefined>;
     const effective = s.status === "open" && s.closes_at <= registryNow().toISOString() ? "closed" : s.status;
@@ -260,10 +263,10 @@ const dbSource: FigureSource = {
       })),
     };
   },
-  responses(id) {
+  async responses(id) {
     const out: FigureResponse[] = [];
     for (const [table, channel] of [["survey_response", "app"], ["survey_response_assisted", "assisted"]] as const) {
-      for (const r of sdb().prepare(`SELECT answers, age_band, gender, tier, quality, mandal FROM ${table} WHERE survey_id = ?`).all(id) as Record<string, string>[]) {
+      for (const r of await store().responseRows(table, id)) {
         let answers: Record<string, unknown> = {};
         try { answers = JSON.parse(r.answers); } catch { /* skip malformed */ }
         out.push({ answers, channel, strata: { age_band: r.age_band, gender: r.gender, tier: r.tier, mandal: r.mandal }, risk: r.quality === "low" ? "high" : r.quality === "normal" ? "low" : null });
@@ -278,8 +281,8 @@ const source = (): FigureSource => sourceOverride ?? dbSource;
 // storing and publishing
 // ---------------------------------------------------------------------------------------------
 
-export interface StoredFigures { survey_id: string; topic_class: string; state: string; snapshot: string; method: string; sha256: string; method_sha256: string; code_version: string; published_at: string }
-export const getStoredFigures = (id: string): StoredFigures | null => (sdb().prepare("SELECT * FROM survey_results WHERE survey_id = ?").get(id) as unknown as StoredFigures | undefined) ?? null;
+export type StoredFigures = StoredFiguresRow;
+export const getStoredFigures = async (id: string): Promise<StoredFigures | null> => (await store().figures(id)) ?? null;
 
 export type BuildOutcome = { status: "published" | "already_published"; sha256: string } | { status: "blocked"; reason: string; dueAt?: string } | { status: "unknown_survey" };
 
@@ -287,35 +290,34 @@ export type BuildOutcome = { status: "published" | "already_published"; sha256: 
  * Build and store the immutable snapshot of one survey now (only if its gate is open: closed, delay passed, not in a blackout for a
  * political topic). Idempotent: an existing snapshot is never changed.
  */
-export function buildPublishedSnapshot(surveyId: string, now: Date = registryNow(), opts: { policy?: PublishPolicy; marginals?: MarginalsFile | null; env?: NodeJS.ProcessEnv } = {}): BuildOutcome {
-  const have = getStoredFigures(surveyId);
+export async function buildPublishedSnapshot(surveyId: string, now: Date = registryNow(), opts: { policy?: PublishPolicy; marginals?: MarginalsFile | null; env?: NodeJS.ProcessEnv } = {}): Promise<BuildOutcome> {
+  const have = await getStoredFigures(surveyId);
   if (have) return { status: "already_published", sha256: have.sha256 };
   const src = source();
-  const survey = src.survey(surveyId);
+  const survey = await src.survey(surveyId);
   if (!survey) return { status: "unknown_survey" };
   const policy = opts.policy ?? policyFromEnv(opts.env);
   const gate = publishGate({ status: survey.status, closeAt: survey.closed_at ?? survey.closes_at, topic: survey.election_choice ? "election_choice" : survey.topic_class, state: survey.state, now }, { policy, env: opts.env });
   if (!gate.ok) { const g = gate as { reason: string; dueAt?: string }; return { status: "blocked", reason: g.reason, dueAt: g.dueAt }; }
   const marginals = opts.marginals === undefined ? loadMarginals() : opts.marginals;
-  const { snapshot, method } = buildSnapshotData(survey, src.responses(surveyId), { now, policy, marginals, geoPath: (r, s, levels) => geoPathFor(r, s, levels, lgdResolve) });
+  const { snapshot, method } = buildSnapshotData(survey, await src.responses(surveyId), { now, policy, marginals, geoPath: (r, s, levels) => geoPathFor(r, s, levels, lgdResolve) });
   const snap = stableStringify(snapshot), meth = stableStringify(method);
   const sha = sha256Hex(snap);
-  runInStore("survey", () => {
-    sdb().prepare("INSERT OR IGNORE INTO survey_results (survey_id, topic_class, state, snapshot, method, sha256, method_sha256, code_version, published_at) VALUES (?,?,?,?,?,?,?,?,?)")
-      .run(surveyId, survey.election_choice ? "election_choice" : survey.topic_class, survey.state, snap, meth, sha, sha256Hex(meth), codeVersion(opts.env), now.toISOString());
-  });
+  // The row is written once: when another server stored it first, that one stays and this call reports it as already published.
+  const stored = await store().storeFigures({ survey_id: surveyId, topic_class: survey.election_choice ? "election_choice" : survey.topic_class, state: survey.state, snapshot: snap, method: meth, sha256: sha, method_sha256: sha256Hex(meth), code_version: codeVersion(opts.env), published_at: now.toISOString() });
+  if (!stored) return { status: "already_published", sha256: (await getStoredFigures(surveyId))!.sha256 };
   try { audit("system", "survey.figures.publish", "survey:" + surveyId, { sha256: sha }); } catch { /* audit must not break publishing */ }
   return { status: "published", sha256: sha };
 }
 
 export interface PublishDueReport { published: string[]; blocked: { id: string; reason: string }[]; waiting: number }
 /** Job body: publish every closed survey whose delay has passed (never partial or live figures). */
-export function publishDueSurveys(now: Date = registryNow(), opts: { env?: NodeJS.ProcessEnv; policy?: PublishPolicy; marginals?: MarginalsFile | null } = {}): PublishDueReport {
+export async function publishDueSurveys(now: Date = registryNow(), opts: { env?: NodeJS.ProcessEnv; policy?: PublishPolicy; marginals?: MarginalsFile | null } = {}): Promise<PublishDueReport> {
   const rep: PublishDueReport = { published: [], blocked: [], waiting: 0 };
-  for (const id of source().surveyIds()) {
-    if (getStoredFigures(id)) continue;
+  for (const id of await source().surveyIds()) {
+    if (await getStoredFigures(id)) continue;
     let r: BuildOutcome;
-    try { r = buildPublishedSnapshot(id, now, opts); } catch (e) { rep.blocked.push({ id, reason: "error: " + String((e as Error).message).slice(0, 120) }); continue; }
+    try { r = await buildPublishedSnapshot(id, now, opts); } catch (e) { rep.blocked.push({ id, reason: "error: " + String((e as Error).message).slice(0, 120) }); continue; }
     if (r.status === "published") rep.published.push(id);
     else if (r.status === "blocked") { if (r.reason === "election_window") rep.blocked.push({ id, reason: r.reason }); else rep.waiting++; }
   }
@@ -357,7 +359,7 @@ async function serve(req: Request, res: Response, which: "snapshot" | "method") 
   const by = (which === "snapshot" ? parseBy(req.query) : { ok: true, by: null }) as { ok: boolean; by?: string | null; error?: string };
   if (!by.ok) return refuse(res, 400, by.error ?? "bad_request");
   const id = String(req.params.id ?? "").slice(0, 80);
-  const row = getStoredFigures(id);
+  const row = await getStoredFigures(id);
   if (!publicState(row, now)) return refuse(res, 403, "not_published", { disclaimer_en: DISCLAIMER_EN, disclaimer_te: DISCLAIMER_TE });
   const budget = await consumeBudget(id, { ip: ipOf(req), personId: req.person?.id ?? null }, now);
   if (!budget.ok) { res.setHeader("Retry-After", String((budget as { retryAfterSec: number }).retryAfterSec)); return refuse(res, 429, "budget_exceeded"); }

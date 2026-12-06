@@ -16,4 +16,4 @@ surveysRouter.use(registryRouter);
 surveysRouter.use(credentialRouter);
 surveysRouter.use(resultsRouter);
 
-export { closeDueSurveys, electionChoiceAllowed, electionGate, figuresPublishable, getSurvey, hiddenReason, surveyActorPseudonym, surveyAnswerable } from "./registry";
+export { closeDueSurveys, closeDueSurveysAsync, getSurveyAsync, electionChoiceAllowed, electionGate, figuresPublishable, getSurvey, hiddenReason, surveyActorPseudonym, surveyAnswerable } from "./registry";

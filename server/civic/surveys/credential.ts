@@ -19,16 +19,18 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, runInStore } from "../core";
-import { hasResponded, networkPrefix } from "../identity/service";
+import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { CredentialIdemStore, TurnoutMarks } from "../../data/repos/surveyTurnout";
+import type { Db } from "../../data";
+import { hasRespondedAsync, networkPrefix } from "../identity/service";
 import { BLIND_ALG, PREFIX_LEN, TOKEN_LEN, blindSign, bytesToBig, generateKey, keyBytes, keyFromJwk, publicJwk, spentKey, verifyCredential, bigToBytes, type PrivateKey, type PublicKey } from "./blind";
-import { KEY_CLASSES, checkEligibility, isIneligible, mandalInScope, qualityOfClass, tierOfClass, type KeyClass } from "./eligibility";
+import { KEY_CLASSES, checkEligibilityAsync, isIneligible, mandalInScopeAsync, qualityOfClass, tierOfClass, type KeyClass } from "./eligibility";
 import { registerJob } from "../jobs";
 import { AGE_BANDS, GENDERS, ResponseInvalid, afterEnqueueAsync, flushResponsesAsync, spendAndJournal, validateAnswers, type Strata } from "./responses";
 import { SurveyResponseStore } from "../../data/repos/surveyResponses";
-import { IdentityStore } from "../../data/repos/identity";
-import { sdb } from "./db";
-import { getSurveyForResponse, isOpenNow, type SurveyForResponse } from "./source";
+import { sdb, txKeepingErrors } from "./db";
+import { getSurveyForResponseAsync, isOpenNow, type SurveyForResponse } from "./source";
 
 registerMigration("survey_cred_001_idem", `
 CREATE TABLE cred_idem (
@@ -43,10 +45,10 @@ export const idemWindowMs = (): number => Math.max(1000, (Number(process.env.CIV
 export const credentialClock = { now: () => new Date() };
 
 registerErasureHook("identity.cred_idem", (personId) => { getDb().prepare("DELETE FROM cred_idem WHERE person_id = ?").run(personId); });
-registerErasureHookAsync("identity.cred_idem", (personId, db) => new IdentityStore(db).eraseCredentialIdem(personId));
+registerErasureHookAsync("identity.cred_idem", (personId, db) => new CredentialIdemStore(db).erasePerson(personId));
 /** Job: drop retry-window rows past their window (they are also dropped lazily on every issuance). */
-export function purgeCredentialIdem(now: Date = credentialClock.now()): number {
-  return Number(getDb().prepare("DELETE FROM cred_idem WHERE created_ms <= ?").run(now.getTime() - idemWindowMs()).changes);
+export async function purgeCredentialIdem(now: Date = credentialClock.now(), db: Db = identityDb()): Promise<number> {
+  return new CredentialIdemStore(db).purge(now.getTime() - idemWindowMs());
 }
 
 // ---- per-survey signing keys (survey store; private part encrypted by the civic key provider) ----
@@ -99,22 +101,26 @@ export class AlreadyResponded extends Error { constructor() { super("already_res
  * Issue at most once. Runs in ONE identity transaction: retry-window lookup, has_responded insert, blind signature, retry-window store.
  * Returns the blind signature (base64url) and whether it came from the retry window.
  */
-export function issueCredential(personId: string, surveyId: string, sk: PrivateKey, blinded: Buffer, nonce: string, now: Date = credentialClock.now()): { blindSignature: string; replayed: boolean } {
+export async function issueCredential(personId: string, surveyId: string, sk: PrivateKey, blinded: Buffer, nonce: string, now: Date = credentialClock.now(), db: Db = identityDb()): Promise<{ blindSignature: string; replayed: boolean }> {
   const nonceHash = sha(`${surveyId}|${nonce}`), blindedHash = sha(blinded);
-  purgeCredentialIdem(now); // expired retry-window rows go first, outside the transaction (a refused request rolls its transaction back)
-  return runInStore("identity", () => {
-    const d = getDb();
-    const prior = d.prepare("SELECT blinded_hash, sig_enc FROM cred_idem WHERE person_id = ? AND survey_id = ? AND nonce_hash = ?").get(personId, surveyId, nonceHash) as { blinded_hash: string; sig_enc: string } | undefined;
-    if (prior) {
+  await purgeCredentialIdem(now, db); // expired retry-window rows go first, outside the transaction (a refused request rolls its transaction back)
+  return txKeepingErrors(db, async (tx) => {
+    const idem = new CredentialIdemStore(tx);
+    const replay = (prior: { blinded_hash: string; sig_enc: string }) => {
       if (prior.blinded_hash !== blindedHash) throw new NonceReuse();
       return { blindSignature: getKeys().decrypt(PURPOSE, prior.sig_enc), replayed: true };
+    };
+    const prior = await idem.find(personId, surveyId, nonceHash);
+    if (prior) return replay(prior);
+    // day-granular ts: the identity side keeps "which day", never a time of day. The mark is the single-shot gate: a simultaneous second
+    // request of the same person waits on it and, once the first commits, finds the stored signature and replays it instead of refusing.
+    if (!(await new TurnoutMarks(tx).mark(personId, surveyId, now.toISOString().slice(0, 10)))) {
+      const late = await idem.find(personId, surveyId, nonceHash, true);
+      if (late) return replay(late);
+      throw new AlreadyResponded();
     }
-    // day-granular ts: the identity side keeps "which day", never a time of day
-    const ins = d.prepare("INSERT OR IGNORE INTO has_responded (person_id, survey_id, ts) VALUES (?,?,?)").run(personId, surveyId, now.toISOString().slice(0, 10));
-    if (Number(ins.changes) !== 1) throw new AlreadyResponded();
     const sig = blindSign(sk, blinded).toString("base64url");
-    d.prepare("INSERT INTO cred_idem (person_id, survey_id, nonce_hash, blinded_hash, sig_enc, created_ms) VALUES (?,?,?,?,?,?)")
-      .run(personId, surveyId, nonceHash, blindedHash, getKeys().encrypt(PURPOSE, sig), now.getTime());
+    await idem.add(personId, surveyId, nonceHash, blindedHash, getKeys().encrypt(PURPOSE, sig), now.getTime());
     return { blindSignature: sig, replayed: false };
   });
 }
@@ -135,15 +141,15 @@ export function resetRespondLimiter(): void { hits.clear(); }
 
 export const credentialRouter = Router();
 
-function loadOpen(req: Request, res: Response, needOpen = true): SurveyForResponse | null {
-  const s = getSurveyForResponse(String(req.params.id));
+async function loadOpen(req: Request, res: Response, needOpen = true): Promise<SurveyForResponse | null> {
+  const s = await getSurveyForResponseAsync(String(req.params.id));
   if (!s) { err(res, 404, "survey_not_found", "no such survey"); return null; }
   if (needOpen && !isOpenNow(s, credentialClock.now())) { err(res, 409, "survey_not_open", "this survey is not open for responses"); return null; }
   return s;
 }
 
 credentialRouter.get("/:id/credential/key", wrap(async (req, res) => {
-  const s = getSurveyForResponse(String(req.params.id));
+  const s = await getSurveyForResponseAsync(String(req.params.id));
   if (!s) return err(res, 404, "survey_not_found", "no such survey");
   const cls = asKeyClass(req.query.class ?? "T1");
   if (!cls) return err(res, 400, "invalid_key_class", `class must be one of ${KEY_CLASSES.join(", ")}`);
@@ -153,21 +159,21 @@ credentialRouter.get("/:id/credential/key", wrap(async (req, res) => {
   res.json({ survey_id: s.id, key_class: cls, alg: BLIND_ALG, bits: k.bits, key: publicJwk(k), wording_hash: s.wording_hash, review_note: "blind-signature implementation awaits independent cryptographic review" });
 }));
 
-credentialRouter.get("/:id/credential/eligibility", requireAuth, wrap((req, res) => {
-  const s = getSurveyForResponse(String(req.params.id));
-  const e = checkEligibility(req.person!.id, s, credentialClock.now());
+credentialRouter.get("/:id/credential/eligibility", requireAuth, wrap(async (req, res) => {
+  const s = await getSurveyForResponseAsync(String(req.params.id));
+  const e = await checkEligibilityAsync(req.person!.id, s, credentialClock.now());
   res.setHeader("Cache-Control", "no-store");
   if (isIneligible(e)) return res.json({ eligible: false, code: e.code, message: e.message, ...(e.eligible_from ? { eligible_from: e.eligible_from } : {}) });
-  if (hasResponded(req.person!.id, s!.id)) return res.json({ eligible: false, code: "already_responded", message: "one response per person; yours is final" });
+  if (await hasRespondedAsync(req.person!.id, s!.id)) return res.json({ eligible: false, code: "already_responded", message: "one response per person; yours is final" });
   res.json({ eligible: true, key_class: e.keyClass, tier: e.tier, quality: e.quality, mandal: e.mandal, channel: "app", secrecy: "blind_signed" });
 }));
 
 credentialRouter.post("/:id/credential/request", requireAuth, express.json({ limit: "8kb" }), wrap(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  const s = loadOpen(req, res);
+  const s = await loadOpen(req, res);
   if (!s) return;
   const personId = req.person!.id;
-  const e = checkEligibility(personId, s, credentialClock.now());
+  const e = await checkEligibilityAsync(personId, s, credentialClock.now());
   if (isIneligible(e)) return err(res, e.status, e.code, e.message, e.eligible_from ? { eligible_from: e.eligible_from } : {});
   const cls = asKeyClass(req.body?.key_class);
   if (!cls) return err(res, 400, "invalid_key_class", `key_class must be one of ${KEY_CLASSES.join(", ")}`);
@@ -178,7 +184,7 @@ credentialRouter.post("/:id/credential/request", requireAuth, express.json({ lim
   const blinded = decode(req.body?.blinded, keyBytes(sk));
   if (!blinded) return err(res, 400, "invalid_blinded", "blinded must be the base64url of exactly the key length");
   try {
-    const out = issueCredential(personId, s.id, sk, blinded, nonce);
+    const out = await issueCredential(personId, s.id, sk, blinded, nonce);
     audit(personId, out.replayed ? "survey.credential_retry" : "survey.credential_issued", "survey:" + s.id, {}); // no answer, no token: only that one shot was used
     res.json({ blind_signature: out.blindSignature, key_class: e.keyClass, replayed: out.replayed, note: "this is your one response: if you lose connection after receiving it you may not be able to answer" });
   } catch (x) {
@@ -190,7 +196,7 @@ credentialRouter.post("/:id/credential/request", requireAuth, express.json({ lim
 }));
 
 /** Validate the coarse strata against allowed values and the survey scope. Tier and quality come from the verified key class. */
-export function validateStrata(survey: SurveyForResponse, raw: unknown, cls: KeyClass, allowNa = true): Strata {
+export async function validateStrata(survey: SurveyForResponse, raw: unknown, cls: KeyClass, allowNa = true): Promise<Strata> {
   const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   const extra = Object.keys(o).filter((k) => !["age_band", "gender", "tier", "mandal"].includes(k));
   if (extra.length) throw new ResponseInvalid("strata allows only age_band, gender, tier, mandal");
@@ -198,7 +204,7 @@ export function validateStrata(survey: SurveyForResponse, raw: unknown, cls: Key
   if (!(GENDERS as readonly string[]).includes(o.gender as string)) throw new ResponseInvalid(`gender must be one of ${GENDERS.join(", ")}`);
   if (o.tier !== undefined && o.tier !== tierOfClass(cls)) throw new ResponseInvalid("tier does not match the credential");
   const mandal = typeof o.mandal === "string" ? o.mandal : "";
-  if (!(allowNa && mandal === "NA") && !mandalInScope(mandal, survey.scope)) throw new ResponseInvalid("mandal is not a mandal inside this survey's scope");
+  if (!(allowNa && mandal === "NA") && !(await mandalInScopeAsync(mandal, survey.scope))) throw new ResponseInvalid("mandal is not a mandal inside this survey's scope");
   return { age_band: o.age_band as Strata["age_band"], gender: o.gender as Strata["gender"], tier: tierOfClass(cls), quality: qualityOfClass(cls), mandal };
 }
 
@@ -211,7 +217,7 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), async (re
   res.removeHeader("Set-Cookie");
   try {
     if (!allowRespond(req)) return void err(res, 429, "slow_down", "too many attempts; try again in a minute");
-    const s = loadOpen(req, res);
+    const s = await loadOpen(req, res);
     if (!s) return;
     const b = (req.body ?? {}) as Record<string, unknown>;
     const token = decode(b.token, TOKEN_LEN), prefix = decode(b.prefix, PREFIX_LEN);
@@ -225,7 +231,7 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), async (re
     }
     if (!cls) return void err(res, 401, "invalid_credential", "the credential was not issued for this survey");
     let strata: Strata, answers;
-    try { answers = validateAnswers(s, b.answers); strata = validateStrata(s, b.strata, cls); }
+    try { answers = validateAnswers(s, b.answers); strata = await validateStrata(s, b.strata, cls); }
     catch (x) { if (x instanceof ResponseInvalid) return void err(res, 422, "invalid_response", x.detail); throw x; }
     const key = spentKey(prefix, token);
     if (!(await spendAndJournal(s.id, key, { survey_id: s.id, answers, strata, kind: "app" }))) return void err(res, 409, "token_spent", "this credential was already used");
@@ -237,4 +243,4 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), async (re
 });
 
 // Periodic work: flush the shuffled batch buffer (also recovers a journal left by a crash) and drop expired retry-window rows.
-registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: async () => ({ moved: await flushResponsesAsync(), idemPurged: purgeCredentialIdem() }) });
+registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: async () => ({ moved: await flushResponsesAsync(), idemPurged: await purgeCredentialIdem() }) });
