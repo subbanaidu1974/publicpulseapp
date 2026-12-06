@@ -6,7 +6,7 @@ import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
 import { phoneHashCandidates } from "../providers/rehash";
-import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPersonAsync, hashPinAsync, personsOnSim, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
+import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPersonAsync, hashPinAsync, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
 import { ENROL_CONTEXTS, createEnrolment, enrolQuota as enrolQuotaFn } from "../identity/enrolment";
 import householdInviteV1 from "./notices/household_invite.v1.json";
 import minorDependentV1 from "./notices/minor_dependent.v1.json";

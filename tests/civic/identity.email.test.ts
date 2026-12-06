@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { getDb, getKeys, getStore, migrate, resetDbForTests } from "../../server/civic/core";
-import { identityRouter, isSurveyEligible, normalizeEmail } from "../../server/civic/identity/routes";
+import { identityRouter, isSurveyEligibleAsync, normalizeEmail } from "../../server/civic/identity/routes";
 import { lastMailTo, mailOutbox, setMailProvider } from "../../server/civic/providers/mail";
 import { EMAIL_REHASH, rehashTable } from "../../server/civic/providers/rehash";
 
@@ -69,7 +69,7 @@ describe("email accounts for people with no phone (S-165)", () => {
   it("@E2E-189 an email-only account is not survey-eligible, even after the waiting period", async () => {
     const a = await signupEmail();
     expect(a.person.survey_eligible).toBe(false);
-    expect(isSurveyEligible(a.id, new Date(Date.now() + 40 * 86_400_000))).toBe(false);
+    expect(await isSurveyEligibleAsync(a.id, new Date(Date.now() + 40 * 86_400_000))).toBe(false);
   });
 
   it("@E2E-189 refuses weak PINs, bad addresses, throwaway domains and a second account on the same address", async () => {
@@ -152,8 +152,8 @@ describe("adding a phone to an email-only account (S-167)", () => {
     expect(row.email_hash).not.toBeNull(); // both ways to sign in now work
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821" })).status).toBe(200);
     expect((await call("POST", "/login/email", { email: EMAIL, pin: "4821" })).status).toBe(200);
-    expect(isSurveyEligible(a.id, new Date(Date.now() + 15 * 86_400_000))).toBe(true);
-    expect(isSurveyEligible(a.id)).toBe(false); // still inside its own 14-day waiting period
+    expect(await isSurveyEligibleAsync(a.id, new Date(Date.now() + 15 * 86_400_000))).toBe(true);
+    expect(await isSurveyEligibleAsync(a.id)).toBe(false); // still inside its own 14-day waiting period
   });
 
   it("@E2E-193 needs a valid code, a signed-in account and a number that passes the checks; only one phone per account", async () => {
@@ -176,7 +176,7 @@ describe("adding a phone to an email-only account (S-167)", () => {
     const add = await call("POST", "/phone/add", { phone: reissued, otp: await phoneCode(reissued) }, a.token);
     expect(add.status).toBe(200);
     expect(add.json.person.flags).toContain("recently_reissued");
-    expect(isSurveyEligible(a.id, new Date(Date.now() + 40 * 86_400_000))).toBe(false);
+    expect(await isSurveyEligibleAsync(a.id, new Date(Date.now() + 40 * 86_400_000))).toBe(false);
   });
 
   it("@E2E-193 respects the cap of adults per number", async () => {

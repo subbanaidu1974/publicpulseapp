@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import {
-  HttpWitnessAnchorSink, anchorAuditHead, anchorStatusAsync, audit, auditHead, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getDb, getStore, migrate, resetDbForTests,
+  HttpWitnessAnchorSink, anchorAuditHead, anchorStatusAsync, audit, auditHeadAsync, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getDb, getStore, migrate, resetDbForTests,
   setAnchorSink, verifyAuditChain,
 } from "../../server/civic/core";
 import { auditRouter } from "../../server/civic/admin/routes";
@@ -48,7 +48,7 @@ describe("public audit views (S-144)", () => {
     audit("person-secret-1", "household_invite_sent", "invite-abc", { phone: "do-not-leak" });
     audit("person-secret-2", "role.grant", "person:xyz", { role: "admin" });
     const head = await get("/head");
-    const h = auditHead()!;
+    const h = (await auditHeadAsync())!;
     expect(head.body.head.hash).toBe(h.hash);
     expect(head.body.count).toBe(2);
     expect(head.body.anchor).toMatchObject({ sink: "none", configured: false });

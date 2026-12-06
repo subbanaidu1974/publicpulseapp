@@ -4,7 +4,7 @@
  *
  * ROLES (addition; for the issues agent and other modules): roles live in the `roles` table keyed to person_id.
  *   grantRole(grantedBy, personId, role, jurisdiction?)  grantedBy = an admin person id or "system" (ops); throws otherwise; audited.
- *   revokeRole(revokedBy, personId, role)                audited.
+ *   revokeRoleAsync(revokedBy, personId, role)           audited.
  *   hasRole(personId, role, jurisdiction?)               role = "admin" | "officer" | "moderator". A grant with a null jurisdiction covers
  *                                                        every jurisdiction; a scoped grant covers only that exact scope string.
  *   listRoles(personId)                                  [{role, jurisdiction}]
@@ -16,10 +16,10 @@
  *   Sessions   createSession(personId, {label?}) (TTL CIVIC_SESSION_TTL_DAYS, default 7, sliding refresh, hard cap CIVIC_SESSION_MAX_DAYS=30)
  *              listSessions(personId) / revokeSessionById(personId, id) / revokeSessions(personId) (all); req.sessionId set by requireAuth.
  *   Roles      RoleName now: admin officer moderator politician journalist eci_liaison geo_reviewer volunteer (ROLE_NAMES exported).
- *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)  hasAnyRole(person, roles[], scope?)
+ *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
  *              listRolesDetailed(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
- *   Audit      auditHead(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
+ *   Audit      auditHeadAsync(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
  *              env CIVIC_ANCHOR_URL (+ CIVIC_ANCHOR_SECRET) selects the HTTP witness; CIVIC_AUDIT_ANCHOR_FILE the file sink.
  *
  * Dev-only providers: key provider derives keys from an env master key; SMS provider logs to console.
@@ -559,18 +559,9 @@ export function anchorAuditHead(): AnchorRecord | null {
   return rec;
 }
 
-/** (addition, S-144) Latest chain head: `count` is the number of entries. Null when the log is empty. */
-export function auditHead(): { seq: number; hash: string; ts: string; count: number } | null {
-  const d = getStore("audit");
-  const last = d.prepare("SELECT seq, hash, ts FROM audit_log ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string; ts: string } | undefined;
-  if (!last) return null;
-  const count = (d.prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
-  return { ...last, count };
-}
-
 // Reads of the log through the data layer (S-250). They never open a transaction on the audit handle, which the synchronous writer shares.
 const auditReads = (db: Db): AuditStore => new AuditStore(db, getKeys());
-/** Same as auditHead on the async data layer. */
+/** Latest chain head with the number of entries; null when the log is empty. */
 export function auditHeadAsync(db: Db = auditDb()): Promise<{ seq: number; hash: string; ts: string; count: number } | null> { return auditReads(db).head(); }
 /**
  * (addition, S-144) Public, redacted view of the chain from `fromSeq` (inclusive): sequence, hour-bucketed time, the coarse action class
@@ -946,16 +937,6 @@ export function grantRole(grantedBy: string, personId: string, role: RoleName, j
   });
 }
 
-/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
-export function revokeRole(revokedBy: string, personId: string, role: RoleName): void {
-  if (revokedBy !== "system" && !hasRole(revokedBy, "admin")) throw new Error("only an admin can revoke roles");
-  runInTransaction(() => {
-    getDb().prepare("DELETE FROM roles WHERE person_id = ? AND role = ?").run(personId, role);
-    if (role === "volunteer") getDb().prepare("UPDATE persons SET role = 'resident' WHERE id = ? AND role = 'volunteer'").run(personId);
-    audit(revokedBy, "role.revoke", "person:" + personId, { role });
-  });
-}
-
 const isPersonVolunteer = (personId: string): boolean =>
   !!getDb().prepare("SELECT 1 AS x FROM persons WHERE id = ? AND role = 'volunteer' AND deleted_at IS NULL").get(personId);
 
@@ -966,11 +947,6 @@ export function hasRole(personId: string, role: RoleName, jurisdiction?: string 
   if (rows.length === 0) return role === "volunteer" && isPersonVolunteer(personId);
   if (jurisdiction == null || jurisdiction === "") return true;
   return rows.some((r) => r.j === "" || r.j === jurisdiction);
-}
-
-/** (addition) True when the person holds at least one of the roles (same scope rule as hasRole). */
-export function hasAnyRole(personId: string, roles: RoleName[], jurisdiction?: string | null): boolean {
-  return roles.some((r) => hasRole(personId, r, jurisdiction));
 }
 
 export function listRoles(personId: string): { role: RoleName; jurisdiction: string | null }[] {
@@ -1010,7 +986,7 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
 }
-/** Same as revokeRole on the async data layer. */
+/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
   await (db ?? identityDb()).tx(async (t) => {

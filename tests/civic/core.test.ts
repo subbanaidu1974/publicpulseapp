@@ -119,14 +119,14 @@ describe("core: audit log (S-42)", () => {
 });
 
 import express from "express";
-import { grantRole, hasRole, listRoles, requireRole, revokeRole, runInTransaction } from "../../server/civic/core";
+import { grantRole, hasRole, listRoles, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
 
 function mkPerson(id: string) {
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)").run(id, new Date().toISOString(), new Date().toISOString());
 }
 
 describe("core: roles", () => {
-  it("only system or an admin can grant; grants are audited, scoped and revocable", () => {
+  it("only system or an admin can grant; grants are audited, scoped and revocable", async () => {
     mkPerson("admin1"); mkPerson("off1"); mkPerson("rando");
     expect(() => grantRole("rando", "off1", "officer")).toThrow();
     grantRole("system", "admin1", "admin");
@@ -140,8 +140,9 @@ describe("core: roles", () => {
     expect(listRoles("off1")).toEqual([{ role: "moderator", jurisdiction: null }, { role: "officer", jurisdiction: "village:123" }]);
     const rows = getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'role.%'").all() as { action: string }[];
     expect(rows.length).toBe(3);
-    expect(() => revokeRole("rando", "off1", "officer")).toThrow();
-    revokeRole("admin1", "off1", "officer");
+    await expect(revokeRoleAsync("rando", "off1", "officer")).rejects.toThrow("only an admin");
+    expect(hasRole("off1", "officer")).toBe(true);
+    await revokeRoleAsync("admin1", "off1", "officer");
     expect(hasRole("off1", "officer")).toBe(false);
     expect(verifyAuditChain().ok).toBe(true);
   });

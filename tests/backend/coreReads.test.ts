@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { beforeEach, afterAll, describe, expect, it } from "vitest";
 import {
-  anchorAuditHead, anchorStatusAsync, audit, auditActionCountsAsync, auditHashAtAsync, auditHead, auditHeadAsync, auditPublicEntriesAsync, getKeys, getStore, migrate, redactAuditFor,
+  anchorAuditHead, anchorStatusAsync, audit, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPublicEntriesAsync, getKeys, getStore, migrate, redactAuditFor,
   resetDbForTests, setAnchorSink, verifyAuditChain, verifyAuditChainAsync, type AnchorRecord,
 } from "../../server/civic/core";
 import {
@@ -36,7 +36,8 @@ describe("audit reads on the data layer (S-250) @E2E-315", () => {
     expect(redactAuditFor("p1")).toBe(4);
     anchorAuditHead();
     audit("p3", "thing.do", "later");
-    expect(await auditHeadAsync()).toEqual(auditHead());
+    const last = getStore("audit").prepare("SELECT seq, hash, ts FROM audit_log ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string; ts: string };
+    expect(await auditHeadAsync()).toEqual({ ...last, count: last.seq });
     expect(await verifyAuditChainAsync()).toEqual(verifyAuditChain());
     expect((await verifyAuditChainAsync()).ok).toBe(true);
     expect(await auditActionCountsAsync()).toEqual([{ action: "audit.redact", n: 1 }, { action: "ip.block", n: 1 }, { action: "thing.do", n: 5 }]);
