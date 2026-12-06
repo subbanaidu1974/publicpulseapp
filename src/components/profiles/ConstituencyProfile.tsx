@@ -11,6 +11,7 @@ import { Bar, DemoBadge, ErrorBanner, Loading, partyColor } from "../ui";
 import BoundaryThumb from "./BoundaryThumb";
 import PhotoSubmitForm from "./PhotoSubmitForm";
 import { ByElectionsBlock } from "../analytics/blocks";
+import PanchayatSeat from "../analytics/PanchayatSeat";
 import { Section, Sources, Stat, num, pctText, useDisplayName } from "./common";
 
 const RES_KEY: Record<string, Key> = { GEN: "prof.res.GEN", SC: "prof.res.SC", ST: "prof.res.ST" };
@@ -167,6 +168,8 @@ export default function ConstituencyProfile({ state, acNo, actions }: { state: S
           </ul>
         </Section>
       )}
+
+      <PanchayatSeat state={state} acNo={acNo} mandalNames={Object.fromEntries(p.mandals.map((m) => [m.code, dn(m)]))} />
 
       <IssuesBlock unit={p.district ? civicUnit("district", p.district.code) : null} note={p.district ? `${t("prof.issuesUnitNote")} ${dn(p.district)}.` : undefined} />
       <Sources sources={p.source} asOf={p.asOf} demo={p.demo} />

@@ -22,8 +22,10 @@ import { turnoutReport } from "../src/lib/turnout";
 import { partyHistory } from "../src/lib/partyHistory";
 import { panchayatResponse, validatePanchayatFile } from "../src/lib/panchayat";
 import type { PanchayatFile } from "../src/lib/panchayat";
-import { buildDirectory, joinUnits, rollup, trends as panchayatTrends } from "../src/lib/panchayatUnits";
+import { buildDirectory, joinUnits, partyTally, rollup, trends as panchayatTrends } from "../src/lib/panchayatUnits";
 import type { Directory, LgdFile } from "../src/lib/panchayatUnits";
+import { seatPanchayats } from "../src/lib/panchayatSeats";
+import type { SeatUnits } from "../src/lib/panchayatSeats";
 import { comparabilityNotes } from "../src/lib/comparability";
 import type { Datasets } from "./api";
 import { peopleBlackout } from "./people-api";
@@ -31,6 +33,8 @@ import { peopleBlackout } from "./people-api";
 const bad = (res: express.Response, status: number, error: string, code: string) => res.status(status).json({ error, code });
 const qs = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Rows of panchayat units returned per page (S-214). */
+export const UNIT_PAGE = 200;
 
 function readJson<T>(file: string, fallback: T): T {
   try { return JSON.parse(fs.readFileSync(file, "utf8")) as T; } catch { return fallback; }
@@ -187,10 +191,14 @@ export function createAnalyticsRouter(data: Datasets, opts: { baseDir?: string }
   /* ---- S-213 to S-215 panchayat unit-level browsing and trends. Unit rows come from units-<ST>.json in data/reference/panchayat (none exists yet) or, for tests, from PANCHAYAT_UNITS_DIR. ---- */
   const unitsDir = process.env.PANCHAYAT_UNITS_DIR ? path.resolve(process.env.PANCHAYAT_UNITS_DIR) : path.join(baseDir, "data/reference/panchayat");
   const lgdCache = new Map<string, Directory | null>();
+  const readLgd = (state: StateCode): LgdFile | null => {
+    const lgd = readJson<LgdFile | null>(path.join(baseDir, `data/generated/geo/lgd-${state}.json`), null);
+    return lgd && Array.isArray(lgd.gps) ? lgd : null;
+  };
   const directory = (state: StateCode): Directory | null => {
     if (!lgdCache.has(state)) {
-      const lgd = readJson<LgdFile | null>(path.join(baseDir, `data/generated/geo/lgd-${state}.json`), null);
-      lgdCache.set(state, lgd && Array.isArray(lgd.gps) ? buildDirectory(lgd) : null);
+      const lgd = readLgd(state);
+      lgdCache.set(state, lgd ? buildDirectory(lgd) : null);
     }
     return lgdCache.get(state) ?? null;
   };
@@ -226,14 +234,40 @@ export function createAnalyticsRouter(data: Datasets, opts: { baseDir?: string }
     if (mandal) scope = scope.filter((u) => (u.mandal ?? "-") === mandal);
     if (q) scope = scope.filter((u) => u.name.toLowerCase().includes(q) || (u.nameTe ?? "").includes(qs(req.query.q)!) || u.district.toLowerCase().includes(q) || (u.mandal ?? "").toLowerCase().includes(q));
     const level = mandal ? "units" : district ? "mandal" : "district";
+    const listed = q || level === "units" ? [...scope].sort((a, b) => a.district.localeCompare(b.district) || (a.mandal ?? "").localeCompare(b.mandal ?? "") || a.name.localeCompare(b.name)) : [];
+    const pages = Math.max(1, Math.ceil(listed.length / UNIT_PAGE));
+    const pageRaw = qs(req.query.page);
+    if (pageRaw && !/^[1-9]\d{0,5}$/.test(pageRaw)) return bad(res, 400, "Invalid page: expected a whole number from 1", "invalid_page");
+    const page = Math.min(Number(pageRaw ?? 1), pages);
     res.json({
-      state, loaded: true, fixture: file.fixture === true, source: file.source, notes: unitNotes, problems: [],
+      state, loaded: true, fixture: file.fixture === true, source: e.unitSource ?? file.source, notes: unitNotes, problems: [],
       elections: withUnits.map((x) => ({ id: x.id, level: x.level, year: x.year, period: x.period, units: x.units!.length })),
       election: { id: e.id, level: e.level, year: e.year, period: e.period, phases: e.phases ?? [], caveats: e.caveats ?? [] },
       view: q ? "search" : level, district: district ?? null, mandal: mandal ?? null, q: q ?? null,
       groups: q ? [] : level === "district" ? rollup(scope, "district") : level === "mandal" ? rollup(scope, "mandal") : [],
-      units: q || level === "units" ? scope.slice(0, 200) : [], unitTotal: scope.length,
+      units: listed.slice((page - 1) * UNIT_PAGE, page * UNIT_PAGE), unitTotal: scope.length, page, pages, pageSize: UNIT_PAGE,
+      tally: partyTally(scope, e.level),
       join: joined.stats,
+    });
+  });
+
+  /* ---- S-217 mandals and panchayats of one assembly seat, with the newest loaded gram panchayat result where one is matched ---- */
+  const seatUnits = readJson<{ units?: Record<string, SeatUnits> }>(path.join(baseDir, "data/generated/geo/ac-units.json"), {});
+  router.get("/analytics/panchayat/:state/constituency/:acNo", (req, res) => {
+    const state = state_(req.params.state);
+    if (!state) return bad(res, 404, "Unknown state. Valid: AP, TG", "unknown_state");
+    if (!/^\d{1,3}$/.test(req.params.acNo)) return bad(res, 400, "Invalid constituency number", "invalid_ac");
+    const acNo = Number(req.params.acNo);
+    res.set("Cache-Control", "no-store");
+    const lgd = readLgd(state), seats = seatUnits.units?.[state];
+    if (!lgd || !seats) return res.json({ state, acNo, available: false, loaded: false, fixture: false, election: null, source: null, mandals: [], withoutMandal: 0 });
+    const { file } = unitFile(state);
+    const latest = file?.elections.filter((e) => e.level === "gp" && e.units?.length).sort((a, b) => b.period.localeCompare(a.period))[0] ?? null;
+    const list = seatPanchayats(lgd, seats, acNo, latest ? joinUnits(latest.units!, "gp", directory(state), latest.id).units : null);
+    if (!list) return bad(res, 404, "Unknown constituency", "unknown_constituency");
+    res.json({
+      state, acNo, available: true, loaded: !!latest, fixture: !!latest && file!.fixture === true,
+      election: latest ? { id: latest.id, year: latest.year, period: latest.period } : null, source: latest ? latest.unitSource ?? file!.source : null, ...list,
     });
   });
 
@@ -245,7 +279,7 @@ export function createAnalyticsRouter(data: Datasets, opts: { baseDir?: string }
     if (!file) return res.json({ state, loaded: false, fixture: false, trends: [], problems, notes: unitNotes });
     res.json({
       state, loaded: true, fixture: file.fixture === true, source: file.source, problems: [], notes: unitNotes,
-      trends: (["gp", "mptc", "zptc"] as const).map((l) => panchayatTrends(file.elections, l)).filter((t) => t.points.length > 0),
+      trends: (["gp", "mptc", "zptc"] as const).map((l) => panchayatTrends(file.elections, l, file.source)).filter((t) => t.points.length > 0),
     });
   });
 

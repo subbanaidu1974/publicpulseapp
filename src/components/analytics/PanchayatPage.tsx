@@ -124,8 +124,8 @@ export default function PanchayatPage() {
                           <>
                             <p data-testid="panchayat-news">{a("an2.pn.newsRead")}: {e.evidence.cites}.</p>
                             <ul className="list-disc pl-5">
-                              <li><a className="underline" href={e.evidence.url} target="_blank" rel="noopener noreferrer">{e.evidence.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]}</a></li>
-                              {(e.evidence.also ?? []).map((x) => <li key={x.url}><a className="underline" href={x.url} target="_blank" rel="noopener noreferrer">{x.publisher}</a>, {x.date}</li>)}
+                              <li><a className="underline inline-block py-1.5" href={e.evidence.url} target="_blank" rel="noopener noreferrer">{e.evidence.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]}</a></li>
+                              {(e.evidence.also ?? []).map((x) => <li key={x.url}><a className="underline inline-block py-1.5" href={x.url} target="_blank" rel="noopener noreferrer">{x.publisher}</a>, {x.date}</li>)}
                             </ul>
                           </>
                         )}
