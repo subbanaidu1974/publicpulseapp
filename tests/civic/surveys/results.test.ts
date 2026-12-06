@@ -2,7 +2,7 @@
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getStore, migrate, resetDbForTests } from "../../../server/civic/core";
 import { defaultJobs, resetJobsForTests, runJob, startJobs } from "../../../server/civic/jobs";
 import {
@@ -59,25 +59,25 @@ describe("publishing: no live counts (S-32 rule 4)", () => {
     expect((await get("/nope/results")).status).toBe(403); // unknown ids look the same
     expect((await get("/sv1/results/method")).status).toBe(403);
     // inside the 24 h delay nothing is built
-    const rep = publishDueSurveys(new Date("2026-06-02T09:00:00Z"));
+    const rep = await publishDueSurveys(new Date("2026-06-02T09:00:00Z"));
     expect(rep.published).toEqual([]);
     expect(rep.waiting).toBe(1);
-    expect(getStoredFigures("sv1")).toBeNull();
+    expect(await getStoredFigures("sv1")).toBeNull();
     expect((await get("/sv1/results")).status).toBe(403);
   });
 
   it("@E2E-41 an open survey is never published", async () => {
     use({ s: survey({ status: "open", closes_at: "2026-07-01T00:00:00Z" }) });
-    expect(buildPublishedSnapshot("sv1", AFTER)).toMatchObject({ status: "blocked", reason: "not_closed" });
+    expect(await buildPublishedSnapshot("sv1", AFTER)).toMatchObject({ status: "blocked", reason: "not_closed" });
     expect((await get("/sv1/results")).status).toBe(403);
   });
 
   it("@E2E-41 after close + delay the job publishes once; the snapshot is immutable and identical for every caller", async () => {
     use({});
-    const rep = publishDueSurveys(AFTER);
+    const rep = await publishDueSurveys(AFTER);
     expect(rep.published).toEqual(["sv1"]);
-    expect(publishDueSurveys(AFTER).published).toEqual([]);
-    const row = getStoredFigures("sv1")!;
+    expect((await publishDueSurveys(AFTER)).published).toEqual([]);
+    const row = (await getStoredFigures("sv1"))!;
     expect(row.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(() => getStore("survey").prepare("UPDATE survey_results SET snapshot = '{}' WHERE survey_id = 'sv1'").run()).toThrow(/immutable/);
     expect(() => getStore("survey").prepare("DELETE FROM survey_results WHERE survey_id = 'sv1'").run()).toThrow(/immutable/);
@@ -89,19 +89,19 @@ describe("publishing: no live counts (S-32 rule 4)", () => {
     expect((await get("/sv1/results", { "if-none-match": a.headers.get("etag")! })).status).toBe(304);
   });
 
-  it("@E2E-41 the job is registered with the job registry", () => {
+  it("@E2E-41 the job is registered with the job registry", async () => {
     expect(defaultJobs().map((j) => j.name)).toContain("publishDueSurveys");
     use({});
     expect(startJobs({ force: true, now: () => AFTER, jobs: defaultJobs().filter((j) => j.name === "publishDueSurveys") })).toBe(true);
     expect(runJob("publishDueSurveys", AFTER)).toBe(true);
-    expect(getStoredFigures("sv1")).not.toBeNull();
+    await vi.waitFor(async () => expect(await getStoredFigures("sv1")).not.toBeNull()); // the job is asynchronous: it settles after runJob returns
   });
 });
 
 describe("payload content (S-32, S-33)", () => {
   it("@E2E-42 carries sample size, weighted AND unweighted views, quality, sampling note, method link, code version and the disclaimer", async () => {
     use({});
-    publishDueSurveys(AFTER, { marginals: loadMarginals() });
+    await publishDueSurveys(AFTER, { marginals: loadMarginals() });
     const j = await (await get("/sv1/results")).json();
     expect(j.disclaimer_en).toBe("Opinion survey, not an election and not a forecast.");
     expect(j.disclaimer_te).toBeTruthy();
@@ -129,7 +129,7 @@ describe("payload content (S-32, S-33)", () => {
 
   it("@E2E-42 without usable marginals nothing is weighted and the payload says so", async () => {
     use({});
-    publishDueSurveys(AFTER, { marginals: null });
+    await publishDueSurveys(AFTER, { marginals: null });
     const j = await (await get("/sv1/results")).json();
     expect(j.strata[0].weighting.applied).toBe(false);
     expect(j.strata[0].weighting.note_en).toMatch(/identical/);
@@ -141,7 +141,7 @@ describe("payload content (S-32, S-33)", () => {
 
   it("@E2E-42 the method route lists components, the weights used and skipped (age x gender is a placeholder) and suppression counts", async () => {
     use({});
-    publishDueSurveys(AFTER, { marginals: loadMarginals() });
+    await publishDueSurveys(AFTER, { marginals: loadMarginals() });
     const m = await (await get("/sv1/results/method")).json();
     const st = m.strata[0];
     expect(st.weights.dimensions_used[0]).toMatchObject({ dimension: "gender", area: "state:AP", provenance: "census-2011", as_of: "2011-03-01", weighted: true });
@@ -155,7 +155,7 @@ describe("payload content (S-32, S-33)", () => {
 
   it("@E2E-41 the platform-written copy never uses vote, ballot or result", async () => {
     use({});
-    publishDueSurveys(AFTER, { marginals: loadMarginals() });
+    await publishDueSurveys(AFTER, { marginals: loadMarginals() });
     const j = await (await get("/sv1/results")).json();
     const m = await (await get("/sv1/results/method")).json();
     expect(findBannedWording(j)).toEqual([]);
@@ -164,7 +164,7 @@ describe("payload content (S-32, S-33)", () => {
 });
 
 describe("one dimension at a time (S-33)", () => {
-  beforeEach(() => { use({}); publishDueSurveys(AFTER); });
+  beforeEach(async () => { use({}); await publishDueSurveys(AFTER); });
   it("@E2E-42 two dimensions in any form are refused with 400 cross_tab_not_allowed", async () => {
     for (const q of ["by=gender,age_band", "by=gender&by=tier", "by[]=gender&by[]=tier", "by=geo,gender", "dimensions=gender,tier"]) {
       const r = await get("/sv1/results?" + q);
@@ -187,7 +187,7 @@ describe("one dimension at a time (S-33)", () => {
 describe("query budget (S-32 rule 5)", () => {
   it("@E2E-41 a caller beyond the per-survey daily budget gets 429; other survey data stays identical and there is no per-request slicing", async () => {
     use({});
-    publishDueSurveys(AFTER);
+    await publishDueSurveys(AFTER);
     process.env.SURVEY_RESULTS_PER_CALLER_DAY = "3";
     for (let i = 0; i < 3; i++) expect((await get("/sv1/results")).status).toBe(200);
     const r = await get("/sv1/results");
@@ -197,7 +197,7 @@ describe("query budget (S-32 rule 5)", () => {
   });
   it("@E2E-41 the global budget also applies", async () => {
     use({});
-    publishDueSurveys(AFTER);
+    await publishDueSurveys(AFTER);
     process.env.SURVEY_RESULTS_GLOBAL_DAY = "2";
     await get("/sv1/results"); await get("/sv1/results");
     expect((await get("/sv1/results")).status).toBe(429);
@@ -210,7 +210,7 @@ describe("query budget (S-32 rule 5)", () => {
 describe("channel strata (S-32 rule 6)", () => {
   it("@E2E-41 assisted responses are a separate stratum, never merged into the app figures", async () => {
     use({ r: [...panel(), ...resp(45, { gender: "F", answer: "yes", channel: "assisted" })] });
-    publishDueSurveys(AFTER);
+    await publishDueSurveys(AFTER);
     const j = await (await get("/sv1/results")).json();
     expect(j.strata.map((s: { channel: string }) => s.channel)).toEqual(["app", "assisted"]);
     expect(j.strata[0].n).toBe(150);
@@ -221,7 +221,7 @@ describe("channel strata (S-32 rule 6)", () => {
   });
   it("@E2E-41 a channel under k is not published at all (no n shown), and assisted political samples are never published", async () => {
     use({ r: [...panel(), ...resp(12, { gender: "F", answer: "yes", channel: "assisted" })] });
-    publishDueSurveys(AFTER);
+    await publishDueSurveys(AFTER);
     const j = await (await get("/sv1/results")).json();
     expect(j.strata[1]).toEqual({ channel: "assisted", published: false, reason: "below_minimum_cell_size" });
     const pol = survey({ id: "pv", topic_class: "political" });
@@ -235,10 +235,10 @@ describe("election windows (S-32 rule 7)", () => {
   it("@E2E-41 a political survey is not built in a blackout or unknown window and is not served if one starts later", async () => {
     use({ s: pol() });
     process.env.FORECAST_BLACKOUT = "1";
-    expect(publishDueSurveys(AFTER).blocked).toEqual([{ id: "pv", reason: "election_window" }]);
+    expect((await publishDueSurveys(AFTER)).blocked).toEqual([{ id: "pv", reason: "election_window" }]);
     expect((await get("/pv/results")).status).toBe(403);
     process.env.FORECAST_BLACKOUT = "0";
-    expect(publishDueSurveys(AFTER).published).toEqual(["pv"]);
+    expect((await publishDueSurveys(AFTER)).published).toEqual(["pv"]);
     expect((await get("/pv/results")).status).toBe(200);
     process.env.FORECAST_BLACKOUT = "1"; // a window starts after publication: fail closed at serve time too
     const r = await get("/pv/results");
@@ -272,14 +272,14 @@ describe("default source: the survey store response tables", () => {
     const ins = (table: string, i: number, g: string, a: string, q: string) => db.prepare(`INSERT INTO ${table} (id, survey_id, answers, age_band, gender, tier, quality, mandal${table.endsWith("assisted") ? ", channel, platform_linkable" : ""}) VALUES (?,?,?,?,?,?,?,?${table.endsWith("assisted") ? ",'assisted',1" : ""})`).run(`${table}-${i}`, "db1", JSON.stringify({ q1: a }), "25-34", g, "T2", q, "m9");
     for (let i = 0; i < 60; i++) ins("survey_response", i, i % 2 ? "F" : "M", i % 3 ? "yes" : "no", i < 6 ? "low" : "normal");
     for (let i = 0; i < 31; i++) ins("survey_response_assisted", i, "F", "yes", "normal");
-    const out = buildPublishedSnapshot("db1", AFTER);
+    const out = await buildPublishedSnapshot("db1", AFTER);
     expect(out.status).toBe("published");
-    const j = JSON.parse(getStoredFigures("db1")!.snapshot);
+    const j = JSON.parse((await getStoredFigures("db1"))!.snapshot);
     expect(j.strata.map((s: { channel: string; n: number }) => `${s.channel}:${s.n}`)).toEqual(["app:60", "assisted:30"]);
     const lowRisk = j.strata[0].quality.components.find((c: { key: string }) => c.key === "low_risk").value;
     expect(lowRisk).toBe(0.9);
     expect(j.strata[0].weighting.dimensions).toEqual(["gender"]);
-    expect(getStoredFigures("db1")!.state).toBe("TG");
+    expect((await getStoredFigures("db1"))!.state).toBe("TG");
     setSurveySource(null);
   });
 });

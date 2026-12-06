@@ -23,11 +23,14 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, canonicalJson, getKeys, getStore, hasRole, listRolesDetailed, registerMigration, requireAuth, requireRole, runInStore } from "../core";
-import { rateAllow } from "../identity/service";
+import { audit, canonicalJson, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerMigration, requireAuth, requireRole, runInStore } from "../core";
+import { rateAllowAsync } from "../identity/service";
+import type { Db } from "../../data";
+import { SurveyRegistryStore, type NewQuestion, type OptionDbRow, type QuestionDbRow } from "../../data/repos/surveyRegistry";
 import { surveysAllowed, windowState } from "../../window";
 import { asksPartyPreference, checkWording, detectsPartyPreference, isPartyCode, missingPreferNot, reviewerConflict } from "./panel";
-import { registerRegistryLookup } from "./source";
+import { registerRegistryLookup, registerRegistryLookupAsync } from "./source";
+import { lockInTx, sdb, surveyTx } from "./db";
 import { consumeQuota, hasConsumed, quotaKey, quotaStatus } from "./quota";
 import {
   ORG_KINDS, QUESTION_KINDS, SCOPE_UNIT_KEYS, SURVEY_STATUSES, TOPIC_CLASSES, disclaimer, electionChoiceFlag, registryNow, str, surveyPolicy,
@@ -168,7 +171,8 @@ WHEN (SELECT s.status FROM survey_questions q JOIN surveys s ON s.id = q.survey_
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-const db = () => getStore("survey");
+const db = () => getStore("survey"); // the synchronous twins below (getSurvey, closeDueSurveys, the response-source lookup) still use this handle
+const reg = (d: Db = sdb()) => new SurveyRegistryStore(d);
 const iso = (d: Date) => d.toISOString();
 const fail = (res: Response, status: number, code: string, extra: Record<string, unknown> = {}) => { res.status(status).json({ error: code, code, ...extra }); };
 const wrap = (fn: (req: Request, res: Response) => Promise<void> | void) => async (req: Request, res: Response) => {
@@ -198,6 +202,7 @@ export function hiddenReason(s: Pick<SurveyRow, "election_choice" | "status" | "
 }
 
 export const getSurvey = (id: string): SurveyRow | undefined => db().prepare("SELECT * FROM surveys WHERE id = ?").get(id) as unknown as SurveyRow | undefined;
+export const getSurveyAsync = (id: string, d: Db = sdb()): Promise<SurveyRow | undefined> => reg(d).get(id) as Promise<SurveyRow | undefined>;
 
 /** Can responses be collected now? For the credential / response modules: status open, inside [opens_at, closes_at), election gate. */
 export function surveyAnswerable(s: SurveyRow, now: Date = registryNow()): { ok: true } | { ok: false; reason: "not_open" | "outside_window" | "election_window" } {
@@ -214,9 +219,11 @@ export function figuresPublishable(s: Pick<SurveyRow, "election_choice" | "scope
   return { ok: true };
 }
 
+/** The synchronous log write (closeDueSurveys); the routes use logEventAsync inside their transaction. */
 function logEvent(surveyId: string, kind: string, detail: Record<string, unknown>, at: Date): void {
   db().prepare("INSERT INTO survey_registry_log (survey_id, kind, at, detail) VALUES (?,?,?,?)").run(surveyId, kind, iso(at), canonicalJson(detail));
 }
+const logEventAsync = (tx: Db, surveyId: string, kind: string, detail: Record<string, unknown>, at: Date): Promise<void> => reg(tx).appendLog(surveyId, kind, iso(at), canonicalJson(detail));
 
 // ---------------------------------------------------------------------------------------------
 // Creator context (role -> organisation)
@@ -229,8 +236,8 @@ type CreatorResult = { ok: true; ctx: CreatorCtx } | { ok: false; status: number
  * Creation rights come from the roles table: politician -> party (the role's `department` carries the party code, e.g. TDP),
  * officer -> government (department mandatory), journalist -> media, admin -> platform (or academic / civil_society on behalf of such a body).
  */
-export function resolveCreator(personId: string, hint: { org_kind?: string; org_code?: string } = {}): CreatorResult {
-  const roles = listRolesDetailed(personId);
+export async function resolveCreator(personId: string, hint: { org_kind?: string; org_code?: string } = {}): Promise<CreatorResult> {
+  const roles = await listRolesDetailedAsync(personId);
   const order: { role: string; kind: OrgKind }[] = [
     { role: "politician", kind: "party" }, { role: "officer", kind: "government" }, { role: "journalist", kind: "media" }, { role: "admin", kind: "platform" },
   ];
@@ -378,48 +385,48 @@ function loadQuestions(surveyId: string) {
   }));
 }
 
-function draftOf(s: SurveyRow): DraftData {
+const shapeQuestions = (qs: QuestionDbRow[], os: OptionDbRow[]) => qs.map((q) => ({
+  id: q.id, ord: q.ord, kind: q.kind as QuestionInput["kind"], max_select: q.max_select, text_en: q.text_en, text_te: q.text_te,
+  options: os.filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, ord: o.ord, label_en: o.label_en, label_te: o.label_te, prefer_not: !!o.prefer_not })),
+}));
+async function loadQuestionsAsync(surveyId: string, d: Db = sdb()) { const { qs, os } = await reg(d).questions(surveyId); return shapeQuestions(qs, os); }
+
+async function draftOf(s: SurveyRow, d: Db = sdb()): Promise<DraftData> {
   return {
     topic_class: s.topic_class, election_choice: !!s.election_choice, title_en: s.title_en, title_te: s.title_te,
     scope: { state: s.scope_state, units: JSON.parse(s.scope_units) as ScopeUnits }, opens_at: s.opens_at, closes_at: s.closes_at, asks_party_preference: false,
-    questions: loadQuestions(s.id).map((q) => ({ kind: q.kind, text_en: q.text_en, text_te: q.text_te, max_select: q.max_select, options: q.options.map((o) => ({ label_en: o.label_en, label_te: o.label_te, prefer_not: o.prefer_not })) })),
+    questions: (await loadQuestionsAsync(s.id, d)).map((q) => ({ kind: q.kind, text_en: q.text_en, text_te: q.text_te, max_select: q.max_select, options: q.options.map((o) => ({ label_en: o.label_en, label_te: o.label_te, prefer_not: o.prefer_not })) })),
   };
 }
 const ctxOf = (s: SurveyRow): CreatorCtx => ({ kind: s.creator_org_kind, code: s.creator_org_code, department: s.department });
 
-function writeQuestions(surveyId: string, qs: DraftData["questions"]): void {
-  const iq = db().prepare("INSERT INTO survey_questions (id, survey_id, ord, kind, text_en, text_te, max_select) VALUES (?,?,?,?,?,?,?)");
-  const io = db().prepare("INSERT INTO survey_options (id, question_id, ord, label_en, label_te, prefer_not) VALUES (?,?,?,?,?,?)");
-  qs.forEach((q, i) => {
-    const qid = crypto.randomUUID();
-    iq.run(qid, surveyId, i + 1, q.kind, q.text_en, q.text_te ?? null, q.max_select ?? null);
-    q.options.forEach((o, j) => io.run(crypto.randomUUID(), qid, j + 1, o.label_en, o.label_te ?? null, o.prefer_not ? 1 : 0));
-  });
-}
+const newQuestions = (qs: DraftData["questions"]): NewQuestion[] => qs.map((q) => ({
+  id: crypto.randomUUID(), kind: q.kind, text_en: q.text_en, text_te: q.text_te ?? null, max_select: q.max_select ?? null,
+  options: q.options.map((o) => ({ id: crypto.randomUUID(), label_en: o.label_en, label_te: o.label_te ?? null, prefer_not: !!o.prefer_not })),
+}));
 
 // ---------------------------------------------------------------------------------------------
 // Public payloads
 // ---------------------------------------------------------------------------------------------
 
-const cancellationOf = (id: string) => {
-  const c = db().prepare("SELECT reason_code, reason_text, at FROM cancellations WHERE survey_id = ?").get(id) as { reason_code: string; reason_text: string; at: string } | undefined;
+const cancellationOf = async (id: string) => {
+  const c = await reg().cancellation(id);
   return c ? { reason_code: c.reason_code, reason_text: c.reason_text, at: c.at } : null;
 };
 
-function summary(s: SurveyRow, now: Date) {
+async function summary(s: SurveyRow, now: Date) {
   return {
     id: s.id, status: s.status, topic_class: s.topic_class, election_choice: !!s.election_choice, title_en: s.title_en, title_te: s.title_te,
     creator: { org_kind: s.creator_org_kind, org_code: s.creator_org_code, department: s.department },
     scope: { state: s.scope_state, units: JSON.parse(s.scope_units) as ScopeUnits },
     opens_at: s.opens_at, closes_at: s.closes_at, registered_at: s.registered_at, approved_at: s.approved_at, opened_at: s.opened_at, closed_at: s.closed_at,
-    version: s.version, wording_hash: s.wording_hash, hidden_reason: hiddenReason(s, now), cancellation: s.status === "cancelled" ? cancellationOf(s.id) : null,
+    version: s.version, wording_hash: s.wording_hash, hidden_reason: hiddenReason(s, now), cancellation: s.status === "cancelled" ? await cancellationOf(s.id) : null,
     ...disclaimer(),
   };
 }
 
-function panelSummary(s: SurveyRow) {
-  const rows = db().prepare("SELECT version, wording_hash, decision, notes, at FROM panel_reviews WHERE survey_id = ? ORDER BY at, rowid").all(s.id) as unknown as
-    { version: number; wording_hash: string; decision: "approve" | "reject"; notes: string | null; at: string }[];
+async function panelSummary(s: SurveyRow, d: Db = sdb()) {
+  const rows = await reg(d).panelRows(s.id);
   const cur = rows.filter((r) => r.wording_hash === s.wording_hash);
   return {
     required_approvals: surveyPolicy().panel.min_approvals,
@@ -429,20 +436,19 @@ function panelSummary(s: SurveyRow) {
   };
 }
 
-function detail(s: SurveyRow, now: Date) {
-  const sm = summary(s, now);
-  const versions = db().prepare("SELECT version, wording_hash, registered_at FROM survey_versions WHERE survey_id = ? ORDER BY version").all(s.id) as unknown as { version: number; wording_hash: string; registered_at: string }[];
+async function detail(s: SurveyRow, now: Date) {
+  const sm = await summary(s, now);
+  const versions = await reg().versions(s.id);
   return {
     ...sm,
-    questions: sm.hidden_reason ? [] : loadQuestions(s.id),
-    versions, panel: panelSummary(s),
+    questions: sm.hidden_reason ? [] : await loadQuestionsAsync(s.id),
+    versions, panel: await panelSummary(s),
   };
 }
 
 const PUBLIC_STATUSES: SurveyStatus[] = ["in_review", "approved", "open", "closed", "cancelled"];
 const pubLimit = (name: string, limit: number) => (req: Request, res: Response, next: express.NextFunction): void => {
-  if (!rateAllow(`surveypub:${name}:${req.ip || "?"}`, limit, 60 * 1000)) return void fail(res, 429, "too_many_requests");
-  next();
+  rateAllowAsync(`surveypub:${name}:${req.ip || "?"}`, limit, 60 * 1000).then((ok) => { if (!ok) fail(res, 429, "too_many_requests"); else next(); }, next);
 };
 const cacheShort = (res: Response) => res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
 
@@ -456,7 +462,7 @@ const dec = (c: string): [string, string] | null => { try { const [a, b] = Buffe
 export const registryRouter = Router();
 registryRouter.use(express.json({ limit: "64kb" }));
 
-registryRouter.get("/", pubLimit("list", 120), wrap((req, res) => {
+registryRouter.get("/", pubLimit("list", 120), wrap(async (req, res) => {
   const now = registryNow();
   const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 20));
   const status = str(req.query.status), topic = str(req.query.topic), state = str(req.query.state).toUpperCase(), q = str(req.query.q).trim().slice(0, 100);
@@ -465,24 +471,19 @@ registryRouter.get("/", pubLimit("list", 120), wrap((req, res) => {
   if (topic && !(TOPIC_CLASSES as readonly string[]).includes(topic)) return fail(res, 400, "topic_invalid");
   const cur = req.query.cursor ? dec(str(req.query.cursor)) : null;
   if (req.query.cursor && !cur) return fail(res, 400, "cursor_invalid");
-  const out: ReturnType<typeof summary>[] = [];
+  const out: Awaited<ReturnType<typeof summary>>[] = [];
   const statuses = (status ? [status] : PUBLIC_STATUSES).filter((x) => (PUBLIC_STATUSES as string[]).includes(x));
   let after = cur;
   let nextCursor: string | null = null;
   const BATCH = 100;
+  const like = q ? "%" + q.replace(/[!%_]/g, "!$&") + "%" : undefined;
   outer: for (let guard = 0; guard < 100 && statuses.length; guard++) {
-    const where = [`status IN (${statuses.map(() => "?").join(",")})`, "registered_at IS NOT NULL"];
-    const args: (string | number)[] = [...statuses];
-    if (topic) { where.push("topic_class = ?"); args.push(topic); }
-    if (state) { where.push("scope_state = ?"); args.push(state); }
-    if (q) { const like = "%" + q.replace(/[!%_]/g, "!$&") + "%"; where.push("(title_en LIKE ? ESCAPE '!' OR title_te LIKE ? ESCAPE '!')"); args.push(like, like); }
-    if (after) { where.push("(registered_at < ? OR (registered_at = ? AND id < ?))"); args.push(after[0], after[0], after[1]); }
-    const rows = db().prepare(`SELECT * FROM surveys WHERE ${where.join(" AND ")} ORDER BY registered_at DESC, id DESC LIMIT ${BATCH}`).all(...args) as unknown as SurveyRow[];
+    const rows = (await reg().publicPage({ statuses, topic, state, like, after, limit: BATCH })) as SurveyRow[];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       after = [r.registered_at!, r.id];
       if (!includeHidden && hiddenReason(r, now)) continue;
-      out.push(summary(r, now));
+      out.push(await summary(r, now));
       if (out.length >= limit) { if (i < rows.length - 1 || rows.length === BATCH) nextCursor = enc(r.registered_at!, r.id); break outer; }
     }
     if (rows.length < BATCH) break;
@@ -491,47 +492,44 @@ registryRouter.get("/", pubLimit("list", 120), wrap((req, res) => {
   res.json({ surveys: out, next_cursor: nextCursor, ...disclaimer() });
 }));
 
-registryRouter.get("/registry/log", pubLimit("log", 60), wrap((req, res) => {
+registryRouter.get("/registry/log", pubLimit("log", 60), wrap(async (req, res) => {
   const after = Math.max(0, Math.floor(Number(req.query.after)) || 0);
   const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 100));
   const kind = str(req.query.kind);
-  const rows = db().prepare(`SELECT seq, survey_id, kind, at, detail FROM survey_registry_log WHERE seq > ? ${kind ? "AND kind = ?" : ""} ORDER BY seq LIMIT ?`)
-    .all(...(kind ? [after, kind, limit] : [after, limit])) as unknown as { seq: number; survey_id: string; kind: string; at: string; detail: string }[];
+  const rows = await reg().log(after, kind, limit);
   cacheShort(res);
   res.json({ entries: rows.map((r) => ({ seq: r.seq, survey_id: r.survey_id, kind: r.kind, at: r.at, detail: JSON.parse(r.detail) })), next_after: rows.length === limit ? rows[rows.length - 1].seq : null, ...disclaimer() });
 }));
 
-registryRouter.get("/mine", requireRole("politician", "officer", "journalist", "admin"), wrap((req, res) => {
+registryRouter.get("/mine", requireRole("politician", "officer", "journalist", "admin"), wrap(async (req, res) => {
   const now = registryNow();
-  const rows = db().prepare("SELECT * FROM surveys WHERE creator_pseudonym = ? ORDER BY created_at DESC LIMIT 200").all(surveyActorPseudonym(req.person!.id)) as unknown as SurveyRow[];
-  res.json({
-    surveys: rows.map((s) => ({ ...detail(s, now), findings: s.status === "draft" ? checkWording(s.title_en, s.title_te, draftOf(s).questions) : [] })),
-    ...disclaimer(),
-  });
+  const rows = (await reg().mine(surveyActorPseudonym(req.person!.id))) as SurveyRow[];
+  const surveys = [];
+  for (const s of rows) surveys.push({ ...(await detail(s, now)), findings: s.status === "draft" ? checkWording(s.title_en, s.title_te, (await draftOf(s)).questions) : [] });
+  res.json({ surveys, ...disclaimer() });
 }));
 
-registryRouter.get("/quota", requireRole("politician", "officer", "journalist", "admin"), wrap((req, res) => {
+registryRouter.get("/quota", requireRole("politician", "officer", "journalist", "admin"), wrap(async (req, res) => {
   const topic = str(req.query.topic_class) as TopicClass;
   if (!(TOPIC_CLASSES as readonly string[]).includes(topic)) return fail(res, 400, "topic_class_invalid");
-  const c = resolveCreator(req.person!.id, { org_kind: str(req.query.org_kind), org_code: str(req.query.org_code) });
+  const c = await resolveCreator(req.person!.id, { org_kind: str(req.query.org_kind), org_code: str(req.query.org_code) });
   if (c.ok === false) return fail(res, c.status, c.code);
   const key = quotaKey(c.ctx.kind, c.ctx.code, c.ctx.department, surveyActorPseudonym(req.person!.id));
-  res.json({ org_kind: c.ctx.kind, org_code: c.ctx.code, department: c.ctx.department, window_days: surveyPolicy().quota.window_days, ...quotaStatus(c.ctx.kind, key, topic, registryNow()) });
+  res.json({ org_kind: c.ctx.kind, org_code: c.ctx.code, department: c.ctx.department, window_days: surveyPolicy().quota.window_days, ...await quotaStatus(c.ctx.kind, key, topic, registryNow()) });
 }));
 
-registryRouter.get("/:id", pubLimit("get", 240), wrap((req, res) => {
-  const s = UUID.test(req.params.id) ? getSurvey(req.params.id) : undefined;
+registryRouter.get("/:id", pubLimit("get", 240), wrap(async (req, res) => {
+  const s = UUID.test(req.params.id) ? await getSurveyAsync(req.params.id) : undefined;
   if (!s || s.status === "draft" || !s.registered_at) return fail(res, 404, "not_found");
   cacheShort(res);
-  res.json(detail(s, registryNow()));
+  res.json(await detail(s, registryNow()));
 }));
 
-registryRouter.get("/:id/versions/:n", pubLimit("ver", 240), wrap((req, res) => {
-  const s = UUID.test(req.params.id) ? getSurvey(req.params.id) : undefined;
+registryRouter.get("/:id/versions/:n", pubLimit("ver", 240), wrap(async (req, res) => {
+  const s = UUID.test(req.params.id) ? await getSurveyAsync(req.params.id) : undefined;
   if (!s || s.status === "draft" || !s.registered_at) return fail(res, 404, "not_found");
   if (hiddenReason(s, registryNow())) return fail(res, 404, "hidden", { hidden_reason: "election_window" });
-  const v = db().prepare("SELECT version, wording_json, wording_hash, registered_at FROM survey_versions WHERE survey_id = ? AND version = ?").get(s.id, Number(req.params.n)) as unknown as
-    { version: number; wording_json: string; wording_hash: string; registered_at: string } | undefined;
+  const v = await reg().version(s.id, Number(req.params.n));
   if (!v) return fail(res, 404, "not_found");
   res.json({ version: v.version, wording_hash: v.wording_hash, registered_at: v.registered_at, wording: JSON.parse(v.wording_json), hash_algorithm: "sha256(canonical JSON of wording)", ...disclaimer() });
 }));
@@ -540,10 +538,10 @@ registryRouter.get("/:id/versions/:n", pubLimit("ver", 240), wrap((req, res) => 
 
 function electionDenied(res: Response, reason: string): void { fail(res, 403, "election_choice_disabled", { reason }); }
 
-registryRouter.post("/", requireRole("politician", "officer", "journalist", "admin"), wrap((req, res) => {
+registryRouter.post("/", requireRole("politician", "officer", "journalist", "admin"), wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
   const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
-  const c = resolveCreator(me, { org_kind: str(body.org_kind), org_code: str(body.org_code) });
+  const c = await resolveCreator(me, { org_kind: str(body.org_kind), org_code: str(body.org_code) });
   if (c.ok === false) return fail(res, c.status, c.code);
   const d = parseDraft(body, now);
   if ("status" in d) return fail(res, d.status, d.code, d.extra);
@@ -551,31 +549,30 @@ registryRouter.post("/", requireRole("politician", "officer", "journalist", "adm
   const rule = surveyPolicy().quota.kinds[c.ctx.kind];
   if (!rule || !rule.allowed.includes(d.topic_class)) return fail(res, 403, "topic_not_allowed_for_org", { org_kind: c.ctx.kind, allowed: rule?.allowed ?? [] });
   const snap = snapshotOf(d, c.ctx), hash = hashOf(snap), id = crypto.randomUUID();
-  runInStore("survey", () => {
-    db().prepare(`INSERT INTO surveys (id, creator_pseudonym, creator_org_kind, creator_org_code, department, topic_class, election_choice, title_en, title_te, status, scope_state, scope_units, opens_at, closes_at, version, wording_hash, created_at)
-                  VALUES (?,?,?,?,?,?,?,?,?, 'draft', ?,?,?,?,1,?,?)`)
-      .run(id, surveyActorPseudonym(me), c.ctx.kind, c.ctx.code, c.ctx.department, d.topic_class, d.election_choice ? 1 : 0, d.title_en, d.title_te, d.scope.state, JSON.stringify(d.scope.units), d.opens_at, d.closes_at, hash, iso(now));
-    writeQuestions(id, d.questions);
-    audit(me, "survey.create", "survey:" + id, { org_kind: c.ctx.kind, topic_class: d.topic_class, election_choice: d.election_choice });
+  await surveyTx(async (tx, log) => {
+    const store = reg(tx);
+    await store.insertDraft({ id, pseudonym: surveyActorPseudonym(me), org_kind: c.ctx.kind, org_code: c.ctx.code, department: c.ctx.department, topic_class: d.topic_class, election_choice: d.election_choice, title_en: d.title_en, title_te: d.title_te, scope_state: d.scope.state, scope_units: JSON.stringify(d.scope.units), opens_at: d.opens_at, closes_at: d.closes_at, wording_hash: hash, created_at: iso(now) });
+    await store.addQuestions(id, newQuestions(d.questions));
+    log(me, "survey.create", "survey:" + id, { org_kind: c.ctx.kind, topic_class: d.topic_class, election_choice: d.election_choice });
   });
   res.status(201).json({ id, status: "draft", version: 1, wording_hash: hash, election_choice: d.election_choice, creator: { org_kind: c.ctx.kind, org_code: c.ctx.code, department: c.ctx.department }, findings: checkWording(d.title_en, d.title_te, d.questions), ...disclaimer() });
 }));
 
 /** Loads a survey for a creator-only action; sends the failure itself. */
-function ownSurvey(req: Request, res: Response, opts: { allowAdmin?: boolean } = {}): SurveyRow | null {
-  const s = UUID.test(req.params.id) ? getSurvey(req.params.id) : undefined;
+async function ownSurvey(req: Request, res: Response, opts: { allowAdmin?: boolean } = {}): Promise<SurveyRow | null> {
+  const s = UUID.test(req.params.id) ? await getSurveyAsync(req.params.id) : undefined;
   if (!s) { fail(res, 404, "not_found"); return null; }
   const mine = s.creator_pseudonym === surveyActorPseudonym(req.person!.id);
-  const admin = !!opts.allowAdmin && hasRole(req.person!.id, "admin");
+  const admin = !!opts.allowAdmin && await hasRoleAsync(req.person!.id, "admin");
   if (!mine && !(admin && s.status !== "draft")) { fail(res, s.status === "draft" ? 404 : 403, s.status === "draft" ? "not_found" : "creator_only"); return null; }
   return s;
 }
 
-registryRouter.patch("/:id", requireAuth, wrap((req, res) => {
+registryRouter.patch("/:id", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = ownSurvey(req, res); if (!s) return;
+  const s = await ownSurvey(req, res); if (!s) return;
   if (s.status !== "draft") return fail(res, 409, "wording_frozen", { status: s.status, hint: "a changed wording needs a new survey" });
-  const cur = draftOf(s);
+  const cur = await draftOf(s);
   const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
   const merged = {
     topic_class: body.topic_class ?? cur.topic_class, title_en: body.title_en ?? cur.title_en, title_te: "title_te" in body ? body.title_te : cur.title_te,
@@ -588,24 +585,27 @@ registryRouter.patch("/:id", requireAuth, wrap((req, res) => {
   const rule = surveyPolicy().quota.kinds[s.creator_org_kind];
   if (!rule || !rule.allowed.includes(d.topic_class)) return fail(res, 403, "topic_not_allowed_for_org", { org_kind: s.creator_org_kind, allowed: rule?.allowed ?? [] });
   const snap = snapshotOf(d, ctxOf(s)), hash = hashOf(snap);
-  runInStore("survey", () => {
-    db().prepare("DELETE FROM survey_options WHERE question_id IN (SELECT id FROM survey_questions WHERE survey_id = ?)").run(s.id);
-    db().prepare("DELETE FROM survey_questions WHERE survey_id = ?").run(s.id);
-    writeQuestions(s.id, d.questions);
-    db().prepare(`UPDATE surveys SET topic_class = ?, election_choice = ?, title_en = ?, title_te = ?, scope_state = ?, scope_units = ?, opens_at = ?, closes_at = ?, version = version + 1, wording_hash = ? WHERE id = ?`)
-      .run(d.topic_class, d.election_choice ? 1 : 0, d.title_en, d.title_te, d.scope.state, JSON.stringify(d.scope.units), d.opens_at, d.closes_at, hash, s.id);
-    audit(me, "survey.update", "survey:" + s.id, { version: s.version + 1 });
+  // the draft is locked while it is rewritten: a submit that wins the race makes this edit a 409, never a half-changed wording
+  const version = await surveyTx(async (tx, log) => {
+    const store = reg(tx);
+    const locked = await store.getLocked(s.id);
+    if (!locked || locked.status !== "draft") return null;
+    await store.replaceQuestions(s.id, newQuestions(d.questions));
+    if (!(await store.updateDraft(s.id, { topic_class: d.topic_class, election_choice: d.election_choice, title_en: d.title_en, title_te: d.title_te, scope_state: d.scope.state, scope_units: JSON.stringify(d.scope.units), opens_at: d.opens_at, closes_at: d.closes_at, wording_hash: hash }))) return null;
+    log(me, "survey.update", "survey:" + s.id, { version: locked.version + 1 });
+    return locked.version + 1;
   });
-  res.json({ id: s.id, status: "draft", version: s.version + 1, wording_hash: hash, election_choice: d.election_choice, findings: checkWording(d.title_en, d.title_te, d.questions), ...disclaimer() });
+  if (version === null) return fail(res, 409, "wording_frozen", { hint: "a changed wording needs a new survey" });
+  res.json({ id: s.id, status: "draft", version, wording_hash: hash, election_choice: d.election_choice, findings: checkWording(d.title_en, d.title_te, d.questions), ...disclaimer() });
 }));
 
 // ---- submit / panel ---------------------------------------------------------------------------
 
-registryRouter.post("/:id/submit", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/submit", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = ownSurvey(req, res); if (!s) return;
+  const s = await ownSurvey(req, res); if (!s) return;
   if (s.status !== "draft") return fail(res, 409, "not_draft", { status: s.status });
-  const d = draftOf(s);
+  const d = await draftOf(s);
   const L = surveyPolicy().limits;
   if (L.require_telugu_at_submit && (!s.title_te || d.questions.some((q) => !q.text_te || q.options.some((o) => !o.label_te)))) return fail(res, 400, "telugu_required");
   if (Date.parse(s.closes_at) <= now.getTime()) return fail(res, 400, "closes_in_past");
@@ -616,26 +616,35 @@ registryRouter.post("/:id/submit", requireAuth, wrap((req, res) => {
   if (missing.length) return fail(res, 400, "prefer_not_required", { questions: missing });
   if (s.election_choice) { const g = electionGate(s.scope_state, now); if (g.ok === false) return electionDenied(res, g.reason); }
   const key = quotaKey(s.creator_org_kind, s.creator_org_code, s.department, s.creator_pseudonym);
-  const first = !hasConsumed(s.id);
-  if (first) {
-    const q = quotaStatus(s.creator_org_kind, key, s.topic_class, now);
-    if (!q.allowed) return fail(res, q.reason === "topic_not_allowed_for_org" ? 403 : 429, q.reason ?? "quota_exceeded", { limit: q.limit, used: q.used, resets_at: q.resets_at, window_days: surveyPolicy().quota.window_days });
-  }
   const snap = snapshotOf(d, ctxOf(s));
   const wordingJson = canonicalJson(snap);
-  runInStore("survey", () => {
-    db().prepare("INSERT OR IGNORE INTO survey_versions (survey_id, version, wording_json, wording_hash, registered_at) VALUES (?,?,?,?,?)").run(s.id, s.version, wordingJson, s.wording_hash, iso(now));
-    db().prepare("UPDATE surveys SET status = 'in_review', registered_at = COALESCE(registered_at, ?) WHERE id = ?").run(iso(now), s.id);
-    if (first) consumeQuota(s.id, s.creator_org_kind, key, s.topic_class, now);
-    logEvent(s.id, first ? "registered" : "resubmitted", { version: s.version, wording_hash: s.wording_hash, org_kind: s.creator_org_kind, org_code: s.creator_org_code, topic_class: s.topic_class }, now);
-    audit(me, "survey.submit", "survey:" + s.id, { version: s.version, wording_hash: s.wording_hash, quota_consumed: first });
+  // Counting the quota and spending it are one step under a lock named for the organisation key, so two submits of one organisation cannot
+  // both pass the last place (a read followed by a write could).
+  const outcome = await surveyTx(async (tx, log) => {
+    await lockInTx(tx, `quota:${s.creator_org_kind}:${key}`);
+    const store = reg(tx);
+    const locked = await store.getLocked(s.id);
+    if (!locked || locked.status !== "draft") return { refused: { status: 409, code: "not_draft", extra: { status: locked?.status } } };
+    if (locked.wording_hash !== s.wording_hash) return { refused: { status: 409, code: "changed_meanwhile", extra: {} } };
+    const first = !(await hasConsumed(s.id, tx));
+    if (first) {
+      const q = await quotaStatus(s.creator_org_kind, key, s.topic_class, now, tx);
+      if (!q.allowed) return { refused: { status: q.reason === "topic_not_allowed_for_org" ? 403 : 429, code: q.reason ?? "quota_exceeded", extra: { limit: q.limit, used: q.used, resets_at: q.resets_at, window_days: surveyPolicy().quota.window_days } } };
+    }
+    await store.addVersion(s.id, s.version, wordingJson, s.wording_hash, iso(now));
+    await store.submit(s.id, iso(now));
+    if (first) await consumeQuota(s.id, s.creator_org_kind, key, s.topic_class, now, tx);
+    await logEventAsync(tx, s.id, first ? "registered" : "resubmitted", { version: s.version, wording_hash: s.wording_hash, org_kind: s.creator_org_kind, org_code: s.creator_org_code, topic_class: s.topic_class }, now);
+    log(me, "survey.submit", "survey:" + s.id, { version: s.version, wording_hash: s.wording_hash, quota_consumed: first });
+    return { refused: null };
   });
+  if (outcome.refused) return fail(res, outcome.refused.status, outcome.refused.code, outcome.refused.extra);
   res.json({ id: s.id, status: "in_review", version: s.version, wording_hash: s.wording_hash, warnings: findings, ...disclaimer() });
 }));
 
-registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), wrap((req, res) => {
+registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = UUID.test(req.params.id) ? getSurvey(req.params.id) : undefined;
+  const s = UUID.test(req.params.id) ? await getSurveyAsync(req.params.id) : undefined;
   if (!s || s.status === "draft") return fail(res, 404, "not_found");
   if (s.status !== "in_review") return fail(res, 409, "not_in_review", { status: s.status });
   const decision = str(req.body?.decision);
@@ -645,75 +654,88 @@ registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), w
   const rp = surveyActorPseudonym(me);
   const conflict = reviewerConflict(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
   if (conflict) { audit(me, "survey.panel.conflict_refused", "survey:" + s.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
-  if (db().prepare("SELECT 1 AS x FROM panel_reviews WHERE survey_id = ? AND wording_hash = ? AND reviewer_pseudonym = ?").get(s.id, s.wording_hash, rp)) return fail(res, 409, "already_reviewed");
-  let next: SurveyStatus = "in_review";
-  runInStore("survey", () => {
-    db().prepare("INSERT INTO panel_reviews (id, survey_id, version, wording_hash, reviewer_pseudonym, decision, notes, at) VALUES (?,?,?,?,?,?,?,?)")
-      .run(crypto.randomUUID(), s.id, s.version, s.wording_hash, rp, decision, notes || null, iso(now));
-    logEvent(s.id, "panel_decision", { decision, version: s.version }, now);
-    audit(me, "survey.panel.review", "survey:" + s.id, { decision, version: s.version });
+  // the survey row is locked, the review is one unique key and the status change names the status it expects: two reviewers deciding at
+  // the same moment are counted one after the other, and the approval happens once
+  const out = await surveyTx(async (tx, log) => {
+    const store = reg(tx);
+    const locked = await store.getLocked(s.id);
+    if (!locked || locked.status !== "in_review" || locked.wording_hash !== s.wording_hash) return { refused: { status: 409, code: "not_in_review", extra: { status: locked?.status } } };
+    if (!(await store.addReview({ id: crypto.randomUUID(), survey_id: s.id, version: s.version, wording_hash: s.wording_hash, reviewer: rp, decision, notes: notes || null, at: iso(now) }))) return { refused: { status: 409, code: "already_reviewed", extra: {} } };
+    await logEventAsync(tx, s.id, "panel_decision", { decision, version: s.version }, now);
+    log(me, "survey.panel.review", "survey:" + s.id, { decision, version: s.version });
+    let next: SurveyStatus = "in_review";
     if (decision === "reject") {
-      db().prepare("UPDATE surveys SET status = 'draft' WHERE id = ?").run(s.id);
-      logEvent(s.id, "returned", { version: s.version, notes }, now);
-      audit(me, "survey.return", "survey:" + s.id, { version: s.version });
+      await store.returnToDraft(s.id);
+      await logEventAsync(tx, s.id, "returned", { version: s.version, notes }, now);
+      log(me, "survey.return", "survey:" + s.id, { version: s.version });
       next = "draft";
     } else {
-      const n = (db().prepare("SELECT COUNT(DISTINCT reviewer_pseudonym) AS c FROM panel_reviews WHERE survey_id = ? AND wording_hash = ? AND decision = 'approve'").get(s.id, s.wording_hash) as { c: number }).c;
-      if (n >= surveyPolicy().panel.min_approvals) {
-        db().prepare("UPDATE surveys SET status = 'approved', approved_at = ? WHERE id = ?").run(iso(now), s.id);
-        logEvent(s.id, "approved", { version: s.version, wording_hash: s.wording_hash, approvals: n }, now);
-        audit("system", "survey.approve", "survey:" + s.id, { version: s.version, approvals: n });
+      const n = await store.approvals(s.id, s.wording_hash);
+      if (n >= surveyPolicy().panel.min_approvals && (await store.approve(s.id, iso(now)))) {
+        await logEventAsync(tx, s.id, "approved", { version: s.version, wording_hash: s.wording_hash, approvals: n }, now);
+        log("system", "survey.approve", "survey:" + s.id, { version: s.version, approvals: n });
         next = "approved";
       }
     }
+    return { refused: null, next, panel: await panelSummary({ ...s, status: next }, tx) };
   });
-  res.json({ id: s.id, status: next, panel: panelSummary({ ...s, status: next }) });
+  if (out.refused) return fail(res, out.refused.status, out.refused.code, out.refused.extra);
+  res.json({ id: s.id, status: out.next, panel: out.panel });
 }));
 
 // ---- lifecycle --------------------------------------------------------------------------------
 
-registryRouter.post("/:id/open", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/open", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = ownSurvey(req, res); if (!s) return;
+  const s = await ownSurvey(req, res); if (!s) return;
   if (s.status !== "approved") return fail(res, 409, "not_approved", { status: s.status });
   if (now.getTime() < Date.parse(s.opens_at)) return fail(res, 409, "not_yet_open", { opens_at: s.opens_at });
   if (now.getTime() >= Date.parse(s.closes_at)) return fail(res, 409, "window_closed", { closes_at: s.closes_at });
   if (s.election_choice) { const g = electionGate(s.scope_state, now); if (g.ok === false) return electionDenied(res, g.reason); }
-  runInStore("survey", () => {
-    db().prepare("UPDATE surveys SET status = 'open', opened_at = ? WHERE id = ?").run(iso(now), s.id);
-    logEvent(s.id, "opened", { closes_at: s.closes_at }, now);
-    audit(me, "survey.open", "survey:" + s.id, {});
+  const opened = await surveyTx(async (tx, log) => {
+    if (!(await reg(tx).open(s.id, iso(now)))) return false;
+    await logEventAsync(tx, s.id, "opened", { closes_at: s.closes_at }, now);
+    log(me, "survey.open", "survey:" + s.id, {});
+    return true;
   });
+  if (!opened) return fail(res, 409, "not_approved", { status: (await getSurveyAsync(s.id))?.status });
   res.json({ id: s.id, status: "open", opened_at: iso(now), closes_at: s.closes_at, ...disclaimer() });
 }));
 
-registryRouter.post("/:id/cancel", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/cancel", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = ownSurvey(req, res, { allowAdmin: true }); if (!s) return;
+  const s = await ownSurvey(req, res, { allowAdmin: true }); if (!s) return;
   const P = surveyPolicy().cancellation;
   const code = str(req.body?.reason_code), text = str(req.body?.reason_text).trim();
   if (!P.reason_codes.includes(code)) return fail(res, 400, "reason_required", { reason_codes: P.reason_codes });
   if (text.length < P.min_reason_text_chars || text.length > P.max_reason_text_chars) return fail(res, 400, "reason_required", { min_chars: P.min_reason_text_chars, max_chars: P.max_reason_text_chars });
   if (s.status === "draft") return fail(res, 409, "draft_not_registered", { hint: "drafts are not public; edit or leave it" });
   if (s.status === "closed" || s.status === "cancelled") return fail(res, 409, "already_final", { status: s.status });
-  runInStore("survey", () => {
-    db().prepare("INSERT INTO cancellations (id, survey_id, reason_code, reason_text, actor_pseudonym, at) VALUES (?,?,?,?,?,?)").run(crypto.randomUUID(), s.id, code, text, surveyActorPseudonym(me), iso(now));
-    db().prepare("UPDATE surveys SET status = 'cancelled', closed_at = ?, close_reason = ? WHERE id = ?").run(iso(now), code, s.id);
-    logEvent(s.id, "cancelled", { reason_code: code, reason_text: text, previous_status: s.status }, now);
-    audit(me, "survey.cancel", "survey:" + s.id, { reason_code: code, previous_status: s.status });
+  const done = await surveyTx(async (tx, log) => {
+    const store = reg(tx);
+    const locked = await store.getLocked(s.id);
+    if (!locked || locked.status === "draft" || locked.status === "closed" || locked.status === "cancelled") return null;
+    await store.addCancellation(s.id, code, text, surveyActorPseudonym(me), iso(now), crypto.randomUUID());
+    await store.cancel(s.id, locked.status, iso(now), code);
+    await logEventAsync(tx, s.id, "cancelled", { reason_code: code, reason_text: text, previous_status: locked.status }, now);
+    log(me, "survey.cancel", "survey:" + s.id, { reason_code: code, previous_status: locked.status });
+    return locked.status;
   });
+  if (done === null) return fail(res, 409, "already_final", { status: (await getSurveyAsync(s.id))?.status });
   res.json({ id: s.id, status: "cancelled", cancellation: { reason_code: code, reason_text: text, at: iso(now) }, ...disclaimer() });
 }));
 
-registryRouter.post("/:id/close", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/close", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const s = ownSurvey(req, res, { allowAdmin: true }); if (!s) return;
+  const s = await ownSurvey(req, res, { allowAdmin: true }); if (!s) return;
   if (s.status !== "open") return fail(res, 409, "not_open", { status: s.status });
-  runInStore("survey", () => {
-    db().prepare("UPDATE surveys SET status = 'closed', closed_at = ?, close_reason = 'manual' WHERE id = ?").run(iso(now), s.id);
-    logEvent(s.id, "closed", { reason: "manual" }, now);
-    audit(me, "survey.close", "survey:" + s.id, {});
+  const closed = await surveyTx(async (tx, log) => {
+    if (!(await reg(tx).close(s.id, "open", iso(now), "manual"))) return false;
+    await logEventAsync(tx, s.id, "closed", { reason: "manual" }, now);
+    log(me, "survey.close", "survey:" + s.id, {});
+    return true;
   });
+  if (!closed) return fail(res, 409, "not_open", { status: (await getSurveyAsync(s.id))?.status });
   res.json({ id: s.id, status: "closed", closed_at: iso(now), ...disclaimer() });
 }));
 
@@ -737,6 +759,27 @@ export function closeDueSurveys(now: Date = new Date()): { closed: number; expir
   return { closed, expired };
 }
 
+/**
+ * closeDueSurveys on the data layer (what the scheduled job should call once the survey store is on MySQL). Each survey closes in its own
+ * transaction and only if it is still in the status it was found in, so two servers running the job close it once and log it once.
+ */
+export async function closeDueSurveysAsync(now: Date = new Date(), d: Db = sdb()): Promise<{ closed: number; expired: number }> {
+  const due = await reg(d).due(iso(now));
+  let closed = 0, expired = 0;
+  for (const s of due) {
+    const reason = s.status === "open" ? "closes_at" : "expired_unopened";
+    const did = await surveyTx(async (tx, log) => {
+      if (!(await reg(tx).close(s.id, s.status, iso(now), reason))) return false;
+      await logEventAsync(tx, s.id, "closed", { reason }, now);
+      log("system", "survey.auto_close", "survey:" + s.id, { reason });
+      return true;
+    }, d);
+    if (!did) continue;
+    if (s.status === "open") closed++; else expired++;
+  }
+  return { closed, expired };
+}
+
 export { ORG_KINDS, asksPartyPreference };
 
 // Seam for the credential / response module (./source): the registry is its default survey lookup. Fail closed: while the election gate
@@ -749,5 +792,16 @@ registerRegistryLookup((id) => {
     id: s.id, status: held ? "election_window_hold" : s.status, topic_class: s.topic_class,
     scope: { state: s.scope_state, units: JSON.parse(s.scope_units) as ScopeUnits }, opens_at: s.opens_at, closes_at: s.closes_at, wording_hash: s.wording_hash,
     questions: loadQuestions(s.id).map((q) => ({ id: q.id, kind: q.kind, max_select: q.max_select, options: q.options.filter((o) => q.kind !== "scale5" || o.prefer_not).map((o) => o.id) })),
+  };
+});
+
+registerRegistryLookupAsync(async (id) => {
+  const s = UUID.test(id) ? await getSurveyAsync(id) : undefined;
+  if (!s || !s.registered_at || s.status === "draft") return null;
+  const held = s.election_choice && !electionChoiceAllowed(s.scope_state, registryNow());
+  return {
+    id: s.id, status: held ? "election_window_hold" : s.status, topic_class: s.topic_class,
+    scope: { state: s.scope_state, units: JSON.parse(s.scope_units) as ScopeUnits }, opens_at: s.opens_at, closes_at: s.closes_at, wording_hash: s.wording_hash,
+    questions: (await loadQuestionsAsync(s.id)).map((q) => ({ id: q.id, kind: q.kind, max_select: q.max_select, options: q.options.filter((o) => q.kind !== "scale5" || o.prefer_not).map((o) => o.id) })),
   };
 });

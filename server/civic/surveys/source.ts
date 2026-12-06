@@ -28,13 +28,24 @@ export interface SurveyForResponse {
 }
 
 export type SurveySource = (surveyId: string) => SurveyForResponse | null;
+export type SurveySourceAsync = (surveyId: string) => Promise<SurveyForResponse | null>;
 let override: SurveySource | null = null;
 let registryLookup: SurveySource | null = null;
+let registryLookupAsync: SurveySourceAsync | null = null;
 
 /** Tests (and any alternative registry) install a lookup; null restores the default. */
 export function setSurveySource(fn: SurveySource | null): void { override = fn; }
 /** Called by the registry module at load to plug itself in (kept as a seam so this file has no import cycle with it). */
 export function registerRegistryLookup(fn: SurveySource): void { registryLookup = fn; }
+
+/** The data-layer twin of the registry lookup (S-252). */
+export function registerRegistryLookupAsync(fn: SurveySourceAsync): void { registryLookupAsync = fn; }
+
+/** A test source installed with setSurveySource answers here too, so the same fixtures drive the synchronous and the async code. */
+export async function getSurveyForResponseAsync(surveyId: string): Promise<SurveyForResponse | null> {
+  if (override) return override(surveyId);
+  return registryLookupAsync ? registryLookupAsync(surveyId) : null;
+}
 
 export function getSurveyForResponse(surveyId: string): SurveyForResponse | null {
   if (override) return override(surveyId);

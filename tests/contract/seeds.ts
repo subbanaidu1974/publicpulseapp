@@ -58,7 +58,7 @@ export async function surveyJourney(ask: Asker): Promise<void> {
   await ask(`GET ${C}/surveys/:id/credential/key`, at());
   await ask(`GET ${C}/surveys/registry/log`);
   await ask(`POST ${C}/surveys/:id/close`, at(creator.token, {}));
-  publishDueSurveys(new Date(Date.now() + 1000)); // the scheduled job, run once
+  await publishDueSurveys(new Date(Date.now() + 1000)); // the scheduled job, run once
   await ask(`GET ${C}/surveys/:id/results`, at());
   await ask(`GET ${C}/surveys/:id/results/method`, at());
   await ask(`GET ${C}/survey-admin/responses`, { token: creator.token });
