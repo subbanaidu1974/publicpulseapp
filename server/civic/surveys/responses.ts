@@ -182,6 +182,13 @@ export async function flushResponsesAsync(): Promise<number> {
   return batch.length;
 }
 
+/** enqueueResponse on the data layer: the journal row is written in its own transaction, then the batch rules run. */
+export async function enqueueResponseAsync(rec: ResponseRecord): Promise<void> {
+  const payload = getKeys().encrypt(PURPOSE, JSON.stringify(rec));
+  await surveyTx(async (tx) => { await new SurveyResponseStore(tx).journal(crypto.randomUUID(), payload); });
+  await afterEnqueueAsync();
+}
+
 /** Journal one response in its own transaction (assisted channel, which spends no token). */
 export function enqueueResponse(rec: ResponseRecord): void { runInStore("survey", () => journalInsert(rec)); afterEnqueue(); }
 
