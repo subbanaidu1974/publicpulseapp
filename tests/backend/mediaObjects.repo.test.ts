@@ -106,6 +106,35 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await l.byVideo(vid(1))).toBeUndefined();
       } finally { await done(); }
     });
+    it("the processing queue: only ready files are queued, one caller claims a video, a failure goes back until the attempts run out, and a dead run is requeued @E2E-399", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db), l = new LibraryRepo(db);
+        const vid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+        const ready = async (id: string) => { await r.insert(obj(id)); await r.claimPut(id, at(1)); await r.claimScan(id); await r.ready(id, { object_key: "private/" + id, stored_bytes: 5, stored_sha256: "d".repeat(64), completed_at: at(2), retention_until: null }); };
+        await ready("m1"); await ready("m2"); await r.insert(obj("m3"));
+        for (const n of [1, 2, 3]) await l.link({ video_id: vid(n), media_id: "m" + n, replaces: null, created_at: at(n) });
+        expect((await l.queued(10)).map((x) => x.video_id)).toEqual([vid(1), vid(2)]); // m3 is not ready yet
+        expect((await Promise.all([l.claimTranscode(vid(1), at(5)), l.claimTranscode(vid(1), at(5))])).sort()).toEqual([false, true]);
+        expect(await l.byVideo(vid(1))).toMatchObject({ transcode_state: "running", transcode_attempts: 1, transcode_started_at: at(5) });
+        expect((await l.queued(10)).map((x) => x.video_id)).toEqual([vid(2)]);
+        await l.finishTranscode(vid(1), { ok: false, error: "boom", maxAttempts: 2 });
+        expect(await l.byVideo(vid(1))).toMatchObject({ transcode_state: "queued", transcode_error: "boom" });
+        await l.claimTranscode(vid(1), at(6));
+        await l.finishTranscode(vid(1), { ok: false, error: "boom again", maxAttempts: 2 });
+        expect(await l.byVideo(vid(1))).toMatchObject({ transcode_state: "failed", transcode_attempts: 2, transcode_error: "boom again" });
+        await l.finishTranscode(vid(1), { ok: true }); // not running: nothing changes
+        expect((await l.byVideo(vid(1)))!.transcode_state).toBe("failed");
+        await l.claimTranscode(vid(2), at(7));
+        expect(await l.requeueStale(at(7), 3)).toBe(0);
+        expect(await l.requeueStale(at(8), 3)).toBe(1);
+        expect(await l.byVideo(vid(2))).toMatchObject({ transcode_state: "queued", transcode_error: "the run did not finish" });
+        await l.claimTranscode(vid(2), at(9));
+        await l.finishTranscode(vid(2), { ok: true });
+        expect(await l.byVideo(vid(2))).toMatchObject({ transcode_state: "ready", transcode_error: null });
+      } finally { await done(); }
+    });
     it("a variant is stored once per name and replaced on the same name", async () => {
       const { db, done } = await make();
       try {

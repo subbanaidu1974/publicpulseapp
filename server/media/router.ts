@@ -15,14 +15,20 @@ import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
+import "./transcode/queue"; // registers the transcode job (does nothing unless MEDIA_TRANSCODER is set)
+import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
 import { usageReport } from "./usage"; // also registers the daily budget check
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
 export function mediaProductionProblems(): string[] {
-  if (!uploadsEnabled() || !isProductionEnv()) return [];
-  return storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : [];
+  if (!uploadsEnabled()) return [];
+  const production = isProductionEnv();
+  return [
+    ...transcodeProblems(process.env, production),
+    ...(production && storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : []),
+  ];
 }
 
 function sendError(res: Response, e: unknown): void {

@@ -79,6 +79,14 @@ export const MEDIA_MIGRATIONS: Migration[] = [
   UNIQUE (media_id)
 );`,
   },
+  // S-260: when a transcode started and how many times it was tried, so a run that died is picked up again and a file that keeps failing stops.
+  {
+    id: "media_005_transcode_attempts",
+    sql: {
+      sqlite: "ALTER TABLE media_library_video ADD COLUMN transcode_started_at VARCHAR(24);\nALTER TABLE media_library_video ADD COLUMN transcode_attempts INTEGER NOT NULL DEFAULT 0;",
+      mysql: "ALTER TABLE media_library_video ADD COLUMN transcode_started_at VARCHAR(24) NULL, ADD COLUMN transcode_attempts INT NOT NULL DEFAULT 0;",
+    },
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

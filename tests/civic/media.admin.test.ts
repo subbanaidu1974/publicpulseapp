@@ -131,7 +131,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
     expect((await call("GET", `${M}/admin/library-videos?cursor=nonsense`, a)).json.code).toBe("invalid_cursor");
 
     const t = await call("GET", `${M}/admin/videos/${ids[0]}/transcode`, a);
-    expect(t.json).toEqual({ video_id: ids[0], media_id: expect.any(String), transcode_state: "queued", transcode_error: null, renditions: [], transcoder: "not_configured", original_playable: true });
+    expect(t.json).toEqual({ video_id: ids[0], media_id: expect.any(String), transcode_state: "queued", transcode_error: null, renditions: [], poster: false, transcoder: "not_configured", transcoder_real: false, original_playable: true });
     expect((await call("GET", `${M}/admin/videos/${ids[0]}/transcode`, user)).status).toBe(403);
     expect((await call("GET", `${M}/admin/videos/00000000-0000-4000-8000-000000000000/transcode`, a)).status).toBe(404);
     expect((await call("GET", `${M}/admin/videos/not-an-id/transcode`, a)).json.error).toBe("fell through");

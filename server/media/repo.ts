@@ -38,6 +38,23 @@ export class LibraryRepo {
   async setTranscode(videoId: string, state: TranscodeState, error: string | null): Promise<boolean> {
     return (await this.db.run("UPDATE media_library_video SET transcode_state = ?, transcode_error = ? WHERE video_id = ?", [state, error, videoId])).changes === 1;
   }
+  /** Videos whose file is ready and whose processing has not started, oldest first. */
+  async queued(limit: number): Promise<LibraryLink[]> {
+    return this.db.all<LibraryLink>(`SELECT l.* FROM media_library_video l JOIN media_object m ON m.id = l.media_id WHERE l.transcode_state = 'queued' AND m.state = 'ready' ORDER BY l.created_at, l.video_id LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`);
+  }
+  /** Start processing: true for exactly one caller, and only while the video is `queued`. */
+  async claimTranscode(videoId: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_library_video SET transcode_state = 'running', transcode_started_at = ?, transcode_attempts = transcode_attempts + 1, transcode_error = NULL WHERE video_id = ? AND transcode_state = 'queued'", [now, videoId])).changes === 1;
+  }
+  /** Finish a run that this caller claimed. A failed run goes back to `queued` while attempts remain, otherwise it stays `failed`. */
+  async finishTranscode(videoId: string, outcome: { ok: true } | { ok: false; error: string; maxAttempts: number }): Promise<void> {
+    if (!("error" in outcome)) { await this.db.run("UPDATE media_library_video SET transcode_state = 'ready', transcode_error = NULL WHERE video_id = ? AND transcode_state = 'running'", [videoId]); return; }
+    await this.db.run("UPDATE media_library_video SET transcode_state = CASE WHEN transcode_attempts >= ? THEN 'failed' ELSE 'queued' END, transcode_error = ? WHERE video_id = ? AND transcode_state = 'running'", [outcome.maxAttempts, outcome.error.slice(0, 200), videoId]);
+  }
+  /** `running` for longer than the cutoff means the process that held it died: back to `queued`, or `failed` when out of attempts. Returns how many. */
+  async requeueStale(cutoff: string, maxAttempts: number): Promise<number> {
+    return (await this.db.run("UPDATE media_library_video SET transcode_state = CASE WHEN transcode_attempts >= ? THEN 'failed' ELSE 'queued' END, transcode_error = 'the run did not finish' WHERE transcode_state = 'running' AND transcode_started_at < ?", [maxAttempts, cutoff])).changes;
+  }
   /** Newest first. `after` is the (created_at, video_id) of the last row of the previous page. */
   async list(limit: number, after: { created_at: string; video_id: string } | null): Promise<LibraryListRow[]> {
     const sel = "SELECT l.*, m.state AS media_state, m.size_bytes AS size_bytes, m.content_type AS content_type FROM media_library_video l JOIN media_object m ON m.id = l.media_id";
