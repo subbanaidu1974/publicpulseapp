@@ -20,6 +20,8 @@ export interface MigratedObject {
 export interface NewMediaObject { id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; created_at: string; upload_expires_at: string }
 export interface MediaVariantRow { media_id: string; variant: string; object_key: string; content_type: string; width: number | null; height: number | null; size_bytes: number; sha256: string }
 
+/** The owner of an object whose person was erased: no pseudonym ever equals it. */
+export const ERASED = "erased";
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const norm = (r: MediaObjectRow): MediaObjectRow => ({ ...r, size_bytes: Number(r.size_bytes), stored_bytes: num(r.stored_bytes) });
 
@@ -37,6 +39,23 @@ export class LibraryRepo {
   byMedia(mediaId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE media_id = ?", [mediaId]); }
   async setTranscode(videoId: string, state: TranscodeState, error: string | null): Promise<boolean> {
     return (await this.db.run("UPDATE media_library_video SET transcode_state = ?, transcode_error = ? WHERE video_id = ?", [state, error, videoId])).changes === 1;
+  }
+  /** Videos whose file is ready and whose processing has not started, oldest first. */
+  async queued(limit: number): Promise<LibraryLink[]> {
+    return this.db.all<LibraryLink>(`SELECT l.* FROM media_library_video l JOIN media_object m ON m.id = l.media_id WHERE l.transcode_state = 'queued' AND m.state = 'ready' ORDER BY l.created_at, l.video_id LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`);
+  }
+  /** Start processing: true for exactly one caller, and only while the video is `queued`. */
+  async claimTranscode(videoId: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_library_video SET transcode_state = 'running', transcode_started_at = ?, transcode_attempts = transcode_attempts + 1, transcode_error = NULL WHERE video_id = ? AND transcode_state = 'queued'", [now, videoId])).changes === 1;
+  }
+  /** Finish a run that this caller claimed. A failed run goes back to `queued` while attempts remain, otherwise it stays `failed`. */
+  async finishTranscode(videoId: string, outcome: { ok: true } | { ok: false; error: string; maxAttempts: number }): Promise<void> {
+    if (!("error" in outcome)) { await this.db.run("UPDATE media_library_video SET transcode_state = 'ready', transcode_error = NULL WHERE video_id = ? AND transcode_state = 'running'", [videoId]); return; }
+    await this.db.run("UPDATE media_library_video SET transcode_state = CASE WHEN transcode_attempts >= ? THEN 'failed' ELSE 'queued' END, transcode_error = ? WHERE video_id = ? AND transcode_state = 'running'", [outcome.maxAttempts, outcome.error.slice(0, 200), videoId]);
+  }
+  /** `running` for longer than the cutoff means the process that held it died: back to `queued`, or `failed` when out of attempts. Returns how many. */
+  async requeueStale(cutoff: string, maxAttempts: number): Promise<number> {
+    return (await this.db.run("UPDATE media_library_video SET transcode_state = CASE WHEN transcode_attempts >= ? THEN 'failed' ELSE 'queued' END, transcode_error = 'the run did not finish' WHERE transcode_state = 'running' AND transcode_started_at < ?", [maxAttempts, cutoff])).changes;
   }
   /** Newest first. `after` is the (created_at, video_id) of the last row of the previous page. */
   async list(limit: number, after: { created_at: string; video_id: string } | null): Promise<LibraryListRow[]> {
@@ -114,6 +133,19 @@ export class MediaRepo {
     return (await this.db.run("UPDATE media_object SET state = 'deleted', deleted_at = ? WHERE id = ? AND state <> 'deleted'", [now, id])).changes === 1;
   }
 
+  /** Account erasure: every object owned by one of these pseudonyms loses its owner and becomes unreadable (soft-deleted). Idempotent; returns rows changed. */
+  async eraseOwners(owners: string[], now: string): Promise<number> {
+    let n = 0;
+    for (let i = 0; i < owners.length; i += 500) {
+      const c = owners.slice(i, i + 500);
+      n += (await this.db.run(`UPDATE media_object SET owner_id = '${ERASED}', state = 'deleted', deleted_at = COALESCE(deleted_at, ?) WHERE owner_id IN (${c.map(() => "?").join(",")})`, [now, ...c])).changes;
+    }
+    return n;
+  }
+  /** Objects whose owner was erased and whose bytes have not been removed yet. */
+  async erased(limit: number): Promise<MediaObjectRow[]> {
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE owner_id = '${ERASED}' ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+  }
   /** Ready objects whose retention date has passed. */
   async expiredReady(now: string, limit: number): Promise<MediaObjectRow[]> {
     return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'ready' AND retention_until IS NOT NULL AND retention_until <= ? ORDER BY retention_until LIMIT ${Math.floor(limit)}`, [now])).map(norm);

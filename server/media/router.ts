@@ -19,14 +19,21 @@ import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
+import "./erasure"; // registers the account-erasure hook and its purge job
+import "./transcode/queue"; // registers the transcode job (does nothing unless MEDIA_TRANSCODER is set)
+import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
 import { usageReport } from "./usage"; // also registers the daily budget check
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
 export function mediaProductionProblems(): string[] {
-  if (!uploadsEnabled() || !isProductionEnv()) return [];
-  return storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : [];
+  if (!uploadsEnabled()) return [];
+  const production = isProductionEnv();
+  return [
+    ...transcodeProblems(process.env, production),
+    ...(production && storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : []),
+  ];
 }
 
 const DEFAULT_CODES: Record<number, string> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict", 410: "gone", 413: "too_large", 415: "unsupported_type", 422: "unprocessable", 429: "rate_limited" };
@@ -148,6 +155,7 @@ export function createMediaStoreRouter(): Router {
     res.json(await transcodeState(req.params.videoId));
   }));
 
+  // Idempotency-Key (S-265): a client that did not see the answer repeats the call with the same key and gets the same answer, instead of 409 already_completed.
   mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, idempotent(), handle(async (req, res) => {
     const out = await completeUpload(req.person!.id, req.params.uploadId);
     res.setHeader("Cache-Control", "no-store");

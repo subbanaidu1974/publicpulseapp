@@ -13,6 +13,8 @@ import { VideoStore, type VideoRow } from "../data/repos/videocast";
 import { MediaError } from "../civic/issues/media";
 import { contentDb } from "./db";
 import { purgeMediaNow } from "./purge";
+import { RENDITIONS } from "./transcode/args";
+import { transcoder } from "./transcode/transcoder";
 import { LibraryRepo, MediaRepo, type LibraryLink, type MediaObjectRow } from "./repo";
 import { deleteMedia, isMediaId, type Actor } from "./service";
 
@@ -114,13 +116,20 @@ export async function listLibraryVideos(adminId: string, limit: number, cursor: 
   return { items, next_cursor: rows.length > limit && last ? Buffer.from(`${last.created_at}|${last.video_id}`).toString("base64url") : null };
 }
 
-/** Processing state of the file. No transcoder exists yet (S-260), so the state stays `queued` and the original file is what plays; `transcoder` says so. */
-export async function transcodeState(videoId: string): Promise<{ video_id: string; media_id: string; transcode_state: string; transcode_error: string | null; renditions: never[]; transcoder: "not_configured"; original_playable: boolean }> {
+export interface RenditionView { label: string; bitrate_kbps: number; width: number; height: number; size_bytes: number }
+/**
+ * Processing state of the file (S-260). With no transcoder configured (the default) the state stays `queued`, `renditions` is empty and the original
+ * file plays; `transcoder` then says "not_configured". Otherwise it names the transcoder and says whether it really encodes (`transcoder_real`).
+ */
+export async function transcodeState(videoId: string): Promise<{ video_id: string; media_id: string; transcode_state: string; transcode_error: string | null; renditions: RenditionView[]; poster: boolean; transcoder: string; transcoder_real: boolean; original_playable: boolean }> {
   const { media, lib } = await repos();
   const link: LibraryLink | undefined = await lib.byVideo(videoId);
   if (!link) throw err(404, "not_found", "no such library video");
   const file = await media.get(link.media_id);
-  return { video_id: videoId, media_id: link.media_id, transcode_state: link.transcode_state, transcode_error: link.transcode_error, renditions: [], transcoder: "not_configured", original_playable: file?.state === "ready" };
+  const t = transcoder();
+  const variants = file?.state === "ready" ? await media.variants(link.media_id) : [];
+  const renditions = RENDITIONS.flatMap((p) => { const v = variants.find((x) => x.variant === "hls_" + p.label); return v ? [{ label: p.label, bitrate_kbps: p.videoKbps + p.audioKbps, width: p.width, height: p.height, size_bytes: v.size_bytes }] : []; });
+  return { video_id: videoId, media_id: link.media_id, transcode_state: link.transcode_state, transcode_error: link.transcode_error, renditions, poster: variants.some((x) => x.variant === "poster"), transcoder: t?.name ?? "not_configured", transcoder_real: t?.real ?? false, original_playable: file?.state === "ready" };
 }
 
 /** A signed-in member may play the file of a library video that is live. Nothing else about private objects changes. */

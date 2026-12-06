@@ -64,6 +64,7 @@
     "media:migrate": "tsx scripts/media-migrate.ts",
     "perf:reads": "tsx scripts/read-perf.ts",
     "db:migrate": "tsx scripts/db-migrate.ts",
+    "media:backup": "tsx scripts/media-backup.ts",
     "load:otp": "tsx scripts/load/otp-flood.ts",
     "load:civic": "tsx scripts/load/civic-hot.ts",
     "test:mysql": "tsx scripts/test-mysql.ts",

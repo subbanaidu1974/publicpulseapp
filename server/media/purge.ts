@@ -37,7 +37,14 @@ export interface PurgeDeps { repo?: MediaRepo; store?: ObjectStore }
 export async function remove(repo: MediaRepo, store: ObjectStore, row: MediaObjectRow): Promise<void> {
   const keys = [quarantineKey(row.id), ...(row.object_key ? [row.object_key] : []), ...(await repo.variants(row.id)).map((v) => v.object_key)];
   for (const k of keys) await store.delete(k);
+  for (const o of await store.list(`private/${row.id}.hls`)) await store.delete(o.key); // the segments of the renditions (S-260) have no rows of their own
   await repo.hardDelete(row.id);
+}
+
+/** A rendition segment (`private/<id>.hls/360p/seg00001.ts`) is known while the object it belongs to still has a row. */
+async function derivedOf(repo: MediaRepo, key: string): Promise<boolean> {
+  const m = /^private\/([0-9a-f]{32})\.hls\//.exec(key);
+  return !!m && !!(await repo.get(m[1]));
 }
 
 export async function runMediaPurge(now: Date = new Date(), deps: PurgeDeps = {}): Promise<PurgeReport> {
@@ -68,7 +75,7 @@ export async function runMediaPurge(now: Date = new Date(), deps: PurgeDeps = {}
       if (Date.parse(o.modifiedAt) >= cutoff) continue;
       let known: boolean;
       if (prefix === "quarantine") { const x = await repo.get(o.key.slice("quarantine/".length)); known = !!x && (x.state === "pending" || x.state === "scanning"); }
-      else known = await repo.keyKnown(o.key);
+      else known = (await repo.keyKnown(o.key)) || (await derivedOf(repo, o.key));
       if (!known) orphans.push(o.key);
     }
   }
