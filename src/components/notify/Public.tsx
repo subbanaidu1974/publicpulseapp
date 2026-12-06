@@ -94,7 +94,7 @@ export function BlockLogPage() {
       <AntiPhishBanner />
       <p className="text-sm">{t("block.explain")}</p>
       {log.loading ? <p role="status">{t("loading")}</p> : log.error ? <p role="alert" data-testid="nt-load-fail">{errorText(t, log.error)}</p> : (log.data?.length ?? 0) === 0 ? <p data-testid="block-empty" className={card}>{t("block.empty")}</p> : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="text-sm w-full border-collapse bg-white text-black" data-testid="block-table">
             <caption className="sr-only">{t("block.title")}</caption>
             <thead><tr>{(["block.when", "block.org", "block.category", "block.reason"] as const).map((k) => <th key={k} scope="col" className="text-left p-2 border border-black/40">{t(k)}</th>)}</tr></thead>

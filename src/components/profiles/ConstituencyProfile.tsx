@@ -124,7 +124,7 @@ export default function ConstituencyProfile({ state, acNo, actions }: { state: S
       <Section title={t("prof.history")} testId="profile-history">
         {hist.length === 0 ? <p className="text-xs font-sans">{t("prof.noHistory")}</p> : (
           <>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-xs font-sans border-collapse">
                 <thead><tr className="text-left border-b border-black">
                   <th className="py-1 pr-2">{t("common.year")}</th><th className="pr-2">{t("cs.winner")}</th><th className="pr-2">{t("cs.party")}</th>

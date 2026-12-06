@@ -112,7 +112,7 @@ function IssuesTable({ d, name }: { d: IssuesSummary; name: (u: { name_en: strin
     <div className="space-y-3" data-testid="issues-result" data-unit={d.unit?.lgd ?? ""}>
       <p className="text-sm font-bold" data-testid="issues-showing">{s("sc.iss.showing", { unit: name(d.unit) })}{d.department ? ` | ${d.department}` : ""}</p>
       {d.cells.length === 0 ? <p data-testid="issues-empty" className="text-sm">{s("sc.iss.empty")}</p> : (
-        <div className="overflow-x-auto"><table className="w-full text-xs border border-black/30" data-testid="issues-cells">
+        <div className="overflow-x-auto" tabIndex={0}><table className="w-full text-xs border border-black/30" data-testid="issues-cells">
           <thead><tr className="bg-black/5"><th className={th}>{s("sc.iss.dep")}</th><th className={th}>{s("sc.iss.total")}</th><th className={th}>{s("sc.iss.open")}</th><th className={th}>{s("sc.iss.resolved")}</th><th className={th}>{s("sc.iss.rate")}</th></tr></thead>
           <tbody>{d.cells.map((c) => <tr key={c.department} data-testid="issues-cell"><td className={td}>{c.department}</td><td className={td}>{c.total}</td><td className={td}>{c.open}</td><td className={td}>{c.resolved}</td><td className={td}>{Math.round(c.resolution_rate * 100)}%</td></tr>)}</tbody>
         </table></div>)}
@@ -136,7 +136,7 @@ export function SurveysPanel() {
       {load.state === "ok" && (<>
         <p className="text-xs" data-testid="surveys-note">{lang === "te" ? load.data.note_te : load.data.note_en}</p>
         {load.data.published.length === 0 ? <p data-testid="surveys-empty" className="text-sm">{s("sc.sv.empty")}</p> : (
-          <div className="overflow-x-auto"><table className="w-full text-xs border border-black/30" data-testid="surveys-list">
+          <div className="overflow-x-auto" tabIndex={0}><table className="w-full text-xs border border-black/30" data-testid="surveys-list">
             <thead><tr className="bg-black/5"><th className={th}>{s("sc.sv.topic")}</th><th className={th}>{s("sc.sv.state")}</th><th className={th}>{s("sc.sv.at")}</th><th className={th}>{s("sc.sv.hash")}</th><th className={th}><span className="sr-only">{s("sc.sv.open")}</span></th></tr></thead>
             <tbody>{load.data.published.map((p) => (
               <tr key={p.survey_id} data-testid="survey-row">
@@ -173,7 +173,7 @@ export function AuditPanel() {
             <div data-testid="audit-jobs" className="text-xs space-y-1"><h4 className="font-bold text-sm">{s("sc.au.jobs")}</h4>
               {d.jobs.alarm && <p role="alert" className="font-bold text-red-900" data-testid="audit-job-alarm">{s("sc.au.jobAlarm")}: {d.jobs.alarm.kind} ({d.jobs.alarm.at})</p>}
               {d.jobs.jobs.length === 0 ? <p>{s("sc.au.none")}</p> : (
-                <div className="overflow-x-auto"><table className="w-full border border-black/30"><thead><tr className="bg-black/5"><th className={th}>Job</th><th className={th}>{s("sc.au.runs")}</th><th className={th}>{s("sc.au.fails")}</th><th className={th}>{s("sc.au.lastOk")}</th></tr></thead>
+                <div className="overflow-x-auto" tabIndex={0}><table className="w-full border border-black/30"><thead><tr className="bg-black/5"><th className={th}>Job</th><th className={th}>{s("sc.au.runs")}</th><th className={th}>{s("sc.au.fails")}</th><th className={th}>{s("sc.au.lastOk")}</th></tr></thead>
                   <tbody>{d.jobs.jobs.map((j) => <tr key={j.name}><td className={td}>{j.name}</td><td className={td}>{j.runs}</td><td className={td}>{j.failures}</td><td className={td}>{yn(j.lastOk)}</td></tr>)}</tbody></table></div>)}</div>
             <div data-testid="audit-blocks" className="text-xs space-y-1"><h4 className="font-bold text-sm">{s("sc.au.blocks")}</h4><p>{s("sc.au.blocksTotal", { n: d.block_log.total })}</p>
               {d.block_log.by_action.length > 0 && <ul className="list-disc pl-5">{d.block_log.by_action.map((b) => <li key={b.action}>{b.action}: {b.n}</li>)}</ul>}</div>

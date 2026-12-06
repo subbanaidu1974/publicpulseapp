@@ -16,7 +16,7 @@ export default function DataStatusPanel({ testId = "admin-data-status" }: { test
       {res.error && <ErrorBanner message={res.error} onRetry={res.retry} />}
       {res.loading && <Loading />}
       {res.data && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="w-full text-xs font-sans border-collapse">
             <thead><tr className="text-left border-b border-black"><th className="py-1 pr-2">{t("admin.source")}</th><th className="pr-2">{t("admin.rows")}</th><th className="pr-2">{t("admin.provenance")}</th><th>{t("admin.generated")}</th></tr></thead>
             <tbody>

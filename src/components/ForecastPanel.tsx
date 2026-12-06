@@ -122,7 +122,7 @@ export default function ForecastPanel({ state }: { state: StateCode }) {
         <h4 className="text-sm font-serif italic">{t("fc.backtest")}</h4>
         <p data-testid="forecast-backtest-sentence" className="text-xs font-sans font-bold text-red-950">{t("fc.btSentence")}</p>
         {runs.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0}>
             <table data-testid="forecast-backtest-table" className="w-full text-xs font-sans text-left border-collapse bg-white">
               <thead><tr>
                 <th scope="col" className="p-1.5 border-b border-black">{t("fc.btFrom")}</th>
@@ -145,7 +145,7 @@ export default function ForecastPanel({ state }: { state: StateCode }) {
         {cal.length > 0 && (
           <div data-testid="forecast-calibration" className="space-y-1 pt-1">
             <h5 className="text-xs font-serif italic font-bold">{t("fc.calTitle")}</h5>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-xs font-sans text-left border-collapse bg-white">
                 <thead><tr>
                   <th scope="col" className="p-1.5 border-b border-black">{t("fc.calBin")}</th>
@@ -187,7 +187,7 @@ export default function ForecastPanel({ state }: { state: StateCode }) {
             className="border border-black px-3 py-1 text-[10px] uppercase tracking-widest font-black cursor-pointer">{hideSeats ? t("fc.showSeats") : t("fc.hideSeats")}</button>
         </div>
         {hideSeats ? null : toss.length === 0 ? <p className="text-xs font-sans">{t("fc.noTossUps")}</p> : (
-          <div className="overflow-x-auto max-h-72 overflow-y-auto">
+          <div className="overflow-x-auto max-h-72 overflow-y-auto" tabIndex={0}>
             <table data-testid="forecast-toss-table" className="w-full text-xs font-sans text-left border-collapse bg-white">
               <thead className="sticky top-0 bg-white"><tr>
                 <th scope="col" className="p-1.5 border-b border-black">{t("fc.seat")}</th>

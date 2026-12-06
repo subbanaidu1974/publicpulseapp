@@ -27,7 +27,7 @@ export function PartyCounts({ tally }: { tally: UnitTally }) {
       <p className="text-xs font-bold">{k(tally.basis === "backed" ? "backedTitle" : "partyTitle")}</p>
       {tally.basis === "backed" && <p className="text-[11px]">{k("backedNote")}</p>}
       {tally.rows.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="text-left border-collapse text-xs">
             <caption className="sr-only">{k(tally.basis === "backed" ? "backedTitle" : "partyTitle")}</caption>
             <thead><tr><th scope="col" className={TH}>{a("an2.pn.party")}</th><th scope="col" className={TH}>{k(tally.basis === "backed" ? "backedCol" : "wonCol")}</th></tr></thead>

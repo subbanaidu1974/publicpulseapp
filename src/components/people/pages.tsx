@@ -118,7 +118,7 @@ export function PartyProfilePage({ code }: { code: string }) {
                 </div>
               ) : <p data-testid="party-nomedia">{p("ppl.party.nomedia")}</p> },
               { id: "elections", heading: p("ppl.party.elections"), body: (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" tabIndex={0}>
                   <table data-testid="party-elections" className="w-full text-xs border-collapse min-w-[34rem]">
                     <thead><tr className="text-left border-b border-black">
                       <th className="py-1 pr-2">Election</th><th className="pr-2">{p("ppl.party.seats")}</th><th className="pr-2">{p("ppl.party.contested")}</th><th className="pr-2">{p("ppl.party.share")}</th><th>{p("ppl.party.alliances")}</th>
@@ -210,7 +210,7 @@ export function ContestantPage({ id }: { id: string }) {
                 </dl>
               ) },
               { id: "otherElections", heading: p("ppl.cand.other"), body: d.otherElections.length ? (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" tabIndex={0}>
                   <p className="text-xs text-black/70 mb-1">{p("ppl.cand.other.note")}</p>
                   <table className="w-full text-xs border-collapse min-w-[30rem]"><tbody>{d.otherElections.map(r => <RecordRow key={r.id} r={r} />)}</tbody></table>
                 </div>

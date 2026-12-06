@@ -52,7 +52,7 @@ export default function CountDayPage() {
         <p className="text-xs">{data.body.notice[lang === "te" ? "te" : "en"]}</p>
         {data.live.forecast_hidden && <p className="text-xs italic" data-testid="countday-forecast-note">{x.forecast}</p>}
         <p className="text-sm font-bold" data-testid="countday-summary">{x.declared} {data.body.summary.declared} | {x.counting} {data.body.summary.counting} | {x.notStarted} {data.body.summary.notStarted} | {x.review} {data.body.summary.underReview}</p>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0}>
           <table className="w-full text-xs border border-black/30" data-testid="countday-table">
             <thead><tr className="text-left bg-black/5"><th className="p-2">{x.seat}</th><th className="p-2">{x.status}</th><th className="p-2">{x.leader}</th><th className="p-2">{x.margin}</th><th className="p-2">{x.round}</th></tr></thead>
             <tbody>{data.body.acs.map((a) => (

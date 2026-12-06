@@ -7,6 +7,8 @@ for (const width of [320, 360, 375]) {
       await page.setViewportSize({ width, height: 760 });
       await page.addInitScript((l) => { try { localStorage.setItem('pp-lang', l); } catch { /* ignore */ } }, lang);
       await page.goto('/?state=AP');
+      // the widest common sans fonts (DejaVu Sans on Linux, Verdana on Windows): only the picker gets it: a phone's own font is narrower, so this is the worst case for its width
+      await page.addStyleTag({ content: '#app-navbar select { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
       const select = page.getByTestId('state-switcher');
       await expect(select).toBeVisible();
       const m = await select.evaluate((s: HTMLSelectElement) => {

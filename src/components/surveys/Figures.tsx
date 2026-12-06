@@ -16,7 +16,7 @@ function CellTable({ q, cell }: Keyed & { q: FigQuestion; cell: FigCell }) {
   const w = new Map(cell.weighted.options.map((o) => [o.id, o.share]));
   const catName = cell.label_en === "unknown" ? s("fig.unknown") : pickLang(cell.label_en, cell.label_te, lang) || cell.id;
   return (
-    <div className="overflow-x-auto" data-testid="fig-cell" data-cell={cell.id}>
+    <div className="overflow-x-auto" tabIndex={0} data-testid="fig-cell" data-cell={cell.id}>
       <table className="w-full text-sm border-collapse">
         <caption className="text-left font-bold py-1">{cell.level === "all" ? s("fig.all") : catName} - {s("fig.n")} {cell.n}</caption>
         <thead><tr className="border-b border-black"><th scope="col" className="text-left py-1 pr-2">{s("fig.option")}</th><th scope="col" className="text-right px-2">{s("fig.unweighted")}</th><th scope="col" className="text-right pl-2">{s("fig.weighted")}</th></tr></thead>
