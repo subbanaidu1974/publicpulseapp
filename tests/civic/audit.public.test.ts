@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import {
-  HttpWitnessAnchorSink, anchorAuditHead, anchorStatus, audit, auditHead, auditPublicEntries, canonicalJson, getAnchorSink, getDb, getStore, migrate, resetDbForTests,
+  HttpWitnessAnchorSink, anchorAuditHead, anchorStatusAsync, audit, auditHead, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getDb, getStore, migrate, resetDbForTests,
   setAnchorSink, verifyAuditChain,
 } from "../../server/civic/core";
 import { auditRouter } from "../../server/civic/admin/routes";
@@ -59,7 +59,7 @@ describe("public audit views (S-144)", () => {
     expect(e.body.entries[0].hour).toMatch(/^\d{4}-\d\d-\d\dT\d\d:00:00Z$/);
     expect(e.body.entries[1].prev_hash).toBe(e.body.entries[0].hash);
     for (let i = 0; i < 5; i++) audit("a", "x.y", "o");
-    const page = auditPublicEntries(1, 3);
+    const page = await auditPublicEntriesAsync(1, 3);
     expect(page.entries).toHaveLength(3); expect(page.next_from).toBe(4);
     expect((await get("/entries?from=4&limit=500")).body.next_from).toBeNull();
   });
@@ -109,7 +109,7 @@ describe("anchor sinks (S-144)", () => {
     for (let i = 0; i < 4; i++) audit("a", "step", "obj:" + i);
     anchorAuditHead();
     await sleepTick();
-    expect(anchorStatus()).toMatchObject({ sink: "http", anchor_matches_chain: true, unanchored_entries: 0, chain_ok: true });
+    expect(await anchorStatusAsync()).toMatchObject({ sink: "http", anchor_matches_chain: true, unanchored_entries: 0, chain_ok: true });
     const ok = await get("/verify");
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ ok: true, witness: { reachable: true, matches_local: true } });
@@ -127,7 +127,7 @@ describe("anchor sinks (S-144)", () => {
     }
     // internally consistent, but the anchored hash no longer matches
     expect(verifyAuditChain()).toMatchObject({ ok: false, anchorMismatch: 4 });
-    const st = anchorStatus();
+    const st = await anchorStatusAsync();
     expect(st.anchor_matches_chain).toBe(false);
     const bad = await get("/verify");
     expect(bad.status).toBe(409);

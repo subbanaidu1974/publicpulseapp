@@ -4,6 +4,23 @@ import { DbError, type Db } from "../types";
 export class IdentityStore {
   constructor(private db: Db) {}
 
+  // ---- issue links: the identity store's only way back from the issues store (keyed link key, encrypted object reference) ----
+  /** Records a link once; a second record of the same person and object changes nothing. */
+  async addIssueLink(l: { person_id: string; link_key: string; kind: string; ref_enc: string; village_lgd: string | null; ts: string }): Promise<void> {
+    await this.db.upsert("issue_links", { ...l }, ["person_id", "link_key"], "none");
+  }
+  /** The encrypted references of a person's links, of one kind when given. */
+  async issueLinkRefs(personId: string, kind?: string): Promise<string[]> {
+    const rows = await this.db.all<{ ref_enc: string }>(`SELECT ref_enc FROM issue_links WHERE person_id = ?${kind ? " AND kind = ?" : ""}`, kind ? [personId, kind] : [personId]);
+    return rows.map((r) => r.ref_enc);
+  }
+  /** Distinct people who reported an issue in a village, in random order. */
+  async villageReporters(villageLgd: string, limit: number): Promise<string[]> {
+    const random = this.db.engine === "mysql" ? "RAND()" : "RANDOM()";
+    const rows = await this.db.all<{ person_id: string }>(`SELECT person_id FROM issue_links WHERE kind = 'issue' AND village_lgd = ? GROUP BY person_id ORDER BY ${random} LIMIT ${Math.max(0, Math.floor(limit) || 0)}`, [villageLgd]);
+    return rows.map((r) => r.person_id);
+  }
+
   // ---- residence attestations (T2) ----
   async attestationsGivenSince(attestorId: string, sinceIso: string): Promise<number> {
     return Number((await this.db.get<{ c: number | string }>("SELECT COUNT(*) AS c FROM attestations WHERE attestor_id = ? AND ts >= ?", [attestorId, sinceIso]))!.c);

@@ -19,7 +19,7 @@
  *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)  hasAnyRole(person, roles[], scope?)
  *              listRolesDetailed(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
- *   Audit      auditHead(), auditPublicEntries(from, limit), anchorStatus(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
+ *   Audit      auditHead(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
  *              env CIVIC_ANCHOR_URL (+ CIVIC_ANCHOR_SECRET) selects the HTTP witness; CIVIC_AUDIT_ANCHOR_FILE the file sink.
  *
  * Dev-only providers: key provider derives keys from an env master key; SMS provider logs to console.
@@ -36,10 +36,11 @@ import {
 } from "./stores";
 import { importLegacyDatabase } from "./legacy";
 import { CoreStore, type SessionInfo } from "../../data/repos/core";
-import { identityDb, otherStoreDb } from "./asyncBridge";
+import { auditDb, identityDb, otherStoreDb } from "./asyncBridge";
 import type { Db } from "../../data";
 import { scrubAuditMeta } from "./auditscrub";
 import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../../data/auditChain";
+import { AuditStore } from "../../data/repos/audit";
 
 export { SCRUBBED, auditScrubCount, findAuditViolations, maskPhones, resetAuditScrubCount, scrubAuditMeta } from "./auditscrub";
 
@@ -448,6 +449,8 @@ export interface AnchorSink {
   publish(rec: AnchorRecord): void | Promise<void>;
   /** Anchors this sink has durably accepted (sync: network sinks answer from their acknowledgement ledger). */
   list(): AnchorRecord[];
+  /** The same on the data layer, for sinks whose answer comes from the database. */
+  listAsync?(db?: Db): Promise<AnchorRecord[]>;
   /** Short label for status endpoints. */
   kind?: string;
   /** Network sinks: re-send anchors that were not acknowledged yet. */
@@ -521,6 +524,7 @@ export class HttpWitnessAnchorSink implements AnchorSink {
   list(): AnchorRecord[] {
     return getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'acked' ORDER BY seq").all() as unknown as AnchorRecord[];
   }
+  listAsync(db: Db = auditDb()): Promise<AnchorRecord[]> { return auditReads(db).ackedAnchors(); }
   pendingCount(): number {
     return (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_anchors WHERE status = 'pending'").get() as { c: number }).c;
   }
@@ -564,20 +568,19 @@ export function auditHead(): { seq: number; hash: string; ts: string; count: num
   return { ...last, count };
 }
 
+// Reads of the log through the data layer (S-250). They never open a transaction on the audit handle, which the synchronous writer shares.
+const auditReads = (db: Db): AuditStore => new AuditStore(db, getKeys());
+/** Same as auditHead on the async data layer. */
+export function auditHeadAsync(db: Db = auditDb()): Promise<{ seq: number; hash: string; ts: string; count: number } | null> { return auditReads(db).head(); }
 /**
  * (addition, S-144) Public, redacted view of the chain from `fromSeq` (inclusive): sequence, hour-bucketed time, the coarse action class
  * (text before the first "." or "_") and the row hashes. No actor, no object, no meta, so it can be published without leaking who did what.
  */
-export function auditPublicEntries(fromSeq = 1, limit = 200): { entries: { seq: number; hour: string; class: string; prev_hash: string; hash: string }[]; next_from: number | null } {
-  const from = Math.max(1, Math.floor(Number(fromSeq)) || 1);
-  const lim = Math.min(500, Math.max(1, Math.floor(Number(limit)) || 200));
-  const rows = getStore("audit").prepare("SELECT seq, ts, action, prev_hash, hash FROM audit_log WHERE seq >= ? ORDER BY seq ASC LIMIT ?").all(from, lim + 1) as unknown as
-    { seq: number; ts: string; action: string; prev_hash: string; hash: string }[];
-  const page = rows.slice(0, lim).map((r) => ({
-    seq: r.seq, hour: r.ts.slice(0, 13) + ":00:00Z", class: r.action.split(/[._]/)[0].slice(0, 24), prev_hash: r.prev_hash, hash: r.hash,
-  }));
-  return { entries: page, next_from: rows.length > lim ? rows[lim].seq : null };
-}
+export function auditPublicEntriesAsync(fromSeq = 1, limit = 200, db: Db = auditDb()): ReturnType<AuditStore["publicEntries"]> { return auditReads(db).publicEntries(fromSeq, limit); }
+/** The row hash at a sequence number, or null. */
+export function auditHashAtAsync(seq: number, db: Db = auditDb()): Promise<string | null> { return auditReads(db).hashAt(seq); }
+/** How many entries each action has (counts only). */
+export function auditActionCountsAsync(db: Db = auditDb()): Promise<{ action: string; n: number }[]> { return auditReads(db).actionCounts(); }
 
 export interface AnchorStatus {
   sink: string;
@@ -588,20 +591,19 @@ export interface AnchorStatus {
   unanchored_entries: number;
   chain_ok: boolean;
 }
+const sinkAnchors = async (db: Db): Promise<AnchorRecord[]> => { const sink = getAnchorSink(); return sink.listAsync ? sink.listAsync(db) : sink.list(); };
+/** Same as verifyAuditChain on the async data layer: the same checks against the same anchors. */
+export async function verifyAuditChainAsync(db: Db = auditDb()): Promise<AuditVerification> { return auditReads(db).verifyWithoutHead(await sinkAnchors(db)); }
 /** (addition, S-144) Compare the local head with the last anchored value (local ledger). Async witness comparison: see admin/audit routes. */
-export function anchorStatus(): AnchorStatus {
+export async function anchorStatusAsync(db: Db = auditDb()): Promise<AnchorStatus> {
   const sink = getAnchorSink();
-  const anchors = sink.list();
+  const anchors = await sinkAnchors(db);
   const last = anchors.length ? anchors.reduce((a, b) => (b.seq >= a.seq ? b : a)) : null;
-  const head = auditHead();
-  let matches: boolean | null = null;
-  if (last) {
-    const row = getStore("audit").prepare("SELECT hash FROM audit_log WHERE seq = ?").get(last.seq) as { hash: string } | undefined;
-    matches = !!row && row.hash === last.hash;
-  }
+  const head = await auditHeadAsync(db);
+  const matches = last ? (await auditHashAtAsync(last.seq, db)) === last.hash : null;
   return {
     sink: sink.kind ?? "custom", head: head ? { seq: head.seq, hash: head.hash } : null, last_anchor: last, anchor_matches_chain: matches,
-    unanchored_entries: head ? head.seq - (last?.seq ?? 0) : 0, chain_ok: verifyAuditChain().ok,
+    unanchored_entries: head ? head.seq - (last?.seq ?? 0) : 0, chain_ok: (await verifyAuditChainAsync(db)).ok,
   };
 }
 

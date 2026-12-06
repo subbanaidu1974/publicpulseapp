@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { audit, auditPublicEntries, getKeys, getStore, migrate as migrateCivic, redactAuditFor, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { audit, auditPublicEntriesAsync, getKeys, getStore, migrate as migrateCivic, redactAuditFor, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { MysqlDb, SqliteDb, auditGrants, copyTables, migrate, parseMysqlUrl, DbError, type Db } from "../../server/data";
 import { AuditStore, blockActionCounts, type AuditLogRow } from "../../server/data/repos/audit";
 import { auditMigrations } from "../../server/data/schema/audit";
@@ -80,7 +80,9 @@ function suite(label: string, make: () => Promise<Made>): void {
         for (let i = 0; i < 5; i++) audit("p1", "thing.do", "thing:" + i, { i });
         audit("p2", "thing.do", "person:p2", { i: 9 });
         expect(redactAuditFor("p2")).toBe(1);
-        const publicOld = auditPublicEntries(1, 500);
+        const publicOld = await auditPublicEntriesAsync(1, 500, old);
+        // Spelled out from the raw rows, so the view is checked against the log and not only against itself on the other engine.
+        expect(publicOld).toEqual({ next_from: null, entries: (await rows(old)).map((r) => ({ seq: r.seq, hour: r.ts.slice(0, 13) + ":00:00Z", class: r.action.startsWith("audit.") ? "audit" : "thing", prev_hash: r.prev_hash, hash: r.hash })) });
         await copyTables(old, db, TABLES);
         const repo = new AuditStore(db, getKeys());
         // Before the head is adopted the log and the head disagree: verification says so and an append is refused.

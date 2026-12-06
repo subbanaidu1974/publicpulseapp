@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { anchorStatus, audit, auditHead, auditPrivilegedRead, getStore, listRolesDetailedAsync, requireAuth } from "../core";
+import { anchorStatusAsync, audit, auditHeadAsync, auditPrivilegedRead, getStore, listRolesDetailedAsync, requireAuth } from "../core";
 import type { RoleName } from "../core";
 import { jobsStatus } from "../jobs";
 import { MIN_CELL } from "../issues/service";
@@ -235,8 +235,8 @@ scopeRouter.get("/surveys/summary", requireScope(["politician", "officer", "jour
 // ---------------------------------------------------------------------------------------------
 scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => null), asyncRoute(async (req, res) => {
   auditPrivilegedRead(req.person!.id, "scope:audit_summary", "integrity dashboard read (" + req.scope!.role + ")");
-  const head = auditHead();
-  const a = anchorStatus();
+  const head = await auditHeadAsync();
+  const a = await anchorStatusAsync();
   const j = jobsStatus();
   let blocks: { action: string; n: number }[] = [];
   try { blocks = await blockActionCounts(auditDb()); } catch { /* audit store missing */ }
