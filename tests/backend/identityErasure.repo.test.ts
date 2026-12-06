@@ -6,12 +6,14 @@ import { identityMysqlMigrations } from "../../server/data/schema/identity";
 import "../../server/civic/households/routes";
 import "../../server/civic/identity/enrolment";
 import "../../server/civic/identity/service";
+import "../../server/civic/issues/service";
+import "../../server/civic/surveys/credential";
 
 /**
  * S-250: the identity-side erasure hooks of the identity, households and core modules have async twins. The same seeded rows are erased by the
  * synchronous hooks on SQLite and by the twins on SQLite and MySQL 8.4; the remaining rows must be the same.
  */
-const TABLES = ["hh_household", "hh_member", "hh_invite", "hh_transfer", "has_responded", "attestations", "enrolments", "enrolment_rechecks", "roles", "pin_failures"];
+const TABLES = ["hh_household", "hh_member", "hh_invite", "hh_transfer", "has_responded", "attestations", "enrolments", "enrolment_rechecks", "roles", "pin_failures", "issue_links", "officer_role", "cred_idem"];
 const at = "2026-12-05T10:00:00.000Z";
 const T = 1_800_000_000_000;
 
@@ -35,6 +37,9 @@ async function seed(db: Db): Promise<void> {
   await run("INSERT INTO enrolment_rechecks (id, enrolment_id, status, created_at, due_at) VALUES ('r1','e1','open',?,?)", [at, at]);
   await run("INSERT INTO enrolment_rechecks (id, enrolment_id, status, created_at, due_at) VALUES ('r2','e2','open',?,?)", [at, at]);
   await run("INSERT INTO roles (person_id, role, jurisdiction, department, granted_by, granted_at) VALUES ('gone','moderator','','','system',?)", [at]);
+  for (const [p, k] of [["gone", "k1"], ["gone", "k2"], ["other", "k3"]]) await run("INSERT INTO issue_links (person_id, link_key, kind, ref_enc, village_lgd, ts) VALUES (?,?,'issue','enc','V1',?)", [p, k, at]);
+  for (const p of ["gone", "other"]) await run("INSERT INTO officer_role (person_id, role, department, jurisdiction_lgd, label) VALUES (?, 'officer', 'D', 'V1', 'x')", [p]);
+  for (const p of ["gone", "other"]) await run("INSERT INTO cred_idem (person_id, survey_id, nonce_hash, blinded_hash, sig_enc, created_ms) VALUES (?, 's1', 'n', 'b', 'sig', ?)", [p, T]);
 }
 
 /** Every row of the touched tables as sorted text, with the random "redacted:" references made equal. */
@@ -65,7 +70,7 @@ beforeEach(() => { resetDbForTests(); migrateCivic(); });
 describe("identity-side erasure hooks on the data layer (S-250) @E2E-306", () => {
   it("every hook these modules register has an async twin", () => {
     const hooks = identityErasureHookTwins();
-    expect(hooks.map((h) => h.name)).toEqual(expect.arrayContaining(["core.roles", "households", "identity.enrolment_rechecks", "identity.has_responded", "identity.pin_failures", "identity.attestations"]));
+    expect(hooks.map((h) => h.name)).toEqual(expect.arrayContaining(["core.roles", "households", "identity.enrolment_rechecks", "identity.has_responded", "identity.pin_failures", "identity.attestations", "issues.links", "issues.officer", "identity.cred_idem"]));
     expect(hooks.filter((h) => !h.hasAsync)).toEqual([]);
   });
 
@@ -76,6 +81,9 @@ describe("identity-side erasure hooks on the data layer (S-250) @E2E-306", () =>
     expect(expected.has_responded).toHaveLength(3);
     expect(expected.attestations).toHaveLength(1);
     expect(expected.enrolment_rechecks).toHaveLength(1);
+    expect(expected.issue_links).toHaveLength(1); // only the other person's link stays
+    expect(expected.officer_role).toHaveLength(1);
+    expect(expected.cred_idem).toHaveLength(1);
     resetDbForTests(); migrateCivic();
     expect(await onDataLayer(new SqliteDb(getDb(), false))).toEqual(expected);
   });

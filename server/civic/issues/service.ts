@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
+import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
 import { actorPseudonym, linkPerson, pseudonymsOf, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { OfficerRoles } from "../../data/repos/officerRole";
+import { IdentityStore } from "../../data/repos/identity";
 import { IssueSweep } from "../../data/repos/issueSweep";
 import { IssueReads } from "../../data/repos/issueReads";
 import { GeoStore } from "../../data/repos/geo";
@@ -595,6 +596,7 @@ const chunks = (subjects: string[], fn: (c: string[]) => void) => { for (let i =
 
 registerErasureSubjects("issues", (personId) => pseudonymsOf(personId));
 registerErasureHook("issues.links", (personId) => { getDb().prepare("DELETE FROM issue_links WHERE person_id=?").run(personId); }); // identity store: the encrypted way back
+registerErasureHookAsync("issues.links", (personId, db) => new IdentityStore(db).eraseIssueLinks(personId));
 registerStoreErasureHook("issues", "issues.reporter", (subjects) => chunks(subjects, (c) => {
   idb().prepare(`UPDATE issue SET reporter_id='erased', gps_enc=NULL, gps_exact_until=NULL WHERE reporter_id IN (${inList(c.length)})`).run(...c);
 }));
@@ -610,6 +612,7 @@ registerStoreErasureHook("issues", "issues.appeals", (subjects) => chunks(subjec
   idb().prepare(`UPDATE issue_appeal SET person_id='erased', reason=NULL WHERE person_id IN (${inList(c.length)})`).run(...c);
 }));
 registerErasureHook("issues.officer", (personId) => { getDb().prepare("DELETE FROM officer_role WHERE person_id=?").run(personId); });
+registerErasureHookAsync("issues.officer", (personId, db) => new OfficerRoles(db).erase(personId));
 registerStoreErasureHook("issues", "issues.officer_rebuttal", (subjects) => chunks(subjects, (c) => {
   idb().prepare(`UPDATE officer_rebuttal SET author_id=NULL WHERE author_id IN (${inList(c.length)})`).run(...c);
 }));

@@ -19,13 +19,14 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, registerErasureHook, registerMigration, requireAuth, runInStore } from "../core";
+import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, runInStore } from "../core";
 import { hasResponded, networkPrefix } from "../identity/service";
 import { BLIND_ALG, PREFIX_LEN, TOKEN_LEN, blindSign, bytesToBig, generateKey, keyBytes, keyFromJwk, publicJwk, spentKey, verifyCredential, bigToBytes, type PrivateKey, type PublicKey } from "./blind";
 import { KEY_CLASSES, checkEligibility, isIneligible, mandalInScope, qualityOfClass, tierOfClass, type KeyClass } from "./eligibility";
 import { registerJob } from "../jobs";
 import { AGE_BANDS, GENDERS, ResponseInvalid, afterEnqueueAsync, flushResponsesAsync, spendAndJournal, validateAnswers, type Strata } from "./responses";
 import { SurveyResponseStore } from "../../data/repos/surveyResponses";
+import { IdentityStore } from "../../data/repos/identity";
 import { sdb } from "./db";
 import { getSurveyForResponse, isOpenNow, type SurveyForResponse } from "./source";
 
@@ -42,6 +43,7 @@ export const idemWindowMs = (): number => Math.max(1000, (Number(process.env.CIV
 export const credentialClock = { now: () => new Date() };
 
 registerErasureHook("identity.cred_idem", (personId) => { getDb().prepare("DELETE FROM cred_idem WHERE person_id = ?").run(personId); });
+registerErasureHookAsync("identity.cred_idem", (personId, db) => new IdentityStore(db).eraseCredentialIdem(personId));
 /** Job: drop retry-window rows past their window (they are also dropped lazily on every issuance). */
 export function purgeCredentialIdem(now: Date = credentialClock.now()): number {
   return Number(getDb().prepare("DELETE FROM cred_idem WHERE created_ms <= ?").run(now.getTime() - idemWindowMs()).changes);
