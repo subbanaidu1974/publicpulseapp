@@ -25,9 +25,7 @@ const routes = () => [...AUTHZ].filter(([k]) => k.includes(" /api/v1/") && !devO
 const publicGets = () => routes().filter(([k, r]) => k.startsWith("GET ") && parseLabel(r.auth).kind === "public").map(([k]) => contractKey(k));
 
 /** Public reads with no recorded shape, each with the reason. A new public read needs a request in scenarios.ts, not a line here. */
-const PUBLIC_WITHOUT_SHAPE: Record<string, string> = {
-  "GET /civic/consultations/{id}/clauses/{n}/audio/{group}": "streams a recording only after a panel marked that exact file reviewed; the scenarios upload no audio",
-};
+const PUBLIC_WITHOUT_SHAPE: Record<string, string> = {};
 
 describe("recorded shapes (S-247) @E2E-370", () => {
   it("every answer of a fresh run fits the recorded shape of its operation", () => {
@@ -97,6 +95,8 @@ describe("the shape tool (S-247) @E2E-371", () => {
     expect(validate(byYear, { "2029": { votes: 3 } })).not.toEqual([]);
     expect(hasUnknownPart(derive({ list: [] }))).toBe(true);
     expect(hasUnknownPart(byYear)).toBe(false);
+    const byId = derive({ "0b7e6c1a-5a0e-4f7a-9d38-1f2a3b4c5d6e": "a" });
+    expect(validate(byId, { "9c1d2e3f-0a1b-4c2d-8e3f-5a6b7c8d9e0f": "b" })).toEqual([]);
   });
 
   it("will not pass a schema it cannot check", () => {

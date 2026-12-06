@@ -19,6 +19,7 @@ export function looksLikeMap(keys: string[]): boolean {
   if (keys.length > 60) return true;
   if (!keys.length) return false;
   if (keys.every((k) => /^\d+(-\d+)?$/.test(k))) return true;
+  if (keys.every((k) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(k))) return true;
   return keys.length >= 3 && keys.every((k) => /^[A-Z0-9][A-Z0-9()._ &-]*$/.test(k));
 }
 

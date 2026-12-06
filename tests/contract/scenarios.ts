@@ -18,6 +18,7 @@ import { signerFromKeys } from "../../server/countday/signer";
 import { loadLinks } from "../../server/countday/links";
 import { buildHistory } from "../../server/history/store";
 import { mkAdmin } from "../civic/notify/helpers";
+import { adminJourney, assistedJourney, broadcastJourney, householdWritesJourney, identityJourney, moderationJourney, notifyWritesJourney, operationsJourney, staffJourney } from "./journeys";
 import { consultationJourney, filesJourney, householdJourney, notifyJourney, publicRequestsJourney, surveyJourney } from "./seeds";
 import { concrete, listen, setProbeEnv } from "../authz/probe";
 import { buildWorld, holder, inputsFor, VILLAGE, type World } from "../authz/world";
@@ -27,7 +28,7 @@ export interface Sample { key: string; status: number; type: string; body: unkno
 export type Inspect = (base: string, samples: Sample[]) => Promise<void>;
 export interface Run { samples: Sample[]; unanswered: Map<string, string> }
 
-const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR"];
+const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT"];
 
 /** "GET /api/v1/civic/media/news" -> "GET /civic/media/news", parameters written {name}. */
 export const contractKey = (key: string): string => key.replace(" /api/v1", " ").replace(/ {2}/, " ").replace(/:([A-Za-z_]\w*)(\([^)]*\))?/g, "{$1}");
@@ -57,6 +58,10 @@ export async function runScenarios(inspect?: Inspect): Promise<Run> {
     process.env.PHOTO_SUBMISSIONS_DIR = path.join(tmp, "photo-submissions");
     process.env.CIVIC_SURVEY_MIN_ACCOUNT_DAYS = "0";
     process.env.SURVEY_PUBLISH_DELAY_HOURS = "0"; // so a closed survey and consultation have figures to read within one run
+    process.env.CIVIC_EXPOSE_DEV_OTP = "1";
+    process.env.CIVIC_EXPOSE_DEV_MAIL = "1";
+    process.env.CIVIC_OTP_IP_LIMIT = "1000"; // every journey calls from 127.0.0.1; the limits themselves are tested elsewhere
+    process.env.CIVIC_OTP_NET_LIMIT = "1000";
     buildHistory({ dbPath: process.env.HISTORY_DB });
     resetDbForTests(); migrate();
     const source = new FixtureSource({ state: "AP", acCount: 6, step: 2 });
@@ -82,7 +87,7 @@ async function record(base: string, world: World): Promise<Run> {
   const unanswered = new Map<string, string>();
 
   /** One request. A success is kept as a sample; anything else is remembered as the reason the operation has no shape (yet). */
-  async function ask(key: string, o: Ask = {}) {
+  const ask: Ask_ = Object.assign(async (key: string, o: Ask = {}) => {
     const [method, route] = key.split(" ");
     if (!AUTHZ.has(key)) throw new Error("no such route: " + key);
     const i = inputsFor(key, world);
@@ -101,7 +106,7 @@ async function record(base: string, world: World): Promise<Run> {
     if (r.status >= 200 && r.status < 300) samples.push({ key: contractKey(key), status: r.status, type: text.length ? type : "", body: text.length ? (json ?? null) : undefined, request: body !== undefined && o.body !== undefined ? o.body : undefined, url, signedIn: !!o.token, cache: r.headers.get("cache-control"), etag: r.headers.get("etag"), modified: r.headers.get("last-modified") });
     else unanswered.set(contractKey(key), `${r.status} ${text.slice(0, 120)}`);
     return { status: r.status, json: (json ?? {}) as Record<string, any>, text };
-  }
+  }, { base });
 
   const member = holder();
   const admin = mkAdmin();
@@ -121,6 +126,15 @@ async function record(base: string, world: World): Promise<Run> {
   await notifyJourney(ask);
   await filesJourney(ask, world.issueId);
   await publicRequestsJourney(ask);
+  await identityJourney(ask);
+  await householdWritesJourney(ask);
+  await moderationJourney(ask);
+  await adminJourney(ask);
+  await broadcastJourney(ask);
+  await notifyWritesJourney(ask);
+  await assistedJourney(ask);
+  await staffJourney(ask);
+  await operationsJourney(ask, process.env.COUNTDAY_DIR!);
 
   /* ---- reads that need a query or a real id ---- */
   const found = await get("/contestants", { query: "q=reddy" });
@@ -168,7 +182,7 @@ async function record(base: string, world: World): Promise<Run> {
   return { samples, unanswered };
 }
 
-type Ask_ = (key: string, o?: Ask) => Promise<{ status: number; json: Record<string, any>; text: string }>;
+type Ask_ = ((key: string, o?: Ask) => Promise<{ status: number; json: Record<string, any>; text: string }>) & { base: string };
 
 /** Writes made the way a client makes them: they fill the lists the reads show, and give the write operations their shapes. */
 async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: string }; admin: ReturnType<typeof mkAdmin>; world: World }) {
@@ -178,7 +192,7 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   const as = (token: string, body?: unknown, extra: Ask = {}): Ask => ({ token, body, ...extra });
 
   /* media hub: a source, switched on by a second admin; a pasted video; a click and a report */
-  const source = await ask(`POST ${C}/media/admin/sources`, as(admin.token, { kind: "news", name_en: "Contract Test Daily", name_te: "పరీక్ష పత్రిక", site_url: "https://daily.example.net/", feed_url: "https://daily.example.net/feed.xml", allow: "headline", state: "AP", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@daily.example.net" }));
+  const source = await ask(`POST ${C}/media/admin/sources`, as(admin.token, { kind: "news", name_en: "Contract Test Daily", name_te: "పరీక్ష పత్రిక", site_url: "https://daily.example.net/", feed_url: ask.base + "/healthz", allow: "headline", state: "AP", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@daily.example.net" }));
   const sid = String(source.json.id);
   await ask(`POST ${C}/media/admin/sources/:id/enable`, as(second.token, {}, { params: { id: sid } }));
   const video = await ask(`POST ${C}/media/admin/videos`, as(admin.token, { link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Contract test video", channel_name: "Contract Test Channel", state: "AP", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@daily.example.net" }));
