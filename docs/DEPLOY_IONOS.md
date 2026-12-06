@@ -1,96 +1,77 @@
-# Deploy the staging site to an IONOS VPS at teluguvoter.com
+# Deploy to the shared IONOS VPS (teluguvoter.com, and any other app)
 
-This puts People Pulse on one IONOS VPS with automatic HTTPS, as a **staging** site. It is not a production launch: `docs/DEPLOYMENT.md` section 1 explains that a real production start refuses to run until the real key, SMS, mail and number-check adapters and the real data pipeline exist. Read these limits before you start.
+This server (IPv4 `74.208.113.137`) already serves deals4americans.us. Its nginx owns ports 80 and 443 and handles HTTPS with Let's Encrypt (certbot). Every app therefore runs as Docker Compose on a **loopback port** and nginx forwards its domain to it.
 
-## What this site is, and is not
+One script, `deploy/vps/app-deploy.sh`, deploys **any** such app from a small settings file in `deploy/vps/apps/`. People Pulse is `apps/people-pulse.conf`; `apps/example.conf` is the template for the next app.
 
-- It runs on **dev stand-ins and demo data** (`NODE_ENV=staging`, `CIVIC_ALLOW_DEMO=1`). Anyone can open it, but the numbers on it are demo numbers.
-- **Sign-up codes are not delivered.** The SMS provider is a stand-in and `CIVIC_EXPOSE_DEV_OTP` must stay off on a public site (it would show codes to anyone). Real sign-up needs the real SMS adapter.
-- **Do not put real resident data on it.** Keep it to demonstration.
-- **Counsel items, not decided here:** where the VPS is located (the design wants India-region storage; a cross-border copy of backups needs counsel review, DPDP Act **[VERIFY]**), and the privacy wording for embedded YouTube videos.
+## What People Pulse is here, and is not
 
-## What you need
+- A **staging** site: **dev stand-ins and demo data** (`NODE_ENV=staging`, `CIVIC_ALLOW_DEMO=1`). `docs/DEPLOYMENT.md` section 1 explains why a real production start refuses to run until the real key, SMS, mail and number-check adapters and data pipeline exist.
+- **Sign-up codes are not delivered** (the SMS provider is a stand-in; `CIVIC_EXPOSE_DEV_OTP` stays off on a public site).
+- **No real resident data on it.**
+- **Counsel items, not decided here:** the server's location (the design wants India-region storage; a cross-border copy of backups needs counsel review, DPDP Act **[VERIFY]**) and the privacy wording for embedded YouTube videos.
 
-| Item | Notes |
-|---|---|
-| IONOS VPS | Ubuntu 22.04 or 24.04, 2 GB RAM or more, root or sudo SSH access. Note its public IPv4 address. |
-| Domain | `teluguvoter.com` at atom.com. You must be able to edit its DNS records or change its nameservers. |
-| SSH key | Log in with a key, not a password. |
+## Safety on a shared server
 
-## 1. Point the domain at the server (at atom.com)
+The script only ever writes its own app's files: `/etc/nginx/sites-available/<APP_NAME>`, the compose project `<APP_NAME>` (its own containers and data volume), its own folder and settings file. It refuses to run if another nginx site already uses the same domain, if the port is taken by something else, if an nginx file of that name was not made by the script, if `nginx -t` fails before it starts, or if free memory is under `MIN_FREE_MB`. nginx is reloaded only after `nginx -t` passes, and the previous file is put back if it refuses. After deploying it checks that the other sites listed in `OTHER_SITES` still answer.
 
-Do this first: the certificate request in step 4 fails until the names resolve to the server.
+Ports in use: 3190 and 4195 (deals4americans), 3200 (people-pulse). Never run `docker compose down -v` or `docker volume prune` on this server without reading what they list.
 
-1. In the domain's DNS settings add an **A record** for `@` (teluguvoter.com) with the VPS IPv4 address, and another **A record** for `www` with the same address. If the VPS has an IPv6 address, add matching `AAAA` records.
-2. If atom.com does not let you edit DNS records, change the domain's **nameservers** to a DNS service that does (IONOS DNS, or Cloudflare with the proxy turned off) and add the records there.
-3. Check from your computer (it can take from a few minutes up to a day): `nslookup teluguvoter.com` must show the VPS address.
+## Running it
 
-## 2. Prepare the server (as root or with sudo)
+SSH to this server runs through a session gate (`/usr/local/sbin/ssh-session-gate`) that blocks remote commands, so run the script **in the IONOS Cloud Panel console** as root. Do not remove the gate.
 
-```bash
-# updates, a firewall that allows only SSH, HTTP and HTTPS, and Docker
-apt-get update && apt-get -y upgrade
-apt-get -y install ufw git ca-certificates curl
-ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw --force enable
-curl -fsSL https://get.docker.com | sh
-```
-
-Also open ports 22, 80 and 443 in the IONOS Cloud Panel firewall policy for this server, if one is attached. Ports 80 and 443 must be reachable from the internet. Do not open port 3000: the app listens only on the internal compose network.
-
-## 3. Get the code and write the secrets
+Get the files onto the server once (Docker, nginx, certbot and git must already be installed; deals4americans needed them too):
 
 ```bash
 git clone https://github.com/subbanaidu1974/publicpulseapp.git /opt/people-pulse
-cd /opt/people-pulse/deploy
-cp staging.env.example staging.env
-# fill in the two keys with your own random values:
-sed -i "s|^CIVIC_DEV_MASTER_KEY=.*|CIVIC_DEV_MASTER_KEY=$(openssl rand -hex 32)|" staging.env
-sed -i "s|^CIVIC_BACKUP_KEY=.*|CIVIC_BACKUP_KEY=$(openssl rand -hex 32)|" staging.env
-chmod 600 staging.env
+cd /opt/people-pulse/deploy/vps
+bash app-deploy.sh apps/people-pulse.conf check     # reports what is ready; changes nothing
+bash app-deploy.sh apps/people-pulse.conf plan      # shows what it would do; changes nothing
+bash app-deploy.sh apps/people-pulse.conf up        # deploys
 ```
 
-**Copy `CIVIC_BACKUP_KEY` somewhere safe off the server** (a password manager). Without it the encrypted backups cannot be restored (`docs/RUNBOOK.md`). `staging.env` is ignored by git; never commit it.
+`up` generates `CIVIC_DEV_MASTER_KEY` and `CIVIC_BACKUP_KEY` in `/opt/people-pulse/deploy/staging.env` (mode 600, never printed, never replaced once set). **Copy `CIVIC_BACKUP_KEY` to a password manager**: without it the encrypted backups cannot be restored (`docs/RUNBOOK.md`).
 
-## 4. Start it
+DNS: `teluguvoter.com` and `www.teluguvoter.com` need A records for `74.208.113.137` at atom.com before `up` (the certificate request fails otherwise; `check` tells you if they do not resolve).
 
-```bash
-cd /opt/people-pulse/deploy
-docker compose -f docker-compose.staging.yml up -d --build
-docker compose -f docker-compose.staging.yml ps          # app must become "healthy"
-docker compose -f docker-compose.staging.yml logs -f caddy   # look for the certificate being obtained
-```
-
-The first build takes several minutes. Then open https://teluguvoter.com. `http://` redirects to `https://` and `www` redirects to the bare name.
-
-## 5. Check it works
+## Check it works
 
 ```bash
 curl -I https://teluguvoter.com/healthz        # 200
 curl -I https://teluguvoter.com/metrics        # 404: the metrics page is not public
-curl -s https://teluguvoter.com/api/v1/degraded
+curl -I https://www.teluguvoter.com            # 308 to https://teluguvoter.com
+curl -I https://deals4americans.us             # unchanged
 ```
 
 In a browser check the home page, the map, the language switch and the Media tab.
 
-## Updates and rollback
+## Updates, stop and rollback
 
 ```bash
-cd /opt/people-pulse && git pull
-cd deploy && docker compose -f docker-compose.staging.yml up -d --build
+cd /opt/people-pulse/deploy/vps && bash app-deploy.sh apps/people-pulse.conf up    # pulls main, rebuilds, restarts
+bash app-deploy.sh apps/people-pulse.conf down                                     # stops it; data and nginx site stay
 ```
 
-Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7). To roll back, `git checkout <earlier commit>` and run the same `up -d --build`. Never edit an applied migration.
+Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7). To roll back, `git -C /opt/people-pulse checkout <earlier commit>` and run `docker compose -p people-pulse -f deploy/docker-compose.staging.yml up -d --build` from `/opt/people-pulse` (the script's `up` pulls `main` again, so do not use it to stay on an old commit). Never edit an applied migration. Snapshot the VPS in the IONOS panel before any upgrade.
+
+## Adding another app
+
+1. Copy `apps/example.conf` to `apps/<name>.conf` and fill it in (a free loopback port, the repository, the compose file, the domain).
+2. The app's compose file must publish only `127.0.0.1:<PORT>:<container port>`, never `0.0.0.0`.
+3. Point the domain's A records at `74.208.113.137`, then `check`, `plan`, `up`.
 
 ## Backups
 
-All state lives in the `pulse-data` Docker volume (database, media, audit anchors, backups). Run the backup and a restore drill as described in `docs/RUNBOOK.md`, and copy the encrypted backups off the server. Snapshot the VPS in the IONOS panel before any upgrade.
+All People Pulse state lives in the `people-pulse_pulse-data` Docker volume (database, media, audit anchors, backups). Run the backup and a restore drill as in `docs/RUNBOOK.md` and copy the encrypted backups off the server.
 
 ## Moving to production later
 
-Do not turn this box into production by editing the settings. Production needs the real adapters and data (`docs/DEPLOYMENT.md` sections 1 and 6, `docs/RELEASE_GATE.md`), and a hosting location that counsel has cleared. Then switch to `NODE_ENV=production` using the root `docker-compose.yml`, and use the same Caddyfile.
+Do not turn this box into production by editing settings. Production needs the real adapters and data (`docs/DEPLOYMENT.md` sections 1 and 6, `docs/RELEASE_GATE.md`) and a hosting location counsel has cleared. Then use `NODE_ENV=production` with the root `docker-compose.yml` and a new settings file.
 
 ## Files
 
-- `deploy/docker-compose.staging.yml`: the app and Caddy.
-- `deploy/Caddyfile`: HTTPS, the www redirect, the 4 MB request limit, `/metrics` blocked.
-- `deploy/staging.env.example`: the settings to copy into `staging.env`.
+- `deploy/vps/app-deploy.sh`: the generic deploy script.
+- `deploy/vps/apps/people-pulse.conf`, `deploy/vps/apps/example.conf`: per-app settings.
+- `deploy/docker-compose.staging.yml`: People Pulse, published on `127.0.0.1:3200` only.
+- `deploy/staging.env.example`: the settings the app reads.

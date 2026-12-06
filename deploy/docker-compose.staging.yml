@@ -1,6 +1,9 @@
-# People Pulse STAGING stack for one VPS: the app plus Caddy (automatic HTTPS). See docs/DEPLOY_IONOS.md.
+# People Pulse STAGING stack for the shared IONOS VPS. See docs/DEPLOY_IONOS.md.
+# The host's nginx (already serving deals4americans.us) owns ports 80 and 443 and forwards teluguvoter.com to
+# 127.0.0.1:3200. This file therefore publishes ONE port, on loopback only, and runs no web server of its own.
 # Run from this folder:  cp staging.env.example staging.env && edit it, then  docker compose -f docker-compose.staging.yml up -d --build
 # This runs on dev stand-ins and demo data (docs/DEPLOYMENT.md section 1): do not put real resident data on it.
+name: people-pulse            # own compose project, so it never touches the deals4americans containers or volumes
 services:
   app:
     build:
@@ -14,11 +17,12 @@ services:
       PORT: "3000"
       SERVE_BUILT: "1"
       CIVIC_ALLOW_DEMO: "1"
-      TRUST_PROXY: "1"            # exactly one proxy (Caddy) in front
-    expose:
-      - "3000"                    # reachable only from Caddy on the compose network, never published on the host
+      TRUST_PROXY: "1"            # exactly one proxy (the host's nginx) in front
+    ports:
+      - "127.0.0.1:3200:3000"     # loopback only: never reachable from the internet except through nginx
     volumes:
       - pulse-data:/var/lib/pulse
+    mem_limit: 768m               # the VPS is shared with another site: cap this one
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -26,22 +30,5 @@ services:
       retries: 3
       start_period: 20s
 
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    depends_on:
-      app:
-        condition: service_healthy
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-
 volumes:
   pulse-data:
-  caddy-data:
-  caddy-config:
