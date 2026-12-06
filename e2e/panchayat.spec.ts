@@ -101,6 +101,8 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(page).toHaveURL(/page=2/);
     await page.getByTestId('panchayat-prev').click();
     await expect(page).not.toHaveURL(/page=/);
+    // let the in-flight route.fetch()/res.json() finish so the body is not disposed when the test ends
+    await page.unrouteAll({ behavior: 'wait' });
   });
 
   test('@E2E-392 the whole path works with the keyboard alone', async ({ page }) => {

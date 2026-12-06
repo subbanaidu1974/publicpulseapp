@@ -424,6 +424,7 @@ test.describe('sender console and delivery (virtual FIDO2 authenticator)', () =>
 test.describe('accessibility and layout', () => {
   for (const lang of ['en', 'te'] as const) {
     test(`@E2E-57 axe: no critical or serious violations on notification screens (${lang})`, async ({ page, request }) => {
+      test.slow(); // seven screens, each loaded, reloaded and scanned: over 30 s when many workers share the machine
       const me = await seedPerson(request);
       const admin = await seedPerson(request, [{ role: 'admin' }]);
       await enrolAdmin(request, admin.token);
