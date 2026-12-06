@@ -1,5 +1,7 @@
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
-import { getStore, requireAuth } from "../core";
+import { requireAuth } from "../core";
+import { issuesDb } from "../core/asyncBridge";
+import { IssueCore } from "../../data/repos/issueCore";
 import { asyncRoute } from "../../data/http";
 import * as svc from "./service";
 import { MediaError, getMediaAsync, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
@@ -39,9 +41,9 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   r.get("/export", (req, res, next) => {
     const gate = pub.exportRateAllow(req.ip ?? "-");
     if (!gate.ok) { res.set("Retry-After", String(gate.retryAfterSec)); return void res.status(429).json({ error: "export rate limit reached", retry_after_seconds: gate.retryAfterSec }); }
-    wrap((_rq, rs) => {
+    wrap(async (_rq, rs) => {
       const csv = String(req.query.format ?? "ndjson") === "csv";
-      const { rows, next_cursor } = pub.exportRows(req.query);
+      const { rows, next_cursor } = await pub.exportRowsAsync(req.query);
       rs.set({ "Content-Type": csv ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="issues.${csv ? "csv" : "ndjson"}"` });
       if (next_cursor) rs.set("X-Next-Cursor", next_cursor);
       rs.send(csv ? pub.toCsv(rows) : pub.toNdjson(rows));
@@ -101,7 +103,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   // Owner always; others only when the file is attached to a publicly visible issue.
   r.get("/media/:id", auth, asyncRoute(async (req, res) => {
     const m = await getMediaAsync(req.params.id);
-    const issue = m?.issue_id ? (getStore("issues").prepare("SELECT moderation FROM issue WHERE id=?").get(m.issue_id) as { moderation: string } | undefined) : undefined;
+    const issue = m?.issue_id ? await new IssueCore(issuesDb()).get(m.issue_id) : undefined;
     const allowed = !!m && (ownsMedia(m, req.person!.id) || issue?.moderation === "ok");
     const buf = allowed ? readMediaFile(m!) : null;
     if (!m || !buf) return void res.status(404).json({ error: "not found" });

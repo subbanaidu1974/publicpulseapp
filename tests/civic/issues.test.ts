@@ -121,8 +121,8 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     await call("POST", `/${id}/confirm`, "n1", { vote: "confirm" });
     await call("POST", `/${id}/confirm`, "n2", { vote: "confirm" });
     await call("POST", `/${id}/confirm`, "n3", { vote: "reopen" });
-    expect(sweep(at(CONFIRM_WINDOW_HOURS - 1)).confirmed).toEqual([]); // window still open
-    expect(sweep(at(CONFIRM_WINDOW_HOURS + 1)).confirmed).toEqual([id]);
+    expect((await sweep(at(CONFIRM_WINDOW_HOURS - 1))).confirmed).toEqual([]); // window still open
+    expect((await sweep(at(CONFIRM_WINDOW_HOURS + 1))).confirmed).toEqual([id]);
     const row = getStore("issues").prepare("SELECT status, confirm_basis FROM issue WHERE id=?").get(id) as any;
     expect(row).toMatchObject({ status: "Confirmed", confirm_basis: "neighbours" });
     expect(audits("issue.confirmation_closed")).toHaveLength(1);
@@ -133,7 +133,7 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     const r = await call("POST", `/${id}/confirm`, "rep2", { vote: "reopen" });
     expect(r.body.status).toBe("Reopened");
     const id2 = await resolved("rep3");
-    sweep(at(CONFIRM_WINDOW_HOURS + 1));
+    await sweep(at(CONFIRM_WINDOW_HOURS + 1));
     expect(getStore("issues").prepare("SELECT confirm_basis b FROM issue WHERE id=?").get(id2)).toMatchObject({ b: "lapsed_unverified" });
   });
 
@@ -155,15 +155,15 @@ describe("workflow, SLA, confirmation (S-25)", () => {
 
   it("@E2E-34 SLA breach escalates up the hierarchy and is audited", async () => {
     const id = (await report("rep", {})).body.id as string;
-    expect(sweep(at(10)).escalated).toEqual([]);
-    expect(sweep(at(73)).escalated).toEqual([id]); // water SLA 72h: village -> mandal
+    expect((await sweep(at(10))).escalated).toEqual([]);
+    expect((await sweep(at(73))).escalated).toEqual([id]); // water SLA 72h: village -> mandal
     expect(getStore("issues").prepare("SELECT jurisdiction_lgd j FROM issue WHERE id=?").get(id)).toMatchObject({ j: "DEMO-M-KLP" });
     const where = () => getStore("issues").prepare("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?").get(id);
-    sweep(at(73 + 73));
+    await sweep(at(73 + 73));
     expect(where()).toMatchObject({ j: "DEMO-D-GNT", l: 2 });
-    sweep(at(73 + 146)); // district -> constituency liaison (Kolluru is in Tenali)
+    await sweep(at(73 + 146)); // district -> constituency liaison (Kolluru is in Tenali)
     expect(where()).toMatchObject({ j: "DEMO-C-TNL", l: 3 });
-    sweep(at(73 + 220)); sweep(at(73 + 300)); sweep(at(73 + 400)); // state, then stays at the top
+    await sweep(at(73 + 220)); await sweep(at(73 + 300)); await sweep(at(73 + 400)); // state, then stays at the top
     expect(where()).toMatchObject({ j: "DEMO-S-AP", l: 4 });
     expect(audits("issue.escalate").length).toBe(4);
     expect(audits("issue.escalate").map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);

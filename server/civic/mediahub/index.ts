@@ -28,6 +28,7 @@
  *                                   we host and process video ourselves (S-258, S-260).
  *   GET  /news?limit&cursor         the news list a page at a time (every kept item, in time order), with an ETag; without them, the v1 answer.
  */
+import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import { audit, getKeys, registerMigration, requireAuth, requireRole } from "../core";
@@ -451,7 +452,8 @@ export async function refreshSource(id: string, fetcher: Fetcher = realFetch, no
 /** Refreshes every enabled news source not fetched in the last REFRESH_MINUTES. Used by the news route (without waiting) and by tests. */
 export async function refreshDue(fetcher: Fetcher = realFetch, now: Date = new Date()): Promise<void> {
   const due = await st().dueIds(new Date(now.getTime() - REFRESH_MINUTES * 60_000).toISOString());
-  for (const d of due) await refreshSource(d, fetcher, now).catch(() => undefined);
+  // with several servers each source is read by one of them, once per window (S-266)
+  for (const d of due) await runExclusive("feed:" + d, { intervalMs: REFRESH_MINUTES * 60_000, now: () => now.getTime() }, () => refreshSource(d, fetcher, now)).catch(() => undefined);
 }
 
 const newsItem = (r: NewsRow) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) });

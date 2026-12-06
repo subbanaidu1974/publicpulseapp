@@ -25,10 +25,10 @@ import { audit, auditPrivilegedRead, requireAuth } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type PublicIssue } from "../../data/repos/representatives";
 import { actorPseudonym } from "../core/pseudonyms";
-import { rateAllow, rateAllowAsync } from "../identity/service";
+import { rateAllowAsync } from "../identity/service";
 import { grantsOf, scopeCovers } from "../scope/model";
 import { assessText } from "../issues/moderation";
-import { isModerator } from "../issues/service";
+import { isModeratorAsync } from "../issues/service";
 import { sanitizeDescription } from "../issues/public";
 import { parseSchemeTags, schemeRegistry } from "./schemes";
 import { getGrievanceAdapter, validateTicket } from "./grievance";
@@ -114,13 +114,13 @@ export async function myReplyThread(personId: string, issueId: string) {
 
 // ---------- moderation ----------
 export async function heldQueue(actor: string) {
-  if (!isModerator(actor)) throw new ReplyError(403, "moderator role required");
+  if (!(await isModeratorAsync(actor))) throw new ReplyError(403, "moderator role required");
   const rows = await reps().held(200);
   auditPrivilegedRead(actor, "rep_reply_queue", "moderator lists held representative replies");
   return { replies: rows.map((r) => ({ id: r.id, issue_id: r.issue_id, version: r.version, constituency: r.constituency, text: r.body, scheme_tags: JSON.parse(r.scheme_tags) as string[], reasons: JSON.parse(r.hold_reasons) as string[], created_at: r.created_at })) };
 }
 export async function reviewReply(actor: string, replyId: string, decision: string, note: unknown, now = new Date()) {
-  if (!isModerator(actor)) throw new ReplyError(403, "moderator role required");
+  if (!(await isModeratorAsync(actor))) throw new ReplyError(403, "moderator role required");
   const r = await reps().reply(replyId);
   if (!r) throw new ReplyError(404, "reply not found");
   if (r.author_id && r.author_id === actorPseudonym(actor)) throw new ReplyError(403, "you cannot moderate your own reply", { code: "own_reply" });
@@ -186,8 +186,10 @@ const wrap = (fn: (req: Request, res: Response) => unknown | Promise<unknown>) =
 const pid = (req: Request) => req.person!.id;
 const idParam = (req: Request) => str(req.params.id).slice(0, 64);
 
-representativesRouter.get("/schemes", (req, res) => {
-  if (!rateAllow("rep-schemes:" + (req.ip || "?"), 60, 60_000)) return void res.status(429).json({ error: "too many requests; wait and retry" });
+representativesRouter.get("/schemes", async (req, res, next) => {
+  let ok: boolean;
+  try { ok = await rateAllowAsync("rep-schemes:" + (req.ip || "?"), 60, 60_000); } catch (e) { return next(e); }
+  if (!ok) return void res.status(429).json({ error: "too many requests; wait and retry" });
   res.set("Cache-Control", "public, max-age=3600");
   res.json({ schemes: schemeRegistry(), max_tags: 3 });
 });

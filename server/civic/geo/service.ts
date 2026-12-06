@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { audit, getStore, registerMigration } from "../core";
+import { issuesDb } from "../core/asyncBridge";
+import { GeoStore, type GeoRows, type UnitRow } from "../../data/repos/geo";
+import type { Db } from "../../data/types";
 import { isProductionEnv } from "../guards";
 import { AcLink } from "../../../pipeline/geo/link";
 import type { StateCode } from "../../../src/lib/states";
@@ -60,9 +63,9 @@ export function importGeo(d: GeoDataset, opts: { hamletsReviewed?: boolean } = {
   return { units: d.units.length, hamlets: d.hamlets.length, links: d.villageConstituency.length };
 }
 
+const demoGeo = (): GeoDataset => JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "data/civic/demo-geo.json"), "utf8")) as GeoDataset;
 export function loadDemoGeo(): void {
-  const p = path.resolve(process.cwd(), "data/civic/demo-geo.json");
-  importGeo(JSON.parse(fs.readFileSync(p, "utf8")), { hamletsReviewed: true }); // the labelled DEMO fixture needs no human review
+  importGeo(demoGeo(), { hamletsReviewed: true }); // the labelled DEMO fixture needs no human review
 }
 
 /** Seeds the DEMO fixture only when no units exist (dev/test convenience; never overwrites real imports). */
@@ -70,6 +73,23 @@ export function ensureGeo(): void {
   if (isProductionEnv() && process.env.CIVIC_ALLOW_DEMO !== "1") return; // S-55: never seed DEMO geography in production
   const r = getDb().prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number };
   if (r.c === 0) loadDemoGeo();
+}
+
+const datasetRows = (d: GeoDataset): GeoRows => ({
+  units: d.units.map(x => ({ lgd_code: x.lgd, level: x.level, name_en: x.en, name_te: x.te ?? null, parent_lgd: x.parent, valid_from: x.from, valid_to: x.to })),
+  hamlets: d.hamlets.map(x => ({ id: x.id, name_en: x.en, name_te: x.te ?? null, village_lgd: x.village })),
+  links: d.villageConstituency.map(x => ({ village_lgd: x.village, constituency_lgd: x.constituency, valid_from: x.from, valid_to: x.to })),
+});
+/** importGeo on the async data layer. */
+export async function importGeoAsync(d: GeoDataset, opts: { hamletsReviewed?: boolean; db?: Db } = {}): Promise<{ units: number; hamlets: number; links: number }> {
+  assertNoDemoInProduction(d);
+  await new GeoStore(opts.db ?? issuesDb()).importRows(datasetRows(d), opts.hamletsReviewed ? 1 : 0);
+  return { units: d.units.length, hamlets: d.hamlets.length, links: d.villageConstituency.length };
+}
+/** ensureGeo on the async data layer. */
+export async function ensureGeoAsync(db?: Db): Promise<void> {
+  if (isProductionEnv() && process.env.CIVIC_ALLOW_DEMO !== "1") return; // S-55: never seed DEMO geography in production
+  if ((await new GeoStore(db ?? issuesDb()).countUnits()) === 0) await importGeoAsync(demoGeo(), { hamletsReviewed: true, db });
 }
 
 export interface Unit { lgd: string; level: string; name_en: string; name_te: string | null; parent: string | null; valid_from: string; valid_to: string | null }
@@ -95,26 +115,46 @@ export function villageConstituencies(village: string, asOf?: string | Date): Un
   return rows.map(r => getUnit(r.constituency_lgd, a)).filter((x): x is Unit => !!x);
 }
 
+/*
+ * The same reads on the async data layer (S-251). The synchronous ones above stay for modules not yet moved (scope, surveys,
+ * consultations, officers, security). Inside a transaction pass its handle as `db`.
+ */
+const store = (db?: Db) => new GeoStore(db ?? issuesDb());
+const rowUnit = (r: UnitRow): Unit => toUnit(r);
+export async function getUnitAsync(lgd: string, asOf?: string | Date, db?: Db): Promise<Unit | null> {
+  const r = await store(db).unit(lgd, day(asOf));
+  return r ? rowUnit(r) : null;
+}
+export async function ancestorsAsync(lgd: string, asOf?: string | Date, db?: Db): Promise<Unit[]> {
+  const out: Unit[] = [];
+  let cur = await getUnitAsync(lgd, asOf, db);
+  while (cur && out.length < 8) { out.push(cur); cur = cur.parent ? await getUnitAsync(cur.parent, asOf, db) : null; }
+  return out;
+}
+export async function villageConstituenciesAsync(village: string, asOf?: string | Date, db?: Db): Promise<Unit[]> {
+  const a = day(asOf), out: Unit[] = [];
+  for (const code of await store(db).constituencyCodes(village, a)) { const u = await getUnitAsync(code, a, db); if (u) out.push(u); }
+  return out;
+}
+
 export interface SearchHit { village: Unit; hamlet: { id: string; name_en: string; name_te: string | null } | null; path: string[] }
 /** Search hamlet and village names in Telugu or English; results resolve to a village. */
-export function search(q: string, asOf?: string | Date, limit = 20): SearchHit[] {
+export async function search(q: string, asOf?: string | Date, limit = 20): Promise<SearchHit[]> {
   const term = q.trim();
   if (!term) return [];
-  const db = getDb(), a = day(asOf);
+  const db = store(), a = day(asOf);
   const like = `%${term.toLowerCase().replace(/[%_]/g, "")}%`;
   const hits: SearchHit[] = [];
   const seen = new Set<string>();
-  const add = (v: Unit | null, hamlet: SearchHit["hamlet"]) => {
+  const add = async (v: Unit | null, hamlet: SearchHit["hamlet"]) => {
     if (!v) return;
     const k = v.lgd + "|" + (hamlet?.id ?? "");
     if (seen.has(k)) return;
     seen.add(k);
-    hits.push({ village: v, hamlet, path: ancestors(v.lgd, a).map(u => u.name_en).reverse() });
+    hits.push({ village: v, hamlet, path: (await ancestorsAsync(v.lgd, a)).map(u => u.name_en).reverse() });
   };
-  for (const h of db.prepare("SELECT * FROM hamlet WHERE reviewed=1 AND (lower(name_en) LIKE ? OR name_te LIKE ?) LIMIT ?").all(like, `%${term}%`, limit) as any[])
-    add(getUnit(h.village_lgd, a), { id: h.id, name_en: h.name_en, name_te: h.name_te });
-  for (const r of db.prepare(`SELECT * FROM admin_unit WHERE level='village' AND ${VALID} AND (lower(name_en) LIKE ? OR name_te LIKE ?) LIMIT ?`).all(a, a, like, `%${term}%`, limit) as any[])
-    add(toUnit(r), null);
+  for (const h of await db.searchHamlets(like, `%${term}%`, limit)) await add(await getUnitAsync(h.village_lgd, a), { id: h.id, name_en: h.name_en, name_te: h.name_te });
+  for (const r of await db.searchVillages(like, `%${term}%`, a, limit)) await add(rowUnit(r), null);
   return hits.slice(0, limit);
 }
 
@@ -134,24 +174,22 @@ const STATUS_CODE: Record<HamletStatus, number> = { unreviewed: 0, approved: 1, 
 export interface HamletRow { id: string; name_en: string; name_te: string | null; village_lgd: string; status: HamletStatus; path: string[] }
 const statusOf = (n: number): HamletStatus => (n === 1 ? "approved" : n === -1 ? "rejected" : "unreviewed");
 
-export function listHamlets(status: HamletStatus = "unreviewed", limit = 50, offset = 0): { total: number; items: HamletRow[] } {
-  const db = getDb();
+const hamletView = async (r: { id: string; name_en: string; name_te: string | null; village_lgd: string }, status: HamletStatus): Promise<HamletRow> =>
+  ({ id: r.id, name_en: r.name_en, name_te: r.name_te, village_lgd: r.village_lgd, status, path: (await ancestorsAsync(r.village_lgd)).map(u => u.name_en).reverse() });
+
+export async function listHamlets(status: HamletStatus = "unreviewed", limit = 50, offset = 0): Promise<{ total: number; items: HamletRow[] }> {
   const code = STATUS_CODE[status];
-  const total = (db.prepare("SELECT COUNT(*) c FROM hamlet WHERE reviewed=?").get(code) as { c: number }).c;
-  const rows = db.prepare("SELECT * FROM hamlet WHERE reviewed=? ORDER BY id LIMIT ? OFFSET ?").all(code, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0)) as any[];
-  return {
-    total,
-    items: rows.map(r => ({ id: r.id, name_en: r.name_en, name_te: r.name_te, village_lgd: r.village_lgd, status: statusOf(r.reviewed), path: ancestors(r.village_lgd).map(u => u.name_en).reverse() })),
-  };
+  const total = await store().countHamlets(code);
+  const items: HamletRow[] = [];
+  for (const r of await store().hamlets(code, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0))) items.push(await hamletView(r, statusOf(r.reviewed)));
+  return { total, items };
 }
 
 /** Approve or reject a hamlet; audited. The reviewer id is the audit actor; names are not written to the log. */
-export function reviewHamlet(id: string, reviewerId: string, decision: "approve" | "reject", note?: string): HamletRow | null {
-  const db = getDb();
-  const cur = db.prepare("SELECT * FROM hamlet WHERE id=?").get(id) as any;
-  if (!cur) return null;
+export async function reviewHamlet(id: string, reviewerId: string, decision: "approve" | "reject", note?: string): Promise<HamletRow | null> {
   const next = decision === "approve" ? 1 : -1;
-  db.prepare("UPDATE hamlet SET reviewed=? WHERE id=?").run(next, id);
+  const cur = await store().review(id, next);
+  if (!cur) return null;
   audit(reviewerId, decision === "approve" ? "geo.hamlet.approve" : "geo.hamlet.reject", "hamlet:" + id, { village: cur.village_lgd, from: statusOf(cur.reviewed), ...(note ? { note: note.slice(0, 200) } : {}) });
-  return { id, name_en: cur.name_en, name_te: cur.name_te, village_lgd: cur.village_lgd, status: statusOf(next), path: ancestors(cur.village_lgd).map(u => u.name_en).reverse() };
+  return hamletView(cur, statusOf(next));
 }

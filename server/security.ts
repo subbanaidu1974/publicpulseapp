@@ -2,6 +2,8 @@ import express from "express";
 import type { Express, NextFunction, Request, RequestHandler, Response, Router } from "express";
 import { matches } from "./http/etag";
 import { log } from "./obs";
+import { sharedConfigured, sharedDb } from "./shared/db";
+import { sharedBuckets, type SharedTake } from "./shared/rate";
 import crypto from "crypto";
 import zlib from "zlib";
 
@@ -130,6 +132,8 @@ export interface RateLimitOptions {
   /** request paths (relative to the mount) that bypass the limiter */
   skip?: (req: Request) => boolean;
   now?: () => number;
+  /** the same limit enforced across several servers (S-264, ./shared/rate.ts): asked only for requests this server's bucket admits */
+  shared?: SharedTake;
 }
 
 export function rateLimiter(opts: RateLimitOptions): RequestHandler {
@@ -147,15 +151,22 @@ export function rateLimiter(opts: RateLimitOptions): RequestHandler {
     const b = buckets.get(key) ?? { tokens: opts.burst, at: t };
     b.tokens = Math.min(opts.burst, b.tokens + ((t - b.at) / 1000) * opts.perSecond);
     b.at = t;
+    const refuse = (wait: number) => {
+      res.setHeader("Retry-After", String(wait));
+      res.status(429).json({ error: "rate_limited", retryAfterSeconds: wait });
+    };
     if (b.tokens < 1) {
       buckets.set(key, b);
-      const wait = Math.max(1, Math.ceil((1 - b.tokens) / opts.perSecond));
-      res.setHeader("Retry-After", String(wait));
-      return void res.status(429).json({ error: "rate_limited", retryAfterSeconds: wait });
+      return refuse(Math.max(1, Math.ceil((1 - b.tokens) / opts.perSecond)));
     }
     b.tokens -= 1;
     buckets.set(key, b);
-    next();
+    if (!opts.shared) return next();
+    opts.shared(key, t).then((s) => {
+      if (!s || s.ok) return next();
+      b.tokens += 1; // refused for all servers together: this server did not serve it, so its own bucket keeps the token
+      refuse(s.retryAfterSeconds);
+    }).catch(next);
   };
 }
 
@@ -213,10 +224,12 @@ export function buildApiApp(opts: BuildOptions): Express {
   app.use(corsPolicy((env.CORS_ORIGINS || "").split(",")));
   app.use(compression());
 
+  const burst = opts.rateLimit?.burst ?? (Number(env.RATE_LIMIT_BURST) || 120);
+  const perSecond = opts.rateLimit?.perSecond ?? (Number(env.RATE_LIMIT_PER_SEC) || 20);
   const limiter = rateLimiter({
-    burst: opts.rateLimit?.burst ?? (Number(env.RATE_LIMIT_BURST) || 120),
-    perSecond: opts.rateLimit?.perSecond ?? (Number(env.RATE_LIMIT_PER_SEC) || 20),
+    burst, perSecond,
     skip: req => req.path === "/health",
+    shared: sharedConfigured(env) ? sharedBuckets({ name: "api", burst, perSecond, db: () => sharedDb(env) }) : undefined,
   });
   app.use("/api/v1", limiter);
 

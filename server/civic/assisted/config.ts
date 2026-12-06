@@ -8,7 +8,8 @@
  * Everything else is tuning with safe defaults. Read per call so tests and operators can change env without a restart.
  * docs/ASSISTED_PARTICIPATION.md has the meaning of each value.
  */
-import { getStore } from "../core";
+import { issuesDb } from "../core/asyncBridge";
+import { AssistedStore } from "../../data/repos/assisted";
 
 const num = (name: string, def: number, min = 0, max = Number.MAX_SAFE_INTEGER): number => {
   const v = Number(process.env[name]);
@@ -47,23 +48,21 @@ export function sunsetDate(): string | null {
 export interface AssistedState { env: boolean; sunset: string | null; sunsetPassed: boolean; killed: boolean; on: boolean; reason: "ok" | "env_off" | "no_sunset" | "sunset_passed" | "kill_switch" }
 
 /** Is the persisted kill switch engaged? The latest approved switch request decides ('disable' engages, 'enable' lifts). */
-export function killSwitchEngaged(): boolean {
-  try {
-    const r = getStore("issues").prepare("SELECT action FROM assisted_switch_request WHERE status='approved' AND action IN ('disable','enable') ORDER BY decided_at DESC, rowid DESC LIMIT 1").get() as { action: string } | undefined;
-    return r?.action === "disable";
-  } catch { return true; } // table missing: fail closed
+export async function killSwitchEngaged(): Promise<boolean> {
+  try { return (await new AssistedStore(issuesDb()).killAction()) === "disable"; }
+  catch { return true; } // the store cannot be read: fail closed
 }
 
-export function assistedState(now: Date = new Date()): AssistedState {
+export async function assistedState(now: Date = new Date()): Promise<AssistedState> {
   const env = process.env.ASSISTED_ENABLED === "1";
   const sunset = sunsetDate();
   const sunsetPassed = !!sunset && now.getTime() >= Date.parse(sunset + "T00:00:00Z") + 86_400_000;
-  const killed = env ? killSwitchEngaged() : false;
+  const killed = env ? await killSwitchEngaged() : false;
   const reason = !env ? "env_off" : !sunset ? "no_sunset" : sunsetPassed ? "sunset_passed" : killed ? "kill_switch" : "ok";
   return { env, sunset, sunsetPassed, killed, on: reason === "ok", reason };
 }
 
 /** True when assisted reports may be shown and recorded now. */
-export const assistedOn = (now?: Date): boolean => assistedState(now).on;
+export const assistedOn = async (now?: Date): Promise<boolean> => (await assistedState(now)).on;
 /** Whether existing assisted reports may be shown publicly (same rule: when the feature is off, the segment disappears). */
 export const assistedVisible = assistedOn;

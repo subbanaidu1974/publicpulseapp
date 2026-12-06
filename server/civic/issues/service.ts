@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRole, listRolesDetailed, registerErasureHook, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
+import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
 import { actorPseudonym, linkPerson, pseudonymsOf, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
-import { issuesDb } from "../core/asyncBridge";
+import { identityDb, issuesDb } from "../core/asyncBridge";
+import { OfficerRoles } from "../../data/repos/officerRole";
+import { IssueSweep } from "../../data/repos/issueSweep";
+import { IssueReads } from "../../data/repos/issueReads";
+import { GeoStore } from "../../data/repos/geo";
+import type { IssueRow } from "../../data/repos/issueCore";
+import type { Db } from "../../data/types";
 import { IssueCore } from "../../data/repos/issueCore";
-import { ancestors, ensureGeo, getUnit, villageConstituencies, type Unit } from "../geo/service";
+import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituencies, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
-import { MediaError, attachMedia, claimMedia, purgeExpiredMedia, retentionPolicy, roundCoord } from "./media";
+import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
+import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_MAP } from "./categories";
-import { pruneIvrCalls } from "../channels/callstore";
+import { callStore } from "../channels/callstore";
+import { runExclusive } from "../../shared/lease";
 
 export { assessText, needsReview };
 
@@ -113,24 +121,44 @@ export function roleOf(personId: string, role: string, scopeUnit?: string): Role
     return { role, department: pick?.department ?? null, jurisdiction_lgd: pick?.jurisdiction ?? null, label: `${role}@${pick?.jurisdiction ?? "any"}` };
   } catch { return null; } // core roles table not migrated
 }
-/** Does this role's jurisdiction cover the village (unit is the village itself or an ancestor)? */
-function covers(r: Role, village: string): boolean {
-  if (!r.jurisdiction_lgd) return true;
-  return inUnit(village, r.jurisdiction_lgd);
-}
 /** Is the village inside the unit: the unit is the village itself, an administrative ancestor, or a constituency it belongs to? */
 export function inUnit(village: string, unit: string, now?: Date): boolean {
   return ancestors(village, now).some(u => u.lgd === unit) || villageConstituencies(village, now).some(u => u.lgd === unit);
 }
+
+/*
+ * The same on the async data layer (S-251). officer_role is in the identity store, geography in the issues store: two separate reads.
+ * `db` is an issues-store transaction handle when called inside one.
+ */
+export async function grantRoleAsync(personId: string, role: "officer" | "moderator", department: string | null, jurisdictionLgd: string | null, label?: string): Promise<void> {
+  await new OfficerRoles(identityDb()).put({ person_id: personId, role, department, jurisdiction_lgd: jurisdictionLgd, label: label ?? `${department ?? "any"}@${jurisdictionLgd ?? "any"}` });
+}
+export async function inUnitAsync(village: string, unit: string, now?: Date, db?: Db): Promise<boolean> {
+  return (await ancestorsAsync(village, now, db)).some(u => u.lgd === unit) || (await villageConstituenciesAsync(village, now, db)).some(u => u.lgd === unit);
+}
+export async function roleOfAsync(personId: string, role: string, scopeUnit?: string): Promise<Role | null> {
+  const local = await new OfficerRoles(identityDb()).get(personId, role);
+  if (local) return local;
+  if (role !== "officer" && role !== "moderator") return null;
+  try {
+    if (!(await hasRoleAsync(personId, role))) return null;
+    const grants = (await listRolesDetailedAsync(personId)).filter(r => r.role === role);
+    let pick: (typeof grants)[number] | undefined;
+    if (scopeUnit) for (const g of grants) if (!g.jurisdiction || await inUnitAsync(scopeUnit, g.jurisdiction)) { pick = g; break; }
+    pick ??= grants[0];
+    return { role, department: pick?.department ?? null, jurisdiction_lgd: pick?.jurisdiction ?? null, label: `${role}@${pick?.jurisdiction ?? "any"}` };
+  } catch { return null; } // core roles table not migrated
+}
+async function coversAsync(r: Role, village: string): Promise<boolean> { return !r.jurisdiction_lgd || inUnitAsync(village, r.jurisdiction_lgd); }
 
 /**
  * Escalation chain, lowest first: village -> mandal -> district -> constituency liaison -> state.
  * The constituency is the village's current constituency (if a village is split across two, the lowest LGD code is used);
  * villages with no constituency link skip that step.
  */
-export function escalationChain(village: string, now?: Date): Unit[] {
-  const admin = ancestors(village, now);
-  const cons = villageConstituencies(village, now).sort((a, b) => a.lgd.localeCompare(b.lgd))[0];
+export async function escalationChain(village: string, now?: Date): Promise<Unit[]> {
+  const admin = await ancestorsAsync(village, now);
+  const cons = (await villageConstituenciesAsync(village, now)).sort((a, b) => a.lgd.localeCompare(b.lgd))[0];
   if (!cons) return admin;
   const d = admin.findIndex(u => u.level === "district");
   const at = d === -1 ? admin.length : d + 1;
@@ -138,6 +166,11 @@ export function escalationChain(village: string, now?: Date): Unit[] {
 }
 
 // ---------- moderation: see ./moderation.ts (layered rules, hold-for-review default) ----------
+export async function placeNamesAsync(village: Unit, now: Date): Promise<string[]> {
+  const names = (await ancestorsAsync(village.lgd, now)).flatMap(u => [u.name_en, u.name_te ?? ""]);
+  for (const h of await new GeoStore(issuesDb()).hamletNames(village.lgd)) names.push(h.name_en, h.name_te ?? "");
+  return names.filter(Boolean);
+}
 export function placeNames(village: Unit, now: Date): string[] {
   const names = ancestors(village.lgd, now).flatMap(u => [u.name_en, u.name_te ?? ""]);
   const hamlets = idb().prepare("SELECT name_en, name_te FROM hamlet WHERE village_lgd=?").all(village.lgd) as { name_en: string; name_te: string | null }[];
@@ -155,10 +188,6 @@ function meters(a: { lat: number; lon: number }, b: { lat: number; lon: number }
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-function event(issueId: string, type: string, i: { status?: string; village_lgd?: string; category?: string; department?: string } | null, now: Date) {
-  idb().prepare("INSERT INTO issue_event (issue_id,type,status,village_lgd,category,department,at) VALUES (?,?,?,?,?,?,?)")
-    .run(issueId, type, i?.status ?? null, i?.village_lgd ?? null, i?.category ?? null, i?.department ?? null, iso(now));
-}
 /** A step that can be refused returns its refusal instead of throwing inside a transaction: MySQL wraps what a transaction throws, and nothing was written before the refusal. */
 type Out<T> = { ok: T } | { err: HttpError };
 const bad = (status: number, message: string, extra?: Record<string, unknown>): { err: HttpError } => ({ err: new HttpError(status, message, extra) });
@@ -167,14 +196,14 @@ const core = (db = issuesDb()) => new IssueCore(db);
 const OPEN = ["Reported", "Verified", "Assigned", "InProgress", "Reopened"];
 
 export async function reportIssue(personId: string, b: ReportInput, now = clock.now()) {
-  ensureGeo();
+  await ensureGeoAsync();
   const cat = CATEGORIES[String(b.category)];
   if (!cat) throw new HttpError(400, "unknown category", { categories: Object.keys(CATEGORIES) });
   const en = typeof b.description_en === "string" ? b.description_en.trim() : "";
   const te = typeof b.description_te === "string" ? b.description_te.trim() : "";
   if (!en && !te) throw new HttpError(400, "description_en or description_te required");
   if (en.length > 2000 || te.length > 2000) throw new HttpError(400, "description too long");
-  const v = typeof b.village_lgd === "string" ? getUnit(b.village_lgd, now) : null;
+  const v = typeof b.village_lgd === "string" ? await getUnitAsync(b.village_lgd, now) : null;
   if (!v || v.level !== "village") throw new HttpError(400, "village_lgd must be a valid village (use /geo/search)");
   let lat: number | null = null, lon: number | null = null;
   if (b.lat !== undefined || b.lon !== undefined) {
@@ -182,17 +211,17 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     lat = b.lat; lon = b.lon;
   }
   // photo_ref / voice_ref: "media:<id>" from POST /issues/media (owned by the reporter), or a legacy opaque key (e.g. IVR audio key)
-  const refOf = (v: unknown, kind: "photo" | "voice") => {
+  const refOf = async (v: unknown, kind: "photo" | "voice") => {
     if (v === undefined) return { media: null as string | null, key: null as string | null };
     if (typeof v !== "string") throw new HttpError(400, `invalid ${kind}_ref`);
     if (v.startsWith("media:")) {
-      try { return { media: claimMedia(v, personId, kind) as string | null, key: v as string | null }; }
+      try { return { media: (await claimMediaAsync(v, personId, kind)) as string | null, key: v as string | null }; }
       catch (e) { if (e instanceof MediaError) throw new HttpError(e.status, e.message); throw e; }
     }
     if (!/^[\w\-./]{1,200}$/.test(v)) throw new HttpError(400, `invalid ${kind}_ref`);
     return { media: null as string | null, key: v as string | null };
   };
-  const ph = refOf(b.photo_ref, "photo"), vo = refOf(b.voice_ref, "voice");
+  const ph = await refOf(b.photo_ref, "photo"), vo = await refOf(b.voice_ref, "voice");
 
   // dedupe against open, visible issues in the same village and category
   const text = tokens(`${en} ${te}`);
@@ -206,16 +235,21 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     }
   }
 
-  const verdict = assessText(`${en}\n${te}`, { knownNames: placeNames(v, now) });
+  const verdict = assessText(`${en}\n${te}`, { knownNames: await placeNamesAsync(v, now) });
   const held = verdict.verdict === "hold";
   const id = randomUUID();
   const t = iso(now);
   const me = reporterPseudonym(id, personId); // the issues store never sees the person id
   // S-147: public coordinates are rounded (~111 m); the exact point is kept encrypted, internal, and expires
   const gps = lat !== null && lon !== null;
-  // The issue, the reporter's own support row and the first event go in together or not at all.
+  // The issue, the reporter's own support row, the first event and the uploads go in together or not at all.
+  let taken: "photo" | "voice" | null = null; // set when another report attached the same upload first
   await issuesDb().tx(async (tx) => {
-    const c = core(tx);
+    const c = core(tx), uploads = new IssueMedia(tx);
+    taken = null;
+    for (const [kind, m] of [["photo", ph.media], ["voice", vo.media]] as const) {
+      if (m && !(await uploads.attachIfFree(m, id))) { taken = kind; throw new Error("upload already attached"); }
+    }
     await c.insert({
       id, category: b.category!, desc_en: en || null, desc_te: te || null, photo_ref: ph.key, voice_ref: vo.key,
       lat: gps ? roundCoord(lat!) : null, lon: gps ? roundCoord(lon!) : null, village_lgd: v.lgd, department: cat.department,
@@ -224,9 +258,7 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     });
     await c.addMeToo(id, me, t, 1);
     if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
-  }, { retries: 1 });
-  if (ph.media) attachMedia(ph.media, id);
-  if (vo.media) attachMedia(vo.media, id);
+  }, { retries: 1 }).catch((e) => { if (taken) throw new HttpError(400, `invalid ${taken} reference`); throw e; });
   linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
   audit(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
   return { id, merged: false as const, held, status: "Reported" };
@@ -277,28 +309,25 @@ async function sampleNeighbours(c: IssueCore, issueId: string, village: string, 
   for (const p of ids) await c.addSample(issueId, p);
 }
 
-/** The sweep still runs on the synchronous handle; the workflow steps below use the data layer. */
-function setStatus(i: any, to: string, now: Date, extra: Record<string, unknown> = {}) {
-  const sets = ["status=?", "updated_at=?"], vals: any[] = [to, iso(now)];
-  for (const [k, v] of Object.entries(extra)) { sets.push(`${k}=?`); vals.push(v as any); }
-  idb().prepare(`UPDATE issue SET ${sets.join(",")} WHERE id=?`).run(...vals, i.id);
-  event(i.id, "status", { status: to, village_lgd: i.village_lgd, category: i.category, department: i.department }, now);
-}
-async function setStatusA(c: IssueCore, i: { id: string; village_lgd: string; category: string; department: string }, to: string, now: Date, extra: Record<string, string | number | null> = {}) {
+async function setStatus(c: IssueCore, i: { id: string; village_lgd: string; category: string; department: string }, to: string, now: Date, extra: Record<string, string | number | null> = {}) {
   await c.update(i.id, { status: to, updated_at: iso(now), ...extra });
   await c.addEvent(i.id, "status", { status: to, village_lgd: i.village_lgd, category: i.category, department: i.department }, iso(now));
 }
 
 /** One transaction holds the issue row, so two officers (or an officer and a sweep) cannot both act on the same state. */
 export async function transition(issueId: string, actor: string, b: TransitionInput, now = clock.now()) {
+  // An issue never changes village, so the role and its reach can be worked out before the row is locked; status and department are checked under the lock.
+  const seen = await core().get(issueId);
+  const role = seen ? await roleOfAsync(actor, "officer", seen.village_lgd) : null;
+  const reaches = !!seen && !!role && await coversAsync(role, seen.village_lgd);
   const out = await issuesDb().tx(async (tx): Promise<Out<{ res: { id: string; status: string; department?: string; confirm_deadline?: string | null }; audit: [string, Record<string, unknown>] }>> => {
     const c = core(tx);
     const i = await c.get(issueId, true);
     if (!i) return bad(404, "issue not found");
     if (i.moderation !== "ok") return bad(409, "issue is under moderation");
-    const r = roleOf(actor, "officer", i.village_lgd);
+    const r = role;
     if (!r) return bad(403, "officer role required");
-    if (!covers(r, i.village_lgd)) return bad(403, "outside your jurisdiction", { hint: "out_of_jurisdiction" });
+    if (!reaches) return bad(403, "outside your jurisdiction", { hint: "out_of_jurisdiction" });
 
     if (b.action === "out_of_jurisdiction") {
       const dep = Object.values(CATEGORIES).find(x => x.department === b.department)?.department;
@@ -320,7 +349,7 @@ export async function transition(issueId: string, actor: string, b: TransitionIn
       await sampleNeighbours(c, i.id, i.village_lgd, i.reporter_id);
     }
     if (to === "Assigned" && i.status === "Reopened") extra.sla_due = iso(addHours(now, CATEGORIES[i.category].slaHours));
-    await setStatusA(c, i, to, now, extra);
+    await setStatus(c, i, to, now, extra);
     return { ok: { res: { id: i.id, status: to, confirm_deadline: (extra.confirm_deadline as string | undefined) ?? null }, audit: ["issue.transition", { from: i.status, to }] } };
   }, { retries: 1 });
   const done = settle(out);
@@ -339,8 +368,8 @@ export async function confirm(issueId: string, personId: string, vote: string, n
     if (now.toISOString() > String(i.confirm_deadline)) return bad(409, "confirmation window closed");
     const me = reporterPseudonym(i.id, personId);
     if (me === i.reporter_id) {
-      if (vote === "confirm") await setStatusA(c, i, "Confirmed", now, { confirm_basis: "reporter" });
-      else await setStatusA(c, i, "Reopened", now, { sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)), confirm_basis: null });
+      if (vote === "confirm") await setStatus(c, i, "Confirmed", now, { confirm_basis: "reporter" });
+      else await setStatus(c, i, "Reopened", now, { sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)), confirm_basis: null });
       return { ok: { res: { status: vote === "confirm" ? "Confirmed" : "Reopened", basis: "reporter" }, basis: "reporter" } };
     }
     if (!(await c.vote(i.id, me, vote))) return bad(403, "not sampled for this confirmation");
@@ -352,55 +381,50 @@ export async function confirm(issueId: string, personId: string, vote: string, n
 }
 
 /** Periodic job: close confirmation windows and escalate overdue issues. Returns what changed. */
-export function sweep(now = clock.now()) {
-  const db = idb();
+export async function sweep(now = clock.now()) {
+  const steps = new IssueSweep(issuesDb());
   const out = { confirmed: [] as string[], reopened: [] as string[], escalated: [] as string[], mediaPurged: 0 };
   const t = iso(now);
-  for (const i of db.prepare("SELECT * FROM issue WHERE status='Resolved' AND confirm_deadline<=?").all(t) as any[]) {
-    const votes = db.prepare("SELECT vote, COUNT(*) c FROM issue_sample WHERE issue_id=? AND vote IS NOT NULL GROUP BY vote").all(i.id) as { vote: string; c: number }[];
-    const c = votes.find(v => v.vote === "confirm")?.c ?? 0, ro = votes.find(v => v.vote === "reopen")?.c ?? 0;
-    if (ro > c) {
-      setStatus(i, "Reopened", now, { sla_due: iso(addHours(now, CATEGORIES[i.category].slaHours)) });
-      audit("system", "issue.confirmation_closed", `issue:${i.id}`, { result: "Reopened", basis: "neighbours" });
-      out.reopened.push(i.id);
-    } else {
-      const basis = c > 0 ? "neighbours" : "lapsed_unverified";
-      setStatus(i, "Confirmed", now, { confirm_basis: basis });
-      audit("system", "issue.confirmation_closed", `issue:${i.id}`, { result: "Confirmed", basis });
-      out.confirmed.push(i.id);
-    }
+  const nextDue = (i: IssueRow) => iso(addHours(now, CATEGORIES[i.category].slaHours));
+  for (const i of await steps.dueConfirmations(t)) {
+    const done = await steps.closeConfirmation(i.id, t, nextDue(i));
+    if (!done) continue;
+    audit("system", "issue.confirmation_closed", `issue:${i.id}`, { result: done.result, basis: done.basis });
+    (done.result === "Reopened" ? out.reopened : out.confirmed).push(i.id);
   }
-  for (const i of db.prepare("SELECT * FROM issue WHERE moderation='ok' AND status IN ('Reported','Verified','Assigned','InProgress','Reopened') AND sla_due<=?").all(t) as any[]) {
-    const chain = escalationChain(i.village_lgd, now);
+  for (const i of await steps.overdue(t)) {
+    const chain = await escalationChain(i.village_lgd, now);
     const level = Math.min(i.esc_level + 1, chain.length - 1);
-    if (level === i.esc_level) { // already at the top: just re-arm the timer
-      db.prepare("UPDATE issue SET sla_due=? WHERE id=?").run(iso(addHours(now, CATEGORIES[i.category].slaHours)), i.id);
-      continue;
-    }
-    db.prepare("UPDATE issue SET esc_level=?, jurisdiction_lgd=?, sla_due=?, updated_at=? WHERE id=?")
-      .run(level, chain[level].lgd, iso(addHours(now, CATEGORIES[i.category].slaHours)), t, i.id);
-    event(i.id, "escalated", { status: i.status, village_lgd: i.village_lgd, category: i.category, department: i.department }, now);
+    const moved = await steps.escalate(i.id, t, { fromLevel: i.esc_level, level, jurisdiction: chain[level]?.lgd ?? i.village_lgd, slaDue: nextDue(i) });
+    if (!moved || level === i.esc_level) continue; // already at the top: only the timer was re-armed
     audit("system", "issue.escalate", `issue:${i.id}`, { to_level: chain[level].level, unit: chain[level].lgd });
     out.escalated.push(i.id);
   }
-  out.mediaPurged = purgeExpiredMedia(now);
-  try { pruneIvrCalls(Date.now()); } catch { /* call-state table not available */ }
-  db.prepare("UPDATE issue SET gps_enc=NULL, gps_exact_until=NULL WHERE gps_enc IS NOT NULL AND gps_exact_until<=?").run(t);
+  out.mediaPurged = await purgeExpiredMediaAsync(now);
+  try { await callStore.prune(Date.now()); } catch { /* call-state table not available */ }
+  await steps.purgeExactGps(t);
   return out;
 }
 
 let sweepTimer: ReturnType<typeof setInterval> | null = null;
+let sweeping = false;
 /** Start the periodic sweep (SLA escalation and confirmation windows). Idempotent; a no-op when NODE_ENV=test or CIVIC_SWEEP=0. Returns true if a timer is running. */
 export function startIssueSweeper(intervalMs = Number(process.env.CIVIC_SWEEP_INTERVAL_MS) || 10 * 60_000): boolean {
   if (process.env.NODE_ENV === "test" || process.env.CIVIC_SWEEP === "0") return false;
   if (sweepTimer) return true;
+  const every = Math.max(1000, intervalMs);
   sweepTimer = setInterval(() => {
-    try { sweep(); } catch (e) { console.error("[civic] issue sweep failed:", (e as Error).message); }
-  }, Math.max(1000, intervalMs));
+    if (sweeping) return; // the previous sweep has not finished
+    sweeping = true;
+    // with several servers only the holder of the "sweep" lease sweeps (S-266); a single server simply sweeps
+    runExclusive("sweep", { intervalMs: every }, () => sweep())
+      .catch((e) => console.error("[civic] issue sweep failed:", (e as Error).message))
+      .finally(() => { sweeping = false; });
+  }, every);
   sweepTimer.unref();
   return true;
 }
-export function stopIssueSweeper(): void { if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; } }
+export function stopIssueSweeper(): void { if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; } sweeping = false; }
 export const isIssueSweeperRunning = () => sweepTimer !== null;
 
 // ---------- moderation ----------
@@ -418,14 +442,14 @@ export async function appeal(issueId: string, personId: string, reason: string |
 }
 
 const DECISION_ALIAS: Record<string, string> = { approve: "release", reject: "takedown" };
-export const isModerator = (actor: string) => !!roleOf(actor, "moderator") || safeHasRole(actor, "admin");
-function safeHasRole(actor: string, role: "admin"): boolean { try { return hasRole(actor, role); } catch { return false; } }
+export const isModeratorAsync = async (actor: string): Promise<boolean> => !!(await roleOfAsync(actor, "moderator")) || safeHasRole(actor, "admin");
+async function safeHasRole(actor: string, role: "admin"): Promise<boolean> { try { return await hasRoleAsync(actor, role); } catch { return false; } }
 
 /** Moderator decision on a held or taken-down issue. approve=release, reject=takedown, escalate hands it to an admin. Every call is audited and recorded for the curation metrics. */
 export async function moderate(issueId: string, actor: string, rawDecision: string, now = clock.now(), note?: string) {
-  if (!isModerator(actor)) throw new HttpError(403, "moderator role required");
+  if (!(await isModeratorAsync(actor))) throw new HttpError(403, "moderator role required");
   const decision = DECISION_ALIAS[rawDecision] ?? rawDecision;
-  const isAdmin = safeHasRole(actor, "admin");
+  const isAdmin = await safeHasRole(actor, "admin");
   const out = await issuesDb().tx(async (tx): Promise<Out<{ res: { id: string; decision: string }; audit: [string, Record<string, unknown> | undefined] }>> => {
     const c = core(tx);
     const i = await c.get(issueId, true);
@@ -468,8 +492,8 @@ export async function rebuttal(issueId: string, actor: string, text: string, now
   const c = core();
   const i = await c.get(issueId);
   if (!i) throw new HttpError(404, "issue not found");
-  const r = roleOf(actor, "officer", i.village_lgd);
-  if (!r || !covers(r, i.village_lgd)) throw new HttpError(403, "officer role covering this village required");
+  const r = await roleOfAsync(actor, "officer", i.village_lgd);
+  if (!r || !(await coversAsync(r, i.village_lgd))) throw new HttpError(403, "officer role covering this village required");
   if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new HttpError(400, "text required (max 2000 chars)");
   const id = randomUUID();
   await c.insertRebuttal({ id, issue_id: i.id, officer_tag: i.assigned_officer ?? r.label, text: text.trim(), at: iso(now), author_id: actorPseudonym(actor) });
@@ -478,10 +502,8 @@ export async function rebuttal(issueId: string, actor: string, text: string, now
 }
 
 // ---------- public outputs ----------
-export function feed(since = 0, limit = 200) {
-  const rows = idb().prepare(`SELECT e.seq, e.issue_id, e.type, e.status, e.village_lgd, e.category, e.department, e.at
-    FROM issue_event e JOIN issue i ON i.id=e.issue_id WHERE e.seq>? AND i.channel<>'assisted' AND (i.moderation='ok' OR e.type='taken_down') ORDER BY e.seq LIMIT ?`)
-    .all(since, Math.min(Math.max(limit, 1), 500)) as any[];
+export async function feed(since = 0, limit = 200) {
+  const rows = await new IssueReads(issuesDb()).feed(since, Math.min(Math.max(limit, 1), 500));
   return { events: rows, next: rows.length ? rows[rows.length - 1].seq : since };
 }
 
@@ -496,19 +518,22 @@ function summarise(items: any[]) {
   };
 }
 /** Visible issues for counts and department metrics: assisted reports are never part of any figure (S-49). */
-const visible = () => idb().prepare("SELECT * FROM issue WHERE moderation='ok' AND channel<>'assisted'").all() as any[];
+const visible = (): Promise<any[]> => new IssueReads(issuesDb()).visible();
 
 /** Department-level metrics. Cells under MIN_CELL are never shown: they roll up to the parent unit; if the state is still too small the cell is masked. */
-export function departmentMetrics(now = clock.now()) {
+export async function departmentMetrics(now = clock.now()) {
   const byDept = new Map<string, any[]>();
-  for (const i of visible()) (byDept.get(i.department) ?? byDept.set(i.department, []).get(i.department)!).push(i);
+  const chains = new Map<string, Unit[]>();
+  for (const i of await visible()) {
+    (byDept.get(i.department) ?? byDept.set(i.department, []).get(i.department)!).push(i);
+    if (!chains.has(i.village_lgd)) chains.set(i.village_lgd, await ancestorsAsync(i.village_lgd, now));
+  }
   const cells: Cell[] = [];
   const masked: { department: string; reason: string }[] = [];
   const levels = ["village", "mandal", "district", "state"];
   for (const [department, items] of byDept) {
     let carry: any[] = [];
-    const chains = new Map<string, Awaited<ReturnType<typeof ancestors>>>();
-    const chainOf = (v: string) => chains.get(v) ?? (chains.set(v, ancestors(v, now)), chains.get(v)!);
+    const chainOf = (v: string) => chains.get(v)!;
     for (const lvl of levels) {
       const groups = new Map<string, { name: string; items: any[]; rolled: boolean }>();
       const place = (i: any, rolled: boolean) => {
@@ -531,21 +556,28 @@ export function departmentMetrics(now = clock.now()) {
   return { level: "department", min_cell: MIN_CELL, cells, masked };
 }
 
-export function officerMetrics(actor: string, jurisdiction: string, now = clock.now()) {
-  const r = roleOf(actor, "officer", jurisdiction);
+export async function officerMetrics(actor: string, jurisdiction: string, now = clock.now()) {
+  const r = await roleOfAsync(actor, "officer", jurisdiction);
   if (!r) throw new HttpError(403, "officer role required");
   if (!jurisdiction) throw new HttpError(400, "jurisdiction (LGD code) required for officer-level metrics");
-  const unit = getUnit(jurisdiction, now);
+  const unit = await getUnitAsync(jurisdiction, now);
   if (!unit) throw new HttpError(404, "unknown jurisdiction");
-  if (r.jurisdiction_lgd && !ancestors(jurisdiction, now).some(u => u.lgd === r.jurisdiction_lgd)) throw new HttpError(403, "jurisdiction not within your role");
-  const inJur = visible().filter(i => i.assigned_officer && inUnit(i.village_lgd, jurisdiction, now));
-  const tags = [...new Set(inJur.map(i => i.assigned_officer as string))];
-  const officers = tags.map(tag => {
+  if (r.jurisdiction_lgd && !(await ancestorsAsync(jurisdiction, now)).some(u => u.lgd === r.jurisdiction_lgd)) throw new HttpError(403, "jurisdiction not within your role");
+  const reach = new Map<string, boolean>();
+  const inJur: IssueRow[] = [];
+  for (const i of await visible() as IssueRow[]) {
+    if (!i.assigned_officer) continue;
+    if (!reach.has(i.village_lgd)) reach.set(i.village_lgd, await inUnitAsync(i.village_lgd, jurisdiction, now));
+    if (reach.get(i.village_lgd)) inJur.push(i);
+  }
+  const reads = new IssueReads(issuesDb());
+  const officers = [];
+  for (const tag of new Set(inJur.map(i => i.assigned_officer as string))) {
     const items = inJur.filter(i => i.assigned_officer === tag);
-    const reb = idb().prepare("SELECT text, at FROM officer_rebuttal WHERE officer_tag=? ORDER BY at DESC LIMIT 5").all(tag) as any[];
+    const reb = await reads.rebuttalsByTag(tag);
     const base = { officer_tag: tag, jurisdiction: { lgd: unit.lgd, level: unit.level, name: unit.name_en }, rebuttals: reb, rebuttal_field: "open" };
-    return items.length >= MIN_CELL ? { ...base, masked: false, ...summarise(items) } : { ...base, masked: true, note: `fewer than ${MIN_CELL} reports` };
-  });
+    officers.push(items.length >= MIN_CELL ? { ...base, masked: false as const, ...summarise(items) } : { ...base, masked: true as const, note: `fewer than ${MIN_CELL} reports` });
+  }
   return { level: "officer", jurisdiction: unit.lgd, officers };
 }
 
@@ -598,20 +630,26 @@ registerStoreErasureHook("issues", "issues.moderation", (subjects) => {
 
 // ---------- officer queue ----------
 /** Open, visible issues an officer may act on: inside their jurisdiction and (when the role has one) their department. */
-export function officerQueue(actor: string, limit = 100) {
-  const r = roleOf(actor, "officer");
+export async function officerQueue(actor: string, limit = 100) {
+  const r = await roleOfAsync(actor, "officer");
   if (!r) throw new HttpError(403, "officer role required");
   // Scan the open queue in SLA order in chunks until enough rows in THIS role's scope are found. (A fixed LIMIT before the scope filter hid a scoped
   // officer's whole queue as soon as 1000 earlier-due issues existed elsewhere.)
   const want = Math.min(Math.max(limit, 1), 200);
-  const scan = idb().prepare("SELECT * FROM issue WHERE moderation='ok' AND status IN ('Reported','Verified','Assigned','InProgress','Reopened') ORDER BY sla_due, id LIMIT 500 OFFSET ?");
-  const mine: any[] = [];
+  const reads = new IssueReads(issuesDb());
+  const reach = new Map<string, boolean>();
+  const mine: IssueRow[] = [];
   for (let off = 0; mine.length < want; off += 500) {
-    const rows = scan.all(off) as any[];
-    for (const i of rows) if (covers(r, i.village_lgd) && (!r.department || r.department === i.department)) { mine.push(i); if (mine.length >= want) break; }
+    const rows = await reads.openQueue(off, 500);
+    for (const i of rows) {
+      if (r.department && r.department !== i.department) continue;
+      if (!reach.has(i.village_lgd)) reach.set(i.village_lgd, await coversAsync(r, i.village_lgd));
+      if (reach.get(i.village_lgd)) { mine.push(i); if (mine.length >= want) break; }
+    }
     if (rows.length < 500) break;
   }
+  const support = await reads.supportOf(mine.map(i => i.id));
   const items = mine
-    .map(i => ({ id: i.id, channel: i.channel === "assisted" ? "assisted" : "app", category: i.category, department: i.department, status: i.status, village_lgd: i.village_lgd, created_at: i.created_at, sla_due: i.sla_due, esc_level: i.esc_level, overdue: i.sla_due < iso(clock.now()), description_en: i.desc_en, description_te: i.desc_te, support: (idb().prepare("SELECT COUNT(*) c FROM issue_me_too WHERE issue_id=?").get(i.id) as { c: number }).c }));
+    .map(i => ({ id: i.id, channel: i.channel === "assisted" ? "assisted" : "app", category: i.category, department: i.department, status: i.status, village_lgd: i.village_lgd, created_at: i.created_at, sla_due: i.sla_due, esc_level: i.esc_level, overdue: i.sla_due! < iso(clock.now()), description_en: i.desc_en, description_te: i.desc_te, support: support.get(i.id) ?? 0 }));
   return { role: { department: r.department, jurisdiction_lgd: r.jurisdiction_lgd }, items };
 }

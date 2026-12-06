@@ -56,8 +56,35 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 | Symptom | Look at |
 |---|---|
 | Site down or 5xx | `/healthz`; container logs (JSON; find the `reqId` from a user report or the `X-Request-Id` response header) |
-| `/readyz` 503 | The failing check in the JSON body: `db`, `migrations` (pending or drift), `auditChain` (alarm) |
+| `/readyz` 503 | The failing check in the JSON body: `db`, `migrations` (pending or drift), `auditChain` (alarm), `identityStore` / `issuesStore` / `surveyStore` / `auditStore` (does not answer, or its migrations are pending or changed; the error text is in the log, not in the body) |
+| `sharedStore` `ok: false` in `/readyz` (still 200) | The shared operations store does not answer: leased jobs wait and the API limit is enforced per server only. Fix the store; nothing needs a restart |
 | `auditChain` alarm | Do not restart to clear it. Open `docs/BREACH_RUNBOOK.md`; compare the DB with the latest anchor and the newest backup |
 | Jobs failing | `/metrics`: `pulse_job_last_ok{job="..."} 0`; the admin endpoint `/api/v1/civic/ops/jobs` shows the last error text |
 | `/readyz` `info.dataFreshness.raised` | `GET /api/v1/data-freshness` lists stale datasets; refresh with `npm run refresh:data` (docs/DATA_REFRESH.md); undo with `-- --rollback` |
 | Startup refuses in production | The message lists each guard that failed (docs/DEPLOYMENT.md section 1) |
+| `slow query` in the log, `pulse_db_slow_queries_total` rising | A database call took `CIVIC_SLOW_QUERY_MS` (default 500) or longer. The line has the statement without values. Only databases wrapped by `server/data/observe.ts` are timed: today the shared operations store |
+
+## 7. Alerts
+
+`npm run ops:alerts -- --url http://127.0.0.1:3000/metrics --wait 60` evaluates the rules in `server/shared/alerts.ts` against one server (exit 0 quiet, 1 firing, 2 metrics unreadable; set `METRICS_TOKEN` when the server requires it). Without `--wait`, counter rules look at totals since the server started. It only prints. Nothing delivers an alert to a person yet: that needs a monitoring system and a channel, which have not been chosen, and the thresholds are proposals. Metrics are per process, so run it against every server.
+
+## 8. MySQL backup, point-in-time restore and drill
+
+For the stores once they are on MySQL (today the app's civic stores are SQLite: sections 1 to 4). **Targets are a proposal the owner has not confirmed: lose less than 5 minutes of data, recover in under 1 hour.**
+
+```
+# env: MYSQL_BACKUP_URL, MYSQL_BACKUP_CONTAINER (when the tools are in a container), CIVIC_BACKUP_KEY
+npm run backup:mysql -- backup  --databases <db>,<db>            # one encrypted dump per database + manifest; keeps 14 sets
+npm run backup:mysql -- verify  --file <set>.manifest.json       # sha256 and authentication of every file
+npm run backup:mysql -- restore --file <set>.manifest.json --database <db> --into <new db>
+npm run backup:mysql -- pitr    --file <set>.manifest.json --database <db> --into <new db> --until 2026-12-05T10:15:00Z
+npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic data, timed, drops what it creates
+```
+
+- A restore always goes into a NEW database; point the app at it only after checking it. Key custody is as in section 2.
+- Each dump is one consistent snapshot of its database (the stores have no cross-database joins). Recording the binary log position takes a global read lock for a moment at the start of each dump.
+- `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **It has never been run against a real server: the official MySQL container used here does not ship `mysqlbinlog`.** The drill says so and exits 3. A schema change that names the database inside its statement is not redirected to the new database.
+- Point-in-time restore reads the binary logs ON the server. Losing the server's disk loses them. Meeting a 5 minute loss target after that needs the logs copied off the host continuously (`mysqlbinlog --read-from-remote-server --raw --stop-never`, or the managed service's own recovery): not built.
+- Not in a dump: MySQL users and grants, server settings, uploaded files on disk, key material.
+- Schedule `backup` at least daily from the host and keep `binlog_expire_logs_seconds` longer than the oldest backup you may roll forward. Alerting on a missed backup is not built.
+- Measured on a developer laptop on 2026-12-05 with synthetic data (100,000 + 100,000 rows, 22 MB of dump): backup 0.5 s, restore 2.9 s, comparing every row 7.6 s. This says nothing about production size or hardware. Run the drill monthly on the real infrastructure and record the result.

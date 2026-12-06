@@ -342,6 +342,13 @@ export function claimMedia(ref: string, ownerId: string, kind: MediaKind): strin
 export function attachMedia(id: string, issueId: string): void {
   idb().prepare("UPDATE issue_media SET issue_id=? WHERE id=?").run(issueId, id);
 }
+/** claimMedia on the data layer. Claiming only checks; the caller attaches with IssueMedia.attachIfFree inside its own transaction. */
+export async function claimMediaAsync(ref: string, ownerId: string, kind: MediaKind): Promise<string> {
+  const id = ref.startsWith("media:") ? ref.slice(6) : "";
+  const row = await getMediaAsync(id);
+  if (!row || !ownsMedia(row, ownerId) || row.kind !== kind || row.issue_id) throw new MediaError(400, `invalid ${kind} reference`);
+  return id;
+}
 
 // ---------- profile photo ----------
 // A person's profile photo is an ordinary encrypted, scanned, metadata-stripped upload (storeMedia) that is marked as theirs instead of being
@@ -355,6 +362,15 @@ export function profilePhotoId(personId: string): string | null {
   const r = idb().prepare("SELECT id FROM issue_media WHERE issue_id=? ORDER BY created_at DESC LIMIT 1").get(profileMarker(personId)) as { id: string } | undefined;
   return r?.id ?? null;
 }
+/** The profile photo functions on the data layer (the synchronous ones above and below serve ../identity until it converts). */
+export async function profilePhotoIdAsync(personId: string): Promise<string | null> { return (await media().markedBy(profileMarker(personId)))[0]?.id ?? null; }
+export async function setProfilePhotoAsync(personId: string, mediaId: string): Promise<void> {
+  const marker = profileMarker(personId);
+  const old = (await media().markedBy(marker)).filter((r) => r.id !== mediaId);
+  await media().keepAs(mediaId, marker, PROFILE_KEEP);
+  await removeRowsAsync(old);
+}
+export async function removeProfilePhotoAsync(personId: string): Promise<boolean> { return (await removeRowsAsync(await media().markedBy(profileMarker(personId)))) > 0; }
 /** Replace the person's profile photo with an upload they just made: mark it theirs, keep it, and delete the previous one. */
 export function setProfilePhoto(personId: string, mediaId: string): void {
   const old = idb().prepare("SELECT id, file FROM issue_media WHERE issue_id=? AND id<>?").all(profileMarker(personId), mediaId) as { id: string; file: string }[];

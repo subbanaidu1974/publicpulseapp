@@ -21,6 +21,7 @@
  * NEUTRAL RECEIPT        POST /api/v1/civic/channels/sms-receipt  (same signature scheme, secret CIVIC_SMS_RECEIPT_SECRET)
  *   { "receipts": [ { "message_id": "...", "status": "delivered", "at": "ISO"?, "error_code": "..."? } ] }
  */
+import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import express, { Router } from "express";
@@ -454,7 +455,7 @@ let retryTimer: ReturnType<typeof setInterval> | null = null;
 /** Retry/dead-letter sweep every 30 s (unref'd). No-op under NODE_ENV=test or CIVIC_JOBS=0. */
 export function startSmsRetryLoop(everyMs = 30_000): void {
   if (retryTimer || process.env.NODE_ENV === "test" || process.env.VITEST || process.env.CIVIC_JOBS === "0") return;
-  retryTimer = setInterval(() => { const g = gateway; if (!g) return; g.runRetries().then(() => g.purge()).catch(() => providerLog("sms", "retry_loop_error")); }, everyMs);
+  retryTimer = setInterval(() => { const g = gateway; if (!g) return; runExclusive("smsRetry", { intervalMs: everyMs }, () => g.runRetries().then(() => g.purge())).catch(() => providerLog("sms", "retry_loop_error")); }, everyMs);
   retryTimer.unref?.();
 }
 export function stopSmsRetryLoop(): void { if (retryTimer) clearInterval(retryTimer); retryTimer = null; }

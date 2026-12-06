@@ -13,47 +13,43 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { audit, auditPrivilegedRead, getStore } from "../core";
+import { createHash } from "node:crypto";
+import { audit, auditPrivilegedRead } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { actorPseudonym } from "../core/pseudonyms";
 import { LexiconChanges, type ChangeRow } from "../../data/repos/lexiconChanges";
+import { IssueReads } from "../../data/repos/issueReads";
+import { DbError } from "../../data/types";
 
-/** The issues store (S-74): moderator ids appear in it only as actor pseudonyms. */
-const getDb = () => getStore("issues");
+/** Moderator ids appear in the issues store only as actor pseudonyms (S-74). */
 const changes = () => new LexiconChanges(issuesDb());
 import { loadLexicon, lexiconPath, resetLexiconCache, type Lexicon } from "./moderation";
-import { HttpError, clock, isModerator } from "./service";
+import { HttpError, clock, isModeratorAsync } from "./service";
 import { sanitizeDescription } from "./public";
 
 const iso = (d: Date) => d.toISOString();
 export const addApprovalsNeeded = () => Math.max(1, Number(process.env.CIVIC_LEXICON_ADD_APPROVALS || 1));
 export const retireApprovalsNeeded = () => Math.max(1, Number(process.env.CIVIC_LEXICON_RETIRE_APPROVALS || 2));
 
-function needModerator(actor: string): void {
-  if (!isModerator(actor)) throw new HttpError(403, "moderator role required");
+async function needModerator(actor: string): Promise<void> {
+  if (!(await isModeratorAsync(actor))) throw new HttpError(403, "moderator role required");
 }
 
 // ---------- held queue ----------
-export function heldQueue(actor: string, q: { status?: string; limit?: number; cursor?: string } = {}, now = clock.now()) {
-  needModerator(actor);
+export async function heldQueue(actor: string, q: { status?: string; limit?: number; cursor?: string } = {}, now = clock.now()) {
+  await needModerator(actor);
   const status = q.status === "taken_down" ? "taken_down" : q.status === "escalated" ? "escalated" : "held";
   const limit = Math.min(Math.max(Math.floor(Number(q.limit)) || 50, 1), 200);
-  const where = status === "escalated" ? "i.moderation<>'ok' AND i.mod_escalated=1" : `i.moderation='${status}'`;
-  const after = q.cursor ? Buffer.from(String(q.cursor), "base64url").toString("utf8").split("|") : null;
-  const rows = getDb().prepare(`SELECT i.id, i.category, i.village_lgd, i.created_at, i.moderation, i.moderation_reason, i.mod_escalated, i.desc_en, i.desc_te,
-      (SELECT a.id FROM issue_appeal a WHERE a.issue_id=i.id AND a.status='pending' LIMIT 1) AS appeal_id,
-      (SELECT a.at FROM issue_appeal a WHERE a.issue_id=i.id AND a.status='pending' LIMIT 1) AS appeal_at,
-      (SELECT a.reason FROM issue_appeal a WHERE a.issue_id=i.id AND a.status='pending' LIMIT 1) AS appeal_reason
-    FROM issue i WHERE ${where} AND (? IS NULL OR i.created_at > ? OR (i.created_at = ? AND i.id > ?)) ORDER BY i.created_at, i.id LIMIT ?`)
-    .all(after?.[0] ?? null, after?.[0] ?? "", after?.[0] ?? "", after?.[1] ?? "", limit + 1) as any[];
+  const parts = q.cursor ? Buffer.from(String(q.cursor), "base64url").toString("utf8").split("|") : null;
+  const rows = await new IssueReads(issuesDb()).heldPage(status, parts?.[0] ? { created: parts[0], id: parts[1] ?? "" } : null, limit + 1);
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
   auditPrivilegedRead(actor, "moderation_queue", `list ${status}`);
   const last = page[page.length - 1];
+  const m = await computeMetrics({});
   return {
     status, count: page.length, has_more: more,
-    metrics: (() => { const m = moderationMetrics(actor, {}); return { hold_rate: m.hold_rate, false_positive_rate: m.false_positive_rate, held: m.held, total: m.reports }; })(),
+    metrics: { hold_rate: m.hold_rate, false_positive_rate: m.false_positive_rate, held: m.held, total: m.reports },
     next_cursor: more && last ? Buffer.from(`${last.created_at}|${last.id}`).toString("base64url") : null,
     waiting_hours_oldest: page.length ? Math.round(((now.getTime() - Date.parse(page[0].created_at)) / 3600_000) * 10) / 10 : 0,
     items: page.map(r => ({
@@ -84,9 +80,14 @@ function getList(lx: Lexicon, address: string, create = false): string[] | null 
   return g[b];
 }
 const norm = (t: string) => t.normalize("NFKC").trim().toLowerCase();
+/** UUID-shaped identifier of the n-th proposal for one operation, list and normalised term. */
+function proposalId(op: string, list: string, term: string, n: number): string {
+  const h = createHash("sha256").update(JSON.stringify(["lexicon", op, list, term, n])).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
 
 export async function lexiconInfo(actor: string) {
-  needModerator(actor);
+  await needModerator(actor);
   const lx = loadLexicon();
   const counts: Record<string, number> = {};
   for (const a of listAddresses()) counts[a] = getList(lx, a)?.length ?? 0;
@@ -99,12 +100,12 @@ const shape = (r: ChangeRow) => ({
 });
 
 export async function listChanges(actor: string, status?: string) {
-  needModerator(actor);
+  await needModerator(actor);
   return { items: (await changes().list(status)).map(shape) };
 }
 
 export async function proposeChange(actor: string, b: { op?: string; list?: string; term?: string; note?: string }, now = clock.now()) {
-  needModerator(actor);
+  await needModerator(actor);
   if (b.op !== "add" && b.op !== "retire") throw new HttpError(400, "op must be add or retire");
   if (!b.list || !listAddresses().includes(b.list)) throw new HttpError(400, "unknown list", { lists: listAddresses() });
   const term = typeof b.term === "string" ? b.term.normalize("NFKC").replace(/\s+/g, " ").trim() : "";
@@ -115,17 +116,26 @@ export async function proposeChange(actor: string, b: { op?: string; list?: stri
   const present = list.some(t => norm(t) === norm(term));
   if (b.op === "add" && present) throw new HttpError(409, "term already in the lexicon");
   if (b.op === "retire" && !present) throw new HttpError(404, "term not in that list");
+  // The id is derived from the operation, list, term and how many proposals for them were already decided, so two identical proposals
+  // arriving together get the same id and the primary key refuses the second. The decided count is read BEFORE the pending check: a
+  // proposal decided between the two reads then collides instead of slipping in twice.
+  const decided = (await changes().closedTerms(b.op, b.list)).filter(t => norm(t) === norm(term)).length;
   const dup = (await changes().pending(b.op, b.list)).find(r => norm(r.term) === norm(term));
   if (dup) throw new HttpError(409, "an identical proposal is already pending", { id: dup.id });
-  const id = randomUUID();
-  await changes().insert({ id, op: b.op, list: b.list, term, proposer_id: actorPseudonym(actor), note: (b.note ?? "").slice(0, 500) || null, created_at: iso(now) });
+  const id = proposalId(b.op, b.list, norm(term), decided);
+  try {
+    await changes().insert({ id, op: b.op, list: b.list, term, proposer_id: actorPseudonym(actor), note: (b.note ?? "").slice(0, 500) || null, created_at: iso(now) });
+  } catch (e) {
+    if (e instanceof DbError && e.kind === "unique") throw new HttpError(409, "an identical proposal is already pending", { id });
+    throw e;
+  }
   audit(actor, "lexicon.propose", `lexicon:${id}`, { op: b.op, list: b.list });
   return { id, status: "pending", approvals_needed: b.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded() };
 }
 
 /** One transaction holds the proposal row, so two reviewers at once cannot both read the same approvals and lose one; applying (the file write) is never retried. */
 export async function reviewChange(actor: string, id: string, decision: string, now = clock.now()) {
-  needModerator(actor);
+  await needModerator(actor);
   if (decision !== "approve" && decision !== "reject") throw new HttpError(400, "decision must be approve or reject");
   return issuesDb().tx(async (tx) => {
     const store = new LexiconChanges(tx);
@@ -182,26 +192,22 @@ const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 :
  * appeal turnaround = hours from appeal to decision (mean and median over decided appeals), plus the pending count.
  * Window: reports created since `since` (ISO date) when given. Aggregate numbers only.
  */
-export function moderationMetrics(actor: string, q: { since?: string } = {}) {
-  needModerator(actor);
-  const db = getDb();
+export async function moderationMetrics(actor: string, q: { since?: string } = {}) {
+  await needModerator(actor);
+  return computeMetrics(q);
+}
+
+async function computeMetrics(q: { since?: string }) {
   const since = typeof q.since === "string" && /^\d{4}-\d{2}-\d{2}/.test(q.since) ? q.since : "";
-  const one = (sql: string, ...p: string[]) => (db.prepare(sql).get(...p) as { c: number }).c;
-  const total = one("SELECT COUNT(*) c FROM issue WHERE created_at>=?", since);
-  const held = one("SELECT COUNT(*) c FROM issue WHERE moderation_reason IS NOT NULL AND created_at>=?", since);
-  const approved = one("SELECT COUNT(DISTINCT a.issue_id) c FROM moderation_action a JOIN issue i ON i.id=a.issue_id WHERE a.decision='approve' AND i.moderation_reason IS NOT NULL AND i.created_at>=?", since);
-  const rejected = one("SELECT COUNT(DISTINCT a.issue_id) c FROM moderation_action a JOIN issue i ON i.id=a.issue_id WHERE a.decision='reject' AND i.created_at>=?", since);
-  const pending = one("SELECT COUNT(*) c FROM issue WHERE moderation='held' AND created_at>=?", since);
-  const appeals = db.prepare("SELECT at, decided_at, status FROM issue_appeal WHERE at>=?").all(since) as { at: string; decided_at: string | null; status: string }[];
-  const hrs = appeals.filter(a => a.decided_at).map(a => (Date.parse(a.decided_at!) - Date.parse(a.at)) / 3600_000);
+  const c = await new IssueReads(issuesDb()).moderationCounts(since);
+  const hrs = c.appeals.filter(a => a.decided_at).map(a => (Date.parse(a.decided_at!) - Date.parse(a.at)) / 3600_000);
   const byRule: Record<string, number> = {};
-  for (const r of db.prepare("SELECT moderation_reason r FROM issue WHERE moderation_reason IS NOT NULL AND created_at>=?").all(since) as { r: string }[])
-    for (const rule of r.r.split(",")) byRule[rule] = (byRule[rule] ?? 0) + 1;
+  for (const r of c.reasons) for (const rule of r.split(",")) byRule[rule] = (byRule[rule] ?? 0) + 1;
   return {
     since: since || null, lexicon_version: loadLexicon().version,
-    reports: total, held, hold_rate: ratio(held, total),
-    approved_after_hold: approved, rejected_after_hold: rejected, still_waiting: pending, false_positive_rate: ratio(approved, held),
-    appeals: { total: appeals.length, decided: hrs.length, pending: appeals.length - hrs.length, mean_turnaround_hours: hrs.length ? Math.round((hrs.reduce((s, x) => s + x, 0) / hrs.length) * 10) / 10 : null, median_turnaround_hours: median(hrs) },
+    reports: c.total, held: c.held, hold_rate: ratio(c.held, c.total),
+    approved_after_hold: c.approved, rejected_after_hold: c.rejected, still_waiting: c.waiting, false_positive_rate: ratio(c.approved, c.held),
+    appeals: { total: c.appeals.length, decided: hrs.length, pending: c.appeals.length - hrs.length, mean_turnaround_hours: hrs.length ? Math.round((hrs.reduce((s, x) => s + x, 0) / hrs.length) * 10) / 10 : null, median_turnaround_hours: median(hrs) },
     held_by_rule: byRule,
   };
 }

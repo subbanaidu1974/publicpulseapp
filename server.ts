@@ -10,6 +10,7 @@ import { migrationStatus, pingStores } from "./server/civic/core";
 import { demoProvenance, isProductionEnv } from "./server/civic/guards";
 import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
+import { installObservability } from "./server/shared/observability";
 
 dotenv.config();
 installConsole(); // structured, redacted JSON logs for every console.* call (S-67)
@@ -31,6 +32,7 @@ async function startServer() {
   app.disable("x-powered-by");
   if (process.env.TRUST_PROXY) app.set("trust proxy", /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
   app.use(requestContext());
+  installObservability(); // S-267: a readiness check per store, database and shared-store metrics
   app.use(obsRouter({
     dbPing: () => { pingStores(); },
     migrations: migrationStatus,

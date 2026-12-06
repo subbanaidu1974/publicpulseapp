@@ -19,6 +19,11 @@ export class IssueMedia {
   }
   /** Ties an upload to the issue (or application) it belongs to, which keeps it for the retention period instead of the unattached purge. */
   async attach(id: string, issueId: string): Promise<void> { await this.db.run("UPDATE issue_media SET issue_id = ? WHERE id = ?", [issueId, id]); }
+  /** Ties an upload that is still unattached; false when something else took it first, so one upload is never shared by two reports. */
+  async attachIfFree(id: string, issueId: string): Promise<boolean> { return Number((await this.db.run("UPDATE issue_media SET issue_id = ? WHERE id = ? AND issue_id IS NULL", [issueId, id])).changes) === 1; }
+  /** Rows marked with `marker` (a profile photo), newest first. */
+  markedBy(marker: string): Promise<{ id: string; file: string }[]> { return this.db.all<{ id: string; file: string }>("SELECT id, file FROM issue_media WHERE issue_id = ? ORDER BY created_at DESC, id DESC", [marker]); }
+  async keepAs(id: string, marker: string, retainUntil: string): Promise<void> { await this.db.run("UPDATE issue_media SET issue_id = ?, retain_until = ? WHERE id = ?", [marker, retainUntil, id]); }
   /** Files past their retention date, and unattached uploads created before `unattachedBefore` (ISO). */
   async expired(nowIso: string, unattachedBefore: string): Promise<{ id: string; file: string }[]> {
     return this.db.all<{ id: string; file: string }>("SELECT id, file FROM issue_media WHERE retain_until <= ? OR (issue_id IS NULL AND created_at < ?)", [nowIso, unattachedBefore]);

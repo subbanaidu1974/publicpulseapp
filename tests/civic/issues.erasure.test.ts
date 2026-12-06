@@ -97,15 +97,15 @@ describe("erasure completeness (S-143)", () => {
     const mate = createPerson({ phone: "+919876544455", pin: "4821", consentVersion: "v1" }), partner = createPerson({ phone: "+919876544456", pin: "4821", consentVersion: "v1" });
     for (const p of [mate, partner]) grantCoreRole("system", p.id, "volunteer");
     grantCoreRole("system", id, "assist_coordinator", ""); grantCoreRole("system", id, "assist_reviewer", ""); grantCoreRole("system", id, "volunteer", "");
-    createPair(id, { village_lgd: "DEMO-V-KLR", member_a: mate.id, member_b: partner.id }, T0);                  // assist_pair.formed_by
+    await createPair(id, { village_lgd: "DEMO-V-KLR", member_a: mate.id, member_b: partner.id }, T0);                  // assist_pair.formed_by
     const coord2 = createPerson({ phone: "+919876544458", pin: "4821", consentVersion: "v1" }), mate2 = createPerson({ phone: "+919876544457", pin: "4821", consentVersion: "v1" });
     grantCoreRole("system", coord2.id, "assist_coordinator", ""); grantCoreRole("system", mate2.id, "volunteer", "");
-    createPair(coord2.id, { village_lgd: "DEMO-V-ANM", member_a: id, member_b: mate2.id }, T0);                                  // assist_pair.member_a
+    await createPair(coord2.id, { village_lgd: "DEMO-V-ANM", member_a: id, member_b: mate2.id }, T0);                                  // assist_pair.member_a
     const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
-    recordIssue(id, mate2.id, { category: "roads", description_en: "Culvert near the market is broken", adult_attested: true, consent_a: { adult: true, explained: true, willing_self: true, deletion_known: true }, consent_b: { adult: true, explained: true, willing_self: true, deletion_known: true } }, T0); // assisted_record.consent_by_a
-    const rec = recordIssue(mate.id, partner.id, { category: "water", description_en: "Hand pump stopped working near the school", adult_attested: true, consent_a: ticks, consent_b: ticks }, T0);
-    submitRecheck(id, rec.id, "confirmed", "checked by phone", T0);                                                              // assist_recheck.reviewer_id
-    requestSwitch(id, "disable", "test the pause", T0);                                                                          // assisted_switch_request.requested_by
+    await recordIssue(id, mate2.id, { category: "roads", description_en: "Culvert near the market is broken", adult_attested: true, consent_a: { adult: true, explained: true, willing_self: true, deletion_known: true }, consent_b: { adult: true, explained: true, willing_self: true, deletion_known: true } }, T0); // assisted_record.consent_by_a
+    const rec = await recordIssue(mate.id, partner.id, { category: "water", description_en: "Hand pump stopped working near the school", adult_attested: true, consent_a: ticks, consent_b: ticks }, T0);
+    await submitRecheck(id, rec.id, "confirmed", "checked by phone", T0);                                                              // assist_recheck.reviewer_id
+    await requestSwitch(id, "disable", "test the pause", T0);                                                                          // assisted_switch_request.requested_by
     audit(id, "custom.action", `person:${id}`, { note: "x" });
     void mine; void other;
 

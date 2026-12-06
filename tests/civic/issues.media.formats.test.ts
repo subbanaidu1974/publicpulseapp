@@ -182,9 +182,9 @@ describe("media hardening (S-147)", () => {
     expect(Date.parse(r.body.retain_until) - T0.getTime()).toBe(pol.media_days * 86400_000);
     getStore("issues").prepare("UPDATE issue_media SET issue_id='some-issue' WHERE id=?").run(r.body.id); // attached, so only the retention date applies
     clock.now = () => new Date(T0.getTime() + (pol.media_days - 1) * 86400_000);
-    expect(sweep().mediaPurged).toBe(0);
+    expect((await sweep()).mediaPurged).toBe(0);
     clock.now = () => new Date(T0.getTime() + (pol.media_days + 1) * 86400_000);
-    expect(sweep().mediaPurged).toBe(1);
+    expect((await sweep()).mediaPurged).toBe(1);
     expect(fs.existsSync(path.join(dir, `${r.body.id}.jpg`))).toBe(false);
   });
 

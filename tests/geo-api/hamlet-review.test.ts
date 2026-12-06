@@ -47,15 +47,15 @@ afterEach(() => { for (const k of envKeys) { if (saved[k] === undefined) delete 
 
 describe("@E2E-116 hamlet gazetteer review", () => {
   it("imported hamlets are unreviewed and hidden from public search until approved", async () => {
-    expect(search("ambedkar")).toEqual([]);
-    expect(search("gollagudem")).toEqual([]);
-    expect(search("karanji").map(h => h.village.lgd)).toEqual(["V-1"]); // the village itself is still searchable
+    expect(await search("ambedkar")).toEqual([]);
+    expect(await search("gollagudem")).toEqual([]);
+    expect((await search("karanji")).map(h => h.village.lgd)).toEqual(["V-1"]); // the village itself is still searchable
     const approved = await call("POST", "/hamlets/H-1/approve", mod);
     expect(approved.status).toBe(200);
     expect(approved.body.hamlet).toMatchObject({ id: "H-1", status: "approved", path: ["Telangana", "Karanji"] });
-    expect(search("ambedkar").map(h => h.hamlet?.id)).toEqual(["H-1"]);
-    expect(search("అంబేడ్కర్")).toHaveLength(1);
-    expect(search("gollagudem")).toEqual([]); // sibling stays hidden
+    expect((await search("ambedkar")).map(h => h.hamlet?.id)).toEqual(["H-1"]);
+    expect(await search("అంబేడ్కర్")).toHaveLength(1);
+    expect(await search("gollagudem")).toEqual([]); // sibling stays hidden
   });
 
   it("lists by status and rejected hamlets stay hidden", async () => {
@@ -65,7 +65,7 @@ describe("@E2E-116 hamlet gazetteer review", () => {
     await call("POST", "/hamlets/H-2/reject", mod, { note: "duplicate of H-1" });
     expect((await call("GET", "/hamlets/review", mod)).body.total).toBe(1);
     expect((await call("GET", "/hamlets/review?status=rejected", mod)).body.items[0]).toMatchObject({ id: "H-2", status: "rejected" });
-    expect(search("gollagudem")).toEqual([]);
+    expect(await search("gollagudem")).toEqual([]);
     expect((await call("GET", "/hamlets/review?status=bogus", mod)).status).toBe(400);
   });
 
@@ -91,10 +91,10 @@ describe("@E2E-116 hamlet gazetteer review", () => {
   it("re-importing a gazetteer does not un-review an approved hamlet", async () => {
     await call("POST", "/hamlets/H-1/approve", mod);
     importGeo(real());
-    expect(search("ambedkar")).toHaveLength(1);
+    expect(await search("ambedkar")).toHaveLength(1);
   });
 
-  it("DEMO geography is refused in production, by seed and by import; allowed in dev", () => {
+  it("DEMO geography is refused in production, by seed and by import; allowed in dev", async () => {
     resetDbForTests(); migrate();
     process.env.NODE_ENV = "production";
     ensureGeo();
@@ -105,6 +105,6 @@ describe("@E2E-116 hamlet gazetteer review", () => {
     process.env.NODE_ENV = "test";
     expect(() => loadDemoGeo()).not.toThrow();
     // the labelled DEMO fixture is pre-reviewed so dev search keeps working
-    expect(search("harijanawada").length).toBeGreaterThan(0);
+    expect((await search("harijanawada")).length).toBeGreaterThan(0);
   });
 });

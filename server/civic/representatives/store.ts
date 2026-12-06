@@ -6,6 +6,9 @@
  * This file imports nothing from ../issues so the public issue page can use it without an import cycle.
  */
 import { getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { issuesDb } from "../core/asyncBridge";
+import { RepresentativesStore, type ReplyRow } from "../../data/repos/representatives";
+import type { Db } from "../../data/types";
 import { schemeById } from "./schemes";
 
 registerMigration("representatives_001_reply", `
@@ -39,11 +42,7 @@ CREATE TABLE IF NOT EXISTS grievance_link (
 );
 `, "issues");
 
-export type ReplyStatus = "visible" | "held" | "removed";
-export interface ReplyRow {
-  id: string; issue_id: string; version: number; author_id: string | null; constituency: string; body: string; scheme_tags: string; status: ReplyStatus;
-  hold_reasons: string; note: string | null; decided_by: string | null; decided_at: string | null; created_at: string;
-}
+export type { ReplyRow, ReplyStatus } from "../../data/repos/representatives";
 const db = () => getStore("issues");
 const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
 
@@ -56,8 +55,6 @@ registerStoreErasureHook("issues", "issues.rep_reply", (subjects) => {
     db().prepare(`UPDATE grievance_link SET requested_by = NULL WHERE requested_by IN (${inList(c.length)})`).run(...c);
   }
 });
-
-export const repliesOf = (issueId: string): ReplyRow[] => db().prepare("SELECT * FROM rep_reply WHERE issue_id = ? ORDER BY version").all(issueId) as unknown as ReplyRow[];
 
 export interface OfficialReplyView {
   label: "representative_reply";
@@ -72,8 +69,8 @@ export interface OfficialReplyView {
 }
 
 /** The public view of an issue's representative reply, or null. `clean` is applied to every text (the public sanitiser, passed in to avoid an import cycle). */
-export function officialReplyFor(issueId: string, clean: (t: string) => string | null = (t) => t): OfficialReplyView | null {
-  const visible = repliesOf(issueId).filter((r) => r.status === "visible");
+export async function officialReplyFor(issueId: string, clean: (t: string) => string | null = (t) => t, db: Db = issuesDb()): Promise<OfficialReplyView | null> {
+  const visible = (await new RepresentativesStore(db).replies(issueId)).filter((r: ReplyRow) => r.status === "visible");
   if (!visible.length) return null;
   const cur = visible[visible.length - 1], first = visible[0];
   const tags = (JSON.parse(cur.scheme_tags) as string[]).map((id) => schemeById(id)).filter((s): s is NonNullable<typeof s> => !!s).map((s) => ({ id: s.id, label_en: s.label_en, label_te: s.label_te }));
