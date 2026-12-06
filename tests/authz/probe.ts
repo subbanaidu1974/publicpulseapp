@@ -9,6 +9,7 @@ export function setProbeEnv(): void {
   process.env.ASSISTED_SUNSET_DATE = "2099-01-01";
   process.env.CIVIC_IVR_WEBHOOK_SECRET = "authz-probe-secret-not-a-real-one";
   process.env.CIVIC_TOTP_WINDOW = "60";
+  process.env.MEDIA_UPLOADS_ENABLED = "1"; // the media storage routes answer 404 when off, which would prove nothing about who may call them (S-258)
 }
 
 export async function listen(): Promise<{ base: string; server: Server }> {
@@ -16,7 +17,7 @@ export async function listen(): Promise<{ base: string; server: Server }> {
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server };
 }
 
-const PARAMS: Record<string, string> = { state: "AP", acNo: "1", lgd: "1", n: "1", seq: "1", purpose: "membership", level: "district", code: "1", type: "mla", group: "1" };
+const PARAMS: Record<string, string> = { mediaId: "0".repeat(32), uploadId: "0".repeat(32), videoId: "00000000-0000-4000-8000-000000000000", state: "AP", acNo: "1", lgd: "1", n: "1", seq: "1", purpose: "membership", level: "district", code: "1", type: "mla", group: "1" };
 
 /** A concrete address for a route pattern. `over` replaces single parameters. */
 export function concrete(path: string, over: Record<string, string> = {}): string {

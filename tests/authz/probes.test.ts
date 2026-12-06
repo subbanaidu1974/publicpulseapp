@@ -11,7 +11,7 @@ import { mkAdmin, mkPerson } from "../civic/notify/helpers";
 import { concrete, listen, send, setProbeEnv, type Answer } from "./probe";
 import { buildWorld, holder, inputsFor, type World } from "./world";
 
-const ENV = ["CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW"];
+const ENV = ["CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "MEDIA_UPLOADS_ENABLED"];
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 let base = "", server: Server, world: World;
 beforeAll(async () => {

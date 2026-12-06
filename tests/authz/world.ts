@@ -29,10 +29,10 @@ export async function buildWorld(base: string): Promise<World> {
   if (issue.status !== 201) throw new Error("issue fixture failed: " + issue.text);
 
   const coordinator = holder("assist_coordinator"), a = holder("volunteer"), b = holder("volunteer");
-  const pair = createPair(coordinator.id, { village_lgd: VILLAGE, member_a: a.id, member_b: b.id, label: "probe pair" });
+  const pair = await createPair(coordinator.id, { village_lgd: VILLAGE, member_a: a.id, member_b: b.id, label: "probe pair" });
   const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
-  const record = recordIssue(a.id, b.id, { category: "water", description_en: "The hand pump near the school needs repair", adult_attested: true, consent_a: ticks, consent_b: ticks });
-  const del = requestDeletion(coordinator.id, record.id, "the person lost the paper receipt");
+  const record = await recordIssue(a.id, b.id, { category: "water", description_en: "The hand pump near the school needs repair", adult_attested: true, consent_a: ticks, consent_b: ticks });
+  const del = await requestDeletion(coordinator.id, record.id, "the person lost the paper receipt");
 
   const officer = holder("officer");
   const consultation = await send(base, "POST", "/api/v1/civic/consultations", { token: officer.token, body: draft({ opens_at: new Date(Date.now() - 3_600_000).toISOString(), closes_at: new Date(Date.now() + 20 * 86_400_000).toISOString() }) });

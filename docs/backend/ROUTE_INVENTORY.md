@@ -2,26 +2,34 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 374 routes in 22 groups.
+Total: 398 routes in 22 groups.
 
-## Admin and audit (14)
+## Admin and audit (22)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
-| GET | `/breakglass/requests` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/breakglass/requests` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/breakglass/requests/:id/approve` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/breakglass/requests/:id/deny` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/breakglass/requests/:id/export` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/entries` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/head` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/me` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/mfa/confirm` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/mfa/enrol` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| POST | `/mfa/verify` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/roles` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/summary` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
-| GET | `/verify` | `/api/v1/civic/admin (and /audit)` | `server/civic/admin/routes.ts` |
+| GET | `/breakglass/requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/breakglass/requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/breakglass/requests/:id/approve` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/breakglass/requests/:id/deny` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/breakglass/requests/:id/export` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| GET | `/entries` | `/api/v1/civic/audit` | `server/civic/admin/routes.ts` |
+| GET | `/head` | `/api/v1/civic/audit` | `server/civic/admin/routes.ts` |
+| GET | `/me` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/mfa/confirm` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/mfa/enrol` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/mfa/verify` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| GET | `/role-requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/role-requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/role-requests/:id/approve` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/role-requests/:id/reject` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| GET | `/roles` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| GET | `/roles/requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/roles/requests` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/roles/requests/:id/approve` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| POST | `/roles/requests/:id/reject` | `/api/v1/civic/admin` | `server/civic/admin/routes.ts` |
+| GET | `/summary` | `/api/v1/civic/audit` | `server/civic/admin/routes.ts` |
+| GET | `/verify` | `/api/v1/civic/audit` | `server/civic/admin/routes.ts` |
 
 ## Assisted participation (26)
 
@@ -135,11 +143,12 @@ Total: 374 routes in 22 groups.
 | PATCH | `/streams/:id` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
 | GET | `/streams/:id/log` | `/api/v1/civic/eci` | `server/civic/eci/index.ts` |
 
-## Geography (5)
+## Geography (6)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
-| POST | `/hamlets/:id/${decision}` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
+| POST | `/hamlets/:id/approve` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
+| POST | `/hamlets/:id/reject` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
 | GET | `/hamlets/review` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
 | GET | `/search` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
 | GET | `/units/:lgd` | `/api/v1/civic/geo` | `server/civic/geo/routes.ts` |
@@ -294,7 +303,7 @@ Total: 374 routes in 22 groups.
 | GET | `/moderation/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 | GET | `/officer/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 
-## Media hub (news, live, reports) (17)
+## Media hub (news, live, reports) (18)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -315,6 +324,7 @@ Total: 374 routes in 22 groups.
 | GET | `/news` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | GET | `/preview` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/report` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
+| GET | `/videos` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 
 ## Officer onboarding (10)
 
@@ -345,13 +355,14 @@ Total: 374 routes in 22 groups.
 |---|---|---|---|
 | POST | `/` | `/api/v1/civic/channels/sms-receipt` | `server/civic/providers/sms.ts` |
 
-## Public data and ops (74)
+## Public data and ops (88)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
 | GET | `/analytics/candidates/:state` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/analytics/compare/:state` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/analytics/panchayat/:state` | `/api/v1 (public)` | `server/analytics-api.ts` |
+| GET | `/analytics/panchayat/:state/constituency/:acNo` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/analytics/panchayat/:state/trends` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/analytics/panchayat/:state/units` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/analytics/parties/:state` | `/api/v1 (public)` | `server/analytics-api.ts` |
@@ -372,7 +383,7 @@ Total: 374 routes in 22 groups.
 | GET | `/elections/:state/swing` | `/api/v1 (public)` | `server/api.ts` |
 | GET | `/health` | `/api/v1 (public)` | `server/api.ts` |
 | GET | `/states` | `/api/v1 (public)` | `server/api.ts` |
-| GET | `/basemap/${BASEMAP_NAME}` | `/ (static map)` | `server/basemap.ts` |
+| GET | `/basemap/ap-tg.pmtiles` | `/ (static map)` | `server/basemap.ts` |
 | GET | `/:state/ac/:acNo` | `/api/v1/countday` | `server/countday/router.ts` |
 | GET | `/:state/index` | `/api/v1/countday` | `server/countday/router.ts` |
 | GET | `/:state/latest` | `/api/v1/countday` | `server/countday/router.ts` |
@@ -402,6 +413,19 @@ Total: 374 routes in 22 groups.
 | GET | `/history/office-holders` | `/api/v1 (public)` | `server/history/api.ts` |
 | GET | `/history/party/:id/seats-over-time` | `/api/v1 (public)` | `server/history/api.ts` |
 | GET | `/history/revisions` | `/api/v1 (public)` | `server/history/api.ts` |
+| DELETE | `/:mediaId` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/:mediaId` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/:mediaId/content` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/admin/library-videos` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/admin/library-videos` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/admin/library-videos/:videoId/replace` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/admin/library-videos/:videoId/takedown` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/admin/usage` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/admin/videos/:videoId/transcode` | `/api/v1/civic/media` | `server/media/router.ts` |
+| GET | `/blob` | `/api/v1/civic/media` | `server/media/router.ts` |
+| PUT | `/blob` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/uploads` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/uploads/:uploadId/complete` | `/api/v1/civic/media` | `server/media/router.ts` |
 | GET | `/api/v1/degraded` | `/ (ops)` | `server/obs.ts` |
 | GET | `/healthz` | `/ (ops)` | `server/obs.ts` |
 | GET | `/metrics` | `/ (ops)` | `server/obs.ts` |

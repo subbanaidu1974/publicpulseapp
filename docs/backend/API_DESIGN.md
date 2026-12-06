@@ -74,7 +74,8 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Writes get their shapes from the journeys in `tests/contract/journeys.ts`. Where a write needs an outside party, the journey uses a stand-in in the test process (the development SMS and mail outboxes, a software security key, a key capability and a receipt gateway that answer fixed values, a count-day review item written to a temporary folder): such a shape is the shape of our answer and does not show that a provider works.
 - Not covered by a shape: refusals and errors (only the successful answers the scenarios got are recorded), other variants of an answer than the one the journey took, and anything under "part never observed" below.
 
-Shapes recorded: 373 of 373 operations (102 of 102 public reads); 144 of them have a part never observed.
+Shapes recorded: 376 of 387 operations (103 of 105 public reads); 147 of them have a part never observed.
+The 11 operations without a shape are the media storage routes of `server/media` (S-258, S-261, S-269), switched off by default: no journey uploads a file yet, so their writes and the signed-link reads were never answered in a recorded run (tech lead, integration).
 
 ## 4. Screen to API map (current UI)
 | Screen or tab | What it shows | Main routes (see the inventory for the full list) | Notes for the backend |

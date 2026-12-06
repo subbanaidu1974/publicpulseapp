@@ -45,7 +45,7 @@ at("", {
 
 at("/api/v1", {
   "GET /analytics/candidates/:state": "public", "GET /analytics/compare/:state": "public", "GET /analytics/panchayat/:state": "public",
-  "GET /analytics/panchayat/:state/trends": "public", "GET /analytics/panchayat/:state/units": "public", "GET /analytics/parties/:state": "public",
+  "GET /analytics/panchayat/:state/trends": "public", "GET /analytics/panchayat/:state/constituency/:acNo": "public", "GET /analytics/panchayat/:state/units": "public", "GET /analytics/parties/:state": "public",
   "GET /byelections": "public", "GET /census/:state/districts": "public", "GET /constituencies/:state/:acNo": "public",
   "GET /contestants": "public", "GET /contestants/:id": "public", "GET /data-freshness": "public", "GET /data-status": "public",
   "GET /data-status/admin": "admin", "GET /election-window": "public",
@@ -145,6 +145,21 @@ at(`${CIVIC}/media`, {
   "GET /admin/sources": "admin", "POST /admin/sources": "admin", "POST /admin/videos": "admin", "POST /admin/sources/:id/permission": "admin", "POST /admin/sources/:id/stream": "admin",
   "POST /admin/sources/:id/enable": "admin", "POST /admin/sources/:id/disable": "admin", "POST /admin/sources/:id/refresh": "admin", "POST /admin/sources/:id/check": "admin",
   "GET /admin/reports": "admin", "POST /admin/reports/:id/resolve": "admin", "GET /admin/numbers": "admin",
+});
+
+/** Media storage (S-258, S-261, S-269, server/media/router.ts): every route answers like an unknown path unless MEDIA_UPLOADS_ENABLED=1. */
+const UPLOADS_NOTE = "answers 404 unless MEDIA_UPLOADS_ENABLED=1";
+at(`${CIVIC}/media`, {
+  "POST /uploads": ["member", UPLOADS_NOTE], "POST /uploads/:uploadId/complete": ["member", "only the uploader; " + UPLOADS_NOTE],
+  "PUT /blob": ["public", "the signed upload URL is the authority, no session; " + UPLOADS_NOTE],
+  "GET /blob": ["public", "the signed download link is the authority, public objects only; " + UPLOADS_NOTE],
+  "GET /:mediaId": ["member", "owner, an administrator or reviewer, or anyone for a ready public object; " + UPLOADS_NOTE],
+  "GET /:mediaId/content": ["public", "a ready public object needs no session; a private one needs a session and the right to read it; " + UPLOADS_NOTE],
+  "DELETE /:mediaId": ["member", "owner or administrator; " + UPLOADS_NOTE],
+  "GET /admin/usage": ["admin", "signed in, then the administrator check is inside the handler; " + UPLOADS_NOTE],
+  "GET /admin/library-videos": ["admin", UPLOADS_NOTE], "GET /admin/videos/:videoId/transcode": ["admin", UPLOADS_NOTE],
+  "POST /admin/library-videos": ["admin+mfa", UPLOADS_NOTE], "POST /admin/library-videos/:videoId/replace": ["admin+mfa", UPLOADS_NOTE],
+  "POST /admin/library-videos/:videoId/takedown": ["admin+mfa", UPLOADS_NOTE],
 });
 
 at(`${CIVIC}/officers`, {

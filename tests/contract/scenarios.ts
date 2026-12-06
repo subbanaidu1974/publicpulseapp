@@ -28,7 +28,7 @@ export interface Sample { key: string; status: number; type: string; body: unkno
 export type Inspect = (base: string, samples: Sample[]) => Promise<void>;
 export interface Run { samples: Sample[]; unanswered: Map<string, string> }
 
-const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT"];
+const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT", "MEDIA_UPLOADS_ENABLED", "MEDIA_STORE_DIR"];
 
 /** "GET /api/v1/civic/media/news" -> "GET /civic/media/news", parameters written {name}. */
 export const contractKey = (key: string): string => key.replace(" /api/v1", " ").replace(/ {2}/, " ").replace(/:([A-Za-z_]\w*)(\([^)]*\))?/g, "{$1}");
@@ -55,6 +55,7 @@ export async function runScenarios(inspect?: Inspect): Promise<Run> {
     process.env.HISTORY_DB = path.join(tmp, "history.db");
     process.env.COUNTDAY_DIR = path.join(tmp, "countday");
     process.env.CIVIC_MEDIA_DIR = path.join(tmp, "media");
+    process.env.MEDIA_STORE_DIR = path.join(tmp, "media-store"); // the object store of server/media (uploads are switched on by setProbeEnv)
     process.env.PHOTO_SUBMISSIONS_DIR = path.join(tmp, "photo-submissions");
     process.env.CIVIC_SURVEY_MIN_ACCOUNT_DAYS = "0";
     process.env.SURVEY_PUBLISH_DELAY_HOURS = "0"; // so a closed survey and consultation have figures to read within one run
@@ -141,6 +142,7 @@ async function record(base: string, world: World): Promise<Run> {
   const contestant = String((found.json.results ?? found.json.contestants ?? found.json.items ?? [])[0]?.id ?? "x");
   await get("/contestants/:id", { params: { id: contestant } });
   await get("/analytics/candidates/:state", { query: "q=reddy" });
+  await get("/analytics/panchayat/:state/constituency/:acNo", { params: { state: "TG", acNo: "1" } });
   await get("/election-window", { query: "state=AP" });
   await get("/elections", { query: "state=AP" });
   await get("/elections", { query: "state=TG&year=2023" });
