@@ -58,6 +58,14 @@ export const MEDIA_MIGRATIONS: Migration[] = [
       mysql: "ALTER TABLE media_object ADD INDEX media_object_key (object_key);\nALTER TABLE media_variant ADD INDEX media_variant_key (object_key);",
     },
   },
+  // S-259: where a migrated object came from ("issue_media:<id>"), so the tool can run twice and roll back. Empty for uploads. Unique, so a re-run cannot add it twice.
+  {
+    id: "media_003_source",
+    sql: {
+      sqlite: "ALTER TABLE media_object ADD COLUMN source_ref VARCHAR(80);\nCREATE UNIQUE INDEX media_object_source ON media_object(source_ref);",
+      mysql: "ALTER TABLE media_object ADD COLUMN source_ref VARCHAR(80) NULL, ADD UNIQUE KEY media_object_source (source_ref);",
+    },
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

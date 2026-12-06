@@ -10,6 +10,12 @@ export interface MediaObjectRow {
   id: string; owner_id: string; purpose: string; state: MediaState; content_type: string; size_bytes: number; sha256: string; owner_item: string | null;
   object_key: string | null; stored_bytes: number | null; stored_sha256: string | null; reject_reason: string | null;
   created_at: string; upload_expires_at: string; put_at: string | null; completed_at: string | null; retention_until: string | null; deleted_at: string | null;
+  source_ref: string | null;
+}
+/** An object copied in from an existing local file (S-259): already checked, so it starts `ready`. */
+export interface MigratedObject {
+  id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; object_key: string;
+  created_at: string; completed_at: string; retention_until: string | null; source_ref: string;
 }
 export interface NewMediaObject { id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; created_at: string; upload_expires_at: string }
 export interface MediaVariantRow { media_id: string; variant: string; object_key: string; content_type: string; width: number | null; height: number | null; size_bytes: number; sha256: string }
@@ -23,6 +29,21 @@ export class MediaRepo {
   async insert(o: NewMediaObject): Promise<void> {
     await this.db.run("INSERT INTO media_object (id, owner_id, purpose, state, content_type, size_bytes, sha256, owner_item, created_at, upload_expires_at) VALUES (?,?,?, 'pending', ?,?,?,?,?,?)",
       [o.id, o.owner_id, o.purpose, o.content_type, o.size_bytes, o.sha256, o.owner_item, o.created_at, o.upload_expires_at]);
+  }
+  async insertMigrated(o: MigratedObject): Promise<void> {
+    await this.db.run("INSERT INTO media_object (id, owner_id, purpose, state, content_type, size_bytes, sha256, owner_item, object_key, stored_bytes, stored_sha256, created_at, upload_expires_at, put_at, completed_at, retention_until, source_ref) VALUES (?,?,?, 'ready', ?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      [o.id, o.owner_id, o.purpose, o.content_type, o.size_bytes, o.sha256, o.owner_item, o.object_key, o.size_bytes, o.sha256, o.created_at, o.created_at, o.created_at, o.completed_at, o.retention_until, o.source_ref]);
+  }
+  async bySource(ref: string): Promise<MediaObjectRow | undefined> {
+    const r = await this.db.get<MediaObjectRow>("SELECT * FROM media_object WHERE source_ref = ?", [ref]);
+    return r && norm(r);
+  }
+  /** Objects copied in by the migration tool, optionally only those of one source prefix such as "issue_media:". */
+  async migrated(prefix: string | null): Promise<MediaObjectRow[]> {
+    const rows = prefix === null
+      ? await this.db.all<MediaObjectRow>("SELECT * FROM media_object WHERE source_ref IS NOT NULL ORDER BY source_ref")
+      : await this.db.all<MediaObjectRow>("SELECT * FROM media_object WHERE source_ref >= ? AND source_ref < ? ORDER BY source_ref", [prefix, prefix + "\x7f"]); // a range, not LIKE: "_" is a wildcard there
+    return rows.map(norm);
   }
   async get(id: string): Promise<MediaObjectRow | undefined> {
     const r = await this.db.get<MediaObjectRow>("SELECT * FROM media_object WHERE id = ?", [id]);

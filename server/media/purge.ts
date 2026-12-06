@@ -34,7 +34,7 @@ export interface PurgeReport { retired: number; unattached: number; recovered: n
 export interface PurgeDeps { repo?: MediaRepo; store?: ObjectStore }
 
 /** Remove an object's bytes (final file, variants, leftover upload) and then its rows. A store failure keeps the row, so the next run tries again. */
-async function remove(repo: MediaRepo, store: ObjectStore, row: MediaObjectRow): Promise<void> {
+export async function remove(repo: MediaRepo, store: ObjectStore, row: MediaObjectRow): Promise<void> {
   const keys = [quarantineKey(row.id), ...(row.object_key ? [row.object_key] : []), ...(await repo.variants(row.id)).map((v) => v.object_key)];
   for (const k of keys) await store.delete(k);
   await repo.hardDelete(row.id);

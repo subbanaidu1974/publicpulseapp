@@ -111,3 +111,11 @@ Not built, or weaker than the table above:
 - Orphan sweeper: objects older than that window that no row refers to. It stops and reports (`orphansHeld`) when the table is empty or more than 200 would go, since that points to the wrong database rather than leftovers.
 - `purgeMediaNow(id)` is the takedown purge: bytes and rows at once. The audit log records ids and counts (`media.purge`, `media.purged`), never content.
 - Not wired yet (wave 2): account erasure through the async outbox, and deleting media with the issue or consultation it belongs to.
+
+## 13. Migration tool (S-259, partly)
+`npm run media:migrate` (`scripts/media-migrate.ts`, logic in `server/media/migrate.ts`). Dry run unless `--apply`; `--source issue_media|photo_submission|consultation_audio`, `--limit N`, `--json`, `--rollback`.
+- **Dry run** opens every row and file, decrypts, and checks size and sha256 (issue media have no recorded hash: the AES-GCM check and the recorded size stand in). It writes nothing.
+- **Apply** writes the object, reads it back and compares the checksum, then adds a `ready` row whose `source_ref` names where it came from. A second run reports everything as already done (and flags a source that changed since). After an apply every copied object is re-read and compared with its recorded sha256.
+- **Rollback** removes the copied objects and rows only. **Local files are never deleted or changed**, and the owning rows (issue, submission, consultation) are not pointed at the new object: that is wave 2.
+- Skipped on purpose, with a count: voice notes (no purpose), uploads not attached to a report (the existing purge removes them within a day), rows past their retention date, submissions that are not approved (public material only; pending and rejected photos have no private home here). Upload type rules are not applied to files that already exist. Consultation audio is plain on disk today and is encrypted in the store.
+- Refused in production while only the local-folder store exists. Tested only on made-up files in temporary folders; it has **not** been run on real data.
