@@ -22,7 +22,7 @@ import { audit, getKeys, registerMigration, requireRole } from "./civic/core";
 import { identityDb } from "./civic/core/asyncBridge";
 import { asyncRoute } from "./data/http";
 import { PeopleRequests } from "./data/repos/peopleRequests";
-import { rateLimiter } from "./security";
+import { rateLimiter, sharedLimit } from "./security";
 import { windowState } from "./window";
 import type { Hidden, PeopleStore } from "./people-data";
 import { buildContestant, buildMembers, buildPartyProfile, listParties, loadPeopleStore, searchContestants } from "./people-data";
@@ -174,7 +174,8 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
   /* ---------------- S-113: correction / takedown channel ---------------- */
 
   // 3 requests per 10 minutes per address in production; looser in dev/e2e.
-  const submitLimiter = rateLimiter({ burst: Number(process.env.PEOPLE_REQUEST_BURST) || (process.env.NODE_ENV === "production" ? 3 : 30), perSecond: 1 / 600 });
+  const submitBurst = Number(process.env.PEOPLE_REQUEST_BURST) || (process.env.NODE_ENV === "production" ? 3 : 30);
+  const submitLimiter = rateLimiter({ burst: submitBurst, perSecond: 1 / 600, shared: sharedLimit("people-submit", submitBurst, 1 / 600) }); // one limit across servers when a shared store is set (S-264)
   router.post("/people/requests", submitLimiter, asyncRoute(async (req: Request, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     // honeypot: a hidden field real users never fill. Pretend success so bots learn nothing.
