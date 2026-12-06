@@ -48,17 +48,19 @@ export interface CountDayResult { mode: string; caching: CacheCheck[]; mixed: { 
 
 export async function runCountDay(opts: { smoke?: boolean } = {}): Promise<CountDayResult> {
   const smoke = !!opts.smoke;
+  // the app shell pages are served only by the production bundle; without a build (the unit-test job) only the API paths are checked
+  const mix = fs.existsSync(path.join(ROOT, "dist", "server.cjs")) ? MIX : MIX.filter((m) => m.path.startsWith("/api/"));
   const srv = await startServer({ RATE_LIMIT_BURST: "1000000000", RATE_LIMIT_PER_SEC: "1000000000" });
   const problems: string[] = [];
   try {
     const caching: CacheCheck[] = [];
-    for (const m of MIX) caching.push({ name: m.name, ...(await checkCaching(srv.base, m.path)) });
+    for (const m of mix) caching.push({ name: m.name, ...(await checkCaching(srv.base, m.path)) });
     for (const c of caching) {
       if (c.status !== 200) problems.push(`${c.path} answered ${c.status}`);
       else if (c.etag && c.revalidated !== 304) problems.push(`${c.path} has an ETag but a conditional GET returned ${c.revalidated}, not 304`);
     }
     const headers = { "accept-encoding": "gzip" };
-    const requests = MIX.map((m) => ({ method: "GET", path: m.path }));
+    const requests = mix.map((m) => ({ method: "GET", path: m.path }));
     const mixed: CountDayResult["mixed"] = [];
     for (const connections of smoke ? [30] : [200, 500]) {
       const stats = await runLoad({ url: srv.base, connections, duration: smoke ? 3 : 15, requests, headers, timeout: 30 });
@@ -70,7 +72,7 @@ export async function runCountDay(opts: { smoke?: boolean } = {}): Promise<Count
       else if (connections <= 200 && (stats.errors > 0 || stats.timeouts > 0 || errRate > 0.001 || stats.p99 > 3000)) problems.push(`mixed @${connections}: ${stats.errors} errors, ${stats.timeouts} timeouts, error rate ${(errRate * 100).toFixed(2)}%, p99 ${stats.p99} ms`);
     }
     const perEndpoint: CountDayResult["perEndpoint"] = [];
-    if (!smoke) for (const m of MIX) perEndpoint.push({ name: m.name, stats: await runLoad({ url: srv.base, connections: 100, duration: 5, requests: [{ method: "GET", path: m.path }], headers, timeout: 30 }) });
+    if (!smoke) for (const m of mix) perEndpoint.push({ name: m.name, stats: await runLoad({ url: srv.base, connections: 100, duration: 5, requests: [{ method: "GET", path: m.path }], headers, timeout: 30 }) });
     // Hotspot probe: the same URL with and without Accept-Encoding: gzip (server/security.ts compresses every response on the fly).
     const compression: CountDayResult["compression"] = [];
     if (!smoke) for (const p of ["/api/v1/geo/AP/ac.geojson", "/api/v1/elections?state=AP&type=assembly"]) {
