@@ -12,7 +12,7 @@
  */
 import express, { Router } from "express";
 import crypto from "node:crypto";
-import { ROLE_NAMES, audit, createSessionAsync, getKeys, grantRoleAsync, recordConsentAsync, type RoleName } from "./core";
+import { ROLE_NAMES, auditAsync, createSessionAsync, getKeys, grantRoleAsync, recordConsentAsync, type RoleName } from "./core";
 import { identityDb } from "./core/asyncBridge";
 import { CoreStore } from "../data/repos/core";
 import { asyncRoute } from "../data/http";
@@ -81,7 +81,7 @@ async function createDemoPerson(persona: DemoPersona, label: string): Promise<st
     await st.touchActive(id, now.toISOString());
     await recordConsentAsync(id, "signup", "v1", t);
   });
-  audit("system", "demo.persona_created", "person:" + id, { persona: persona.key });
+  await auditAsync("system", "demo.persona_created", "person:" + id, { persona: persona.key });
   return id;
 }
 
@@ -101,7 +101,7 @@ export function createDemoRouter(): Router {
     const persona = DEMO_PERSONAS.find((p) => p.key === key);
     if (!persona || persona.roles.some((x) => !ROLE_SET.has(x.role))) return void res.status(400).json({ error: "unknown persona" });
     const id = await ensureDemoPersonAsync(persona);
-    audit(id, "demo.login", "person:" + id, { persona: persona.key });
+    await auditAsync(id, "demo.login", "person:" + id, { persona: persona.key });
     const me = (await getPersonAsync(id))!;
     res.json({ token: await createSessionAsync(id, { label: "demo " + persona.key }), person: publicPerson(me), roles: persona.roles.map((x) => x.role), persona: persona.key });
   }));

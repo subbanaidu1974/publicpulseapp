@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { anchorStatusAsync, audit, auditHeadAsync, auditPrivilegedRead, listRolesDetailedAsync, requireAuth } from "../core";
+import { anchorStatusAsync, auditAsync, auditHeadAsync, auditPrivilegedRead, listRolesDetailedAsync, requireAuth } from "../core";
 import type { RoleName } from "../core";
 import { jobsStatus } from "../jobs";
 import { MIN_CELL } from "../issues/service";
@@ -38,8 +38,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, 6
 const deny = (res: Response, status: number, error: string, extra: Record<string, unknown> = {}) => { res.status(status).json({ error, ...extra }); };
 
 /** Record a refusal (who, what unit, which rule) in the audit log. The unit code is a public identifier, never personal data. */
-function denied(req: Request, res: Response, roles: RoleName[], unit: string | null, reason: "role_required" | "outside_scope" | "department_mismatch" | "unknown_unit", status: number): void {
-  audit(req.person?.id ?? "anonymous", "scope.denied", "unit:" + (unit ?? "-"), { roles: roles.join("|"), reason, method: req.method });
+async function denied(req: Request, res: Response, roles: RoleName[], unit: string | null, reason: "role_required" | "outside_scope" | "department_mismatch" | "unknown_unit", status: number): Promise<void> {
+  await auditAsync(req.person?.id ?? "anonymous", "scope.denied", "unit:" + (unit ?? "-"), { roles: roles.join("|"), reason, method: req.method });
   if (reason === "role_required") return deny(res, status, "forbidden", { code: reason });
   deny(res, status, reason, { code: reason });
 }
@@ -78,7 +78,7 @@ export function requireScope(roles: RoleName | RoleName[], unitFromReq: (req: Re
         return next();
       }
       if (sawDept && !sawOutside) return denied(req, res, list, unit, "department_mismatch", 403);
-      denied(req, res, list, unit, "outside_scope", 403);
+      await denied(req, res, list, unit, "outside_scope", 403);
     });
     requireAuth(req, res, () => check(req, res, next));
   };

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { audit, auditAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
@@ -114,7 +114,7 @@ type Row = Record<string, unknown>;
 const db = () => getDb();
 const st = (): HouseholdStore => new HouseholdStore(identityDb());
 let spSeq = 0;
-/** Synchronous atomic block, used only by the account-erasure hook (erasure hooks run inside the caller's synchronous identity transaction, so they move with the core). Run fn atomically. Uses a SAVEPOINT so it also nests inside a caller's transaction. Never call audit() inside: it opens its own transaction. */
+/** Synchronous atomic block, used only by the account-erasure hook (erasure hooks run inside the caller's synchronous identity transaction, so they move with the core). Run fn atomically. Uses a SAVEPOINT so it also nests inside a caller's transaction. Never call await auditAsync() inside: it opens its own transaction. */
 function tx<T>(fn: () => T): T {
   const d = db();
   const sp = `hh_sp_${++spSeq}`;
@@ -170,7 +170,7 @@ export async function eraseDependentsAt18(now: Date = new Date()): Promise<numbe
     for (const r of rows) await s.deleteMember(r.id);
     return rows;
   });
-  for (const r of erased) audit("system", "dependent_erased_at_18", String(r.household_id), {});
+  for (const r of erased) await auditAsync("system", "dependent_erased_at_18", String(r.household_id), {});
   return erased.length;
 }
 
@@ -221,7 +221,7 @@ householdRouter.post("/", asyncRoute(async (req: Request, res: Response) => {
   if (await householdOf(pid)) return fail(res, 409, "already in a household");
   const id = randomUUID();
   await st().insertHousehold(id, pid, Date.now());
-  audit(pid, "household_created", id);
+  await auditAsync(pid, "household_created", id);
   res.status(201).json({ id });
 }));
 
@@ -287,7 +287,7 @@ householdRouter.post("/members/invite", asyncRoute(async (req: Request, res: Res
     await st().deleteInvite(inviteId);
     return fail(res, 502, "could not deliver the invitation notice");
   }
-  audit(pid, "household_invite_sent", inviteId, { relation });
+  await auditAsync(pid, "household_invite_sent", inviteId, { relation });
   res.status(201).json({ inviteId, expiresAt: now + INVITE_TTL_MS });
 }));
 
@@ -310,7 +310,7 @@ householdRouter.post("/invites/accept", asyncRoute(async (req: Request, res: Res
   const me = (await getPersonAsync(pid));
   // The code alone is not enough: the signed-in person's verified phone must be the number the invite was issued for.
   if (!me || !me.phone_hash || !invite.phone_hash || !samePhone(me, invite.phone_hash as string)) {
-    audit(pid, "household_invite_phone_mismatch", String(invite.id), { householdId: invite.household_id });
+    await auditAsync(pid, "household_invite_phone_mismatch", String(invite.id), { householdId: invite.household_id });
     return fail(res, 403, "this invite was not issued for your verified phone number", { code: "phone_mismatch" });
   }
   const headId = await st().headOf(invite.household_id as string);
@@ -333,7 +333,7 @@ householdRouter.post("/invites/accept", asyncRoute(async (req: Request, res: Res
     if (newHash) await s.setPin(pid, newHash.salt, newHash.hash);
     await s.markAccepted(invite.id as string, pid);
   });
-  audit(pid, "household_invite_accepted", String(invite.id), { consent: consentId });
+  await auditAsync(pid, "household_invite_accepted", String(invite.id), { consent: consentId });
   res.json({ ok: true, householdId: invite.household_id });
 }));
 
@@ -342,7 +342,7 @@ householdRouter.post("/invites/decline", asyncRoute(async (req: Request, res: Re
   if (!invite) return fail(res, error![0], error![1]);
   await startCooldown(invite.phone_hash as string | null, String(invite.household_id), "declined", Date.now());
   await st().markDeclined(invite.id as string);
-  audit(req.person!.id, "household_invite_declined", String(invite.id));
+  await auditAsync(req.person!.id, "household_invite_declined", String(invite.id));
   res.json({ ok: true });
 }));
 
@@ -358,7 +358,7 @@ householdRouter.post("/invites/report-not-agreed", asyncRoute(async (req: Reques
   await startCooldown((invite.phone_hash as string | null) ?? (await getPersonAsync(pid))?.phone_hash, String(invite.household_id), "reported", Date.now());
   if (invite.status === "accepted") await st().deleteMemberOf(pid, invite.household_id as string);
   await st().markReported(inviteId);
-  audit(pid, "household_invite_reported_not_agreed", inviteId, { householdId: invite.household_id });
+  await auditAsync(pid, "household_invite_reported_not_agreed", inviteId, { householdId: invite.household_id });
   res.json({ ok: true });
 }));
 
@@ -379,7 +379,7 @@ householdRouter.post("/dependents", asyncRoute(async (req: Request, res: Respons
   const id = randomUUID();
   // Deliberately no name, no phone, no person_id: the schema CHECK makes a dependent unable to hold an account.
   await st().insertDependent({ id, household_id: h.household.id as string, relation, year_of_birth: yearOfBirth as number, consent_id: consentId, at: Date.now() });
-  audit(pid, "dependent_added", id, { consent: consentId });
+  await auditAsync(pid, "dependent_added", id, { consent: consentId });
   res.status(201).json({ id, consentId });
 }));
 
@@ -399,7 +399,7 @@ householdRouter.post("/transfer-head", asyncRoute(async (req: Request, res: Resp
   if (await st().pendingTransfer(hid)) return fail(res, 409, "a transfer is already waiting for confirmation", { code: "transfer_pending" });
   const id = randomUUID();
   await st().insertTransfer({ id, household_id: hid, from_person: pid, to_person: to, at: now, expires_at: now + TRANSFER_TTL_MS });
-  audit(pid, "household_head_transfer_proposed", hid, { transfer: id });
+  await auditAsync(pid, "household_head_transfer_proposed", hid, { transfer: id });
   res.status(202).json({ transferId: id, status: "pending", expiresAt: now + TRANSFER_TTL_MS });
 }));
 
@@ -432,21 +432,21 @@ householdRouter.post("/transfer-head/accept", asyncRoute(async (req: Request, re
     await s.insertAdult({ id: randomUUID(), household_id: hid, person_id: t.from_person as string, relation: "other", consent_id: null, at: Date.now() });
     await s.setTransferStatus(t.id as string, "accepted");
   });
-  audit(req.person!.id, "household_head_transferred", hid, { from: t.from_person, transfer: t.id });
+  await auditAsync(req.person!.id, "household_head_transferred", hid, { from: t.from_person, transfer: t.id });
   res.json({ ok: true });
 }));
 householdRouter.post("/transfer-head/decline", asyncRoute(async (req: Request, res: Response) => {
   const t = await loadTransfer(req, res, "to");
   if (!t) return;
   await st().setTransferStatus(t.id as string, "declined");
-  audit(req.person!.id, "household_head_transfer_declined", String(t.household_id), { transfer: t.id });
+  await auditAsync(req.person!.id, "household_head_transfer_declined", String(t.household_id), { transfer: t.id });
   res.json({ ok: true });
 }));
 householdRouter.post("/transfer-head/cancel", asyncRoute(async (req: Request, res: Response) => {
   const t = await loadTransfer(req, res, "from");
   if (!t) return;
   await st().setTransferStatus(t.id as string, "cancelled");
-  audit(req.person!.id, "household_head_transfer_cancelled", String(t.household_id), { transfer: t.id });
+  await auditAsync(req.person!.id, "household_head_transfer_cancelled", String(t.household_id), { transfer: t.id });
   res.json({ ok: true });
 }));
 
@@ -458,7 +458,7 @@ householdRouter.delete("/members/:id", asyncRoute(async (req: Request, res: Resp
   if (!m) return fail(res, 404, "member not found");
   if (!h.isHead && m.person_id !== pid) return fail(res, 403, "members may only remove themselves");
   await st().deleteMember(m.id as string);
-  audit(pid, "household_member_removed", String(m.id));
+  await auditAsync(pid, "household_member_removed", String(m.id));
   res.json({ ok: true });
 }));
 
@@ -470,7 +470,7 @@ householdRouter.delete("/", asyncRoute(async (req: Request, res: Response) => {
   if (!h?.isHead) return fail(res, 403, "only the household head can delete the household");
   const hid = h.household.id as string;
   await dissolveHousehold(hid);
-  audit(pid, "household_deleted", hid);
+  await auditAsync(pid, "household_deleted", hid);
   res.json({ ok: true });
 }));
 
@@ -524,5 +524,5 @@ registerErasureHook("households", (personId) => {
 });
 registerErasureHookAsync("households", async (personId, tdb) => {
   const dissolved = await tdb.tx(async (t) => { const s = new HouseholdStore(t); await s.detachPerson(personId); return s.eraseHead(personId); });
-  if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
+  if (dissolved) await auditAsync("system", "household_dissolved_on_erasure", dissolved);
 });

@@ -29,7 +29,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import {
-  ROLE_NAMES, anchorStatusAsync, audit, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPrivilegedRead, auditPublicEntriesAsync, getAnchorSink, getKeys, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
+  ROLE_NAMES, anchorStatusAsync, audit, auditAsync, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPrivilegedRead, auditPublicEntriesAsync, getAnchorSink, getKeys, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
   requireRole, requireAuth, revokeRoleAsync,
 } from "../core";
 import type { RoleName } from "../core";
@@ -67,7 +67,7 @@ async function mfaCheck(req: Request, res: Response): Promise<boolean> {
   const recovery = str(req.headers["x-recovery-code"] || req.body?.recovery_code);
   if (!code && !recovery) return no(403, "a current authenticator code is required (x-totp-code)", { code: "mfa_required" });
   const r = await verifyMfa(pid, { code, recovery });
-  if (!r.ok) { audit(pid, "admin.mfa.failed", "person:" + pid, {}); return no(403, "invalid or reused authenticator code", { code: "mfa_invalid" }); }
+  if (!r.ok) { await auditAsync(pid, "admin.mfa.failed", "person:" + pid, {}); return no(403, "invalid or reused authenticator code", { code: "mfa_invalid" }); }
   return true;
 }
 
@@ -126,7 +126,7 @@ export async function insertRoleRequest(me: string, a: { action: "grant" | "revo
   const now = Date.now();
   const expires = new Date(now + REQUEST_TTL_MS).toISOString();
   await d.insertRequest({ id, action, person_id: personId, role, jurisdiction, department, reason, requested_by: me, at: new Date(now).toISOString(), expires_at: expires });
-  audit(me, "admin.role_request.create", "person:" + personId, { request: id, action, role, jurisdiction });
+  await auditAsync(me, "admin.role_request.create", "person:" + personId, { request: id, action, role, jurisdiction });
   return { id, status: "pending", expires_at: expires };
 }
 
@@ -167,8 +167,8 @@ adminRouter.post(["/roles/requests/:id/approve", "/role-requests/:id/approve"], 
   if (!r) return fail(res, 404, "request not found");
   if (r.status === "expired") return fail(res, 410, "request expired", { code: "request_expired" });
   if (r.status !== "pending") return fail(res, 409, `request already ${r.status}`);
-  if (r.requested_by === me) { audit(me, "admin.role_request.self_approval_refused", "request:" + r.id, {}); return fail(res, 403, "a different admin must approve this request", { code: "dual_control" }); }
-  if (r.action === "grant" && r.person_id === me) { audit(me, "admin.role_request.self_approval_refused", "request:" + r.id, { subject: "self_grant" }); return fail(res, 403, "you cannot approve a role for yourself", { code: "self_grant" }); }
+  if (r.requested_by === me) { await auditAsync(me, "admin.role_request.self_approval_refused", "request:" + r.id, {}); return fail(res, 403, "a different admin must approve this request", { code: "dual_control" }); }
+  if (r.action === "grant" && r.person_id === me) { await auditAsync(me, "admin.role_request.self_approval_refused", "request:" + r.id, { subject: "self_grant" }); return fail(res, 403, "you cannot approve a role for yourself", { code: "self_grant" }); }
   try {
     await identityDb().tx(async (t) => {
       if (r.action === "grant") await grantRoleAsync(me, r.person_id, r.role as RoleName, r.jurisdiction || null, r.department || null, t);
@@ -177,12 +177,12 @@ adminRouter.post(["/roles/requests/:id/approve", "/role-requests/:id/approve"], 
         await revokeRoleAsync(me, r.person_id, r.role as RoleName, t);
       }
       await new AdminStore(t).approve(r.id, me, new Date().toISOString());
-      audit(me, "admin.role_request.approve", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by, action: r.action, role: r.role });
     });
   } catch (e) {
     if ((e as Error).message === "last_admin") return fail(res, 409, "cannot revoke the last admin", { code: "last_admin" });
     throw e;
   }
+  await auditAsync(me, "admin.role_request.approve", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by, action: r.action, role: r.role }); // after the commit: a rolled-back approval leaves no entry
   res.json({ ok: true, status: "approved" });
 }));
 
@@ -193,7 +193,7 @@ adminRouter.post(["/roles/requests/:id/reject", "/role-requests/:id/reject"], re
   if (!r) return fail(res, 404, "request not found");
   if (r.status !== "pending") return fail(res, 409, `request already ${r.status}`);
   await store().reject(r.id, me, new Date().toISOString());
-  audit(me, "admin.role_request.reject", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by });
+  await auditAsync(me, "admin.role_request.reject", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by });
   res.json({ ok: true, status: "rejected" });
 }));
 

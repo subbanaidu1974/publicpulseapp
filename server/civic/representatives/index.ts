@@ -21,7 +21,7 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, auditPrivilegedRead, requireAuth } from "../core";
+import { auditAsync, auditPrivilegedRead, requireAuth } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type PublicIssue } from "../../data/repos/representatives";
 import { actorPseudonym } from "../core/pseudonyms";
@@ -58,7 +58,7 @@ async function coveringConstituency(personId: string, issue: IssueRow): Promise<
   if (!grants.length) throw new ReplyError(403, "a verified representative role is required", { code: "role_required" });
   let g: (typeof grants)[number] | undefined;
   for (const x of grants) if (await scopeCoversAsync(x, issue.village_lgd)) { g = x; break; }
-  if (!g) { audit(personId, "scope.denied", "issue:" + issue.id, { reason: "outside_scope", role: "politician" }); throw new ReplyError(403, "this issue is outside your constituency", { code: "outside_scope" }); }
+  if (!g) { await auditAsync(personId, "scope.denied", "issue:" + issue.id, { reason: "outside_scope", role: "politician" }); throw new ReplyError(403, "this issue is outside your constituency", { code: "outside_scope" }); }
   return g.jurisdiction!.trim();
 }
 
@@ -77,7 +77,7 @@ async function append(personId: string, issue: IssueRow, constituency: string, v
   try {
     await reps().insertReply({ id, issue_id: issue.id, version, author_id: actorPseudonym(personId), constituency, body: text, scheme_tags: JSON.stringify(tags), status, hold_reasons: JSON.stringify(status === "held" ? verdict.reasons : []), at: now.toISOString() });
   } catch (e) { if ((e as { kind?: string }).kind === "unique") throw new ReplyError(409, "the reply changed while you were writing; reload and try again", { code: "reply_exists" }); throw e; }
-  audit(personId, version === 1 ? "representative.reply.post" : "representative.reply.revise", "issue:" + issue.id, { reply: id, version, status, tags, constituency });
+  await auditAsync(personId, version === 1 ? "representative.reply.post" : "representative.reply.revise", "issue:" + issue.id, { reply: id, version, status, tags, constituency });
   return (await reps().reply(id))!;
 }
 const mineView = (r: ReplyRow) => ({ id: r.id, version: r.version, status: r.status, text: r.body, scheme_tags: JSON.parse(r.scheme_tags) as string[], hold_reasons: JSON.parse(r.hold_reasons) as string[], note: r.status === "visible" ? null : r.note, created_at: r.created_at, decided_at: r.decided_at });
@@ -133,7 +133,7 @@ export async function reviewReply(actor: string, replyId: string, decision: stri
   else throw new ReplyError(400, "decision must be approve, hold or remove", { code: "bad_decision" });
   if (decision !== "approve" && n.length < 5) throw new ReplyError(400, "a short reason is required", { code: "note_required" });
   await reps().decide(r.id, next as ReplyRow["status"], n || null, actorPseudonym(actor), now.toISOString());
-  audit(actor, "representative.reply.review", "issue:" + r.issue_id, { reply: r.id, version: r.version, decision, from: r.status, to: next });
+  await auditAsync(actor, "representative.reply.review", "issue:" + r.issue_id, { reply: r.id, version: r.version, decision, from: r.status, to: next });
   return { id: r.id, status: next };
 }
 
@@ -156,10 +156,10 @@ export async function forwardToGrievance(personId: string, issueId: string, now 
   });
   let receipt;
   try { receipt = await adapter.submit(ticket, { idempotencyKey: `issue:${issue.id}:${adapter.name}` }); }
-  catch { audit(personId, "representative.grievance.failed", "issue:" + issue.id, { system: adapter.name }); throw new ReplyError(502, "the grievance system did not accept the request", { code: "grievance_system_error" }); }
+  catch { await auditAsync(personId, "representative.grievance.failed", "issue:" + issue.id, { system: adapter.name }); throw new ReplyError(502, "the grievance system did not accept the request", { code: "grievance_system_error" }); }
   const id = crypto.randomUUID(), t = now.toISOString();
   await reps().insertLink({ id, issue_id: issue.id, system: adapter.name, reference: receipt.reference, status: receipt.status, requested_by: actorPseudonym(personId), at: t });
-  audit(personId, "representative.grievance.forward", "issue:" + issue.id, { system: adapter.name, reference: receipt.reference });
+  await auditAsync(personId, "representative.grievance.forward", "issue:" + issue.id, { system: adapter.name, reference: receipt.reference });
   return { created: true, system: adapter.name, reference: receipt.reference, status: receipt.status, created_at: t, updated_at: t };
 }
 
