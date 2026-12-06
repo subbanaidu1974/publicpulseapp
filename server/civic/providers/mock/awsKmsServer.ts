@@ -46,7 +46,7 @@ export async function startAwsKmsSim(region = "ap-south-1"): Promise<AwsKmsSim> 
   const kek = (id: string) => { let k = keks.get(id); if (!k) { k = crypto.randomBytes(32); keks.set(id, k); } return k; };
   const hanging = new Set<http.ServerResponse>();
   const s: AwsKmsSim = {
-    url: "", region, accessKeyId: "AKIASIMULATEDKEY0001", secretAccessKey: "simulated/secret+access/key0123456789ABCDEFGH", mode: "ok",
+    url: "", region, accessKeyId: "AKIASIMULATEDKEY0001", secretAccessKey: "simulated/secret+access/key0123456789ABCDEFGH", mode: "ok", // secret-scan-allow: fake credentials for the local KMS simulator
     calls: { Encrypt: 0, Decrypt: 0, GenerateDataKey: 0 }, badSignatures: 0, disabled: new Set(), bodies: [], lastHeaders: {},
     close: () => new Promise<void>((resolve) => { for (const r of hanging) r.destroy(); srv.closeAllConnections?.(); srv.close(() => resolve()); }),
   };
