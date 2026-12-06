@@ -19,12 +19,14 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, getStore, registerErasureHook, registerMigration, requireAuth, runInStore } from "../core";
+import { audit, getDb, getKeys, registerErasureHook, registerMigration, requireAuth, runInStore } from "../core";
 import { hasResponded, networkPrefix } from "../identity/service";
 import { BLIND_ALG, PREFIX_LEN, TOKEN_LEN, blindSign, bytesToBig, generateKey, keyBytes, keyFromJwk, publicJwk, spentKey, verifyCredential, bigToBytes, type PrivateKey, type PublicKey } from "./blind";
 import { KEY_CLASSES, checkEligibility, isIneligible, mandalInScope, qualityOfClass, tierOfClass, type KeyClass } from "./eligibility";
 import { registerJob } from "../jobs";
-import { AGE_BANDS, GENDERS, ResponseInvalid, afterEnqueue, flushResponses, journalInsert, validateAnswers, type Strata } from "./responses";
+import { AGE_BANDS, GENDERS, ResponseInvalid, afterEnqueueAsync, flushResponsesAsync, spendAndJournal, validateAnswers, type Strata } from "./responses";
+import { SurveyResponseStore } from "../../data/repos/surveyResponses";
+import { sdb } from "./db";
 import { getSurveyForResponse, isOpenNow, type SurveyForResponse } from "./source";
 
 registerMigration("survey_cred_001_idem", `
@@ -50,20 +52,20 @@ const inflight = new Map<string, Promise<PrivateKey>>();
 const rowId = (surveyId: string, cls: KeyClass) => `${surveyId}|${cls}`;
 const b64 = (x: bigint, len: number) => bigToBytes(x, len).toString("base64url");
 
-function loadKey(surveyId: string, cls: KeyClass): PrivateKey | null {
-  const r = getStore("survey").prepare("SELECT n_b64, e_b64, bits, d_enc FROM survey_signing_key WHERE survey_id = ? AND key_class = ?").get(surveyId, cls) as { n_b64: string; e_b64: string; bits: number; d_enc: string } | undefined;
+async function loadKey(surveyId: string, cls: KeyClass): Promise<PrivateKey | null> {
+  const r = await new SurveyResponseStore(sdb()).signingKey(surveyId, cls);
   if (!r) return null;
   const pub = keyFromJwk({ n: r.n_b64, e: r.e_b64 });
   const { d } = JSON.parse(getKeys().decrypt(PURPOSE, r.d_enc)) as { d: string };
   return { ...pub, bits: r.bits, d: bytesToBig(Buffer.from(d, "base64url")) };
 }
-export function publicKeyOf(surveyId: string, cls: KeyClass): PublicKey | null {
-  const r = getStore("survey").prepare("SELECT n_b64, e_b64, bits FROM survey_signing_key WHERE survey_id = ? AND key_class = ?").get(surveyId, cls) as { n_b64: string; e_b64: string; bits: number } | undefined;
+export async function publicKeyOf(surveyId: string, cls: KeyClass): Promise<PublicKey | null> {
+  const r = await new SurveyResponseStore(sdb()).signingKey(surveyId, cls);
   return r ? { ...keyFromJwk({ n: r.n_b64, e: r.e_b64 }), bits: r.bits } : null;
 }
 /** The signing key for (survey, class), created on first use. */
 export async function ensureSigningKey(surveyId: string, cls: KeyClass): Promise<PrivateKey> {
-  const have = loadKey(surveyId, cls);
+  const have = await loadKey(surveyId, cls);
   if (have) return have;
   const id = rowId(surveyId, cls);
   let p = inflight.get(id);
@@ -71,9 +73,8 @@ export async function ensureSigningKey(surveyId: string, cls: KeyClass): Promise
     p = (async () => {
       const k = await generateKey();
       const len = keyBytes(k);
-      getStore("survey").prepare("INSERT OR IGNORE INTO survey_signing_key (survey_id, key_class, n_b64, e_b64, bits, d_enc) VALUES (?,?,?,?,?,?)")
-        .run(surveyId, cls, b64(k.n, len), b64(k.e, 3), k.bits, getKeys().encrypt(PURPOSE, JSON.stringify({ d: b64(k.d, len) })));
-      return loadKey(surveyId, cls)!;
+      await new SurveyResponseStore(sdb()).addSigningKey(surveyId, cls, { n_b64: b64(k.n, len), e_b64: b64(k.e, 3), bits: k.bits, d_enc: getKeys().encrypt(PURPOSE, JSON.stringify({ d: b64(k.d, len) })) });
+      return (await loadKey(surveyId, cls))!; // another server may have stored its key first: that one is the survey's key
     })().finally(() => inflight.delete(id));
     inflight.set(id, p);
   }
@@ -144,7 +145,7 @@ credentialRouter.get("/:id/credential/key", wrap(async (req, res) => {
   if (!s) return err(res, 404, "survey_not_found", "no such survey");
   const cls = asKeyClass(req.query.class ?? "T1");
   if (!cls) return err(res, 400, "invalid_key_class", `class must be one of ${KEY_CLASSES.join(", ")}`);
-  if (!["open", "closed"].includes(s.status) && !publicKeyOf(s.id, cls)) return err(res, 409, "survey_not_open", "keys exist only once a survey is open");
+  if (!["open", "closed"].includes(s.status) && !(await publicKeyOf(s.id, cls))) return err(res, 409, "survey_not_open", "keys exist only once a survey is open");
   const k = await ensureSigningKey(s.id, cls);
   res.setHeader("Cache-Control", "public, max-age=300");
   res.json({ survey_id: s.id, key_class: cls, alg: BLIND_ALG, bits: k.bits, key: publicJwk(k), wording_hash: s.wording_hash, review_note: "blind-signature implementation awaits independent cryptographic review" });
@@ -203,7 +204,7 @@ export function validateStrata(survey: SurveyForResponse, raw: unknown, cls: Key
  * Redeem a credential. Deliberately reads nothing about the caller: no Authorization header, no cookies, no IP (the in-memory limiter
  * keys on the network prefix and is never persisted), no request logging; the response carries no id and no timestamp.
  */
-credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), (req: Request, res: Response) => {
+credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   res.removeHeader("Set-Cookie");
   try {
@@ -217,7 +218,7 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), (req: Req
     // which key class signed it (at most four public-key verifications)
     let cls: KeyClass | null = null;
     for (const c of KEY_CLASSES) {
-      const pk = publicKeyOf(s.id, c);
+      const pk = await publicKeyOf(s.id, c);
       if (pk && verifyCredential(pk, prefix, token, sigBytes)) { cls = c; break; }
     }
     if (!cls) return void err(res, 401, "invalid_credential", "the credential was not issued for this survey");
@@ -225,23 +226,13 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), (req: Req
     try { answers = validateAnswers(s, b.answers); strata = validateStrata(s, b.strata, cls); }
     catch (x) { if (x instanceof ResponseInvalid) return void err(res, 422, "invalid_response", x.detail); throw x; }
     const key = spentKey(prefix, token);
-    try {
-      runInStore("survey", () => {
-        const ins = getStore("survey").prepare("INSERT OR IGNORE INTO spent_token (survey_id, token_hash) VALUES (?, ?)").run(s.id, key);
-        if (Number(ins.changes) !== 1) throw new TokenSpent();
-        journalInsert({ survey_id: s.id, answers, strata, kind: "app" });
-      });
-    } catch (x) {
-      if (x instanceof TokenSpent) return void err(res, 409, "token_spent", "this credential was already used");
-      throw x;
-    }
-    afterEnqueue();
+    if (!(await spendAndJournal(s.id, key, { survey_id: s.id, answers, strata, kind: "app" }))) return void err(res, 409, "token_spent", "this credential was already used");
+    await afterEnqueueAsync();
     res.status(201).json({ ok: true, message: "recorded; there is no receipt by design" });
   } catch {
     if (!res.headersSent) err(res, 500, "internal", "nothing was recorded; try again");
   }
 });
-class TokenSpent extends Error { constructor() { super("token_spent"); } }
 
 // Periodic work: flush the shuffled batch buffer (also recovers a journal left by a crash) and drop expired retry-window rows.
-registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: () => ({ moved: flushResponses(), idemPurged: purgeCredentialIdem() }) });
+registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: async () => ({ moved: await flushResponsesAsync(), idemPurged: purgeCredentialIdem() }) });

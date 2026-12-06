@@ -14,11 +14,17 @@
  * nothing: recoverResponseJournal() (called at start-up and by the jobs runner) flushes whatever is left. The journal is the only place
  * where a response exists before shuffling; it is encrypted at rest with the civic key provider (purpose "survey-credential").
  * Residual risk (stated in docs/SURVEYS.md): SQLite page layout and the WAL file can still leak coarse write order to someone who has the
- * raw files; a database operator with file access is outside the secrecy guarantee anyway.
+ * raw files; a database operator with file access is outside the secrecy guarantee anyway. On MySQL the binary log likewise keeps the
+ * coarse write order of journal rows.
+ *
+ * The anonymous app channel and the periodic flush run on the async data layer (S-252). The synchronous twins below still serve the
+ * assisted channel, publishing and closing until those are ported.
  */
 import crypto from "node:crypto";
 import { getKeys, getStore, registerMigration, runInStore } from "../core";
 import type { SurveyForResponse } from "./source";
+import { SurveyResponseStore, type ResponseRow } from "../../data/repos/surveyResponses";
+import { sdb, surveyTx } from "./db";
 
 export const AGE_BANDS = ["18-24", "25-34", "35-44", "45-59", "60+"] as const;
 export const GENDERS = ["M", "F", "O", "NS"] as const;
@@ -106,7 +112,7 @@ let waiting = 0;
 function armTimer(): void {
   if (timer) return;
   const c = config();
-  timer = setTimeout(() => { timer = null; try { flushResponses(); } catch { /* retried by the next enqueue, the next tick or recovery */ } }, Math.round(c.flushMs * (0.5 + c.random())));
+  timer = setTimeout(() => { timer = null; flushResponsesAsync().catch(() => { /* retried by the next enqueue, the next tick or recovery */ }); }, Math.round(c.flushMs * (0.5 + c.random())));
   timer.unref?.();
 }
 /** Stop the flush timer (process shutdown, tests). */
@@ -121,6 +127,54 @@ export function afterEnqueue(): void {
   waiting++;
   if (waiting >= config().flushItems) { try { flushResponses(); } catch { armTimer(); } } else armTimer();
 }
+/** Redeem one credential: the token spend and the journalled answer stand or fall together. False when the token was already spent. */
+export async function spendAndJournal(surveyId: string, tokenHash: string, rec: ResponseRecord): Promise<boolean> {
+  const payload = getKeys().encrypt(PURPOSE, JSON.stringify(rec));
+  return surveyTx(async (tx) => {
+    const store = new SurveyResponseStore(tx);
+    if (!(await store.spend(surveyId, tokenHash))) return false;
+    await store.journal(crypto.randomUUID(), payload);
+    return true;
+  });
+}
+/** afterEnqueue for async callers: a full batch is flushed before this returns. */
+export async function afterEnqueueAsync(): Promise<void> {
+  waiting++;
+  if (waiting >= config().flushItems) { try { await flushResponsesAsync(); } catch { armTimer(); } } else armTimer();
+}
+
+const toRow = (rec: ResponseRecord): ResponseRow => ({
+  id: crypto.randomUUID(), survey_id: rec.survey_id, answers: JSON.stringify(rec.answers),
+  age_band: rec.strata.age_band, gender: rec.strata.gender, tier: rec.strata.tier, quality: rec.strata.quality, mandal: rec.strata.mandal,
+});
+
+/**
+ * The flush on the data layer. Rows are claimed (deleted) in id order and only claimed rows are written, so two flushes running at once, on
+ * one server or several, move every response exactly once; the inserts are shuffled afterwards. Returns how many this call moved.
+ */
+export async function flushResponsesAsync(): Promise<number> {
+  waiting = 0;
+  if (timer) { clearTimeout(timer); timer = null; }
+  const rows = await new SurveyResponseStore(sdb()).journalRows();
+  if (!rows.length) return 0;
+  const c = config();
+  const recs = rows.map((r) => ({ jid: r.id, rec: JSON.parse(getKeys().decrypt(PURPOSE, r.payload_enc)) as ResponseRecord }));
+  const batch = await surveyTx(async (tx) => {
+    const store = new SurveyResponseStore(tx);
+    const claimed: ResponseRecord[] = [];
+    for (const r of recs) if (await store.claim(r.jid)) claimed.push(r.rec);
+    const moved: { id: string; kind: string }[] = [];
+    for (const rec of c.shuffle(claimed)) {
+      const row = toRow(rec);
+      await store.insertResponse(row, rec.kind === "assisted");
+      moved.push({ id: row.id, kind: rec.kind });
+    }
+    return moved;
+  });
+  if (batch.length) c.onFlush?.(batch);
+  return batch.length;
+}
+
 /** Journal one response in its own transaction (assisted channel, which spends no token). */
 export function enqueueResponse(rec: ResponseRecord): void { runInStore("survey", () => journalInsert(rec)); afterEnqueue(); }
 
