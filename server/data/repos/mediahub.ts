@@ -1,4 +1,5 @@
 import type { Db, Param } from "../types";
+import type { VideoRow } from "./videocast";
 
 /**
  * Media hub (S-225 to S-245) on the data layer: permitted sources, the news kept from them for a week, the live channel directory, member reports and
@@ -67,6 +68,21 @@ export class MediaHubStore {
     return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
       WHERE s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ? ${state ? "AND (s.state = ? OR s.state = 'BOTH')" : ""} AND n.link ${videos ? "LIKE" : "NOT LIKE"} 'https://www.youtube.com/watch%'
       ORDER BY n.published_at DESC LIMIT ${lim}`, state ? [sinceIso, state] : [sinceIso]);
+  }
+  /** Every kept item of the enabled sources, newest first: `limit` rows after the sort key (published_at, id) of the last row already seen (S-270 paging). */
+  newsAfter(sinceIso: string, state: "AP" | "TG" | null, after: [string, string] | null, limit: number): Promise<NewsRow[]> {
+    const params: Param[] = [sinceIso];
+    let where = "s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ?";
+    if (state) { where += " AND (s.state = ? OR s.state = 'BOTH')"; params.push(state); }
+    if (after) { where += " AND (n.published_at < ? OR (n.published_at = ? AND n.id < ?))"; params.push(after[0], after[0], after[1]); }
+    return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
+      WHERE ${where} ORDER BY n.published_at DESC, n.id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, params);
+  }
+  /** Library videos a member may see now (approved, started, not withdrawn), newest first, after the sort key (live_at, id) of the last one seen (S-270). */
+  async libraryAfter(nowIso: string, after: [string, string] | null, limit: number): Promise<VideoRow[]> {
+    const where = after ? " AND (live_at < ? OR (live_at = ? AND id < ?))" : "";
+    return (await this.db.all<VideoRow>(`SELECT * FROM vcast_videos WHERE status = 'live' AND library = 1 AND live_at <= ?${where} ORDER BY live_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [nowIso, after[0], after[0], after[1]] : [nowIso]))
+      .map((r) => ({ ...r, library: Number(r.library), views: Number(r.views) }));
   }
   async hideNews(id: string): Promise<void> { await this.db.run("UPDATE mhub_news SET hidden = 1 WHERE id = ?", [id]); }
   async newsTitle(id: string): Promise<string | undefined> { return (await this.db.get<{ title: string }>("SELECT title FROM mhub_news WHERE id = ?", [id]))?.title; }

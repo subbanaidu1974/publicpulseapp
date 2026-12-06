@@ -146,12 +146,28 @@ paths:
         - $ref: "#/components/parameters/Cursor"
       responses:
         "400": { $ref: "#/components/responses/Error" }
+  /civic/media/news:
+    get:
+      description: |
+        Without limit and cursor this is the v1 answer. With either (v2, S-270) it is one page of every kept item, headlines and videos together,
+        newest first, with next_cursor and an ETag; send it back in If-None-Match to get 304 when nothing changed.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - { name: state, in: query, schema: { type: string, enum: [AP, TG] } }
+      responses:
+        "304": { description: Not modified (paged requests) }
+        "400": { $ref: "#/components/responses/Error" }
   /civic/media/videos:
     get:
       tags: [media]
       operationId: listVideos
-      x-status: planned
       summary: Library videos for the Watch tab (v2)
+      description: |
+        Signed-in members, like the v1 video list. Videos an admin kept in the Watch library, approved by a second admin, started and not withdrawn,
+        newest first. Always paged. Nothing is hosted or processed by us yet: every item has kind "link" and a media_url, renditions is empty and
+        poster_url, manifest_url and duration_ms are null. lang is accepted; every item carries both titles, so it changes nothing today.
+        Cache-Control is no-store; a client keeping its own copy revalidates it with If-None-Match.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
@@ -170,6 +186,8 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Video" } }
                   next_cursor: { type: string, nullable: true }
         "304": { description: Not modified }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /civic/media/admin/videos/{videoId}/transcode:
     get:
       tags: [media]
@@ -317,7 +335,12 @@ components:
         kind: { type: string, enum: [own, youtube, link] }
         title_en: { type: string }
         title_te: { type: string, nullable: true }
-        source: { type: string }
+        source: { type: string, description: The credit line }
+        media_url: { type: string, description: "For kind link, the file on its approved host" }
+        media_type: { type: string, enum: [video, audio] }
+        note_en: { type: string, nullable: true }
+        note_te: { type: string, nullable: true }
+        transcript: { type: string, nullable: true }
         poster_url: { type: string, nullable: true }
         manifest_url: { type: string, nullable: true, description: HLS playlist for own videos }
         renditions: { type: array, items: { $ref: "#/components/schemas/Rendition" } }

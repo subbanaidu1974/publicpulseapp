@@ -48,6 +48,11 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Anonymous survey and broadcast answers must not get this middleware: a person-scoped record would tie a person to an answer that is built to have no person. A retry there needs a design tied to the anonymous credential.
 - Browsers on another origin cannot send the header yet: `Access-Control-Allow-Headers` in `server/security.ts` lists `Content-Type, Authorization` only.
 
+**Public media API v2, what is built (S-270, first part).** The v1 routes answer as before.
+- `GET /civic/media/videos` (signed in, like the v1 video list): the Watch library only, newest first, 50 a page by default and 200 at most. Every item is `kind: "link"`; `renditions` is empty and `poster_url`, `manifest_url`, `duration_ms` are null until we host and process video (S-258, S-260).
+- `GET /civic/media/news` with `limit` or `cursor`: every kept item in time order, with `next_cursor`.
+- Both carry a strong `ETag` over the bytes sent and answer 304 to a matching `If-None-Match`, with `Cache-Control: no-store`. A browser on another origin cannot send `If-None-Match` yet, for the same reason as above.
+
 **Caching.** Public GETs set `ETag` and `Cache-Control` (versioned snapshots `immutable`, listings `max-age` with `stale-while-revalidate`). Civic GETs are `no-store`. `If-None-Match` is honoured.
 
 **Rate limits.** Per-IP and per-session buckets, returned in `RateLimit-*` headers; stricter on sign-in, codes and uploads (existing limits are kept; story S-264 moves the counters to a shared store).
@@ -64,7 +69,7 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Shapes live in `contract-shapes.json`. They are recorded from real requests on invented test data (`tests/contract/scenarios.ts`): `RECORD_SHAPES=1 npx vitest run tests/contract/shapes.test.ts`, then `npm run backend:contract`. A normal run repeats the requests and fails when an answer no longer fits. A shape says what was seen: an array that was always empty has no item shape, and a field present in every sample is listed as required.
 - Not covered by a shape: most writes outside the journeys in the scenarios, and reads that need something the test setup does not have.
 
-Shapes recorded: 222 of 372 operations (101 of 102 public reads); 133 of them have a part never observed.
+Shapes recorded: 225 of 373 operations (101 of 102 public reads); 135 of them have a part never observed.
 
 ## 4. Screen to API map (current UI)
 | Screen or tab | What it shows | Main routes (see the inventory for the full list) | Notes for the backend |

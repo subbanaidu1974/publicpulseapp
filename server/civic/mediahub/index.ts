@@ -22,19 +22,25 @@
  *
  * S-265: errors are {error, code, message, request_id}; POST /report takes an optional Idempotency-Key; the two admin lists page when asked with
  * ?limit= or ?cursor= (and answer exactly as before when not asked).
+ *
+ * S-270 (v2 reads):
+ *   GET  /videos?limit&cursor&lang  signed-in: the video library, a page at a time, with an ETag. Renditions, poster and duration are empty until
+ *                                   we host and process video ourselves (S-258, S-260).
+ *   GET  /news?limit&cursor         the news list a page at a time (every kept item, in time order), with an ETag; without them, the v1 answer.
  */
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import { audit, getKeys, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
-import { MediaHubStore, type SourceRow } from "../../data/repos/mediahub";
+import { MediaHubStore, type NewsRow, type SourceRow } from "../../data/repos/mediahub";
 import { isProductionEnv } from "../guards";
 import { mediaVideoHosts } from "../../security";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
 import { recallVideo } from "../videocast";
 import { sendError } from "../../http/errors";
 import { idempotent } from "../../http/idempotency";
-import { PageError, pageOf, parsePage } from "../../http/paging";
+import { PAGE_DEFAULT, PageError, pageOf, parsePage, type Page } from "../../http/paging";
+import { sendWithEtag } from "../../http/etag";
 
 registerMigration("mhub_001_core", `
 CREATE TABLE mhub_sources (
@@ -448,6 +454,35 @@ export async function refreshDue(fetcher: Fetcher = realFetch, now: Date = new D
   for (const d of due) await refreshSource(d, fetcher, now).catch(() => undefined);
 }
 
+const newsItem = (r: NewsRow) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) });
+const newsSources = async (now: Date) => {
+  const staleBefore = new Date(now.getTime() - STALE_HOURS * 3_600_000).toISOString();
+  return (await st().enabledNewsSources()).map((s) => ({ ...srcPublic(s), stale: !!s.feed_url && (!s.last_ok_at || s.last_ok_at < staleBefore) }));
+};
+
+/** One page of the same news (S-270): every kept item, headlines and videos together in time order, without the caps of the single answer. */
+export async function newsPage(state: string | undefined, page: Page, now: Date = new Date()) {
+  const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
+  const stt = state === "AP" || state === "TG" ? state : null;
+  const cut = pageOf(await st().newsAfter(since, stt, page.after as [string, string] | null, page.limit + 1), page, "mhub-news", (r) => [r.published_at, r.id]);
+  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+  const digest = (await st().newsAfter(dayAgo, stt, null, 5)).map(newsItem);
+  return { items: cut.rows.map(newsItem), digest, sources: await newsSources(now), label: "publisher", next_cursor: cut.next_cursor };
+}
+
+/** The video library as the v2 list gives it (S-270). Today every item is a link to a file on an approved host: `kind` "link", and nothing processed by us. */
+export async function libraryVideos(page: Page, now: Date = new Date()) {
+  const cut = pageOf(await st().libraryAfter(now.toISOString(), page.after as [string, string] | null, page.limit + 1), page, "mhub-videos", (r) => [r.live_at!, r.id]);
+  return {
+    items: cut.rows.map((r) => ({
+      id: r.id, kind: "link" as const, title_en: r.title_en, title_te: r.title_te, source: r.credit, live_at: r.live_at,
+      media_url: r.media_url, media_type: r.kind, note_en: r.note_en, note_te: r.note_te, transcript: r.transcript,
+      poster_url: null, manifest_url: null, renditions: [] as never[], duration_ms: null,
+    })),
+    next_cursor: cut.next_cursor,
+  };
+}
+
 export async function newsFor(state: string | undefined, now: Date = new Date()) {
   const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
   const stt = state === "AP" || state === "TG" ? state : null;
@@ -455,12 +490,10 @@ export async function newsFor(state: string | undefined, now: Date = new Date())
   const heads = await st().newsRows(since, stt, false, 150);
   const vids = await st().newsRows(since, stt, true, 400);
   const rows = [...heads, ...vids].sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : 0));
-  const items = rows.map((r) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) }));
+  const items = rows.map(newsItem);
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
   const digest = items.filter((i) => i.published_at >= dayAgo).slice(0, 5);
-  const srcs = await st().enabledNewsSources();
-  const staleBefore = new Date(now.getTime() - STALE_HOURS * 3_600_000).toISOString();
-  return { items, digest, sources: srcs.map((s) => ({ ...srcPublic(s), stale: !!s.feed_url && (!s.last_ok_at || s.last_ok_at < staleBefore) })), label: "publisher" };
+  return { items, digest, sources: await newsSources(now), label: "publisher" };
 }
 
 /* ---------------- live channels ---------------- */
@@ -581,9 +614,19 @@ const adminOnly = [requireAuth, requireRole("admin")];
 
 mediaRouter.get("/news", wrap(async (req, res) => {
   res.set("Cache-Control", "no-store");
+  const page = parsePage(req.query, "mhub-news", ["string", "string"]);
   await ensureDemoNews(); await applyPreviewSources();
   void refreshDue().catch(() => undefined); // never makes the reader wait
-  res.json(await newsFor(typeof req.query.state === "string" ? req.query.state : undefined));
+  const state = typeof req.query.state === "string" ? req.query.state : undefined;
+  if (page) return sendWithEtag(req, res, await newsPage(state, page));
+  res.json(await newsFor(state));
+}));
+mediaRouter.get("/videos", requireAuth, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store"); // signed-in only: no shared or disk cache; a client that keeps its own copy revalidates it with If-None-Match
+  const lang = req.query.lang;
+  if (lang !== undefined && lang !== "te" && lang !== "en") return fail(res, 400, "bad_lang", "lang must be te or en");
+  const page = parsePage(req.query, "mhub-videos", ["string", "string"]) ?? { limit: PAGE_DEFAULT, after: null };
+  sendWithEtag(req, res, await libraryVideos(page));
 }));
 mediaRouter.get("/preview", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ preview: previewSourcesEnabled() }); }));
 mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await applyPreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));

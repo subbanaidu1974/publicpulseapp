@@ -22,7 +22,9 @@ import { consultationJourney, filesJourney, householdJourney, notifyJourney, pub
 import { concrete, listen, setProbeEnv } from "../authz/probe";
 import { buildWorld, holder, inputsFor, VILLAGE, type World } from "../authz/world";
 
-export interface Sample { key: string; status: number; type: string; body: unknown; request?: unknown }
+export interface Sample { key: string; status: number; type: string; body: unknown; request?: unknown; url: string; signedIn: boolean; cache: string | null; etag: string | null; modified: string | null }
+/** Looks at the application while it is still up, after every request has been made (S-268 asks the cacheable ones again). */
+export type Inspect = (base: string, samples: Sample[]) => Promise<void>;
 export interface Run { samples: Sample[]; unanswered: Map<string, string> }
 
 const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR"];
@@ -43,7 +45,7 @@ export function shapesFrom(samples: Sample[]): Shapes {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-export async function runScenarios(): Promise<Run> {
+export async function runScenarios(inspect?: Inspect): Promise<Run> {
   const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "contract-"));
   let server: Server | undefined;
@@ -61,7 +63,9 @@ export async function runScenarios(): Promise<Run> {
     for (let i = 0; i < 3; i++) { await ingestOnce({ dir: process.env.COUNTDAY_DIR, state: "AP", source, signer: signerFromKeys(), now: new Date(Date.UTC(2099, 4, 4, 8, i * 10)), config: { links: loadLinks("AP") } }); source.advance(); }
     const listening = await listen();
     server = listening.server;
-    return await record(listening.base, await buildWorld(listening.base));
+    const run = await record(listening.base, await buildWorld(listening.base));
+    await inspect?.(listening.base, run.samples);
+    return run;
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
@@ -94,7 +98,7 @@ async function record(base: string, world: World): Promise<Run> {
     const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
     let json: unknown;
     if (/json$/.test(type)) { try { json = JSON.parse(text); } catch { /* leave undefined */ } }
-    if (r.status >= 200 && r.status < 300) samples.push({ key: contractKey(key), status: r.status, type: text.length ? type : "", body: text.length ? (json ?? null) : undefined, request: body !== undefined && o.body !== undefined ? o.body : undefined });
+    if (r.status >= 200 && r.status < 300) samples.push({ key: contractKey(key), status: r.status, type: text.length ? type : "", body: text.length ? (json ?? null) : undefined, request: body !== undefined && o.body !== undefined ? o.body : undefined, url, signedIn: !!o.token, cache: r.headers.get("cache-control"), etag: r.headers.get("etag"), modified: r.headers.get("last-modified") });
     else unanswered.set(contractKey(key), `${r.status} ${text.slice(0, 120)}`);
     return { status: r.status, json: (json ?? {}) as Record<string, any>, text };
   }
@@ -190,6 +194,12 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   }
   await ask(`POST ${C}/media/admin/sources/:id/disable`, as(admin.token, {}, { params: { id: sid } }));
   await ask(`POST ${C}/media/admin/sources/:id/enable`, as(second.token, {}, { params: { id: sid } }));
+
+  /* the v2 media reads (S-270): a library video approved by a second admin, and both lists a page at a time */
+  const clip = await ask(`POST ${C}/videocast/admin`, as(admin.token, { title_en: "Contract test library video", title_te: "పరీక్ష వీడియో", note_en: "Invented for a contract test", credit: "Invented for a contract test", media_url: "http://localhost/contract.mp4", library: true, confirm_neutral: true, confirm_rights: true }));
+  if (clip.json.id) await ask(`POST ${C}/videocast/admin/:id/approve`, as(second.token, {}, { params: { id: String(clip.json.id) } }));
+  await ask(`GET ${C}/media/videos`, as(member.token));
+  await ask(`GET ${C}/media/news`, { query: "limit=1" });
 
   /* issues: report with a photo-free body, me-too, own list, moderation */
   const mine = await ask(`POST ${C}/issues`, as(member.token, { category: "roads", village_lgd: VILLAGE, description_en: "The village road has a deep pothole near the bus stop" }));
