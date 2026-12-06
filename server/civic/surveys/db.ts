@@ -22,18 +22,26 @@ export type AuditFn = typeof audit;
  * would wait for itself), and must not await network, disk or timers.
  */
 export async function surveyTx<T>(fn: (tx: Db, log: AuditFn) => Promise<T>, db: Db = sdb()): Promise<T> {
+  return txKeepingErrors(db, async (tx) => {
+    const held: Parameters<AuditFn>[] = [];
+    const out = await fn(tx, (...entry) => { held.push(entry); });
+    for (const entry of held) audit(...entry);
+    return out;
+  });
+}
+
+/**
+ * `db.tx`, but an error the callback threw reaches the caller unchanged on both engines (the MySQL adapter rethrows everything as DbError;
+ * a caller's own error class, such as "already responded", is handed back).
+ */
+export async function txKeepingErrors<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   let thrown: unknown;
   try {
     return await db.tx(async (tx) => {
-      const held: Parameters<AuditFn>[] = [];
-      try {
-        const out = await fn(tx, (...entry) => { held.push(entry); });
-        for (const entry of held) audit(...entry);
-        return out;
-      } catch (e) { thrown = e; throw e; }
+      try { return await fn(tx); }
+      catch (e) { thrown = e; throw e; }
     });
   } catch (e) {
-    // the MySQL adapter rethrows everything as DbError; hand a caller's own error class back
     if (e instanceof DbError && e.cause_ === thrown && thrown !== undefined && !(thrown instanceof DbError)) throw thrown;
     throw e;
   }

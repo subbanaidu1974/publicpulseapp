@@ -19,14 +19,17 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, registerErasureHook, registerMigration, requireAuth, runInStore } from "../core";
+import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { CredentialIdemStore, TurnoutMarks } from "../../data/repos/surveyTurnout";
+import type { Db } from "../../data";
 import { hasRespondedAsync, networkPrefix } from "../identity/service";
 import { BLIND_ALG, PREFIX_LEN, TOKEN_LEN, blindSign, bytesToBig, generateKey, keyBytes, keyFromJwk, publicJwk, spentKey, verifyCredential, bigToBytes, type PrivateKey, type PublicKey } from "./blind";
 import { KEY_CLASSES, checkEligibilityAsync, isIneligible, mandalInScopeAsync, qualityOfClass, tierOfClass, type KeyClass } from "./eligibility";
 import { registerJob } from "../jobs";
 import { AGE_BANDS, GENDERS, ResponseInvalid, afterEnqueueAsync, flushResponsesAsync, spendAndJournal, validateAnswers, type Strata } from "./responses";
 import { SurveyResponseStore } from "../../data/repos/surveyResponses";
-import { sdb } from "./db";
+import { sdb, txKeepingErrors } from "./db";
 import { getSurveyForResponseAsync, isOpenNow, type SurveyForResponse } from "./source";
 
 registerMigration("survey_cred_001_idem", `
@@ -42,9 +45,10 @@ export const idemWindowMs = (): number => Math.max(1000, (Number(process.env.CIV
 export const credentialClock = { now: () => new Date() };
 
 registerErasureHook("identity.cred_idem", (personId) => { getDb().prepare("DELETE FROM cred_idem WHERE person_id = ?").run(personId); });
+registerErasureHookAsync("identity.cred_idem", (personId, db) => new CredentialIdemStore(db).erasePerson(personId));
 /** Job: drop retry-window rows past their window (they are also dropped lazily on every issuance). */
-export function purgeCredentialIdem(now: Date = credentialClock.now()): number {
-  return Number(getDb().prepare("DELETE FROM cred_idem WHERE created_ms <= ?").run(now.getTime() - idemWindowMs()).changes);
+export async function purgeCredentialIdem(now: Date = credentialClock.now(), db: Db = identityDb()): Promise<number> {
+  return new CredentialIdemStore(db).purge(now.getTime() - idemWindowMs());
 }
 
 // ---- per-survey signing keys (survey store; private part encrypted by the civic key provider) ----
@@ -97,22 +101,26 @@ export class AlreadyResponded extends Error { constructor() { super("already_res
  * Issue at most once. Runs in ONE identity transaction: retry-window lookup, has_responded insert, blind signature, retry-window store.
  * Returns the blind signature (base64url) and whether it came from the retry window.
  */
-export function issueCredential(personId: string, surveyId: string, sk: PrivateKey, blinded: Buffer, nonce: string, now: Date = credentialClock.now()): { blindSignature: string; replayed: boolean } {
+export async function issueCredential(personId: string, surveyId: string, sk: PrivateKey, blinded: Buffer, nonce: string, now: Date = credentialClock.now(), db: Db = identityDb()): Promise<{ blindSignature: string; replayed: boolean }> {
   const nonceHash = sha(`${surveyId}|${nonce}`), blindedHash = sha(blinded);
-  purgeCredentialIdem(now); // expired retry-window rows go first, outside the transaction (a refused request rolls its transaction back)
-  return runInStore("identity", () => {
-    const d = getDb();
-    const prior = d.prepare("SELECT blinded_hash, sig_enc FROM cred_idem WHERE person_id = ? AND survey_id = ? AND nonce_hash = ?").get(personId, surveyId, nonceHash) as { blinded_hash: string; sig_enc: string } | undefined;
-    if (prior) {
+  await purgeCredentialIdem(now, db); // expired retry-window rows go first, outside the transaction (a refused request rolls its transaction back)
+  return txKeepingErrors(db, async (tx) => {
+    const idem = new CredentialIdemStore(tx);
+    const replay = (prior: { blinded_hash: string; sig_enc: string }) => {
       if (prior.blinded_hash !== blindedHash) throw new NonceReuse();
       return { blindSignature: getKeys().decrypt(PURPOSE, prior.sig_enc), replayed: true };
+    };
+    const prior = await idem.find(personId, surveyId, nonceHash);
+    if (prior) return replay(prior);
+    // day-granular ts: the identity side keeps "which day", never a time of day. The mark is the single-shot gate: a simultaneous second
+    // request of the same person waits on it and, once the first commits, finds the stored signature and replays it instead of refusing.
+    if (!(await new TurnoutMarks(tx).mark(personId, surveyId, now.toISOString().slice(0, 10)))) {
+      const late = await idem.find(personId, surveyId, nonceHash, true);
+      if (late) return replay(late);
+      throw new AlreadyResponded();
     }
-    // day-granular ts: the identity side keeps "which day", never a time of day
-    const ins = d.prepare("INSERT OR IGNORE INTO has_responded (person_id, survey_id, ts) VALUES (?,?,?)").run(personId, surveyId, now.toISOString().slice(0, 10));
-    if (Number(ins.changes) !== 1) throw new AlreadyResponded();
     const sig = blindSign(sk, blinded).toString("base64url");
-    d.prepare("INSERT INTO cred_idem (person_id, survey_id, nonce_hash, blinded_hash, sig_enc, created_ms) VALUES (?,?,?,?,?,?)")
-      .run(personId, surveyId, nonceHash, blindedHash, getKeys().encrypt(PURPOSE, sig), now.getTime());
+    await idem.add(personId, surveyId, nonceHash, blindedHash, getKeys().encrypt(PURPOSE, sig), now.getTime());
     return { blindSignature: sig, replayed: false };
   });
 }
@@ -176,7 +184,7 @@ credentialRouter.post("/:id/credential/request", requireAuth, express.json({ lim
   const blinded = decode(req.body?.blinded, keyBytes(sk));
   if (!blinded) return err(res, 400, "invalid_blinded", "blinded must be the base64url of exactly the key length");
   try {
-    const out = issueCredential(personId, s.id, sk, blinded, nonce);
+    const out = await issueCredential(personId, s.id, sk, blinded, nonce);
     audit(personId, out.replayed ? "survey.credential_retry" : "survey.credential_issued", "survey:" + s.id, {}); // no answer, no token: only that one shot was used
     res.json({ blind_signature: out.blindSignature, key_class: e.keyClass, replayed: out.replayed, note: "this is your one response: if you lose connection after receiving it you may not be able to answer" });
   } catch (x) {
@@ -235,4 +243,4 @@ credentialRouter.post("/:id/respond", express.json({ limit: "16kb" }), async (re
 });
 
 // Periodic work: flush the shuffled batch buffer (also recovers a journal left by a crash) and drop expired retry-window rows.
-registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: async () => ({ moved: await flushResponsesAsync(), idemPurged: purgeCredentialIdem() }) });
+registerJob({ name: "surveyResponseFlush", intervalMs: 30_000, run: async () => ({ moved: await flushResponsesAsync(), idemPurged: await purgeCredentialIdem() }) });
