@@ -1,4 +1,5 @@
 import { SqliteDb, type Db } from "../../data";
+import { observeDb } from "../../data/observe";
 import { migrate } from "./index";
 import { getStore } from "./stores";
 
@@ -20,7 +21,7 @@ let cachedSurvey: { handle: unknown; db: Db } | null = null;
 export function identityDb(): Db {
   migrate(); // idempotent and cheap once applied; creates the store the first time
   const handle = getStore("identity");
-  if (!cached || cached.handle !== handle) cached = { handle, db: new SqliteDb(handle, false) };
+  if (!cached || cached.handle !== handle) cached = { handle, db: observeDb(new SqliteDb(handle, false), { store: "identity" }) };
   return cached.db;
 }
 
@@ -28,7 +29,7 @@ export function identityDb(): Db {
 export function issuesDb(): Db {
   migrate();
   const handle = getStore("issues");
-  if (!cachedIssues || cachedIssues.handle !== handle) cachedIssues = { handle, db: new SqliteDb(handle, false) };
+  if (!cachedIssues || cachedIssues.handle !== handle) cachedIssues = { handle, db: observeDb(new SqliteDb(handle, false), { store: "issues" }) };
   return cachedIssues.db;
 }
 
@@ -37,7 +38,7 @@ let cachedAudit: { handle: unknown; db: Db } | null = null;
 export function auditDb(): Db {
   migrate();
   const handle = getStore("audit");
-  if (!cachedAudit || cachedAudit.handle !== handle) cachedAudit = { handle, db: new SqliteDb(handle, false) };
+  if (!cachedAudit || cachedAudit.handle !== handle) cachedAudit = { handle, db: observeDb(new SqliteDb(handle, false), { store: "audit" }) };
   return cachedAudit.db;
 }
 
@@ -48,6 +49,6 @@ export function otherStoreDb(store: "issues" | "survey" | "audit"): Db { return 
 export function surveyDb(): Db {
   migrate();
   const handle = getStore("survey");
-  if (!cachedSurvey || cachedSurvey.handle !== handle) cachedSurvey = { handle, db: new SqliteDb(handle, false) };
+  if (!cachedSurvey || cachedSurvey.handle !== handle) cachedSurvey = { handle, db: observeDb(new SqliteDb(handle, false), { store: "survey" }) };
   return cachedSurvey.db;
 }

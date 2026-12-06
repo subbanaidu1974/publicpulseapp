@@ -5,7 +5,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
 import { identityDb } from "../../server/civic/core/asyncBridge";
-import { attachMedia, storeMedia } from "../../server/civic/issues/media";
+import { storeMedia } from "../../server/civic/issues/media";
+import { IssueMedia } from "../../server/data/repos/issueMedia";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 import { PhotoSubmissions } from "../../server/data/repos/photoSubmissions";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { LocalObjectStore } from "../../server/media/objectStore";
@@ -37,7 +39,7 @@ const localFiles = (): string[] => ["CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", 
 /** Issue photos: two attached (one profile-like), one corrupted on disk, one missing, one unattached, one voice note. */
 async function seed() {
   const p = mkPerson();
-  const mk = async (data: Buffer, mime: string, issue: string | null) => { const m = await storeMedia(p.id, data, mime, T0); if (issue) attachMedia(m.id, issue); return m; };
+  const mk = async (data: Buffer, mime: string, issue: string | null) => { const m = await storeMedia(p.id, data, mime, T0); if (issue) await new IssueMedia(issuesDb()).attach(m.id, issue); return m; };
   const a = await mk(jpeg("a"), "image/jpeg", "ISSUE-1");
   const b = await mk(jpeg("b"), "image/jpeg", "profile:keyed-marker");
   const corrupt = await mk(jpeg("c"), "image/jpeg", "ISSUE-2");

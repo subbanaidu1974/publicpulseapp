@@ -8,7 +8,7 @@
  * interval; if the lease store cannot be reached the job is not run and is recorded as failed. Jobs in PER_PROCESS report on the process
  * itself and run everywhere. Without a shared store nothing changes. tests/civic/jobs.lease.test.ts lists every timer in server/.
  */
-import { anchorAuditHead, audit, drainErasureOutbox, pendingErasureCount, verifyAuditChain } from "./core";
+import { anchorAuditHead, audit, drainErasureOutboxAsync, pendingErasureCountAsync, verifyAuditChain } from "./core";
 import { purgeExpiredAsync } from "./identity/service";
 import { expirePendingEnrolments } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
@@ -45,10 +45,10 @@ export const ERASURE_CLAIM_GRACE_MS = MIN;
 async function drainClaimed(now: Date): Promise<{ done: number; failed: number; pending: number }> {
   let done = 0, failed = 0;
   for (const id of await new ErasureQueue(identityDb()).dueIds(new Date(now.getTime() - ERASURE_CLAIM_GRACE_MS).toISOString())) {
-    const r = await runExclusive("erasure:" + id, { intervalMs: 0, once: true, now: () => clockFn().getTime() }, () => drainErasureOutbox(id));
+    const r = await runExclusive("erasure:" + id, { intervalMs: 0, once: true, now: () => clockFn().getTime() }, () => drainErasureOutboxAsync(id));
     if (r.ran) { done += r.value.done; failed += r.value.failed; }
   }
-  return { done, failed, pending: pendingErasureCount() };
+  return { done, failed, pending: await pendingErasureCountAsync() };
 }
 
 const short = (m: string) => m.replace(/\s+/g, " ").slice(0, 200);
@@ -67,7 +67,7 @@ function baseJobs(): JobDef[] {
     { name: "eraseDependentsAt18", intervalMs: DAY, run: async (now) => ({ erased: await eraseDependentsAt18(now) }) },
     { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: expirePendingEnrolments(now) }; } },
     // S-74: the second step of account erasure (issue-store unlinking, audit redaction) is retried until it succeeds.
-    { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: (now) => { if (sharedConfigured()) return drainClaimed(now); const r = drainErasureOutbox(); return { done: r.done, failed: r.failed, pending: pendingErasureCount() }; } },
+    { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: async (now) => { if (sharedConfigured()) return drainClaimed(now); const r = await drainErasureOutboxAsync(); return { done: r.done, failed: r.failed, pending: await pendingErasureCountAsync() }; } },
     { name: "anchorAuditHead", intervalMs: HOUR, run: () => { const a = anchorAuditHead(); return a ? { seq: a.seq } : { seq: null }; } },
     {
       name: "verifyAuditChain", intervalMs: HOUR, run: (now) => {

@@ -10,7 +10,7 @@ import { loadDemoGeo } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
 import {
-  HeuristicScanner, NoopScanner, decryptMedia, encryptMedia, getMedia, imageDimensions, mediaRetentionDays, readMediaFile, retentionPolicy, roundCoord,
+  HeuristicScanner, NoopScanner, decryptMedia, encryptMedia, getMediaAsync, imageDimensions, mediaRetentionDays, readMediaFile, retentionPolicy, roundCoord,
   setMediaScanner, sniff, unsupportedImage,
 } from "../../server/civic/issues/media";
 
@@ -102,7 +102,7 @@ describe("WebP and HEIC/HEIF photos (S-138)", () => {
     expect(imageDimensions(png(32, 16), "image/png")).toEqual({ width: 32, height: 16 });
     const r = await up("p1", jpeg(), { "content-type": "image/jpeg" });
     expect(r.status).toBe(201);
-    const row = getMedia(r.body.id)!;
+    const row = (await getMediaAsync(r.body.id))!;
     const plain = readMediaFile(row)!;
     expect(plain.toString("latin1")).not.toMatch(/SECRET|Exif/);
     expect((await up("p1", png(), { "content-type": "image/png" })).status).toBe(201);
@@ -127,12 +127,12 @@ describe("media hardening (S-147)", () => {
     const onDisk = fs.readFileSync(file);
     expect(onDisk.subarray(0, 4).toString()).toBe("PPM1");
     expect(onDisk.subarray(4).includes(Buffer.from([0xff, 0xd8, 0xff]))).toBe(false); // no JPEG signature visible
-    expect(readMediaFile(getMedia(r.body.id)!)!.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    expect(readMediaFile((await getMediaAsync(r.body.id))!)!.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
     // the id is the AAD: a ciphertext moved under another id does not decrypt
     expect(() => decryptMedia(onDisk, "0".repeat(32))).toThrow();
     const bad = Buffer.from(onDisk); bad[bad.length - 1] ^= 1;
     fs.writeFileSync(file, bad);
-    expect(readMediaFile(getMedia(r.body.id)!)).toBeNull();
+    expect(readMediaFile((await getMediaAsync(r.body.id))!)).toBeNull();
     // round trip with the explicit key from the environment
     process.env.CIVIC_MEDIA_KEY = "unit-test-key";
     try {
@@ -192,9 +192,9 @@ describe("media hardening (S-147)", () => {
     const r = await up("gone", jpeg(), { "content-type": "image/jpeg" });
     const keep = await up("stays", jpeg(), { "content-type": "image/jpeg" });
     runErasureHooks("gone");
-    expect(getMedia(r.body.id)).toBeNull();
+    expect(await getMediaAsync(r.body.id)).toBeNull();
     expect(fs.existsSync(path.join(dir, `${r.body.id}.jpg`))).toBe(false);
-    expect(getMedia(keep.body.id)).not.toBeNull();
+    expect(await getMediaAsync(keep.body.id)).not.toBeNull();
   });
 
   it("@E2E-162 GPS rounding helper", () => {

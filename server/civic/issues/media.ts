@@ -19,7 +19,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -318,11 +318,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
 }
 
 interface MediaRow { id: string; owner_id: string; kind: MediaKind; mime: string; bytes: number; file: string; issue_id: string | null; retain_until: string }
-export function getMedia(id: string): MediaRow | null {
-  if (!/^[0-9a-f]{32}$/.test(id)) return null;
-  return (idb().prepare("SELECT * FROM issue_media WHERE id=?").get(id) as unknown as MediaRow | undefined) ?? null;
-}
-/** The same read on the async data layer (used by the download route). */
+/** Reads a media row on the data layer (used by the download route). */
 export async function getMediaAsync(id: string): Promise<MediaRow | null> {
   if (!/^[0-9a-f]{32}$/.test(id)) return null;
   return ((await media().get(id)) as MediaRow | undefined) ?? null;
@@ -332,16 +328,6 @@ export function readMediaFile(row: MediaRow): Buffer | null {
   try { return decryptMedia(fs.readFileSync(path.join(mediaDir(), path.basename(row.file))), row.id); } catch { return null; }
 }
 
-/** Parse "media:<id>" for a report; the media must exist, belong to the reporter and be of the expected kind. */
-export function claimMedia(ref: string, ownerId: string, kind: MediaKind): string {
-  const id = ref.startsWith("media:") ? ref.slice(6) : "";
-  const row = getMedia(id);
-  if (!row || !ownsMedia(row, ownerId) || row.kind !== kind || row.issue_id) throw new MediaError(400, `invalid ${kind} reference`);
-  return id;
-}
-export function attachMedia(id: string, issueId: string): void {
-  idb().prepare("UPDATE issue_media SET issue_id=? WHERE id=?").run(issueId, id);
-}
 /** claimMedia on the data layer. Claiming only checks; the caller attaches with IssueMedia.attachIfFree inside its own transaction. */
 export async function claimMediaAsync(ref: string, ownerId: string, kind: MediaKind): Promise<string> {
   const id = ref.startsWith("media:") ? ref.slice(6) : "";
@@ -357,12 +343,7 @@ export async function claimMediaAsync(ref: string, ownerId: string, kind: MediaK
 // goes with the account (the owner pseudonym is linked, so account erasure removes the row and the file). One photo per person: a new one replaces the old.
 const PROFILE_KEEP = "9999-12-31T00:00:00.000Z";
 const profileMarker = (personId: string) => `profile:${profilePhotoKey(personId)}`;
-/** The id of the person's current profile photo, or null. */
-export function profilePhotoId(personId: string): string | null {
-  const r = idb().prepare("SELECT id FROM issue_media WHERE issue_id=? ORDER BY created_at DESC LIMIT 1").get(profileMarker(personId)) as { id: string } | undefined;
-  return r?.id ?? null;
-}
-/** The profile photo functions on the data layer (the synchronous ones above and below serve ../identity until it converts). */
+/** The profile photo functions (data layer). */
 export async function profilePhotoIdAsync(personId: string): Promise<string | null> { return (await media().markedBy(profileMarker(personId)))[0]?.id ?? null; }
 export async function setProfilePhotoAsync(personId: string, mediaId: string): Promise<void> {
   const marker = profileMarker(personId);
@@ -371,19 +352,6 @@ export async function setProfilePhotoAsync(personId: string, mediaId: string): P
   await removeRowsAsync(old);
 }
 export async function removeProfilePhotoAsync(personId: string): Promise<boolean> { return (await removeRowsAsync(await media().markedBy(profileMarker(personId)))) > 0; }
-/** Replace the person's profile photo with an upload they just made: mark it theirs, keep it, and delete the previous one. */
-export function setProfilePhoto(personId: string, mediaId: string): void {
-  const old = idb().prepare("SELECT id, file FROM issue_media WHERE issue_id=? AND id<>?").all(profileMarker(personId), mediaId) as { id: string; file: string }[];
-  idb().prepare("UPDATE issue_media SET issue_id=?, retain_until=? WHERE id=?").run(profileMarker(personId), PROFILE_KEEP, mediaId);
-  removeRows(old);
-}
-/** Remove the person's profile photo (row and file). Returns whether there was one. */
-export function removeProfilePhoto(personId: string): boolean {
-  const rows = idb().prepare("SELECT id, file FROM issue_media WHERE issue_id=?").all(profileMarker(personId)) as { id: string; file: string }[];
-  removeRows(rows);
-  return rows.length > 0;
-}
-
 function removeRows(rows: { id: string; file: string }[]): number {
   const del = idb().prepare("DELETE FROM issue_media WHERE id=?");
   for (const r of rows) {
@@ -406,18 +374,19 @@ export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> 
   if (rows.length) audit("system", "issue.media_purge", "issue_media", { count: rows.length });
   return removeRowsAsync(rows);
 }
-/** Delete files past their retention date, and unattached uploads older than the policy window (default a day). */
-export function purgeExpiredMedia(now = new Date()): number {
-  const rows = idb().prepare("SELECT id, file FROM issue_media WHERE retain_until<=? OR (issue_id IS NULL AND created_at<?)")
-    .all(now.toISOString(), new Date(now.getTime() - retentionPolicy().unattached_media_hours * 3600_000).toISOString()) as { id: string; file: string }[];
-  if (rows.length) audit("system", "issue.media_purge", "issue_media", { count: rows.length });
-  return removeRows(rows);
-}
-
 registerStoreErasureHook("issues", "issue_media", (subjects) => {
   for (let i = 0; i < subjects.length; i += 500) {
     const c = subjects.slice(i, i + 500);
     removeRows(idb().prepare(`SELECT id, file FROM issue_media WHERE owner_id IN (${c.map(() => "?").join(",")})`).all(...c) as { id: string; file: string }[]);
+  }
+});
+
+/** Stage two on the data layer: the person's uploads (rows and files) go; `db` is the issues-store transaction of the erasure. */
+registerStoreErasureHookAsync("issues", "issue_media", async (subjects, db) => {
+  const m = new IssueMedia(db);
+  for (const r of await m.byOwners(subjects)) {
+    try { fs.unlinkSync(path.join(mediaDir(), path.basename(r.file))); } catch { /* already gone */ }
+    await m.delete(r.id);
   }
 });
 

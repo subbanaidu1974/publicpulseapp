@@ -58,11 +58,12 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 | Site down or 5xx | `/healthz`; container logs (JSON; find the `reqId` from a user report or the `X-Request-Id` response header) |
 | `/readyz` 503 | The failing check in the JSON body: `db`, `migrations` (pending or drift), `auditChain` (alarm), `identityStore` / `issuesStore` / `surveyStore` / `auditStore` (does not answer, or its migrations are pending or changed; the error text is in the log, not in the body) |
 | `sharedStore` `ok: false` in `/readyz` (still 200) | The shared operations store does not answer: leased jobs wait and the API limit is enforced per server only. Fix the store; nothing needs a restart |
+| `objectStore` or `contentStore` `ok: false` in `/readyz` (still 200 unless `READY_REQUIRE_OBJECT_STORE=1`) | Only with `MEDIA_UPLOADS_ENABLED=1`. The object store did not answer a read, or refused the small probe write and delete (key `health/readyz-probe`, tried at most once a minute), or the media content database did not answer. Uploads and media reads fail until it is fixed; the rest of the site serves. The error text is in the log, not in the body |
 | `auditChain` alarm | Do not restart to clear it. Open `docs/BREACH_RUNBOOK.md`; compare the DB with the latest anchor and the newest backup |
 | Jobs failing | `/metrics`: `pulse_job_last_ok{job="..."} 0`; the admin endpoint `/api/v1/civic/ops/jobs` shows the last error text |
 | `/readyz` `info.dataFreshness.raised` | `GET /api/v1/data-freshness` lists stale datasets; refresh with `npm run refresh:data` (docs/DATA_REFRESH.md); undo with `-- --rollback` |
 | Startup refuses in production | The message lists each guard that failed (docs/DEPLOYMENT.md section 1) |
-| `slow query` in the log, `pulse_db_slow_queries_total` rising | A database call took `CIVIC_SLOW_QUERY_MS` (default 500) or longer. The line has the statement without values. Only databases wrapped by `server/data/observe.ts` are timed: today the shared operations store |
+| `slow query` in the log, `pulse_db_slow_queries_total` rising | A database call took `CIVIC_SLOW_QUERY_MS` (default 500) or longer. The line has the statement without values. Databases wrapped by `server/data/observe.ts` are timed: the shared operations store and, from the integration, the identity, issues, audit and survey handles of the data layer (`store` label), the media content database (`content`) and the idempotency store. Code that still uses the synchronous legacy handle is not timed |
 
 ## 7. Alerts
 

@@ -23,7 +23,7 @@ import { identityDb } from "./civic/core/asyncBridge";
 import { PhotoSubmissions } from "./data/repos/photoSubmissions";
 import { asyncRoute } from "./data/http";
 import { getMediaScanner } from "./civic/issues/media";
-import { rateLimiter } from "./security";
+import { rateLimiter, sharedLimit } from "./security";
 
 registerMigration("photo_submissions_001", `
 CREATE TABLE IF NOT EXISTS photo_submissions (
@@ -134,7 +134,8 @@ export async function approvedUploadPath(file: string): Promise<string | null> {
 
 export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[] }): Router {
   const router = express.Router();
-  const limiter = rateLimiter({ burst: Number(process.env.PHOTO_SUBMIT_BURST) || (process.env.NODE_ENV === "production" ? 3 : 30), perSecond: 1 / 600 });
+  const submitBurst = Number(process.env.PHOTO_SUBMIT_BURST) || (process.env.NODE_ENV === "production" ? 3 : 30);
+  const limiter = rateLimiter({ burst: submitBurst, perSecond: 1 / 600, shared: sharedLimit("photo-submit", submitBurst, 1 / 600) }); // one limit across servers when a shared store is set (S-264)
 
   router.post("/photos/submissions", limiter, express.raw({ type: ["image/jpeg", "image/png"], limit: MAX_BYTES + 1024 }), async (req: Request, res: Response) => {
     let meta: Record<string, unknown>;

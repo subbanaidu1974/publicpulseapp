@@ -79,6 +79,23 @@ describe("shared edge limiter without its store @E2E-332", () => {
       expect(sharedRateFallbacks() - before).toBe(3); // refused locally: the store is not asked
     } finally { await s.close(); }
   });
+  it("@E2E-353 the submit limiters of the people and photo routes share a store too: off without one, and each named limiter keeps its own tokens across servers", async () => {
+    const { sharedLimit } = await import("../../server/security");
+    const { closeSharedDb } = await import("../../server/shared/db");
+    expect(sharedLimit("people-submit", 3, 1 / 600, {})).toBeUndefined();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "edge-named-"));
+    const env = { CIVIC_SHARED_DB: path.join(dir, "shared.db") } as NodeJS.ProcessEnv;
+    try {
+      // two "servers" are two limiter closures over the same store
+      const peopleA = sharedLimit("people-submit", 3, 1 / 600, env)!, peopleB = sharedLimit("people-submit", 3, 1 / 600, env)!, photo = sharedLimit("photo-submit", 3, 1 / 600, env)!;
+      expect(peopleA).toBeTypeOf("function");
+      const now = 1_000_000;
+      const results: boolean[] = [];
+      for (const take of [peopleA, peopleB, peopleA, peopleB, peopleA]) results.push((await take("203.0.113.9", now))!.ok);
+      expect(results).toEqual([true, true, true, false, false]); // three tokens for both servers together
+      expect((await photo("203.0.113.9", now))!.ok).toBe(true);  // another limiter, another bucket
+    } finally { await closeSharedDb(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
   it("a store that does not answer in time does not hold the request", async () => {
     const s = await instance({ burst: 3, perSecond: 1, shared: sharedBuckets({ name: "api", burst: 3, perSecond: 1, timeoutMs: 50, db: () => new Promise<Db>(() => undefined) }) });
     try { expect((await s.get()).status).toBe(200); } finally { await s.close(); }

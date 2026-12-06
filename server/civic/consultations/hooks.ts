@@ -1,5 +1,6 @@
 /** Erasure and job registration for consultations (side effects at import). */
-import { registerErasureSubjects, registerStoreErasureHook } from "../core";
+import { registerErasureSubjects, registerErasureSubjectsAsync, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { surveyDb } from "../core/asyncBridge";
 import { registerJob } from "../jobs";
 import { runConsultationJobs } from "./registry";
 import { cdb } from "./schema";
@@ -16,6 +17,18 @@ registerStoreErasureHook("survey", "consultations.feedback", (subjects) => {
   for (let i = 0; i < subjects.length; i += 500) {
     const c = subjects.slice(i, i + 500);
     cdb().prepare(`DELETE FROM consultation_feedback WHERE person_key IN (${c.map(() => "?").join(",")})`).run(...c);
+  }
+});
+// The same on the data layer (S-251 stage two). The subject provider reads the consultation ids of the survey store through its own handle.
+registerErasureSubjectsAsync("consultations", async (personId) => {
+  try {
+    return (await surveyDb().all<{ id: string }>("SELECT id FROM consultations")).map((r) => feedbackKey(r.id, personId));
+  } catch { return []; }
+});
+registerStoreErasureHookAsync("survey", "consultations.feedback", async (subjects, db) => {
+  for (let i = 0; i < subjects.length; i += 500) {
+    const c = subjects.slice(i, i + 500);
+    await db.run(`DELETE FROM consultation_feedback WHERE person_key IN (${c.map(() => "?").join(",")})`, c);
   }
 });
 

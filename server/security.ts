@@ -148,6 +148,11 @@ export interface RateLimitOptions {
   shared?: SharedTake;
 }
 
+/** A named limiter kept in step across servers by the shared store (S-264); undefined, so purely per server, when no shared store is configured. */
+export function sharedLimit(name: string, burst: number, perSecond: number, env: NodeJS.ProcessEnv = process.env): SharedTake | undefined {
+  return sharedConfigured(env) ? sharedBuckets({ name, burst, perSecond, db: () => sharedDb(env) }) : undefined;
+}
+
 export function rateLimiter(opts: RateLimitOptions): RequestHandler {
   const buckets = new Map<string, { tokens: number; at: number }>();
   const now = opts.now ?? Date.now;
@@ -241,7 +246,7 @@ export function buildApiApp(opts: BuildOptions): Express {
   const limiter = rateLimiter({
     burst, perSecond,
     skip: req => req.path === "/health",
-    shared: sharedConfigured(env) ? sharedBuckets({ name: "api", burst, perSecond, db: () => sharedDb(env) }) : undefined,
+    shared: sharedLimit("api", burst, perSecond, env),
   });
   app.use("/api/v1", limiter);
 
