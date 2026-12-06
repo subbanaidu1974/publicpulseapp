@@ -1,0 +1,26 @@
+# Caddy for the staging site (docs/DEPLOY_IONOS.md). Caddy gets and renews the HTTPS certificate by itself.
+# The DNS A records for teluguvoter.com and www.teluguvoter.com must point at this server BEFORE the first start,
+# or the certificate request fails.
+teluguvoter.com {
+	encode zstd gzip
+	# The app sets HSTS itself when it sees X-Forwarded-Proto: https (Caddy sends it).
+	request_body {
+		max_size 4MB
+	}
+	# Never publish the metrics endpoint.
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+	reverse_proxy app:3000 {
+		header_up X-Request-Id {http.request.uuid}
+	}
+	log {
+		output file /data/access.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}
+
+www.teluguvoter.com {
+	redir https://teluguvoter.com{uri} permanent
+}
