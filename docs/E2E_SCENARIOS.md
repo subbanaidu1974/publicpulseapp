@@ -279,3 +279,82 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-282 | Mixed | Sign-up by user type: sign-up opens with a chooser (resident, media or journalist, party or politician); each type has its own banner, consent still comes before any data is asked, and Change returns to the chooser; the photo and camera step stays for every type; media and party sign-ups end on a page saying access is switched on only by an administrator with a second administrator approving; the new account is a plain resident with no roles. `e2e/civic-signup-types.spec.ts` (desktop and mobile). | None new; the type is not stored | - |
 | E2E-283 | Mixed | Bright themes: Sunrise, Ocean and Midnight pass axe colour contrast (serious and critical) on the home, surveys and elections pages; the theme button cycles all seven themes and the last choice is remembered. `e2e/themes.spec.ts` (desktop and mobile). | None | - |
 | E2E-284 | Admin | Live video link: an admin pastes the link of the video that is live now for a channel with a permission record; the channel is switched off and that admin cannot switch it on; a second admin switches it on and members get the new link. Other addresses, news sources, channels without a record and non-admins are refused. The Watch list keeps only YouTube videos from the last 12 hours, and choosing Live starts a default Telugu channel. `tests/civic/mediahub.test.ts`, `tests/media/playerLogic.test.ts`, `e2e/media-live-link.spec.ts`. | Dual control on what members see | - |
+| E2E-300 | Unit | ESLint refuses an import of `node:sqlite` from a new path under `server/` (only the adapter, the bridge and the files in `legacy-sync-db-files.json` may). `tests/tooling/sqlite-import-rule.test.ts`. | Lint fails on a new synchronous database import | - |
+| E2E-301 | Unit | Schema drift check: a clean MySQL schema reports no drift; an added column and a missing index are named. `tests/backend/drift.test.ts` (MySQL part needs `MYSQL_TEST_URL`). | Drift is found and reported | - |
+| E2E-302 | Unit | Expand-then-contract policy: a migration that both drops or renames and creates is refused; a good one is accepted. `tests/backend/migrationPolicy.test.ts`. | Unsafe migrations are refused | - |
+| E2E-303 | Unit | Audit store on the data layer: chain hashes equal the legacy ones in both directions; 50 concurrent appends give a gap-free valid chain; redaction. `tests/backend/audit.repo.test.ts` (SQLite and MySQL). | One chain, whichever code wrote it | - |
+| E2E-304 | Unit | Audit database users on a real MySQL: the application user may insert and read `audit_log` and is refused UPDATE and DELETE; the redaction user may change only the redaction columns. `tests/backend/audit.repo.test.ts`. | Append-only enforced by the database | - |
+| E2E-305 | Unit | Store-erasure hooks have async twins: an outbox row runs the hooks once, a failing hook rolls back the twin's work and is retried, two drainers do not both do one row. `tests/civic/erasure.storeHooks.test.ts`, `tests/backend/erasureOutbox.test.ts`. | Erasure is atomic per row and runs once | - |
+| E2E-306 | Unit | Identity-side erasure twins (households, enrolment re-checks, turnout marks, attestations) act the same as the synchronous ones on SQLite and MySQL. `tests/backend/identityErasure.repo.test.ts`. | Same result on both engines | - |
+| E2E-307 | Unit | Volunteer enrolment on the data layer, including activation without SQLite-only SQL. `tests/backend/enrolment.repo.test.ts`. | Same result on both engines | - |
+| E2E-308 | Unit | Account records on the data layer (consent, deletion, roles, attestations). `tests/backend/identityAccount.repo.test.ts`. | Same result on both engines | - |
+| E2E-310 | Unit | SMS ledger, key registry and key rotation records on the data layer. `tests/backend/providers.repo.test.ts`. | Same result on both engines | - |
+| E2E-311 | Unit | Simultaneous wrong-PIN guesses are counted in one transaction: the streak never loses a guess. `tests/backend/pinStreak.repo.test.ts`. | Lock-out cannot be raced | - |
+| E2E-312 | Unit | Per-store grants: each of the four application users sees only its own schema and cannot run DDL; a look-alike schema name is not matched; password rotation with RETAIN and DISCARD OLD PASSWORD. `tests/backend/dbSecurity.test.ts` (MySQL part needs `MYSQL_TEST_URL`). | No cross-store reach | - |
+| E2E-313 | Unit | TLS rules for MySQL connections (required for another machine, host name checked, IP-address hosts refused), a real TLS connection to the test server, a user that requires SSL is refused a plain connection, one secret reader. `tests/backend/dbSecurity.test.ts`. | Encrypted connections; no secrets in the URL | - |
+| E2E-314 | Unit | Issue links and pseudonyms on the data layer. `tests/backend/coreReads.test.ts`. | Same result on both engines | - |
+| E2E-315 | Unit | Audit reads (head, entries, counts, hash, verify) on the data layer, while the synchronous writer appends. `tests/backend/coreReads.test.ts`. | Reads never block or break the writer | - |
+| E2E-320 | Unit | Job lease store (take, renew, release, expire) on SQLite and MySQL. `tests/backend/lease.repo.test.ts`. | One owner per lease | - |
+| E2E-321 | Unit | Two schedulers on one shared store run each due job exactly once; the expired lease of a dead owner is taken over. `tests/civic/jobs.lease.test.ts`. | Jobs run once across servers | - |
+| E2E-322 | Unit | An unreachable lease store skips jobs and records them as failed; every timer in `server/` is listed as covered or per-process. `tests/civic/jobs.lease.test.ts`. | Running twice is worse than late | - |
+| E2E-323 | Unit | Geography (admin units, hamlets, village to constituency) on the data layer. `tests/backend/geo.repo.test.ts`. | Same result on both engines | - |
+| E2E-324 | Unit | Concurrent issue sweeps and feed reads on the data layer. `tests/backend/issueSweep.repo.test.ts`. | Counters stay exact | - |
+| E2E-325 | Unit | Officer role claims on the data layer. `tests/backend/officerRole.repo.test.ts`. | Same result on both engines | - |
+| E2E-326 | Unit | Public issue list, moderation queue and timeline reads on the data layer. `tests/backend/issueReads.repo.test.ts`. | Same result on both engines | - |
+| E2E-327 | Unit | Identical lexicon proposals leave one pending. `tests/civic/moderation.curation.test.ts`. | No duplicate proposals | - |
+| E2E-328 | Unit | One upload attaches once to an issue; profile photo rows. `tests/backend/issueMedia.attach.repo.test.ts`. | Single attachment | - |
+| E2E-329 | Unit | Two reports claiming one photo: one wins. `tests/civic/issues.media.test.ts`. | Single claim | - |
+| E2E-330 | Unit | Assisted participation caps, deletion, decisions and pairing under concurrency. `tests/backend/assisted.repo.test.ts`. | Caps hold under concurrency | - |
+| E2E-331 | Unit | Two server instances sharing one MySQL or SQLite store enforce one combined API limit; defaults unchanged. `tests/backend/edgeRate.test.ts`. | One limit across servers | - |
+| E2E-332 | Unit | The API limiter falls back to the per-server bucket, and logs it, when the shared store fails or times out. `tests/backend/edgeRate.test.ts`. | Limiter keeps working | - |
+| E2E-333 | Unit | `/readyz` reports each store; a failing check gives 503; the shared store is reported without failing readiness. `tests/ops/readiness.test.ts`. | Readiness is honest | - |
+| E2E-334 | Unit | Slow query log on the data layer records statement text with literals masked, never parameters; database counters. SQLite and MySQL. `tests/backend/observe.repo.test.ts`. | No values in logs | - |
+| E2E-335 | Unit | Alert rules as data and `npm run ops:alerts` against a running `/metrics`. `tests/ops/alerts.test.ts`. | Rules evaluate on real output | - |
+| E2E-336 | Unit | MySQL backup sets (encrypted, one dump per database) and point-in-time restore logic, run against stand-in programs. `tests/ops/mysqlBackup.test.ts`. | Logic tested; real binary log replay not run (no `mysqlbinlog`) | - |
+| E2E-337 | Unit | Real encrypted dump and restore drill on MySQL 8.4 with synthetic rows, counts and checksums equal (registered only when `MYSQL_TEST_CONTAINER` is set). `tests/backend/mysqlBackup.repo.test.ts`. | Restore is identical to the source | - |
+| E2E-340 | Unit | Survey store MySQL schema derived from the SQLite migrations (tables, triggers, foreign keys lifted, response index) and refusals on both engines. `tests/backend/surveySchema.test.ts`. | Schema is generated, not hand-kept | - |
+| E2E-341 | Unit | Broadcast poll repository on both engines: one answer per account, the cap holds under concurrency. `tests/backend/broadcast.repo.test.ts`. | No double answers | - |
+| E2E-342 | Unit | Spent token and response journal: simultaneous spends of one token give one winner; the flush claims a row once. `tests/backend/surveyResponses.repo.test.ts`. | One vote per token | - |
+| E2E-343 | Unit | Published-figure query budget: limits hold under concurrency. `tests/backend/surveyBudget.repo.test.ts`. | Budget cannot be overspent | - |
+| E2E-344 | Unit | History store on both engines: equal counts and checksums, update and delete of revisions refused, equal API output. `tests/backend/history.repo.test.ts`, `tests/history/history.test.ts`. | Append-only on both engines | - |
+| E2E-345 | Unit | Content and operations areas checklist: each area is on a repository or has no tables. `tests/backend/contentAreas.test.ts`. | No unlisted store | - |
+| E2E-360 | API | Every mounted route has an authorisation label and every label has a mounted route. `tests/authz/table.test.ts`. | Table equals the running app | - |
+| E2E-361 | API | A route without a label is reported at start-up outside production; the check never throws. `tests/authz/table.test.ts`. | Unlabelled routes are said out loud | - |
+| E2E-362 | API | Anonymous, plain-member and wrong-role callers are refused on every labelled route (the media storage routes are probed with uploads switched on). `tests/authz/probes.test.ts`. | 401 or 403 as labelled | - |
+| E2E-363 | API | An admin without a second factor, or without a current code, is refused on every `admin+mfa` route. `tests/authz/probes.test.ts`. | 403 `mfa_*` | - |
+| E2E-364 | API | The labelled caller is let in. `tests/authz/probes.test.ts`. | Label matches behaviour | - |
+| E2E-365 | API | Webhooks refuse unsigned calls when configured. `tests/authz/probes.test.ts`. | 401 or 403 | - |
+| E2E-366 | API | Labels appear in the generated contract as `x-auth`; no operation is unclassified. `tests/authz/table.test.ts`. | Contract carries the labels | - |
+| E2E-367 | Unit | The merged contract resolves every `$ref`. `tests/contract/contract.test.ts`. | No dangling references | - |
+| E2E-368 | API | The contract and the running application agree both ways (a built operation is served; a planned one is not). `tests/contract/contract.test.ts`. | No hidden or imaginary routes | - |
+| E2E-369 | Unit | The contract file reader reads valid input and refuses bad input. `tests/contract/contract.test.ts`. | Reader is strict | - |
+| E2E-370 | API | Live answers fit the recorded shapes; public reads have a shape or a listed reason. `tests/contract/shapes.test.ts`. | Shapes cannot drift silently | - |
+| E2E-371 | Unit | The shape tool derives a shape that accepts what it saw and refuses a missing, added or retyped field. `tests/contract/shapes.test.ts`. | Validator is sound | - |
+| E2E-372 | Unit | Paging cursor and error body helpers. `tests/http/paging.test.ts`. | Opaque, tamper-proof cursors | - |
+| E2E-373 | Unit | `Idempotency-Key`: replay, key reuse with another body refused, in-flight duplicate, concurrent same-key requests create one record, expiry. SQLite and MySQL. `tests/backend/idempotency.test.ts`. | One effect per key | - |
+| E2E-374 | API | Media hub errors in the one error shape, paged admin lists, repeated reports. `tests/civic/mediahub.api.test.ts`. | Old clients unchanged | - |
+| E2E-375 | API | A current copy is answered 304 on `If-None-Match`. `tests/civic/mediahub.v2.test.ts`. | Revalidation works | - |
+| E2E-376 | API | Video library v2 read (`GET /civic/media/videos`). `tests/civic/mediahub.v2.test.ts`. | Renditions empty until S-258/S-260 | - |
+| E2E-377 | API | Paged news (`limit`, `cursor`). `tests/civic/mediahub.v2.test.ts`. | v1 answer unchanged without them | - |
+| E2E-378 | API | Public reads say who may keep them, revalidate with 304, answer HEAD alike; only versioned addresses are immutable. `tests/contract/caching.test.ts`. | Cache rules are explicit | - |
+| E2E-379 | API | Civic reads are kept by nobody unless listed (`no-store`). `tests/contract/caching.test.ts`. | No person data in shared caches | - |
+| E2E-380 | Pipeline | Panchayat import: accepts approved CSV, XLSX and JSON with a column mapping; writes manifest and attribution only for a real accepted file. `tests/pipeline/panchayat-pipeline.test.ts`. | Only approved input is accepted | - |
+| E2E-381 | Pipeline | Panchayat import refuses unapproved sources, voter-level fields, unexplained values and sample files under `data/`. `tests/pipeline/panchayat-pipeline.test.ts`. | Refusals are specific | - |
+| E2E-382 | Pipeline | Panchayat fetch only for an approved URL, honouring robots.txt, against a local stub server. `tests/pipeline/panchayat-pipeline.test.ts`. | No live site is contacted by tests | - |
+| E2E-383 | Unit | Panchayat to constituency join and match report (rate, unmatched, conflicts) on the sample file. `tests/pipeline/panchayat-views.test.ts`. | Matches counted, never forced | - |
+| E2E-384 | Unit | Reservation comparison and trend tables by category. `tests/pipeline/panchayat-views.test.ts`. | Source and change notes shown | - |
+| E2E-385 | Unit | Stated-party tallies count only units where the party is stated, alphabetical, never ranked; units with nothing stated are counted. `tests/pipeline/panchayat-views.test.ts`. | Nothing inferred | - |
+| E2E-386 | Unit | Constituency page lists mandals and panchayats; shared mandals are marked, never split. `tests/pipeline/panchayat-views.test.ts`. | Honest geography | - |
+| E2E-387 | Unit | Shareable URL state and paging beyond 200 rows. `tests/pipeline/panchayat-views.test.ts`. | State round-trips through the address | - |
+| E2E-388 | Unit | Panchayat library functions (units, seats, URL). `tests/pipeline/panchayat-views.test.ts`. | Pure logic correct | - |
+| E2E-389 | UI | Panchayat drill-down in the address bar (state, district, mandal). `e2e/panchayat.spec.ts` (desktop and mobile). | Back and forward work | - |
+| E2E-390 | UI | Panchayat reservation comparison. `e2e/panchayat.spec.ts`. | Shows source and notes | - |
+| E2E-391 | UI | Panchayat pager beyond 200 rows. `e2e/panchayat.spec.ts`. | All rows reachable | - |
+| E2E-392 | UI | Panchayat keyboard-only pass. `e2e/panchayat.spec.ts`. | No keyboard trap | - |
+| E2E-393 | UI | Panchayat accessibility (axe, no serious or critical violations) and 375 px width. `e2e/panchayat.spec.ts`. | Usable on a phone | - |
+| E2E-394 | UI | Constituency page shows its panchayats or says not loaded. `e2e/panchayat.spec.ts`. | Honest empty state | - |
+| E2E-395 | Unit | Media upload: two-step, single-use size and type bound URL, scan, nothing readable until ready, owner-only reads; content database on SQLite and MySQL. `tests/civic/media.store.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Uploads off unless MEDIA_UPLOADS_ENABLED=1 | - |
+| E2E-396 | Unit | Media retention: soft then hard delete, takedown purge, orphan sweeper, audit of purges without content. `tests/civic/media.purge.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Existing retention periods only | - |
+| E2E-397 | Unit | Media migration tool: dry run, decrypt check, copy with read-back, counts and checksums, rollback; synthetic files only. `tests/civic/media.migrate.test.ts`. | Local copies kept | - |
+| E2E-398 | Unit | Signed cacheable links, immutable keys, CSP hosts from environment, usage report and budget alert. `tests/civic/media.delivery.test.ts`. | Prices are inputs, shown as not set | - |
+| E2E-399 | Unit | Admin library videos: register, replace, takedown, transcode state; second admin approval, second factor, audit. `tests/civic/media.admin.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Dual control; no transcoding yet | - |

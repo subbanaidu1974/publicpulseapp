@@ -2737,85 +2737,110 @@
       "id": "S-212",
       "epic": "Elections",
       "title": "Panchayat pipeline: fetch, parse, validate, manifest, licence and attribution",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "done",
+      "tests": [
+        "E2E-380",
+        "E2E-381",
+        "E2E-382"
+      ],
       "priority": "P1",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Script in pipeline/ that turns approved source files into data/reference/panchayat/results-<ST>.json, runs validatePanchayatFile, writes manifest and docs/ATTRIBUTION.md entries, and records the source URL and retrieval date. Low request volume, generic User-Agent, honours robots.txt and the terms found in S-204. Runs only on files or URLs the owner has approved. Tests with fixture files, never live sites."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Pipeline for approved CSV, XLSX and JSON with a column mapping per source layout; approvals file committed empty; refuses unapproved, voter-level and unexplained input; fetch only for an approved URL with robots.txt honoured; manifest and attribution entries only for a real accepted file. Tested on invented files and a local stub server. No real file has been loaded (S-204 owner blocker). || EARLIER: Script in pipeline/ that turns approved source files into data/reference/panchayat/results-<ST>.json, runs validatePanchayatFile, writes manifest and docs/ATTRIBUTION.md entries, and records the source URL and retrieval date. Low request volume, generic User-Agent, honours robots.txt and the terms found in S-204. Runs only on files or URLs the owner has approved. Tests with fixture files, never live sites."
     },
     {
       "id": "S-213",
       "epic": "Elections",
       "title": "Join panchayat units to LGD codes and Telugu names",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-383"
+      ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Match each unit to data/generated/geo/lgd-AP.json and lgd-TG.json by LGD code, falling back to district, mandal and name; report unmatched units instead of guessing. Telugu names from the LGD file. Ties to S-212. BUILT on sample data under S-221 (matching by code or unique name, conflicts and leftovers listed); stays open until real unit rows are loaded and the match rate on them is checked."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Gram panchayat to constituency join and match report (rate, unmatched, conflicts) run on the sample file only. Open: real rows and a real match rate (S-204). || EARLIER: Match each unit to data/generated/geo/lgd-AP.json and lgd-TG.json by LGD code, falling back to district, mandal and name; report unmatched units instead of guessing. Telugu names from the LGD file. Ties to S-212. BUILT on sample data under S-221 (matching by code or unique name, conflicts and leftovers listed); stays open until real unit rows are loaded and the match rate on them is checked."
     },
     {
       "id": "S-214",
       "epic": "Elections",
       "title": "Panchayat drill-down: state, district, mandal, panchayat",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-387",
+        "E2E-389",
+        "E2E-391"
+      ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Pages and API for browsing results by district, mandal and unit with search by village name, breadcrumb, phone-width layout and Telugu. Shows posts, contested, unopposed and turnout; no ranking of villages or parties. BUILT on sample data under S-221 (district, mandal, panchayat, search); stays open until real rows are loaded."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Drill-down in the address bar, paging beyond 200 rows, phone width, Telugu strings (machine-drafted). Open: real rows (S-204), native Telugu review. || EARLIER: Pages and API for browsing results by district, mandal and unit with search by village name, breadcrumb, phone-width layout and Telugu. Shows posts, contested, unopposed and turnout; no ranking of villages or parties. BUILT on sample data under S-221 (district, mandal, panchayat, search); stays open until real rows are loaded."
     },
     {
       "id": "S-215",
       "epic": "Elections",
       "title": "Panchayat trends: unopposed units, turnout and reservation categories across cycles",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-384",
+        "E2E-390"
+      ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Comparison across the cycles loaded in S-205 to S-211 for the same state: unopposed share, turnout, and reserved posts (SC, ST, BC, women) where the source gives them. Each chart states its source and what changed between cycles (new units, reservation rules). BUILT on sample data under S-221 (cycle table, shared units, change warning); reservation categories are not built; stays open until real rows are loaded."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Reservation per unit and trend table by category, each comparison with source and change notes; sample file only. Open: real rows (S-204). || EARLIER: Comparison across the cycles loaded in S-205 to S-211 for the same state: unopposed share, turnout, and reserved posts (SC, ST, BC, women) where the source gives them. Each chart states its source and what changed between cycles (new units, reservation rules). BUILT on sample data under S-221 (cycle table, shared units, change warning); reservation categories are not built; stays open until real rows are loaded."
     },
     {
       "id": "S-216",
       "epic": "Elections",
       "title": "Backing-party tallies for panchayat results, sourced only",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-385"
+      ],
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Show the party that backs a winner only where the commission or another approved source states it, labelled as backed and not as a party win, since gram panchayat elections are non-party. Media or party claims are never used. MPTC and ZPTC party results are shown as published."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Stated-party counts only where the party is stated, alphabetical, never inferred, with a count of units where nothing is stated. Sample file only. Open: real rows (S-204). || EARLIER: Show the party that backs a winner only where the commission or another approved source states it, labelled as backed and not as a party win, since gram panchayat elections are non-party. Media or party claims are never used. MPTC and ZPTC party results are shown as published."
     },
     {
       "id": "S-217",
       "epic": "Elections",
       "title": "Link panchayats from constituency and district pages",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-386",
+        "E2E-394"
+      ],
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "From a constituency profile, list the mandals and panchayats inside it using data/generated/geo/ac-units.json, with the latest result for each; units that straddle seats are marked, not split by estimate."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Constituency page lists mandals and panchayats, shared mandals marked and never split, 'not loaded' otherwise (new public route GET /analytics/panchayat/:state/constituency/:acNo). Open: real rows (S-204). || EARLIER: From a constituency profile, list the mandals and panchayats inside it using data/generated/geo/ac-units.json, with the latest result for each; units that straddle seats are marked, not split by estimate."
     },
     {
       "id": "S-218",
       "epic": "Elections",
       "title": "Panchayat section: Telugu review, accessibility pass and end-to-end tests",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-389",
+        "E2E-390",
+        "E2E-391",
+        "E2E-392",
+        "E2E-393",
+        "E2E-394"
+      ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): e2e/panchayat.spec.ts: drill-down, comparison, pager, keyboard-only pass, axe with no serious or critical violations, 375 px (chromium and mobile). Open: native Telugu review of all machine-drafted strings (owner). || EARLIER: Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
     },
     {
       "id": "S-219",
@@ -3237,27 +3262,33 @@
       "agent": "claude",
       "status": "in_progress",
       "tests": [
-        "tests/backend/routeInventory.test.ts"
+        "E2E-249",
+        "E2E-367",
+        "E2E-368",
+        "E2E-369",
+        "E2E-370",
+        "E2E-371"
       ],
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "STARTED 2026-11-27. DONE: scripts/route-inventory.ts generates docs/backend/ROUTE_INVENTORY.md (357 routes) and docs/backend/openapi.routes.yaml (paths, path parameters, standard error response, operationId); tests/backend/routeInventory.test.ts fails when code and files disagree or a router file has no mount entry (npm run backend:contract regenerates). NOT done: request and response shapes per route, the authorisation label per route (x-auth is unclassified, feeds S-263), merging with the hand-written openapi.yaml, a runtime check that the live server matches the contract, the mount map is hand-kept in the script. No route changed."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Merged contract resolves every $ref; contract and running app agree both ways; response and request shapes recorded from real requests on invented data (journeys): 376 of 387 operations, 103 of 105 public reads; 147 shapes have a part never observed; only successful answers recorded. The 11 operations without a shape are the media storage routes (switched off by default). Open: shapes for those, errors and variants. || EARLIER: STARTED 2026-11-27. DONE: scripts/route-inventory.ts generates docs/backend/ROUTE_INVENTORY.md (357 routes) and docs/backend/openapi.routes.yaml (paths, path parameters, standard error response, operationId); tests/backend/routeInventory.test.ts fails when code and files disagree or a router file has no mount entry (npm run backend:contract regenerates). NOT done: request and response shapes per route, the authorisation label per route (x-auth is unclassified, feeds S-263), merging with the hand-written openapi.yaml, a runtime check that the live server matches the contract, the mount map is hand-kept in the script. No route changed."
     },
     {
       "id": "S-248",
       "epic": "Backend",
       "title": "Async data-access layer (get, all, run, tx) with a SQLite adapter and a MySQL adapter, lint rule against direct node:sqlite use, same tests on both",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "done",
       "tests": [
-        "tests/backend/dataLayer.test.ts",
-        "tests/backend/syncDbGuard.test.ts"
+        "E2E-247",
+        "E2E-248",
+        "E2E-300"
       ],
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "STARTED 2026-11-27. DONE: server/data (Db interface, SQLite adapter, MySQL adapter via mysql2, portable upsert and row-lock helpers, error kinds, deadlock retry, savepoints); one contract suite runs on SQLite always and on MySQL 8.4 when MYSQL_TEST_URL is set (verified locally 36 passed on MySQL 8.4 in Docker, CI job added but not yet run on GitHub); ratchet test and list of the 61 server files still on the synchronous handle (it can only shrink). NOT done: no store ported (S-250 onward), the 61 files still use node:sqlite, no ESLint rule (the ratchet test is the guard for now), no production MySQL, timestamps are VARCHAR(24) ISO strings (DATA_MODEL_MYSQL.md updated), connection pool sizing and TLS settings untested against a managed server."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Async data layer with SQLite and MySQL adapters, one contract suite on both engines, ESLint rule forbidding node:sqlite in new server code outside the adapter, the bridge and the legacy list (tested by a lint of a temporary snippet), ratchet list of files still on the synchronous handle. Remaining ports belong to S-250 to S-254, pool and TLS to S-272 and S-274. The CI MySQL job has never run on GitHub. || EARLIER: STARTED 2026-11-27. DONE: server/data (Db interface, SQLite adapter, MySQL adapter via mysql2, portable upsert and row-lock helpers, error kinds, deadlock retry, savepoints); one contract suite runs on SQLite always and on MySQL 8.4 when MYSQL_TEST_URL is set (verified locally 36 passed on MySQL 8.4 in Docker, CI job added but not yet run on GitHub); ratchet test and list of the 61 server files still on the synchronous handle (it can only shrink). NOT done: no store ported (S-250 onward), the 61 files still use node:sqlite, no ESLint rule (the ratchet test is the guard for now), no production MySQL, timestamps are VARCHAR(24) ISO strings (DATA_MODEL_MYSQL.md updated), connection pool sizing and TLS settings untested against a managed server."
     },
     {
       "id": "S-249",
@@ -3266,12 +3297,13 @@
       "agent": "claude",
       "status": "in_progress",
       "tests": [
-        "tests/backend/dataLayer.test.ts"
+        "E2E-301",
+        "E2E-302"
       ],
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "STARTED 2026-11-27. DONE: server/data/migrate.ts (ordered ids, sha256 checksum, drift detection, per-engine SQL, GET_LOCK on MySQL, transactional apply on SQLite); tests for apply, idempotence, drift, failure message and the lock; docker-compose.dev.yml, npm run db:mysql:up and a MySQL job in .github/workflows/ci.yml. NOT done: the existing registerMigration in server/civic/core/stores.ts is not moved onto it (it keeps its own legacy runner and backups), no schema drift check against a live database, no expand-then-contract policy check, MySQL DDL cannot roll back so a failed migration needs a manual fix, no production database."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Schema drift check against a live database (script and function, exit 1 on drift), expand-then-contract policy test, manual fix path for a failed MySQL DDL (docs/backend/MIGRATIONS.md). Legacy runner left alone until cutover. Open: the CI MySQL job has never run (no push). || EARLIER: STARTED 2026-11-27. DONE: server/data/migrate.ts (ordered ids, sha256 checksum, drift detection, per-engine SQL, GET_LOCK on MySQL, transactional apply on SQLite); tests for apply, idempotence, drift, failure message and the lock; docker-compose.dev.yml, npm run db:mysql:up and a MySQL job in .github/workflows/ci.yml. NOT done: the existing registerMigration in server/civic/core/stores.ts is not moved onto it (it keeps its own legacy runner and backups), no schema drift check against a live database, no expand-then-contract policy check, MySQL DDL cannot roll back so a failed migration needs a manual fix, no production database."
     },
     {
       "id": "S-250",
@@ -3280,100 +3312,112 @@
       "agent": "claude",
       "status": "in_progress",
       "tests": [
-        "tests/backend/identitySchema.test.ts",
-        "tests/backend/identityCopy.test.ts",
-        "tests/backend/photoSubmissions.repo.test.ts",
-        "tests/geo-api/photo-submissions.test.ts",
-        "tests/backend/peopleRequests.repo.test.ts",
-        "tests/people/api.test.ts",
-        "tests/backend/officerApplications.repo.test.ts",
-        "tests/civic/officers.test.ts",
-        "tests/backend/notify.repo.test.ts",
-        "tests/civic/notify/senders.test.ts",
-        "tests/backend/videocast.repo.test.ts",
-        "tests/civic/videocast.test.ts",
-        "tests/backend/mediahub.repo.test.ts",
-        "tests/civic/mediahub.test.ts",
-        "tests/backend/households.repo.test.ts",
-        "tests/civic/households.test.ts",
-        "tests/civic/jobs.test.ts"
+        "E2E-305",
+        "E2E-306",
+        "E2E-307",
+        "E2E-308",
+        "E2E-310",
+        "E2E-311",
+        "E2E-314",
+        "E2E-315"
       ],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "STARTED 2026-11-27. DONE: generated MySQL schema for the 49 identity tables (server/data/schema, npm run backend:schema) kept current by tests, including a check against the store registry (the first version had 46 and missed 3 tables registered outside server/civic; fixed); verified on MySQL 8.4 to match SQLite in tables, columns, nullability, keys and indexes; exact-case text, CHECK rules, NULLs in unique columns, Telugu text and auto ids behave as on SQLite; copy and verify tool (server/data/copy.ts); async bridge over the shared SQLite connection (server/civic/core/asyncBridge.ts); FIRST MODULE PORTED: photo submissions (repository in server/data/repos, async routes, tested on SQLite and MySQL, existing API and browser tests pass), which left the sync-handle list; SECOND MODULE PORTED: people requests and takedowns (repository, async routes, the takedown check on every people and photo read, tested on SQLite and MySQL), ELEVENTH CORE SLICE PORTED: the retention purge (purgeExpiredAsync through the OTP, core, rate and pin-failure repositories; the scheduled job moved; 4 more repository tests on SQLite and MySQL; one retention test now runs the async version; NOT done: the sync purgeExpired stays for tests; what is left on the sync handle in the identity core is the sync twins' remaining callers, the key-rotation read of otps, the synchronous erasure hooks of households, enrolment re-checks, has_responded, attestations, issue links and credential idempotency, and the volunteer-enrolment activation; the identity store is still not runnable on MySQL as a whole). TENTH CORE SLICE PORTED: account erasure, identity stage (deleteAccountAsync in one transaction; async hook twins for roles, pin failures, admin second factor, officer applications and notifications; person wipe, consents, sessions and the outbox entry through the core repository; DELETE /me moved; 5 repository tests on SQLite and MySQL plus 2 civic tests comparing it with the sync erasure and checking rollback; NOT done: the sync deleteAccount stays for tests and scripts; hooks for households, enrolment re-checks, has_responded, attestations, issue links and credential idempotency stay synchronous; stage two (other stores and audit redaction) stays synchronous until S-251 to S-253; the purge job is untouched). NINTH CORE SLICE PORTED: person reads for async callers (CoreStore person, onPhoneHash, onPhoneHashes, onEmailHashes, rehashPhone, rehashEmail; getPersonAsync, personsOnPhoneAsync, personsOnSimAsync, simMembersAsync, personOnEmailAsync; about 35 call sites in 5 files moved; 1 more repository test on SQLite and MySQL; NOT done: the sync reads stay for callers in sync code (survey eligibility, notify, demo, three enrolment functions, service internals) and tests; the erasure framework and the purge job stay on the sync handle). EIGHTH CORE SLICE PORTED: the PIN reset (resetPinAsync in one transaction through the core, pin-failure and rate repositories; flag removal done in code instead of SQLite JSON functions; 1 more repository test on SQLite and MySQL including rollback; NOT done: the sync resetPin stays for tests; the person reads (getPerson, personsOnPhone, about 90 sync callers), the erasure framework and the purge job stay on the sync handle; the audit log is its own store and belongs to S-253). SEVENTH CORE SLICE PORTED: role grants and reads for async callers (CoreStore holds, grants, grant, revoke, adminCount; hasRoleAsync, listRolesAsync, listRolesDetailedAsync, grantRoleAsync, revokeRoleAsync; role-request approval is one transaction; 5 caller files moved; 1 more repository test on SQLite and MySQL; NOT done: the sync hasRole, listRoles, listRolesDetailed, grantRole and revokeRole stay for about 35 callers in assisted, consultations, surveys, issues, notify, scope model and breakglass code, the seeds and tests; the audit chain and the erasure framework are untouched). SIXTH CORE SLICE PORTED: session creation (createSessionAsync through the core repository; 7 call sites in 4 files moved: phone and e-mail sign-up and sign-in, PIN change, enrolment activation, phone-call channel; 1 more repository test on SQLite and MySQL; NOT done: the sync createSession stays for 49 test callers, the demo and e2e seeds; role grants and reads, the audit chain and the erasure framework are untouched). FIFTH CORE SLICE PORTED: sign-up and consent (account, activity time and consent in one transaction for phone and e-mail sign-up; async recordConsentAsync for the household flows; 2 more repository tests on SQLite and MySQL, rollback included; NOT done: the sync createPerson and recordConsent stay for 44 test callers, the demo and e2e seeds and the volunteer-enrolment activation, and session creation, role grants, the audit chain and the erasure framework are untouched). FOURTH CORE SLICE PORTED: the rate limiter for async callers (repository with a locked count-then-insert; rateAllowAsync, rateCountAsync, rateResetAsync; sms budget and login source limits async; about 45 call sites in 10 files moved; 6 repository tests on SQLite and MySQL including simultaneous requests; NOT done: the sync rateAllow remains for callers in assisted, consultations, surveys, issues and representatives until those modules move, and the sync cleanup in the purge job). THIRD CORE SLICE PORTED: the sign-in lockout state (repository for pin_failures; async checkPin storage, isLockedAnywhere and loginCeilingAllow; 8 repository tests on SQLite and MySQL; NOT done: the streak is still read, changed and written back as before (not one atomic statement), the recovery transactions and the erasure hook stay synchronous, and the rate limiter is untouched). SECOND CORE SLICE PORTED: one-time codes (repository for store, find, discard, wrong-try and spend; async otpRemainingMs, storeOtp, discardOtp, consumeOtp; a code is now spent by exactly one request; 8 repository tests on SQLite and MySQL; NOT done: the two enrolment-expiry deletes and the key-rotation read of the otps table stay synchronous). FIRST CORE SLICE PORTED: the request path (requireAuth and requireRole run on a repository, session list and revoke async, 8 repository tests on SQLite and MySQL; NOT done: session creation, role grant/revoke, the synchronous hasRole/listRoles family, consents, the audit chain and the erasure framework stay on the synchronous handle). EIGHTH MODULE PORTED: admin (repository for the second factor and the role-request queue, async mfa and request routes, the notify guard awaits the check, 10 repository tests on SQLite and MySQL; NOT done: the role-approval transaction, the roles reads and the MFA erasure hook stay on the synchronous handle until the core moves). SEVENTH MODULE PORTED: households (repository for every hh_* statement, async routes, invite accept and head hand-over in a transaction, 12 repository tests on SQLite and MySQL, the job runner now waits for async jobs; the erasure hook keeps a synchronous copy). SIXTH MODULE PORTED: the media hub (repository for sources, news, clicks, reports, preview and demo news; async service and routes; 12 repository tests on SQLite and MySQL; found on the way: upsert none cannot report a duplicate on MySQL, so new-or-not checks use a plain insert and the unique error). FIFTH MODULE PORTED: video broadcasts (repository, async service and routes, 10 repository tests on SQLite and MySQL, the media hub report takedown awaits the recall). FOURTH MODULE PORTED: government notifications (repository with every notify statement, async service, delivery and routes, 18 repository tests on SQLite and MySQL, the 74 existing notify tests rewritten to await, erasure hook left synchronous). THIRD MODULE PORTED: officer applications (repository, async submit/confirm/verify/reject routes, tested on SQLite and MySQL; its erasure hook and one read of the issues store stay synchronous until the core and the issues store are ported); 55 files remain (households stays listed: its erasure hook is synchronous). NOT done: about 28 other files still use the synchronous handle (identity service with persons, sessions, rate limiter and consents, admin); until all are converted the running app cannot use MySQL for identity; SQL there must quote reserved-word columns such as key; no data moved from a real store; no cutover (S-256); no MySQL user per store; CI MySQL job not yet run on GitHub."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 1 (dev1b): async store-erasure hook framework with sync twins, identity-side erasure twins, volunteer enrolment, identity routes and e-mail, scope grants, providers (SMS ledger, key registry, rotation), wrong-PIN streak in one transaction, public audit reads and pseudonym twins; 12 sync twins removed that only dev1's code and tests used. Open: scope geography (needs the issues geography port), twins for issues.links / issues.officer / cred_idem, remaining sync twins used by other owners, the cutover. The identity store is not runnable on MySQL as a whole. || EARLIER: STARTED 2026-11-27. DONE: generated MySQL schema for the 49 identity tables (server/data/schema, npm run backend:schema) kept current by tests, including a check against the store registry (the first version had 46 and missed 3 tables registered outside server/civic; fixed); verified on MySQL 8.4 to match SQLite in tables, columns, nullability, keys and indexes; exact-case text, CHECK rules, NULLs in unique columns, Telugu text and auto ids behave as on SQLite; copy and verify tool (server/data/copy.ts); async bridge over the shared SQLite connection (server/civic/core/asyncBridge.ts); FIRST MODULE PORTED: photo submissions (repository in server/data/repos, async routes, tested on SQLite and MySQL, existing API and browser tests pass), which left the sync-handle list; SECOND MODULE PORTED: people requests and takedowns (repository, async routes, the takedown check on every people and photo read, tested on SQLite and MySQL), ELEVENTH CORE SLICE PORTED: the retention purge (purgeExpiredAsync through the OTP, core, rate and pin-failure repositories; the scheduled job moved; 4 more repository tests on SQLite and MySQL; one retention test now runs the async version; NOT done: the sync purgeExpired stays for tests; what is left on the sync handle in the identity core is the sync twins' remaining callers, the key-rotation read of otps, the synchronous erasure hooks of households, enrolment re-checks, has_responded, attestations, issue links and credential idempotency, and the volunteer-enrolment activation; the identity store is still not runnable on MySQL as a whole). TENTH CORE SLICE PORTED: account erasure, identity stage (deleteAccountAsync in one transaction; async hook twins for roles, pin failures, admin second factor, officer applications and notifications; person wipe, consents, sessions and the outbox entry through the core repository; DELETE /me moved; 5 repository tests on SQLite and MySQL plus 2 civic tests comparing it with the sync erasure and checking rollback; NOT done: the sync deleteAccount stays for tests and scripts; hooks for households, enrolment re-checks, has_responded, attestations, issue links and credential idempotency stay synchronous; stage two (other stores and audit redaction) stays synchronous until S-251 to S-253; the purge job is untouched). NINTH CORE SLICE PORTED: person reads for async callers (CoreStore person, onPhoneHash, onPhoneHashes, onEmailHashes, rehashPhone, rehashEmail; getPersonAsync, personsOnPhoneAsync, personsOnSimAsync, simMembersAsync, personOnEmailAsync; about 35 call sites in 5 files moved; 1 more repository test on SQLite and MySQL; NOT done: the sync reads stay for callers in sync code (survey eligibility, notify, demo, three enrolment functions, service internals) and tests; the erasure framework and the purge job stay on the sync handle). EIGHTH CORE SLICE PORTED: the PIN reset (resetPinAsync in one transaction through the core, pin-failure and rate repositories; flag removal done in code instead of SQLite JSON functions; 1 more repository test on SQLite and MySQL including rollback; NOT done: the sync resetPin stays for tests; the person reads (getPerson, personsOnPhone, about 90 sync callers), the erasure framework and the purge job stay on the sync handle; the audit log is its own store and belongs to S-253). SEVENTH CORE SLICE PORTED: role grants and reads for async callers (CoreStore holds, grants, grant, revoke, adminCount; hasRoleAsync, listRolesAsync, listRolesDetailedAsync, grantRoleAsync, revokeRoleAsync; role-request approval is one transaction; 5 caller files moved; 1 more repository test on SQLite and MySQL; NOT done: the sync hasRole, listRoles, listRolesDetailed, grantRole and revokeRole stay for about 35 callers in assisted, consultations, surveys, issues, notify, scope model and breakglass code, the seeds and tests; the audit chain and the erasure framework are untouched). SIXTH CORE SLICE PORTED: session creation (createSessionAsync through the core repository; 7 call sites in 4 files moved: phone and e-mail sign-up and sign-in, PIN change, enrolment activation, phone-call channel; 1 more repository test on SQLite and MySQL; NOT done: the sync createSession stays for 49 test callers, the demo and e2e seeds; role grants and reads, the audit chain and the erasure framework are untouched). FIFTH CORE SLICE PORTED: sign-up and consent (account, activity time and consent in one transaction for phone and e-mail sign-up; async recordConsentAsync for the household flows; 2 more repository tests on SQLite and MySQL, rollback included; NOT done: the sync createPerson and recordConsent stay for 44 test callers, the demo and e2e seeds and the volunteer-enrolment activation, and session creation, role grants, the audit chain and the erasure framework are untouched). FOURTH CORE SLICE PORTED: the rate limiter for async callers (repository with a locked count-then-insert; rateAllowAsync, rateCountAsync, rateResetAsync; sms budget and login source limits async; about 45 call sites in 10 files moved; 6 repository tests on SQLite and MySQL including simultaneous requests; NOT done: the sync rateAllow remains for callers in assisted, consultations, surveys, issues and representatives until those modules move, and the sync cleanup in the purge job). THIRD CORE SLICE PORTED: the sign-in lockout state (repository for pin_failures; async checkPin storage, isLockedAnywhere and loginCeilingAllow; 8 repository tests on SQLite and MySQL; NOT done: the streak is still read, changed and written back as before (not one atomic statement), the recovery transactions and the erasure hook stay synchronous, and the rate limiter is untouched). SECOND CORE SLICE PORTED: one-time codes (repository for store, find, discard, wrong-try and spend; async otpRemainingMs, storeOtp, discardOtp, consumeOtp; a code is now spent by exactly one request; 8 repository tests on SQLite and MySQL; NOT done: the two enrolment-expiry deletes and the key-rotation read of the otps table stay synchronous). FIRST CORE SLICE PORTED: the request path (requireAuth and requireRole run on a repository, session list and revoke async, 8 repository tests on SQLite and MySQL; NOT done: session creation, role grant/revoke, the synchronous hasRole/listRoles family, consents, the audit chain and the erasure framework stay on the synchronous handle). EIGHTH MODULE PORTED: admin (repository for the second factor and the role-request queue, async mfa and request routes, the notify guard awaits the check, 10 repository tests on SQLite and MySQL; NOT done: the role-approval transaction, the roles reads and the MFA erasure hook stay on the synchronous handle until the core moves). SEVENTH MODULE PORTED: households (repository for every hh_* statement, async routes, invite accept and head hand-over in a transaction, 12 repository tests on SQLite and MySQL, the job runner now waits for async jobs; the erasure hook keeps a synchronous copy). SIXTH MODULE PORTED: the media hub (repository for sources, news, clicks, reports, preview and demo news; async service and routes; 12 repository tests on SQLite and MySQL; found on the way: upsert none cannot report a duplicate on MySQL, so new-or-not checks use a plain insert and the unique error). FIFTH MODULE PORTED: video broadcasts (repository, async service and routes, 10 repository tests on SQLite and MySQL, the media hub report takedown awaits the recall). FOURTH MODULE PORTED: government notifications (repository with every notify statement, async service, delivery and routes, 18 repository tests on SQLite and MySQL, the 74 existing notify tests rewritten to await, erasure hook left synchronous). THIRD MODULE PORTED: officer applications (repository, async submit/confirm/verify/reject routes, tested on SQLite and MySQL; its erasure hook and one read of the issues store stay synchronous until the core and the issues store are ported); 55 files remain (households stays listed: its erasure hook is synchronous). NOT done: about 28 other files still use the synchronous handle (identity service with persons, sessions, rate limiter and consents, admin); until all are converted the running app cannot use MySQL for identity; SQL there must quote reserved-word columns such as key; no data moved from a real store; no cutover (S-256); no MySQL user per store; CI MySQL job not yet run on GitHub."
     },
     {
       "id": "S-251",
       "epic": "Backend",
       "title": "Port the issues store to MySQL (issues, media references, assisted, moderation, geography)",
-      "agent": "-",
+      "agent": "claude",
       "status": "in_progress",
-      "tests": [],
+      "tests": [
+        "E2E-323",
+        "E2E-324",
+        "E2E-325",
+        "E2E-326",
+        "E2E-327",
+        "E2E-328",
+        "E2E-329",
+        "E2E-330"
+      ],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "STARTED 2026-11-29: FIFTH MODULE PORTED: issues core (repository for the issue row, me-too, events, neighbour sample, appeals, moderation decisions and rebuttals; report, me-too, transition, confirm, appeal, moderate and rebuttal now async, workflow steps lock the issue row; NOT done: sweep, feed, officer queue and metrics, assisted participation, geography, media claim and attach, erasure stage two, still on the synchronous handle). FOURTH MODULE PORTED: lexicon change proposals (repository, async propose, review and list; a review locks the proposal so concurrent approvals are not lost; 3 repository tests on SQLite and MySQL; NOT done: the held queue, metrics and moderation decisions stay on the sync handle; two identical proposals sent at once can still both be stored, there is no unique key). THIRD MODULE PORTED: issue media references (repository, async upload, download route and hourly purge job; 3 repository tests on SQLite and MySQL; NOT done: claim and attach in reports and officer applications, the sweep's purge and the erasure hook stay on the sync handle; files stay on local disk until S-257). SECOND MODULE PORTED: IVR call state (repository, async call store, the IVR routes save state before the reply and wait for an ending call; 3 repository tests on SQLite and MySQL; NOT done: the sweep's sync prune and the erasure stage-two hook stay on the sync handle). FIRST MODULE PORTED: representative replies and grievance links (repository over the issues connection, async reply, revise, review and grievance functions, 5 repository tests on SQLite and MySQL including racing revisions); the issues schema is generated for MySQL like the identity one (19 issues tables, schema test on both engines) and issuesDb() is the async bridge; NOT done: every other issues module (issues, me-too, events, appeals, moderation, curation, media references, assisted participation, geography, call state), the sync officialReplyFor for the public page and the erasure stage-two hook stay on the sync handle; nothing moved to a real MySQL. Earlier note: DESIGN ONLY 2026-11-26. Size M. Keeps pseudonyms only; no person ids. NOT in scope: moving media files (S-259). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave-1 modules on the data layer (sweep and feed, officer, moderation, media attach, geography, assisted), tested on SQLite and MySQL. Open for wave 2: erasure stage-two hooks on the async framework and removal of sync twins; not done. || EARLIER: STARTED 2026-11-29: FIFTH MODULE PORTED: issues core (repository for the issue row, me-too, events, neighbour sample, appeals, moderation decisions and rebuttals; report, me-too, transition, confirm, appeal, moderate and rebuttal now async, workflow steps lock the issue row; NOT done: sweep, feed, officer queue and metrics, assisted participation, geography, media claim and attach, erasure stage two, still on the synchronous handle). FOURTH MODULE PORTED: lexicon change proposals (repository, async propose, review and list; a review locks the proposal so concurrent approvals are not lost; 3 repository tests on SQLite and MySQL; NOT done: the held queue, metrics and moderation decisions stay on the sync handle; two identical proposals sent at once can still both be stored, there is no unique key). THIRD MODULE PORTED: issue media references (repository, async upload, download route and hourly purge job; 3 repository tests on SQLite and MySQL; NOT done: claim and attach in reports and officer applications, the sweep's purge and the erasure hook stay on the sync handle; files stay on local disk until S-257). SECOND MODULE PORTED: IVR call state (repository, async call store, the IVR routes save state before the reply and wait for an ending call; 3 repository tests on SQLite and MySQL; NOT done: the sweep's sync prune and the erasure stage-two hook stay on the sync handle). FIRST MODULE PORTED: representative replies and grievance links (repository over the issues connection, async reply, revise, review and grievance functions, 5 repository tests on SQLite and MySQL including racing revisions); the issues schema is generated for MySQL like the identity one (19 issues tables, schema test on both engines) and issuesDb() is the async bridge; NOT done: every other issues module (issues, me-too, events, appeals, moderation, curation, media references, assisted participation, geography, call state), the sync officialReplyFor for the public page and the erasure stage-two hook stay on the sync handle; nothing moved to a real MySQL. Earlier note: DESIGN ONLY 2026-11-26. Size M. Keeps pseudonyms only; no person ids. NOT in scope: moving media files (S-259). See docs/backend/."
     },
     {
       "id": "S-252",
       "epic": "Backend",
       "title": "Port the survey store to MySQL (surveys, responses, spent tokens, broadcast polls, consultations)",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-340",
+        "E2E-341",
+        "E2E-342",
+        "E2E-343"
+      ],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Counters and one-vote rules must hold under concurrent writers (tested). NOT in scope: changing minimum cell sizes. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 1: survey MySQL schema generated from SQLite migrations, lock table, broadcast polls, spent token and response journal, signing keys and published-figure query budget on the data layer. Open: quota, results and publish storage, registry, panel, eligibility, source, assisted, all consultations, erasure hooks (wave 2). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Counters and one-vote rules must hold under concurrent writers (tested). NOT in scope: changing minimum cell sizes. See docs/backend/."
     },
     {
       "id": "S-253",
       "epic": "Backend",
       "title": "Port the audit store to MySQL with a locked chain-head row; INSERT and SELECT only for the application user; measure append throughput",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-303",
+        "E2E-304",
+        "E2E-315"
+      ],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Pilot of the porting method (smallest store). Decide the redaction path against the current erasure design. NOT in scope: changing what is logged. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Audit store on the data layer: chain hashes identical to the legacy ones in both directions, head-locked appends (50 concurrent appends gap-free), redaction, least-privilege users proven on a real MySQL (application user refused UPDATE and DELETE), throughput script (laptop measurement), public audit reads through the data layer. Open: the running app still writes audit through the synchronous handle (audit() is called inside synchronous transactions: cutover work); counsel to confirm the redaction user. Known: audit() inside an async identity transaction can leave an audit row if that transaction rolls back (spurious row, never a missing one). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Pilot of the porting method (smallest store). Decide the redaction path against the current erasure design. NOT in scope: changing what is logged. See docs/backend/."
     },
     {
       "id": "S-254",
       "epic": "Backend",
       "title": "Port content and operations tables (broadcast, videocast, mediahub, notify, count day, history, jobs) and decide the optional content schema",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "done",
+      "tests": [
+        "E2E-344",
+        "E2E-345"
+      ],
       "priority": "P1",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. First port keeps today's store placement. NOT in scope: new features. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): History store on the data layer (SQLite default, HISTORY_DB_URL for MySQL), append-only on both engines, history:build on both with equal counts and checksums, areas checklist test, content-schema decision in DATA_MODEL_MYSQL.md. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. First port keeps today's store placement. NOT in scope: new features. See docs/backend/."
     },
     {
       "id": "S-255",
       "epic": "Backend",
       "title": "Public datasets: decide files with CDN versus MySQL by measurement, load query-heavy history, keep GeoJSON as versioned files",
-      "agent": "-",
-      "status": "todo",
+      "agent": "claude",
+      "status": "in_progress",
       "tests": [],
       "priority": "P1",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Measure before moving anything. NOT in scope: changing data sources or licences. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Measured on a laptop: nothing moves to MySQL (docs/backend/PUBLIC_DATASETS_DECISION.md); loader is HISTORY_DB_URL=... npm run history:build. CDN side cannot be measured locally (no CDN, S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measure before moving anything. NOT in scope: changing data sources or licences. See docs/backend/."
     },
     {
       "id": "S-256",
       "epic": "Backend",
       "title": "Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: cutover tool over all four stores; needs this integration. Real data and two real rehearsals stay with the owner. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
     },
     {
       "id": "S-257",
@@ -3391,241 +3435,289 @@
       "id": "S-258",
       "epic": "Backend",
       "title": "Media service: presigned two-step upload, size and type caps, virus scan, EXIF removal, thumbnails, app-level encryption for citizen files, metadata tables",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-395"
+      ],
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
     },
     {
       "id": "S-259",
       "epic": "Backend",
       "title": "Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-397"
+      ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
     },
     {
       "id": "S-260",
       "epic": "Backend",
       "title": "Video pipeline: optional upload, managed or ffmpeg transcode to HLS 360p and 720p, poster, captions, existing two-person approval before showing",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P2",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
     },
     {
       "id": "S-261",
       "epic": "Backend",
       "title": "CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-398"
+      ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
     },
     {
       "id": "S-262",
       "epic": "Backend",
       "title": "Media lifecycle: retention dates, takedown purge, erasure through the outbox, orphan sweeper, bucket versioning, audit of purges",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-396"
+      ],
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Deleting a report, person or item removes its objects. NOT in scope: changing retention periods (counsel's). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Retention date per row, soft then hard delete, takedown purge, orphan sweeper (job mediaPurge), audit of purges without content, using existing retention periods only. Open: erasure through the async outbox (wave 2), bucket versioning, counsel's periods, consultation audio retention rule. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Deleting a report, person or item removes its objects. NOT in scope: changing retention periods (counsel's). See docs/backend/."
     },
     {
       "id": "S-263",
       "epic": "Backend",
       "title": "Authorisation table: every mounted route declares public, member, role, admin, admin with second factor or webhook; a test fails for a route without one",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "done",
+      "tests": [
+        "E2E-360",
+        "E2E-361",
+        "E2E-362",
+        "E2E-363",
+        "E2E-364",
+        "E2E-365",
+        "E2E-366"
+      ],
       "priority": "P0",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Uses the labels from S-247. NOT in scope: changing who is allowed. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Authorisation table for every mounted route (server/authz/table.ts), built from the running Express app; probes refuse anonymous, role-less, wrong-role and no-second-factor callers; labels in openapi.routes.yaml x-auth; start-up log of unlabelled routes outside production. Describes today's behaviour, changes nobody's access. Findings reported, not changed: second factor asked only for some admin writes; telephone webhooks accept unsigned calls outside production when unconfigured; some role routes validate before the role check; GET assisted/delete-requests has no role refusal. Media storage routes are probed with MEDIA_UPLOADS_ENABLED=1. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Uses the labels from S-247. NOT in scope: changing who is allowed. See docs/backend/."
     },
     {
       "id": "S-264",
       "epic": "Backend",
       "title": "Rate limits and session counters on a shared store so several servers share them",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-331",
+        "E2E-332"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Redis or MySQL per the S-246 answer. Keep existing limits. NOT in scope: new limits. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Public API limiter shared across servers through the shared store (same burst and rate, IPs only as keyed hash, falls back to the per-server bucket and logs on failure). Two instances on SQLite and MySQL enforce one limit. rate_events callers become shared only after the identity cutover; not load tested. Open: S-246 (Redis or MySQL decision). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Redis or MySQL per the S-246 answer. Keep existing limits. NOT in scope: new limits. See docs/backend/."
     },
     {
       "id": "S-265",
       "epic": "Backend",
       "title": "API standards: one error shape, cursor paging on lists that grow, Idempotency-Key on retryable writes, applied to new and touched routes",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-372",
+        "E2E-373",
+        "E2E-374"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Rules in API_DESIGN.md section 3. Existing response fields are kept. NOT in scope: breaking changes (those need v2). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Error body, opaque cursor paging and Idempotency-Key helpers (server/http); applied to the media hub only. Idempotency store has its own database (CIVIC_IDEMPOTENCY_DB), keyed hashes, encrypted answers, 24 hours. Limits: shared sign-in and role refusals keep the old body; the record is not in one transaction with the route's write. Open (wave 2): issue report and me-too, admin audit and role-request lists, media upload completion. 24-hour store to be confirmed by counsel. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Rules in API_DESIGN.md section 3. Existing response fields are kept. NOT in scope: breaking changes (those need v2). See docs/backend/."
     },
     {
       "id": "S-266",
       "epic": "Backend",
       "title": "Jobs, scheduler and outbox safe for several servers (feed reading, retention purge, notification sending, transcode)",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "done",
+      "tests": [
+        "E2E-320",
+        "E2E-321",
+        "E2E-322"
+      ],
       "priority": "P0",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Locks or a queue so a job runs once. NOT in scope: a new job framework beyond need. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Job leases on an optional shared store (CIVIC_SHARED_DB or CIVIC_SHARED_DB_URL), jobs, issue sweeper, feed reading and SMS retry run only while holding the lease; two schedulers run each due job once on SQLite file and MySQL; dead owner's lease taken over; unreachable store skips and records failure; every server timer listed. Unset = single server as before. Not run on real multi-server infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Locks or a queue so a job runs once. NOT in scope: a new job framework beyond need. See docs/backend/."
     },
     {
       "id": "S-267",
       "epic": "Backend",
       "title": "Observability: readiness checks for each database and object storage, metrics, request ids, slow query log, alerts",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-333",
+        "E2E-334",
+        "E2E-335"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Adds /readyz. NOT in scope: a paid monitoring contract. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Readiness per store with a check registry (sharedStore reported but not required), slow query log with literals masked (shared store only), db metrics, alert rules as data and npm run ops:alerts. Open: object store check (wave 2, register with registerReadyCheck), wrapping the integrated Db handles, alert delivery and agreed thresholds. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Adds /readyz. NOT in scope: a paid monitoring contract. See docs/backend/."
     },
     {
       "id": "S-268",
       "epic": "Backend",
       "title": "Read performance: ETag and cache headers on public GETs, read replica for public reads, hot-path indexes from the slow query log",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-378",
+        "E2E-379"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Civic GETs default to Cache-Control: no-store; readCache serves HEAD and lists and weak tags; data-freshness ETag over the data; checked over the route table. Open (wave 2): indexes from the slow-query log, optional read-only Db URL; no replica exists. Decisions left to owners: GET /civic/scope/export is role-gated but public max-age=300; GET /civic/issues/media/:id is private max-age=3600; consultation clause audio compares If-None-Match as one exact string. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
     },
     {
       "id": "S-269",
       "epic": "Backend",
       "title": "Media admin API v2: uploads, transcode state, takedown and replace, with the existing approval and audit rules",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-399"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Endpoints in openapi.yaml. Needs S-258. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Admin library videos: register, list, replace, takedown, transcode state; approval by a different admin, second factor, audit. Open: transcoding itself (S-260) and real storage. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Endpoints in openapi.yaml. Needs S-258. See docs/backend/."
     },
     {
       "id": "S-270",
       "epic": "Backend",
       "title": "Public media API v2: cursor paging, ETag, renditions and posters for the Watch and News tabs",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-375",
+        "E2E-376",
+        "E2E-377"
+      ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): GET /civic/media/videos (library videos, paged, ETag), paged news, 304 on If-None-Match. Renditions, posters and manifests empty until S-258 and S-260; no front-end use. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
     },
     {
       "id": "S-271",
       "epic": "Backend",
       "title": "Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Agree the numbers with the owner first. Needs S-248 and S-249. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: command running every both-engine suite on MySQL, CI wiring, load numbers (agreed numbers are an owner decision). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Agree the numbers with the owner first. Needs S-248 and S-249. See docs/backend/."
     },
     {
       "id": "S-272",
       "epic": "Backend",
       "title": "Security: one least-privilege database user per schema, TLS, secrets manager, key rotation, threat model, optional separate instances for audit and identity",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-312",
+        "E2E-313"
+      ],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. DATA_MODEL_MYSQL.md section 1 and 8. NOT in scope: a penetration test (separate, counsel and owner). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Per-store grant generator (four app users, no cross-schema grant, proven on pp-mysql), TLS rules (chain and host name checked, IP hosts refused), one secret reader, rotation notes, threat model T-53 and T-54. Host-name verification has never succeeded against a real server (the local server's automatic certificate names no host). Open: secrets manager, managed server with a certificate naming its host, separate instances, penetration test. Behaviour change: non-loopback MySQL now needs TLS with host check. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. DATA_MODEL_MYSQL.md section 1 and 8. NOT in scope: a penetration test (separate, counsel and owner). See docs/backend/."
     },
     {
       "id": "S-273",
       "epic": "Backend",
       "title": "Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-336",
+        "E2E-337"
+      ],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Encrypted MySQL backup, verify, restore (new database only) and drill run on pp-mysql with synthetic data (laptop: 100,000 + 100,000 rows backup 0.46 s, restore 2.9 s, contents identical). Point-in-time restore is scripted but never run: mysqlbinlog is absent in pp-mysql (needs owner approval for a download or real infrastructure). Targets (loss < 5 min, recovery < 1 h) are proposed, unconfirmed. No off-host log shipping, scheduling or real infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
     },
     {
       "id": "S-274",
       "epic": "Backend",
       "title": "Capacity and tuning: pool sizes, index review, id format (CHAR(36) versus BINARY(16)), partitioning of high-volume tables, only if measured",
-      "agent": "-",
-      "status": "todo",
-      "tests": [],
+      "agent": "claude",
+      "status": "in_progress",
+      "tests": [
+        "E2E-340"
+      ],
       "priority": "P2",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Evidence first. NOT in scope: changes without a measurement. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Laptop measurements in docs/backend/CAPACITY_MEASUREMENTS.md; one change: index on survey_response(survey_id) and survey_response_assisted(survey_id) (76 ms to 3 ms per survey). Pool size and id format deliberately unchanged. Open: server-class numbers, partitioning. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Evidence first. NOT in scope: changes without a measurement. See docs/backend/."
     },
     {
       "id": "S-275",
       "epic": "Backend",
       "title": "Deployment: containers, several replicas, rolling deploy, migration job, rollback rehearsal, environment configuration",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size L. Replaces the single-replica note in docs/DEPLOYMENT.md. NOT in scope: choosing a hosting contract. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. No image build or rehearsal is possible here; the app stays single-replica until cutover. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Replaces the single-replica note in docs/DEPLOYMENT.md. NOT in scope: choosing a hosting contract. See docs/backend/."
     },
     {
       "id": "S-276",
       "epic": "Backend",
       "title": "Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P1",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
     },
     {
       "id": "S-277",
       "epic": "Backend",
       "title": "Backend readiness review: every exit criterion in BACKEND_ROADMAP.md checked and signed; ties to the go-live review S-180",
-      "agent": "-",
+      "agent": "claude",
       "status": "todo",
       "tests": [],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
+      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
     },
     {
       "id": "S-278",
