@@ -57,6 +57,7 @@
     "lint:eslint": "eslint .",
     "check:docs": "tsx scripts/check-docs.ts",
     "ops:alerts": "tsx scripts/check-alerts.ts",
+    "backup:mysql": "tsx scripts/mysql-backup.ts",
     "load:otp": "tsx scripts/load/otp-flood.ts",
     "load:count": "tsx scripts/load/count-day.ts",
     "load:countday": "tsx scripts/load/countday.ts",
