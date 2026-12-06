@@ -26,6 +26,38 @@ export class GeoStore {
   async constituencyCodes(village: string, day: string): Promise<string[]> {
     return (await this.db.all<{ constituency_lgd: string }>(`SELECT constituency_lgd FROM village_constituency WHERE village_lgd = ? AND ${VALID}`, [village, day, day])).map((r) => r.constituency_lgd);
   }
+  // Scope dashboards (S-250): the unit tree and the reach of a grant. All rows are those valid on `day`.
+  /** Every unit of one level, by English name. */
+  unitsAtLevel(level: string, day: string, limit: number): Promise<UnitRow[]> {
+    return this.db.all<UnitRow>(`SELECT * FROM admin_unit WHERE level = ? AND ${VALID} ORDER BY name_en LIMIT ${lim(limit)}`, [level, day, day]);
+  }
+  /** Direct children in the picker tree: constituencies hang under their district in the data but the picker walks district, mandal, village. */
+  childrenOf(parent: string, day: string, limit: number): Promise<UnitRow[]> {
+    return this.db.all<UnitRow>(`SELECT * FROM admin_unit WHERE parent_lgd = ? AND level <> 'constituency' AND ${VALID} ORDER BY name_en LIMIT ${lim(limit)}`, [parent, day, day]);
+  }
+  async hasChildren(parent: string, day: string): Promise<boolean> {
+    return !!(await this.db.get<{ x: number }>(`SELECT 1 AS x FROM admin_unit WHERE parent_lgd = ? AND ${VALID} LIMIT 1`, [parent, day, day]));
+  }
+  rootStates(day: string): Promise<UnitRow[]> {
+    return this.db.all<UnitRow>(`SELECT * FROM admin_unit WHERE parent_lgd IS NULL AND level = 'state' AND ${VALID} ORDER BY name_en`, [day, day]);
+  }
+  /** The villages linked to a constituency. */
+  villagesOfConstituency(constituency: string, day: string, limit: number): Promise<UnitRow[]> {
+    return this.db.all<UnitRow>(`SELECT v.* FROM village_constituency vc JOIN admin_unit v ON v.lgd_code = vc.village_lgd AND v.level = 'village'
+      WHERE vc.constituency_lgd = ? AND vc.valid_from <= ? AND (vc.valid_to IS NULL OR vc.valid_to > ?) AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?) LIMIT ${lim(limit)}`, [constituency, day, day, day, day]);
+  }
+  /** The constituencies that hold at least one village of the mandal. */
+  async constituenciesOfMandal(mandal: string, day: string): Promise<string[]> {
+    return (await this.db.all<{ c: string }>(`SELECT DISTINCT vc.constituency_lgd AS c FROM admin_unit v JOIN village_constituency vc ON vc.village_lgd = v.lgd_code
+      WHERE v.parent_lgd = ? AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?) AND vc.valid_from <= ? AND (vc.valid_to IS NULL OR vc.valid_to > ?)`, [mandal, day, day, day, day])).map((r) => r.c);
+  }
+  /** The districts (through the mandal) whose villages the constituency holds. */
+  async districtsOfConstituency(constituency: string, day: string): Promise<string[]> {
+    return (await this.db.all<{ d: string | null }>(`SELECT DISTINCT COALESCE(m.parent_lgd, v.parent_lgd) AS d FROM village_constituency vc JOIN admin_unit v ON v.lgd_code = vc.village_lgd
+      LEFT JOIN admin_unit m ON m.lgd_code = v.parent_lgd AND m.level = 'mandal'
+      WHERE vc.constituency_lgd = ? AND vc.valid_from <= ? AND (vc.valid_to IS NULL OR vc.valid_to > ?) AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?) LIMIT 200`, [constituency, day, day, day, day]))
+      .map((r) => r.d).filter((d): d is string => !!d);
+  }
   /** Reviewed hamlets whose name contains the term (English without case, Telugu as written). */
   async searchHamlets(likeLower: string, like: string, limit: number): Promise<HamletRecord[]> {
     return (await this.db.all<HamletRecord>(`SELECT * FROM hamlet WHERE reviewed = 1 AND (lower(name_en) LIKE ? OR name_te LIKE ?) ORDER BY id LIMIT ${lim(limit)}`, [likeLower, like])).map(fix);

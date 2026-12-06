@@ -28,8 +28,6 @@
     "server/civic/notify/schema.ts",
     "server/civic/officers/index.ts",
     "server/civic/representatives/store.ts",
-    "server/civic/scope/model.ts",
-    "server/civic/scope/routes.ts",
     "server/civic/surveys/assisted.ts",
     "server/civic/surveys/credential.ts",
     "server/civic/surveys/eligibility.ts",

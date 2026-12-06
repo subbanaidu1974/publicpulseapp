@@ -12,7 +12,7 @@ import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { createAssistedRouter } from "../../server/civic/assisted/routes";
 import { setAssistedRandom } from "../../server/civic/assisted/service";
-import { exportRows, feedPage, listIssues, publicIssue, resetExportRate } from "../../server/civic/issues/public";
+import { exportRowsAsync, feedPage, listIssues, publicIssue, resetExportRate } from "../../server/civic/issues/public";
 import { departmentMetrics, officerQueue, grantRole as grantOfficer, clock } from "../../server/civic/issues/service";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 
@@ -234,7 +234,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect(organic.status, JSON.stringify(organic.body)).toBe(201);
     expect((await feedPage({})).events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
     expect((await listIssues({})).items.map((i: any) => i.id)).toEqual([organic.body.id]);
-    expect(exportRows({}).rows.map((i: any) => i.id)).toEqual([organic.body.id]);
+    expect((await exportRowsAsync({})).rows.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect((await call(null, "GET", "/issues/feed")).body.events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
     expect(JSON.stringify(await departmentMetrics())).not.toContain(rec.body.id);
     expect(q("SELECT COUNT(*) c FROM issue WHERE channel='assisted' AND moderation='ok'")[0].c).toBe(1);

@@ -26,7 +26,7 @@ import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type PublicIssue } from "../../data/repos/representatives";
 import { actorPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
-import { grantsOf, scopeCovers } from "../scope/model";
+import { grantsOfAsync, scopeCoversAsync } from "../scope/model";
 import { assessText } from "../issues/moderation";
 import { isModeratorAsync } from "../issues/service";
 import { sanitizeDescription } from "../issues/public";
@@ -53,10 +53,11 @@ async function publicIssueRow(id: string): Promise<IssueRow> {
   return i;
 }
 /** The constituency of the person's politician grant that reaches the issue's village, or a refusal. */
-function coveringConstituency(personId: string, issue: IssueRow): string {
-  const grants = grantsOf(personId, "politician").filter((g) => (g.jurisdiction ?? "").trim());
+async function coveringConstituency(personId: string, issue: IssueRow): Promise<string> {
+  const grants = (await grantsOfAsync(personId, "politician")).filter((g) => (g.jurisdiction ?? "").trim());
   if (!grants.length) throw new ReplyError(403, "a verified representative role is required", { code: "role_required" });
-  const g = grants.find((x) => scopeCovers(x, issue.village_lgd));
+  let g: (typeof grants)[number] | undefined;
+  for (const x of grants) if (await scopeCoversAsync(x, issue.village_lgd)) { g = x; break; }
   if (!g) { audit(personId, "scope.denied", "issue:" + issue.id, { reason: "outside_scope", role: "politician" }); throw new ReplyError(403, "this issue is outside your constituency", { code: "outside_scope" }); }
   return g.jurisdiction!.trim();
 }
@@ -83,7 +84,7 @@ const mineView = (r: ReplyRow) => ({ id: r.id, version: r.version, status: r.sta
 
 export async function postReply(personId: string, issueId: string, body: Record<string, unknown> | undefined, now = new Date()) {
   const issue = await publicIssueRow(issueId);
-  const constituency = coveringConstituency(personId, issue);
+  const constituency = await coveringConstituency(personId, issue);
   if (!(await rateAllowAsync("rep-reply:" + personId, perDay(), 86400_000, now.getTime()))) throw new ReplyError(429, "daily reply limit reached", { code: "rate_limited" });
   const { text, tags } = parseBody(body);
   if ((await reps().replies(issue.id)).length) throw new ReplyError(409, "this issue already has an official reply; add a revision instead", { code: "reply_exists" });
@@ -93,7 +94,7 @@ export async function postReply(personId: string, issueId: string, body: Record<
 
 export async function reviseReply(personId: string, issueId: string, body: Record<string, unknown> | undefined, now = new Date()) {
   const issue = await publicIssueRow(issueId);
-  const constituency = coveringConstituency(personId, issue);
+  const constituency = await coveringConstituency(personId, issue);
   const rows = await reps().replies(issue.id);
   if (!rows.length) throw new ReplyError(404, "there is no reply to revise yet", { code: "no_reply" });
   if (rows[0].author_id !== actorPseudonym(personId)) throw new ReplyError(403, "only the author of the reply can revise it", { code: "not_author" });
@@ -142,7 +143,7 @@ const linkView = (l: LinkRow) => ({ system: l.system, reference: l.reference, st
 
 export async function forwardToGrievance(personId: string, issueId: string, now = new Date()) {
   const issue = await publicIssueRow(issueId);
-  const constituency = coveringConstituency(personId, issue);
+  const constituency = await coveringConstituency(personId, issue);
   const adapter = getGrievanceAdapter();
   if (!adapter) throw new ReplyError(501, "no grievance system is connected", { code: "grievance_adapter_unavailable" });
   const existing = await reps().link(issue.id, adapter.name);
@@ -164,7 +165,7 @@ export async function forwardToGrievance(personId: string, issueId: string, now 
 
 export async function grievanceStatus(personId: string, issueId: string, now = new Date()) {
   const issue = await publicIssueRow(issueId);
-  coveringConstituency(personId, issue);
+  await coveringConstituency(personId, issue);
   const adapter = getGrievanceAdapter();
   if (!adapter) throw new ReplyError(501, "no grievance system is connected", { code: "grievance_adapter_unavailable" });
   const l = await reps().link(issue.id, adapter.name);

@@ -254,29 +254,6 @@ export async function exportRowsAsync(q: Record<string, unknown>, now = clock.no
   return { rows, next_cursor: more && last ? encodeCursor(last.created, last.id) : null };
 }
 
-/** Synchronous twin of exportRowsAsync, kept only for the scoped export in ../scope (not yet on the data layer). */
-export function exportRows(q: Record<string, unknown>, now = clock.now()) {
-  const f = parseFilters(q);
-  for (const [k, v] of unitFilters(f)) checkUnit(k, getUnit(v, now));
-  checkCategory(f);
-  const place = createPlaceResolver(now), wanted = unitFilters(f).map(([, v]) => v);
-  const { limit, cur, where, params, needFilter } = listQuery(q, f, exportMaxRows(), exportMaxRows());
-  const out: any[] = [];
-  let pos = cur, more = false;
-  scan: for (;;) {
-    const page = publicListSql(where, params, pos);
-    const rows = getDb().prepare(page.sql).all(...page.params) as any[];
-    for (const r of rows) {
-      pos = { created: r.created_at, id: r.id };
-      if (needFilter && !wanted.every(w => place(r.village_lgd).ids.has(w))) continue;
-      out.push(r);
-      if (out.length > limit) { more = true; break scan; }
-    }
-    if (rows.length < 500) break;
-  }
-  const done = listResult(out, more, cur);
-  return { rows: done.out.map(r => exportRow(r, place(r.village_lgd))), next_cursor: more && done.last ? encodeCursor(done.last.created, done.last.id) : null };
-}
 const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? "" : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // spreadsheet formula injection

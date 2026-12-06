@@ -12,7 +12,7 @@ import { adminRouter } from "../../../server/civic/admin/routes";
 import { issuesRouter } from "../../../server/civic/issues/routes";
 import { clock, reportIssue } from "../../../server/civic/issues/service";
 import { resetExportRate } from "../../../server/civic/issues/public";
-import { scopeCovers, scopeRouter, validateGrantJurisdiction, validateGrantUnit } from "../../../server/civic/scope";
+import { scopeCoversAsync, scopeRouter, validateGrantJurisdiction, validateGrantUnitAsync } from "../../../server/civic/scope";
 
 let server: Server, base = "";
 beforeAll(async () => {
@@ -42,32 +42,32 @@ async function call(token: string | null, p: string, method = "GET", body?: unkn
 const auditRows = (action: string) => getStore("audit").prepare("SELECT actor, action, object, meta FROM audit_log WHERE action = ?").all(action) as { actor: string; action: string; object: string; meta: string }[];
 
 describe("scope model (S-40)", () => {
-  it("@E2E-49 a constituency covers its villages and mandals, a district covers its units, boundary versions apply", () => {
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-KLR")).toBe(true);
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-M-KLP")).toBe(true); // mandal holds a village of the AC
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-PTR" }, "DEMO-M-KLP")).toBe(true); // overlap: Bhimavaram Palem is in both
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-WGE" }, "DEMO-V-KLR")).toBe(false);
-    expect(scopeCovers({ role: "officer", jurisdiction: "DEMO-D-GNT" }, "DEMO-C-TNL")).toBe(true);
-    expect(scopeCovers({ role: "officer", jurisdiction: "DEMO-D-GNT" }, "DEMO-V-HNK")).toBe(false);
-    expect(scopeCovers({ role: "journalist", jurisdiction: null }, "DEMO-V-HNK")).toBe(true);
-    expect(scopeCovers({ role: "journalist", jurisdiction: null }, "NO-SUCH-UNIT")).toBe(false);
-    expect(scopeCovers({ role: "politician", jurisdiction: null }, "DEMO-V-KLR")).toBe(false); // fails closed
+  it("@E2E-49 a constituency covers its villages and mandals, a district covers its units, boundary versions apply", async () => {
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-KLR")).toBe(true);
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-M-KLP")).toBe(true); // mandal holds a village of the AC
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-PTR" }, "DEMO-M-KLP")).toBe(true); // overlap: Bhimavaram Palem is in both
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-WGE" }, "DEMO-V-KLR")).toBe(false);
+    expect(await scopeCoversAsync({ role: "officer", jurisdiction: "DEMO-D-GNT" }, "DEMO-C-TNL")).toBe(true);
+    expect(await scopeCoversAsync({ role: "officer", jurisdiction: "DEMO-D-GNT" }, "DEMO-V-HNK")).toBe(false);
+    expect(await scopeCoversAsync({ role: "journalist", jurisdiction: null }, "DEMO-V-HNK")).toBe(true);
+    expect(await scopeCoversAsync({ role: "journalist", jurisdiction: null }, "NO-SUCH-UNIT")).toBe(false);
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: null }, "DEMO-V-KLR")).toBe(false); // fails closed
     // Angalakuduru moved from Tenali to Ponnur on 2026-01-01 (end exclusive)
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-ANM", "2025-06-01")).toBe(true);
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-ANM", "2026-06-01")).toBe(false);
-    expect(scopeCovers({ role: "politician", jurisdiction: "DEMO-C-PTR" }, "DEMO-V-ANM", "2026-01-01")).toBe(true);
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-ANM", "2025-06-01")).toBe(true);
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-TNL" }, "DEMO-V-ANM", "2026-06-01")).toBe(false);
+    expect(await scopeCoversAsync({ role: "politician", jurisdiction: "DEMO-C-PTR" }, "DEMO-V-ANM", "2026-01-01")).toBe(true);
   });
 
-  it("@E2E-49 grant validation: politician needs a constituency, journalist and ECI liaison only state-level", () => {
+  it("@E2E-49 grant validation: politician needs a constituency, journalist and ECI liaison only state-level", async () => {
     expect(validateGrantJurisdiction("politician", "")).toBe("politician_needs_constituency");
     expect(validateGrantJurisdiction("politician", "bad code!")).toBe("jurisdiction_format");
     expect(validateGrantJurisdiction("journalist", "")).toBeNull();
     expect(validateGrantJurisdiction("officer", "village:1")).toBeNull(); // other roles keep their free-form scope
-    expect(validateGrantUnit("politician", "DEMO-C-TNL")).toBeNull();
-    expect(validateGrantUnit("politician", "DEMO-D-GNT")).toBe("politician_needs_constituency");
-    expect(validateGrantUnit("politician", "DEMO-C-NOPE")).toBe("unknown_jurisdiction");
-    expect(validateGrantUnit("journalist", "DEMO-C-TNL")).toBe("state_level_only");
-    expect(validateGrantUnit("journalist", "DEMO-S-AP")).toBeNull();
+    expect(await validateGrantUnitAsync("politician", "DEMO-C-TNL")).toBeNull();
+    expect(await validateGrantUnitAsync("politician", "DEMO-D-GNT")).toBe("politician_needs_constituency");
+    expect(await validateGrantUnitAsync("politician", "DEMO-C-NOPE")).toBe("unknown_jurisdiction");
+    expect(await validateGrantUnitAsync("journalist", "DEMO-C-TNL")).toBe("state_level_only");
+    expect(await validateGrantUnitAsync("journalist", "DEMO-S-AP")).toBeNull();
   });
 });
 

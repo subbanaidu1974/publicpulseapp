@@ -37,7 +37,7 @@ import { rateAllowAsync } from "../identity/service";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 import { CoreStore } from "../../data/repos/core";
-import { validateGrantUnit } from "../scope/model";
+import { validateGrantUnitAsync } from "../scope/model";
 import { confirmMfa, enrolMfa, mfaStatus, verifyMfa } from "./mfa";
 import { breakGlassError, getBreakGlass, publicBreakGlass } from "./breakglass";
 import { KNOWN_PURPOSES } from "../providers/keys";
@@ -114,7 +114,7 @@ export class RoleRequestError extends Error {
 export async function insertRoleRequest(me: string, a: { action: "grant" | "revoke"; personId: string; role: RoleName; jurisdiction: string; department: string; reason: string }): Promise<{ id: string; status: "pending"; expires_at: string }> {
   const { action, personId, role, jurisdiction, department, reason } = a;
   if (!ROLE_NAMES.includes(role)) throw new RoleRequestError(400, "unknown role", { roles: ROLE_NAMES });
-  if (action === "grant") { const bad = validateGrantUnit(role, jurisdiction); if (bad) throw new RoleRequestError(400, "invalid jurisdiction for this role", { code: bad }); } // S-40: politician = a constituency; journalist / eci_liaison = state-level
+  if (action === "grant") { const bad = await validateGrantUnitAsync(role, jurisdiction); if (bad) throw new RoleRequestError(400, "invalid jurisdiction for this role", { code: bad }); } // S-40: politician = a constituency; journalist / eci_liaison = state-level
   const d = store();
   if (!(await d.personExists(personId))) throw new RoleRequestError(404, "person not found");
   if (action === "grant" && personId === me) throw new RoleRequestError(403, "you cannot request a role for yourself", { code: "self_grant" });
