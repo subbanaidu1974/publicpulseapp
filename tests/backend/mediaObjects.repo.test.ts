@@ -135,6 +135,24 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await l.byVideo(vid(2))).toMatchObject({ transcode_state: "ready", transcode_error: null });
       } finally { await done(); }
     });
+    it("erasing owners unlinks and soft-deletes their objects only, again and again without change, and lists them for the purge @E2E-396", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db);
+        await r.insert(obj("m1", { owner_id: "a".repeat(64) })); await r.insert(obj("m2", { owner_id: "b".repeat(64) })); await r.insert(obj("m3", { owner_id: "c".repeat(64) }));
+        await r.softDelete("m2", at(1));
+        expect(await r.eraseOwners(["a".repeat(64), "b".repeat(64), "z".repeat(64)], at(5))).toBe(2);
+        expect(await r.get("m1")).toMatchObject({ owner_id: "erased", state: "deleted", deleted_at: at(5) });
+        expect(await r.get("m2")).toMatchObject({ owner_id: "erased", state: "deleted", deleted_at: at(1) }); // an earlier deletion date is kept
+        expect(await r.get("m3")).toMatchObject({ owner_id: "c".repeat(64), state: "pending" });
+        expect(await r.eraseOwners(["a".repeat(64), "b".repeat(64)], at(9))).toBe(0);
+        expect((await r.erased(10)).map((x) => x.id)).toEqual(["m2", "m1"]);
+        expect(await r.eraseOwners([], at(9))).toBe(0);
+        const many = Array.from({ length: 1200 }, (_, i) => `p${i}`);
+        expect(await r.eraseOwners(many, at(9))).toBe(0); // more than one chunk
+      } finally { await done(); }
+    });
     it("a variant is stored once per name and replaced on the same name", async () => {
       const { db, done } = await make();
       try {

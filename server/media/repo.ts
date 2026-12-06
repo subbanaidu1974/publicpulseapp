@@ -20,6 +20,8 @@ export interface MigratedObject {
 export interface NewMediaObject { id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; created_at: string; upload_expires_at: string }
 export interface MediaVariantRow { media_id: string; variant: string; object_key: string; content_type: string; width: number | null; height: number | null; size_bytes: number; sha256: string }
 
+/** The owner of an object whose person was erased: no pseudonym ever equals it. */
+export const ERASED = "erased";
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const norm = (r: MediaObjectRow): MediaObjectRow => ({ ...r, size_bytes: Number(r.size_bytes), stored_bytes: num(r.stored_bytes) });
 
@@ -131,6 +133,19 @@ export class MediaRepo {
     return (await this.db.run("UPDATE media_object SET state = 'deleted', deleted_at = ? WHERE id = ? AND state <> 'deleted'", [now, id])).changes === 1;
   }
 
+  /** Account erasure: every object owned by one of these pseudonyms loses its owner and becomes unreadable (soft-deleted). Idempotent; returns rows changed. */
+  async eraseOwners(owners: string[], now: string): Promise<number> {
+    let n = 0;
+    for (let i = 0; i < owners.length; i += 500) {
+      const c = owners.slice(i, i + 500);
+      n += (await this.db.run(`UPDATE media_object SET owner_id = '${ERASED}', state = 'deleted', deleted_at = COALESCE(deleted_at, ?) WHERE owner_id IN (${c.map(() => "?").join(",")})`, [now, ...c])).changes;
+    }
+    return n;
+  }
+  /** Objects whose owner was erased and whose bytes have not been removed yet. */
+  async erased(limit: number): Promise<MediaObjectRow[]> {
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE owner_id = '${ERASED}' ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+  }
   /** Ready objects whose retention date has passed. */
   async expiredReady(now: string, limit: number): Promise<MediaObjectRow[]> {
     return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'ready' AND retention_until IS NOT NULL AND retention_until <= ? ORDER BY retention_until LIMIT ${Math.floor(limit)}`, [now])).map(norm);

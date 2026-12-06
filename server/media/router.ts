@@ -15,6 +15,7 @@ import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
+import "./erasure"; // registers the account-erasure hook and its purge job
 import "./transcode/queue"; // registers the transcode job (does nothing unless MEDIA_TRANSCODER is set)
 import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
