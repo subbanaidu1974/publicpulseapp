@@ -10,7 +10,7 @@
  * the account. Whether to ever show it to others (for example next to a reply) is a separate decision that needs the privacy notice updated first.
  */
 import express, { Router } from "express";
-import { audit, requireAuth } from "../core";
+import { audit, auditAsync, requireAuth } from "../core";
 import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoId, removeProfilePhoto, setProfilePhoto, storeMedia } from "../issues/media";
 
 export function createProfilePhotoRouter(auth: express.RequestHandler = requireAuth): Router {
@@ -21,7 +21,7 @@ export function createProfilePhotoRouter(auth: express.RequestHandler = requireA
       if (!data || !data.length) throw new MediaError(400, "no file in request");
       const stored = await storeMedia(req.person!.id, data, String(req.headers["content-type"] ?? ""), new Date(), { expectKind: "photo" });
       setProfilePhoto(req.person!.id, stored.id);
-      audit(req.person!.id, "identity.photo.set", "profile_photo", { bytes: stored.bytes });
+      await auditAsync(req.person!.id, "identity.photo.set", "profile_photo", { bytes: stored.bytes });
       res.json({ ok: true });
     } catch (e) { next(e); }
   });

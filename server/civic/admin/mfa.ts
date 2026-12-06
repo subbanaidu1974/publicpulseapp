@@ -4,7 +4,7 @@
  * and work once. A code is accepted at most once (the matched time-step counter must increase), which blocks replay of a sniffed code.
  */
 import crypto from "node:crypto";
-import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
+import { auditAsync, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 
@@ -121,7 +121,7 @@ export async function enrolMfa(personId: string, label = "People Pulse"): Promis
   const secret = base32Encode(raw);
   const codes = Array.from({ length: 8 }, newRecoveryCode);
   await st().startEnrolment(personId, getKeys().encrypt("totp", secret), new Date().toISOString(), codes.map(rcHash));
-  audit(personId, "admin.mfa.enrol_started", "person:" + personId, {});
+  await auditAsync(personId, "admin.mfa.enrol_started", "person:" + personId, {});
   const issuer = encodeURIComponent("People Pulse");
   return { secret, otpauth_uri: `otpauth://totp/${issuer}:${encodeURIComponent(label)}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=${TOTP_STEP_S}`, recovery_codes: codes };
 }
@@ -139,7 +139,7 @@ export async function confirmMfa(personId: string, code: string, now = Date.now(
   const c = matchTotp(s.secret, code, now);
   if (c === null) return false;
   await st().confirm(personId, c);
-  audit(personId, "admin.mfa.enrolled", "person:" + personId, {});
+  await auditAsync(personId, "admin.mfa.enrolled", "person:" + personId, {});
   return true;
 }
 
@@ -152,7 +152,7 @@ export async function verifyMfa(personId: string, o: { code?: string; recovery?:
     if (c !== null && c > s.last && (await st().advanceCounter(personId, c))) return { ok: true, via: "totp" };
   }
   if (o.recovery) {
-    if (await st().useRecovery(personId, rcHash(o.recovery), new Date(now).toISOString())) { audit(personId, "admin.mfa.recovery_used", "person:" + personId, {}); return { ok: true, via: "recovery" }; }
+    if (await st().useRecovery(personId, rcHash(o.recovery), new Date(now).toISOString())) { await auditAsync(personId, "admin.mfa.recovery_used", "person:" + personId, {}); return { ok: true, via: "recovery" }; }
   }
   return { ok: false };
 }

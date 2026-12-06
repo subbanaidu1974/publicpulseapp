@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { audit, auditPublicEntriesAsync, getKeys, getStore, migrate as migrateCivic, redactAuditFor, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { audit, auditAsync, auditPublicEntriesAsync, auditWriterActive, getKeys, useAuditWriter, getStore, migrate as migrateCivic, redactAuditFor, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { MysqlDb, SqliteDb, auditGrants, copyTables, migrate, parseMysqlUrl, DbError, type Db } from "../../server/data";
 import { AuditStore, blockActionCounts, type AuditLogRow } from "../../server/data/repos/audit";
 import { auditMigrations } from "../../server/data/schema/audit";
@@ -183,6 +183,30 @@ function suite(label: string, make: () => Promise<Made>): void {
         await db.run("UPDATE audit_anchors SET hash = ?", ["e".repeat(64)]);
         expect(await repo.verify()).toMatchObject({ ok: false, anchorMismatch: 1 });
         expect(await repo.head()).toMatchObject({ seq: 1 });
+      } finally { await done(); }
+    });
+
+    it("auditAsync: the synchronous writer until the cutover, then the data layer (gap-free under 25 simultaneous callers) and the sync audit() refuses", async () => {
+      const { db, done } = await make();
+      try {
+        const old = legacy();
+        await auditAsync("p1", "t.before", "o:1", { n: 1 });
+        audit("p1", "t.sync", "o:2");
+        expect(verifyAuditChain().ok).toBe(true);
+        expect((await rows(old)).map((r) => r.action)).toEqual(["t.before", "t.sync"]);
+        expect(auditWriterActive()).toBe(false);
+
+        useAuditWriter(db);
+        expect(auditWriterActive()).toBe(true);
+        await Promise.all(Array.from({ length: 25 }, (_, i) => auditAsync("p" + i, "t.async", "o:" + i, { i })));
+        expect(() => audit("p1", "t.sync", "o:3")).toThrow(/auditAsync/);
+        const got = await rows(db);
+        expect(got.map((r) => r.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+        expect(await new AuditStore(db, getKeys()).verify()).toEqual({ ok: true, checked: 25 });
+        expect((await rows(old)).length).toBe(2); // nothing went to the old store after the switch
+        useAuditWriter(null);
+        audit("p1", "t.sync", "o:4");
+        expect((await rows(old)).length).toBe(3);
       } finally { await done(); }
     });
   });

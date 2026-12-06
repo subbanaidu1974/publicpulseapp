@@ -31,7 +31,7 @@
 import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import express, { Router } from "express";
-import { audit, getKeys, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, getKeys, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { MediaHubStore, type NewsRow, type SourceRow } from "../../data/repos/mediahub";
 import { isProductionEnv } from "../guards";
@@ -314,7 +314,7 @@ export async function addSource(adminId: string, body: Record<string, unknown>, 
   const state = body.state === "AP" || body.state === "TG" ? body.state : "BOTH";
   const id = crypto.randomUUID();
   await st().insertSource({ id, kind, name_en, name_te, site_url, feed_url, stream_url, allow, state, created_by: adminId, created_at: now.toISOString(), permission_note: text("permission_note", body.permission_note, 10, 500, false), permission_date: str(body.permission_date) || null, contact: text("contact", body.contact, 5, 160, false) });
-  audit(adminId, "media.source.add", "mhub-source:" + id, { kind });
+  await auditAsync(adminId, "media.source.add", "mhub-source:" + id, { kind });
   return await getSource(id);
 }
 
@@ -332,7 +332,7 @@ export async function addVideoLink(adminId: string, body: Record<string, unknown
   const s = await addSource(adminId, { kind: "news", name_en: body.channel_name, name_te: body.channel_name_te, site_url: watch, feed_url: watch, allow: "headline", state: body.state, permission_note: body.permission_note, permission_date: body.permission_date, contact: body.contact }, now);
   await st().clearFeed(s.id, now.toISOString());
   await st().insertNews({ id: crypto.randomUUID(), source_id: s.id, title, link: watch, snippet: null, published_at: now.toISOString(), fetched_at: now.toISOString() });
-  audit(adminId, "media.video-link.add", "mhub-source:" + s.id, { video: vid });
+  await auditAsync(adminId, "media.video-link.add", "mhub-source:" + s.id, { video: vid });
   return await getSource(s.id);
 }
 
@@ -350,7 +350,7 @@ export async function recordPermission(adminId: string, id: string, body: Record
   const d = new Date(str(body.permission_date));
   if (Number.isNaN(d.getTime()) || d.getTime() > now.getTime() + 86_400_000) throw new Bad("bad_date", "the permission date must be a real date, not in the future");
   await st().setPermission(id, note, str(body.permission_date), contact, adminId);
-  audit(adminId, "media.source.permission", "mhub-source:" + id);
+  await auditAsync(adminId, "media.source.permission", "mhub-source:" + id);
   return await getSource(id);
 }
 
@@ -368,7 +368,7 @@ export async function setStreamLink(adminId: string, id: string, raw: unknown): 
   if (!vid && !isYoutubeLiveChannel(link)) throw new Bad("bad_youtube", "paste a YouTube live video link (youtube.com/watch?v=..., youtube.com/live/... or youtu.be/...) or the channel's /channel/UC.../live address");
   const stream = vid ? `https://www.youtube.com/watch?v=${vid}` : checkUrl("stream address", link);
   await st().setStream(id, stream, STREAM_EDITOR + adminId);
-  audit(adminId, "media.source.stream", "mhub-source:" + id, { video: vid ?? "channel", was_on: s.enabled === 1 });
+  await auditAsync(adminId, "media.source.stream", "mhub-source:" + id, { video: vid ?? "channel", was_on: s.enabled === 1 });
   return await getSource(id);
 }
 /** Marks, on a switched-off source, which admin last changed its stream link (that admin cannot switch it on). Replaced by the enabler's id when switched on. */
@@ -383,14 +383,14 @@ export async function enableSource(adminId: string, id: string, now: Date = new 
   if (!s.permission_note || !s.contact || !date || Number.isNaN(date.getTime()) || date.getTime() > now.getTime() + 86_400_000)
     throw new Bad("permission_missing", "record the permission first: a note saying why we may show it, the date it was given, and a contact at the source");
   await st().enable(id, adminId, now.toISOString());
-  audit(adminId, "media.source.enable", "mhub-source:" + id);
+  await auditAsync(adminId, "media.source.enable", "mhub-source:" + id);
   return await getSource(id);
 }
 
 export async function disableSource(adminId: string, id: string): Promise<Src> {
   await getSource(id);
   await st().disable(id);
-  audit(adminId, "media.source.disable", "mhub-source:" + id);
+  await auditAsync(adminId, "media.source.disable", "mhub-source:" + id);
   return await getSource(id);
 }
 
@@ -544,7 +544,7 @@ export async function resolveReport(adminId: string, id: string, action: unknown
   }
   // every open report on the same item is closed together
   await st().closeReports(r.kind, r.item_id, adminId, now.toISOString(), String(action));
-  audit(adminId, "media.report." + String(action), `mhub-${r.kind}:${r.item_id}`);
+  await auditAsync(adminId, "media.report." + String(action), `mhub-${r.kind}:${r.item_id}`);
 }
 
 export async function numbers() {

@@ -1,6 +1,6 @@
 /** TOTP guard for notify admin routes (same rules as admin/routes.ts requireMfa: header x-totp-code or body totp, or a one-time recovery code). */
 import type { NextFunction, Request, Response } from "express";
-import { audit } from "../core";
+import { auditAsync } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { mfaStatus, verifyMfa } from "../admin/mfa";
 
@@ -16,6 +16,6 @@ async function check(req: Request, res: Response): Promise<boolean> {
   const code = str(req.headers["x-totp-code"] || req.body?.totp).replace(/\s/g, "");
   const recovery = str(req.headers["x-recovery-code"] || req.body?.recovery_code);
   if (!code && !recovery) return no(403, { error: "a current authenticator code is required (x-totp-code)", code: "mfa_required" });
-  if (!(await verifyMfa(id, { code, recovery })).ok) { audit(id, "admin.mfa.failed", "person:" + id, {}); return no(403, { error: "invalid or reused authenticator code", code: "mfa_invalid" }); }
+  if (!(await verifyMfa(id, { code, recovery })).ok) { await auditAsync(id, "admin.mfa.failed", "person:" + id, {}); return no(403, { error: "invalid or reused authenticator code", code: "mfa_invalid" }); }
   return true;
 }

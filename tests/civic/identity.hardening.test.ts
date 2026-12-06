@@ -4,7 +4,7 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { getDb, listSessions, migrate, resetDbForTests } from "../../server/civic/core";
 import {
-  devAttestationToken, hashPin, hashPinAsync, identityRouter, verifyPin, verifyPinAsync, weakPinReason, setAttestationVerifier,
+  devAttestationToken, hashPin, hashPinAsync, identityRouter, verifyPinAsync, weakPinReason, setAttestationVerifier,
 } from "../../server/civic/identity/routes";
 
 let server: Server;
@@ -201,7 +201,6 @@ describe("async scrypt (S-73)", () => {
     expect((await hashPinAsync("4821", s.salt)).hash).toBe(s.hash);
     expect(await verifyPinAsync("4821", s.salt, s.hash)).toBe(true);
     expect(await verifyPinAsync("4822", s.salt, s.hash)).toBe(false);
-    expect(verifyPin("4821", s.salt, s.hash)).toBe(true);
   });
 
   it("@E2E-88 the event loop stays responsive while 20 PINs hash", async () => {

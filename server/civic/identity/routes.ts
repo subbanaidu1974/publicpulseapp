@@ -3,7 +3,7 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
 import {
-  audit, auditPrivilegedRead, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
+  auditAsync, auditPrivilegedRead, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount, deleteAccountAsync,
@@ -82,7 +82,7 @@ async function requestOtp(req: Request, res: Response, purpose: OtpPurpose) {
   const lane = otpQueue.admit(smsHourlyBudget()); // budget smoothing: a burst beyond the slot allowance waits in a bounded queue
   if (lane.lane === "full") { res.set("Retry-After", String(lane.retryAfterSeconds)); return fail(res, 503, "sms queue is full; try again shortly", { degraded: true, notice: DEGRADED_NOTICE, ...OTP_NOTICE, retry_after_seconds: lane.retryAfterSeconds }); }
   const info = await lookupNumber(phone); // S-162: never throws; a vendor failure is an "unknown" verdict, not a refusal
-  if (info.voip && purpose === "signup") { audit("system", "signup.blocked", "number_intel", { reason: "voip" }); return fail(res, 403, "this number cannot be used to sign up"); }
+  if (info.voip && purpose === "signup") { await auditAsync("system", "signup.blocked", "number_intel", { reason: "voip" }); return fail(res, 403, "this number cannot be used to sign up"); }
   // S-162: ported / young-prepaid / otherwise elevated-risk numbers get a stricter per-phone cap (CIVIC_RISK_CAP_FACTOR), like capScale for unverified clients.
   if (isElevatedRisk(numberRisk(info)) && !(await rateAllowAsync("otp:riskphone:" + phone, Math.max(1, Math.floor(3 * riskCapFactor())), 10 * MIN))) return fail(res, 429, "too many OTP requests; wait and retry");
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
@@ -94,7 +94,7 @@ async function requestOtp(req: Request, res: Response, purpose: OtpPurpose) {
   else otpQueue.enqueue(async () => { if ((await sendSmsReport(phone, text)) === "failed") await discardOtp(phone, purpose); }, smsHourlyBudget());
   if (delivery === "failed") {
     await discardOtp(phone, purpose);
-    audit("system", "otp.delivery_failed", "otp", { purpose });
+    await auditAsync("system", "otp.delivery_failed", "otp", { purpose });
     return fail(res, 502, "we could not send the code; try again in a moment", { delivery: "failed", can_retry: true });
   }
   const body: Record<string, unknown> = { ok: true, purpose, delivery, expires_in_s: OTP_TTL_MS / 1000, ...(lane.lane === "queued" ? { queued: true, expected_delay_s: lane.retryAfterSeconds } : {}) };
@@ -116,8 +116,8 @@ identityRouter.post("/signup/verify", wrap(async (req, res) => {
   if (info.voip) return fail(res, 403, "this number cannot be used to sign up");
   const flags = numberFlags(info); // S-162: recycled => recently_reissued (survey-ineligible until a volunteer confirms); risk / ported / unverified flags weight the survey key class
   const p = await createPersonAsync({ phone, pin, label: str(req.body?.label).slice(0, 40) || undefined, flags, consentVersion: str(req.body?.consent_version) || "v1" });
-  if (flags.length) audit("system", "signup.flagged", "person:" + p.id, { flags });
-  audit(p.id, "signup.complete", "person:" + p.id, {});
+  if (flags.length) await auditAsync("system", "signup.flagged", "person:" + p.id, { flags });
+  await auditAsync(p.id, "signup.complete", "person:" + p.id, {});
   res.status(201).json({ token: await createSessionAsync(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
 }));
 
@@ -133,7 +133,7 @@ identityRouter.post("/sim/link", requireAuth, wrap(async (req, res) => {
   if (members.length >= MAX_SIM) return fail(res, 409, `at most ${MAX_SIM} adults can share one number`);
   const phone = getKeys().decrypt("phone", me.phone_enc);
   const p = await createPersonAsync({ phone, pin, label: str(req.body?.label).slice(0, 40) || undefined, flags: (JSON.parse(me.flags) as string[]).filter((f) => f !== "pin_reset_required"), consentVersion: str(req.body?.consent_version) });
-  audit(me.id, "sim.link", "person:" + p.id, {});
+  await auditAsync(me.id, "sim.link", "person:" + p.id, {});
   try { await getSms().send(phone, "People Pulse: another adult was added to your number. If this was not you, reply STOP or contact the grievance officer."); } catch { /* best effort */ }
   // The PIN is never echoed. The new adult signs in with their own person_id and PIN.
   res.status(201).json({ person: publicPerson(p) });
@@ -170,7 +170,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
   if (r === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your number", { limited: true });
   if (r === "ok") {
     (await loginSourceReset(phone, personId, src));
-    await touchActiveAsync(target.id); audit(target.id, "login", "person:" + target.id, {});
+    await touchActiveAsync(target.id); await auditAsync(target.id, "login", "person:" + target.id, {});
     return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
   }
   if (r === "locked" || r === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. The number's owner has been told and can reset the PIN with a code.", { locked: true });
@@ -179,7 +179,7 @@ identityRouter.post("/login", wrap(async (req, res) => {
 
 identityRouter.post("/logout", requireAuth, wrap(async (req, res) => {
   if (req.sessionId) await revokeSessionById(req.person!.id, req.sessionId);
-  audit(req.person!.id, "logout", "person:" + req.person!.id, {});
+  await auditAsync(req.person!.id, "logout", "person:" + req.person!.id, {});
   res.json({ ok: true });
 }));
 
@@ -193,7 +193,7 @@ identityRouter.get("/sessions", requireAuth, wrap(async (req, res) => {
 const revokeOne = wrap(async (req, res) => {
   const ok = await revokeSessionById(req.person!.id, str(req.params.id));
   if (!ok) return fail(res, 404, "session not found");
-  audit(req.person!.id, "session.revoke", "person:" + req.person!.id, {});
+  await auditAsync(req.person!.id, "session.revoke", "person:" + req.person!.id, {});
   res.json({ ok: true, current: str(req.params.id) === req.sessionId });
 });
 identityRouter.post("/sessions/:id/revoke", requireAuth, revokeOne);

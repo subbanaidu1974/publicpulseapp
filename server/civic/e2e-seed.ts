@@ -13,8 +13,11 @@
  */
 import express, { Router } from "express";
 import crypto from "node:crypto";
-import { ROLE_NAMES, createSession, getDb, getKeys, grantRole, type RoleName } from "./core";
-import { createPerson } from "./identity/service";
+import { ROLE_NAMES, createSessionAsync, getKeys, grantRoleAsync, type RoleName } from "./core";
+import { identityDb } from "./core/asyncBridge";
+import { CoreStore } from "../data/repos/core";
+import { asyncRoute } from "../data/http";
+import { createPersonAsync } from "./identity/service";
 import * as notify from "./notify/service";
 
 export const e2eSeedEnabled = (): boolean => process.env.NODE_ENV !== "production" && process.env.CIVIC_ENV !== "production" && process.env.CIVIC_E2E_SEED === "1";
@@ -22,20 +25,20 @@ export const e2eSeedEnabled = (): boolean => process.env.NODE_ENV !== "productio
 export function createE2eSeedRouter(): Router {
   const r = Router();
   r.use(express.json({ limit: "4kb" }));
-  r.post("/person", (req, res) => {
+  r.post("/person", asyncRoute(async (req, res) => {
     if (!e2eSeedEnabled()) return void res.status(404).json({ error: "not found" });
     const roles = Array.isArray(req.body?.roles) ? (req.body.roles as { role?: string; jurisdiction?: string; department?: string }[]) : [];
     for (const x of roles) if (!x || !ROLE_NAMES.includes(x.role as RoleName)) return void res.status(400).json({ error: "unknown role" });
     const phone = "+9199" + String(crypto.randomInt(0, 100_000_000)).padStart(8, "0");
-    const p = createPerson({ phone, pin: "4821", label: typeof req.body?.label === "string" ? req.body.label.slice(0, 40) : "e2e", consentVersion: "v1" });
-    for (const x of roles) grantRole("system", p.id, x.role as RoleName, x.jurisdiction ?? null, x.department ?? null);
+    const p = await createPersonAsync({ phone, pin: "4821", label: typeof req.body?.label === "string" ? req.body.label.slice(0, 40) : "e2e", consentVersion: "v1" });
+    for (const x of roles) await grantRoleAsync("system", p.id, x.role as RoleName, x.jurisdiction ?? null, x.department ?? null);
     const unit = typeof req.body?.residence_unit === "string" ? req.body.residence_unit.slice(0, 64) : "";
     const back = Math.min(3650, Math.max(0, Math.floor(Number(req.body?.backdate_days)) || 0));
-    const d = getDb();
-    if (unit) d.prepare("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?").run(getKeys().encrypt("residence", "e2e village"), unit, new Date().toISOString(), p.id);
-    if (back) { const at = new Date(Date.now() - back * 86_400_000).toISOString(); d.prepare("UPDATE persons SET created_at = ?, eligible_from = ? WHERE id = ?").run(at, at, p.id); }
-    res.status(201).json({ person_id: p.id, phone: phone.slice(3), pin: "4821", token: createSession(p.id, { label: "e2e" }) }); // phone (10 digits) and PIN let a spec sign a second assistant in through the UI
-  });
+    const core = new CoreStore(identityDb());
+    if (unit) await core.declareResidence(p.id, getKeys().encrypt("residence", "e2e village"), unit, new Date().toISOString());
+    if (back) { const at = new Date(Date.now() - back * 86_400_000).toISOString(); await core.backdate(p.id, at, at); }
+    res.status(201).json({ person_id: p.id, phone: phone.slice(3), pin: "4821", token: await createSessionAsync(p.id, { label: "e2e" }) }); // phone (10 digits) and PIN let a spec sign a second assistant in through the UI
+  }));
   // Notifications (S-37): a verified sender organisation and a bound sender, made through the real service functions (two seeded admin ids
   // satisfy dual control). POST /notify/org {name?, kind?} -> {org_id, name}; POST /notify/sender {org_id, person_id, role?} -> {sender_id}.
   r.post("/notify/org", async (req, res) => {

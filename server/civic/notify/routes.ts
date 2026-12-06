@@ -1,7 +1,7 @@
 /** Router for /api/v1/civic/notify. Shapes are documented in docs/NOTIFICATIONS.md. */
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { audit, auditPrivilegedRead, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedRead, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { confirmMfaGuard } from "./mfa-guard";
 import { mccTemplates, isCleared, notifyPolicy } from "./content";
@@ -113,7 +113,7 @@ notifyRouter.post("/admin/senders/:id/approve", requireRole("admin"), mfa, wrap(
 notifyRouter.post("/admin/senders/:id/reject", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.decideSender(pid(req), str(req.params.id), false)); }));
 notifyRouter.post("/admin/senders/:id/revoke", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.revokeSender(pid(req), str(req.params.id))); }));
 notifyRouter.post("/admin/credentials/:id/revoke", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.revokeCredential(pid(req), str(req.params.id))); }));
-notifyRouter.get("/admin/kill", requireRole("admin"), wrap(async (req, res) => { audit(pid(req), "notify.kill.list", "notify_kill", {}); res.json({ kills: await svc.listKills() }); }));
+notifyRouter.get("/admin/kill", requireRole("admin"), wrap(async (req, res) => { await auditAsync(pid(req), "notify.kill.list", "notify_kill", {}); res.json({ kills: await svc.listKills() }); }));
 notifyRouter.post("/admin/kill", requireRole("admin"), mfa, wrap(async (req, res) => { res.status(201).json(await svc.engageKill(pid(req), req.body ?? {})); }));
 notifyRouter.post("/admin/kill/:id/release-request", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.requestRelease(pid(req), str(req.params.id))); }));
 notifyRouter.post("/admin/kill/:id/release-approve", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.approveRelease(pid(req), str(req.params.id))); }));

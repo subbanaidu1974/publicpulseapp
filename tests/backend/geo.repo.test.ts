@@ -47,6 +47,30 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
       expect((await s.hamletNames("V")).length).toBe(2);
     }));
 
+    it("the unit tree and the reach of a grant: levels, children, roots, villages of a seat, seats of a mandal, districts of a seat (S-250)", () => on(async (s) => {
+      const u = (lgd_code: string, level: string, name_en: string, parent_lgd: string | null, valid_to: string | null = null) => ({ lgd_code, level, name_en, name_te: null, parent_lgd, valid_from: "2000-01-01", valid_to });
+      await s.importRows({
+        units: [u("S", "state", "State", null), u("D1", "district", "Dist B", "S"), u("D2", "district", "Dist A", "S"), u("M1", "mandal", "Mandal", "D1"), u("M2", "mandal", "Mandal Two", "D2"),
+          u("V1", "village", "Vil One", "M1"), u("V2", "village", "Vil Two", "M2"), u("V3", "village", "Gone", "M1", "2010-01-01"), u("C1", "constituency", "Seat", "D1"), u("C2", "constituency", "Seat Two", "D1")],
+        hamlets: [],
+        links: [{ village_lgd: "V1", constituency_lgd: "C1", valid_from: "2000-01-01", valid_to: null }, { village_lgd: "V2", constituency_lgd: "C1", valid_from: "2000-01-01", valid_to: null },
+          { village_lgd: "V1", constituency_lgd: "C2", valid_from: "2000-01-01", valid_to: "2015-01-01" }, { village_lgd: "V3", constituency_lgd: "C2", valid_from: "2000-01-01", valid_to: null }],
+      }, 0);
+      const day = "2026-01-01";
+      expect((await s.unitsAtLevel("district", day, 10)).map((x) => x.lgd_code)).toEqual(["D2", "D1"]); // by English name
+      expect((await s.unitsAtLevel("district", day, 1)).length).toBe(1);
+      expect((await s.rootStates(day)).map((x) => x.lgd_code)).toEqual(["S"]);
+      expect((await s.childrenOf("D1", day, 10)).map((x) => x.lgd_code)).toEqual(["M1"]); // seats are not children
+      expect((await s.childrenOf("M1", day, 10)).map((x) => x.lgd_code)).toEqual(["V1"]); // V3 ended in 2010
+      expect(await s.hasChildren("D1", day)).toBe(true);
+      expect(await s.hasChildren("V1", day)).toBe(false);
+      expect((await s.villagesOfConstituency("C1", day, 10)).map((x) => x.lgd_code).sort()).toEqual(["V1", "V2"]);
+      expect(await s.villagesOfConstituency("C2", day, 10)).toEqual([]); // V1 link ended, V3 ended
+      expect(await s.constituenciesOfMandal("M1", day)).toEqual(["C1"]);
+      expect((await s.constituenciesOfMandal("M1", "2012-01-01")).sort()).toEqual(["C1", "C2"]);
+      expect((await s.districtsOfConstituency("C1", day)).sort()).toEqual(["D1", "D2"]);
+    }));
+
     it("simultaneous imports of the same dataset leave one copy of each row", () => on(async (s, db) => {
       const dataset = { units: [{ lgd: "S", level: "state", en: "Teststate", parent: null, from: "2000-01-01", to: null }], hamlets: [{ id: "H9", en: "Delta", village: "S" }], villageConstituency: [] };
       await Promise.all([importGeoAsync(dataset, { db }), importGeoAsync(dataset, { db }), importGeoAsync(dataset, { db })]);

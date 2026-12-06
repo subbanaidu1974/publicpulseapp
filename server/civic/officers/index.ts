@@ -25,7 +25,7 @@ import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
-import { audit, auditPrivilegedRead, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedRead, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, attachMedia, claimMedia, getMedia, readMediaFile } from "../issues/media";
@@ -106,7 +106,7 @@ async function sync(row: Row): Promise<Row> {
   else next = "rejected";
   const now = new Date().toISOString();
   await r.setStatus(row.id, next, now);
-  audit("system", "officer.application." + next, "application:" + row.id, { request: row.role_request_id, decided_by: rr?.decided_by ?? null });
+  await auditAsync("system", "officer.application." + next, "application:" + row.id, { request: row.role_request_id, decided_by: rr?.decided_by ?? null });
   return { ...row, status: next, updated_at: now };
 }
 const rowOf = async (id: string): Promise<Row | undefined> => {
@@ -148,10 +148,10 @@ export async function sendEmailConfirmation(personId: string, appId: string, now
     });
   } catch {
     await repo().voidEmailCode(r.id);
-    audit(personId, "officer.application.email_failed", "application:" + r.id, {});
+    await auditAsync(personId, "officer.application.email_failed", "application:" + r.id, {});
     throw new OfficerError(502, "we could not send the e-mail; try again in a moment", { code: "email_delivery_failed", can_retry: true });
   }
-  audit(personId, "officer.application.email_sent", "application:" + r.id, { n: r.email_sends + 1 });
+  await auditAsync(personId, "officer.application.email_sent", "application:" + r.id, { n: r.email_sends + 1 });
   return { sent: true, expires_in_s: EMAIL_CODE_TTL_MS / 1000, code };
 }
 
@@ -173,7 +173,7 @@ export async function confirmEmail(personId: string, appId: string, codeIn: unkn
   }
   const t = now.toISOString();
   await repo().confirmEmail(r.id, t);
-  audit(personId, "officer.application.email_confirmed", "application:" + r.id, {});
+  await auditAsync(personId, "officer.application.email_confirmed", "application:" + r.id, {});
   return { ok: true, email_confirmed: true };
 }
 
@@ -193,7 +193,7 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
   }
   const dom = checkOfficialEmail(str(input.official_email));
   if ("reason" in dom) {
-    audit(personId, "officer.application.domain_refused", "person:" + personId, { reason: dom.reason });
+    await auditAsync(personId, "officer.application.domain_refused", "person:" + personId, { reason: dom.reason });
     throw new OfficerError(dom.reason === "bad_email" ? 400 : 422, dom.reason === "bad_email" ? "enter a valid official e-mail address" : "this e-mail domain is not on the official list", { code: dom.reason });
   }
   if (await hasRoleAsync(personId, "officer")) throw new OfficerError(409, "you already hold the officer role", { code: "already_officer" });
@@ -208,7 +208,7 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
   const t = now.toISOString();
   await r.insert({ id, person_id: personId, details_enc: getKeys().encrypt(PURPOSE, JSON.stringify({ full_name: fullName, email: dom.email })), email_domain: dom.domain, department, designation, jurisdiction, letter_ref: "media:" + mediaId, at: t });
   attachMedia(mediaId, "officer-application:" + id); // attached media is kept for the retention period instead of the 24 hour unattached purge
-  audit(personId, "officer.application.submit", "application:" + id, { department, domain: dom.domain, jurisdiction });
+  await auditAsync(personId, "officer.application.submit", "application:" + id, { department, domain: dom.domain, jurisdiction });
   return { id, status: "submitted" };
 }
 
@@ -260,7 +260,7 @@ officersRouter.post("/applications/:id/withdraw", requireAuth, wrap(async (req) 
   if (!r || r.person_id !== req.person!.id) throw new OfficerError(404, "application not found");
   if (r.status !== "submitted") throw new OfficerError(409, "this application can no longer be withdrawn", { code: "not_withdrawable" });
   await repo().setStatus(r.id, "withdrawn", new Date().toISOString());
-  audit(req.person!.id, "officer.application.withdraw", "application:" + r.id, {});
+  await auditAsync(req.person!.id, "officer.application.withdraw", "application:" + r.id, {});
   return { ok: true, status: "withdrawn" };
 }));
 
@@ -299,7 +299,7 @@ officersRouter.post("/admin/applications/:id/verify", requireRole("admin"), requ
   const rr = await insertRoleRequest(me, { action: "grant", personId: r.person_id, role: "officer", jurisdiction: r.jurisdiction, department: r.department, reason: `officer application ${r.id.slice(0, 8)}: letter checked` });
   const now = new Date().toISOString();
   await repo().markVerified(r.id, rr.id, me, now, note || null);
-  audit(me, "officer.application.verify", "application:" + r.id, { request: rr.id, department: r.department });
+  await auditAsync(me, "officer.application.verify", "application:" + r.id, { request: rr.id, department: r.department });
   res.status(201);
   return { id: r.id, status: "awaiting_second_admin", role_request_id: rr.id, expires_at: rr.expires_at, next: "a different admin approves the role request" };
 }));
@@ -314,6 +314,6 @@ officersRouter.post("/admin/applications/:id/reject", requireRole("admin"), requ
   const now = new Date().toISOString();
   if (r.role_request_id) await repo().rejectRoleRequest(r.role_request_id, me, now);
   await repo().markRejected(r.id, me, now, note);
-  audit(me, "officer.application.reject", "application:" + r.id, { request: r.role_request_id });
+  await auditAsync(me, "officer.application.reject", "application:" + r.id, { request: r.role_request_id });
   return { ok: true, status: "rejected" };
 }));

@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
-import { audit, registerMigration, requireRole } from "../core";
+import { auditAsync, registerMigration, requireRole } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { actorPseudonym } from "../core/pseudonyms";
 import { EciBoard, REQ_STATUSES, STREAM_IDS, STREAM_STATUSES, type StreamId } from "../../data/repos/eciBoard";
@@ -107,7 +107,7 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
       if (Object.keys(patch).length) await t.updateStream(id, patch, at);
       if (note) await t.addLog(id, actor(req), note, at);
     }, { retries: 1 });
-    audit(req.person!.id, "eci.stream_update", `eci:stream:${id}`, { ...patch, noted: !!note });
+    await auditAsync(req.person!.id, "eci.stream_update", `eci:stream:${id}`, { ...patch, noted: !!note });
     return b.stream(id);
   }));
   r.get("/streams/:id/log", h(async (req) => { if (!STREAM_IDS.includes(req.params.id as StreamId)) throw new Refuse(404, "unknown stream"); return { items: await board().log(req.params.id) }; }));
@@ -119,14 +119,14 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
     const title = str(req.body?.title, 200); if (title.length < 3) throw new Refuse(400, "title needs at least 3 characters");
     const id = crypto.randomUUID(), at = nowIso();
     await board().addRequirement({ id, scope, state, title, detail: str(req.body?.detail, 1000) || null, stream_id: scope, created_at: at });
-    audit(req.person!.id, "eci.requirement_add", `eci:requirement:${id}`, { scope, state });
+    await auditAsync(req.person!.id, "eci.requirement_add", `eci:requirement:${id}`, { scope, state });
     res.status(201); return { id };
   }));
   r.patch("/requirements/:id", h(async (req) => {
     const status = str(req.body?.status, 16); if (!(REQ_STATUSES as readonly string[]).includes(status)) throw new Refuse(400, `status must be one of ${REQ_STATUSES.join(", ")}`);
     const b = board(); if (!(await b.requirement(req.params.id))) throw new Refuse(404, "requirement not found");
     await b.setRequirementStatus(req.params.id, status, nowIso());
-    audit(req.person!.id, "eci.requirement_status", `eci:requirement:${req.params.id}`, { status });
+    await auditAsync(req.person!.id, "eci.requirement_status", `eci:requirement:${req.params.id}`, { status });
     return { id: req.params.id, status };
   }));
 
@@ -138,7 +138,7 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
     const planned = Number(req.body?.planned_inr); if (!Number.isSafeInteger(planned) || planned < 0) throw new Refuse(400, "planned_inr must be a whole number of rupees, 0 or more");
     const id = crypto.randomUUID();
     await board().addBudget({ id, scope, state, label, planned_inr: planned, note: str(req.body?.note, 500) || null }, nowIso());
-    audit(req.person!.id, "eci.budget_add", `eci:budget:${id}`, { scope, state, planned });
+    await auditAsync(req.person!.id, "eci.budget_add", `eci:budget:${id}`, { scope, state, planned });
     res.status(201); return { id };
   }));
   r.patch("/budget/:id", h(async (req) => {
@@ -146,7 +146,7 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
     const line = (await board().budget()).find((x) => x.id === req.params.id); if (!line) throw new Refuse(404, "budget line not found");
     if (spent > line.planned_inr) throw new Refuse(409, "spent is more than planned: raise the plan first");
     await board().setSpent(req.params.id, spent, nowIso());
-    audit(req.person!.id, "eci.budget_spent", `eci:budget:${req.params.id}`, { spent });
+    await auditAsync(req.person!.id, "eci.budget_spent", `eci:budget:${req.params.id}`, { spent });
     return { id: req.params.id, spent_inr: spent };
   }));
 
@@ -158,7 +158,7 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
     const src = str(req.body?.source_url, 300); if (src && !/^https:\/\//.test(src)) throw new Refuse(400, "source_url must be an https address");
     const id = crypto.randomUUID();
     await board().addSchedule({ id, state, election, phase, on_date: on, source_url: src || null, created_at: nowIso() });
-    audit(req.person!.id, "eci.schedule_add", `eci:schedule:${id}`, { state, on });
+    await auditAsync(req.person!.id, "eci.schedule_add", `eci:schedule:${id}`, { state, on });
     res.status(201); return { id, status: "proposed" };
   }));
   r.patch("/schedule/:id", h(async (req) => {
@@ -166,7 +166,7 @@ export function createEciRouter(gate: (req: Request, res: Response, next: NextFu
     const item = (await board().schedule()).find((x) => x.id === req.params.id); if (!item) throw new Refuse(404, "schedule item not found");
     if (status === "announced" && !item.source_url) throw new Refuse(409, "a date can be marked announced only with a source link");
     await board().setScheduleStatus(req.params.id, status);
-    audit(req.person!.id, "eci.schedule_status", `eci:schedule:${req.params.id}`, { status });
+    await auditAsync(req.person!.id, "eci.schedule_status", `eci:schedule:${req.params.id}`, { status });
     return { id: req.params.id, status };
   }));
 

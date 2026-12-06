@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createSession, getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { eraseDependentsAt18, householdRouter, INVITE_TTL_MS } from "../../server/civic/households/routes";
-import { attest, grantVolunteer, phoneHash, verifyPin } from "../../server/civic/identity/service";
+import { attest, grantVolunteer, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";
 import { expirePendingEnrolments, getEnrolmentContext, sampleEnrolmentsForRecheck } from "../../server/civic/identity/enrolment";
 
 let server: Server;
@@ -79,7 +79,7 @@ describe("households: adult invite (S-21)", () => {
     expect((db.prepare("SELECT phone_hash FROM hh_invite WHERE id=?").get(inviteId) as { phone_hash: string | null }).phone_hash).toBeNull();
     const pin = db.prepare("SELECT pin_salt, pin_hash FROM persons WHERE id=?").get(spouse.id) as { pin_salt: string; pin_hash: string };
     expect(pin.pin_hash).not.toContain("4821");
-    expect(verifyPin("4821", pin.pin_salt, pin.pin_hash)).toBe(true); // stored once, in identity
+    expect(await verifyPinAsync("4821", pin.pin_salt, pin.pin_hash)).toBe(true); // stored once, in identity
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name='hh_pin'").get()).toBeUndefined();
     expect((await call(spouse.token, "POST", "/invites/accept", { inviteId, pin: "4821" })).status).toBe(409); // single use
 

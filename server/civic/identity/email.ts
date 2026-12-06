@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
-import { audit, createSessionAsync, getKeys, recordConsentAsync, requireAuth } from "../core";
+import { auditAsync, createSessionAsync, getKeys, recordConsentAsync, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { getMail } from "../providers/mail";
@@ -123,7 +123,7 @@ async function requestEmailCode(req: Request, res: Response, purpose: "signup" |
     await getMail().send({ to: email, subject: "People Pulse: your code", text, idempotencyKey: `otp:${purpose}:${crypto.createHash("sha256").update(key + code).digest("hex").slice(0, 24)}` });
   } catch {
     await discardOtp(key, purpose);
-    audit("system", "email_otp.delivery_failed", "otp", { purpose });
+    await auditAsync("system", "email_otp.delivery_failed", "otp", { purpose });
     return fail(res, 502, "we could not send the code; try again in a moment", { delivery: "failed", can_retry: true });
   }
   const body: Record<string, unknown> = { ok: true, purpose, expires_in_s: OTP_TTL_MS / 1000 };
@@ -150,7 +150,7 @@ export function createEmailRouter(): Router {
     let p: PersonRow;
     try { p = await createEmailPerson({ email, pin, label: str(req.body?.label).slice(0, 40) || undefined, consentVersion: str(req.body?.consent_version) || "v1" }); }
     catch { return fail(res, 409, "this email already has an account; sign in, or use forgot PIN", { code: "email_registered" }); } // lost a race on the unique index
-    audit(p.id, "signup.complete", "person:" + p.id, { via: "email" });
+    await auditAsync(p.id, "signup.complete", "person:" + p.id, { via: "email" });
     res.status(201).json({ token: await createSessionAsync(p.id, { label: deviceLabel(req) }), person: publicPerson(p) });
   }));
 
@@ -169,7 +169,7 @@ export function createEmailRouter(): Router {
     if (result === "limited") return fail(res, 429, "too many wrong PINs for this sign-in; wait and retry, or reset your PIN with a code sent to your email", { limited: true });
     if (result === "ok") {
       (await loginSourceReset(key, "", src));
-      await touchActiveAsync(target.id); audit(target.id, "login", "person:" + target.id, { via: "email" });
+      await touchActiveAsync(target.id); await auditAsync(target.id, "login", "person:" + target.id, { via: "email" });
       return void res.json({ token: await createSessionAsync(target.id, { label: deviceLabel(req) }), person: publicPerson((await getPersonAsync(target.id))!) });
     }
     if (result === "locked" || result === "just_locked") return fail(res, 423, "too many wrong PINs from this device; sign-in from here is locked for 30 minutes. You can reset the PIN with a code sent to your email.", { locked: true });
@@ -195,7 +195,7 @@ export function createEmailRouter(): Router {
     if (info.voip) return fail(res, 403, "this number cannot be used on an account");
     const flags = [...(JSON.parse(me.flags) as string[]).filter((f) => f !== EMAIL_ONLY_FLAG), ...numberFlags(info)];
     if (!(await new CoreStore(identityDb()).addPhone(me.id, phoneHash(phone), getKeys().encrypt("phone", phone), JSON.stringify(flags)))) return fail(res, 409, "this account already has a phone number", { code: "phone_already_set" });
-    audit(me.id, "phone.add", "person:" + me.id, { flagged: flags.length > 0 });
+    await auditAsync(me.id, "phone.add", "person:" + me.id, { flagged: flags.length > 0 });
     res.json({ person: publicPerson((await getPersonAsync(me.id))!) });
   }));
 
@@ -211,7 +211,7 @@ export function createEmailRouter(): Router {
     const target = (await personOnEmailAsync(email));
     if (!target) return fail(res, 400, "no account on this email");
     await resetPinAsync(target.id, pin);
-    audit(target.id, "pin.recover", "person:" + target.id, { via: "email" });
+    await auditAsync(target.id, "pin.recover", "person:" + target.id, { via: "email" });
     res.json({ ok: true });
   }));
 

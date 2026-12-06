@@ -46,6 +46,6 @@ Tuning knobs:
    4. Audit chain: serialise appends with `pg_advisory_xact_lock(<audit>)` (or a single writer service) and keep the HTTP witness anchor
       (`CIVIC_ANCHOR_URL`), which already lives outside the database.
    5. Sessions: keep keyed token hashes; add an index on `person_id`; they are already per-row and need no sticky routing once stored in Postgres.
-   6. Cut-over: dual-write behind a flag, backfill with `VACUUM INTO` snapshots (`backupDbTo`), verify with `verifyAuditChain()` on both sides,
+   6. Cut-over: dual-write behind a flag, backfill with `VACUUM INTO` snapshots (`backupStoreTo`), verify with `verifyAuditChain()` on both sides,
       then switch reads.
 4. **When to move**: sustained > 60 logins/s, > 2,000 audit writes/s, DB file > ~20 GB, or the need for a second app instance for availability.

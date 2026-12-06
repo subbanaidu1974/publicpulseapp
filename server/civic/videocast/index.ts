@@ -15,7 +15,7 @@
  */
 import crypto from "node:crypto";
 import express, { Router } from "express";
-import { audit, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { VideoStore, type VideoRow } from "../../data/repos/videocast";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
@@ -96,7 +96,7 @@ export async function createVideo(adminId: string, body: Record<string, unknown>
   if ((await st().pendingCount()) >= MAX_PENDING) throw new Bad("too_many_pending", `at most ${MAX_PENDING} items can wait for approval; decide some first`);
   const id = crypto.randomUUID();
   await st().insert({ id, title_en, title_te, note_en, note_te, media_url: url, kind, credit, created_by: adminId, at: now.toISOString(), publish_at, library, transcript });
-  audit(adminId, "videocast.propose", "vcast:" + id, { kind });
+  await auditAsync(adminId, "videocast.propose", "vcast:" + id, { kind });
   return await get(id);
 }
 
@@ -131,7 +131,7 @@ export async function addWindow(adminId: string, body: Record<string, unknown>, 
   await st().insertWindow({ id, label, starts_at: a.toISOString(), ends_at: b.toISOString(), created_by: adminId, at: now.toISOString() });
   // Anything already live, or approved for a time inside the window, is held until it ends. Nothing is recalled: it simply stops being listed.
   await st().holdUntil(a.toISOString(), b.toISOString());
-  audit(adminId, "videocast.window.add", "vcast-window:" + id, { starts_at: a.toISOString(), ends_at: b.toISOString() });
+  await auditAsync(adminId, "videocast.window.add", "vcast-window:" + id, { starts_at: a.toISOString(), ends_at: b.toISOString() });
   return { id, label, starts_at: a.toISOString(), ends_at: b.toISOString(), created_by: adminId, ended: false };
 }
 /** Ending a window early needs a different admin than the one who made it, so one person cannot lift a hold alone. */
@@ -142,7 +142,7 @@ export async function endWindow(adminId: string, id: string, now: Date = new Dat
   await st().endWindow(id, adminId, now.toISOString());
   // Videos held until this window's end are released now, unless another running window still covers this moment.
   await st().release(w.ends_at, now.toISOString(), await afterSilence(now.toISOString()));
-  audit(adminId, "videocast.window.end", "vcast-window:" + id);
+  await auditAsync(adminId, "videocast.window.end", "vcast-window:" + id);
 }
 
 /** Items withdrawn in the last 7 days that members had been able to see, so a person who saw one learns it was withdrawn and why. */
@@ -158,7 +158,7 @@ export async function approveVideo(adminId: string, id: string, now: Date = new 
   if (r.created_by === adminId) throw new Bad("same_person", "a different admin must approve it");
   const live = await afterSilence(r.publish_at && r.publish_at > now.toISOString() ? r.publish_at : now.toISOString());
   await st().approve(id, adminId, now.toISOString(), live);
-  audit(adminId, "videocast.approve", "vcast:" + id, { live_at: live });
+  await auditAsync(adminId, "videocast.approve", "vcast:" + id, { live_at: live });
   return await get(id);
 }
 
@@ -166,7 +166,7 @@ export async function rejectVideo(adminId: string, id: string, now: Date = new D
   const r = await get(id);
   if (r.status !== "pending") throw new Bad("not_pending", "only an item waiting for approval can be refused");
   await st().reject(id, adminId, now.toISOString());
-  audit(adminId, "videocast.reject", "vcast:" + id);
+  await auditAsync(adminId, "videocast.reject", "vcast:" + id);
   return await get(id);
 }
 
@@ -175,7 +175,7 @@ export async function recallVideo(adminId: string, id: string, note: unknown, no
   if (r.status !== "live") throw new Bad("not_live", "only a live item can be recalled");
   const n = cleanText("note", note, 3, 200, false);
   await st().recall(id, adminId, now.toISOString(), n);
-  audit(adminId, "videocast.recall", "vcast:" + id);
+  await auditAsync(adminId, "videocast.recall", "vcast:" + id);
   return await get(id);
 }
 

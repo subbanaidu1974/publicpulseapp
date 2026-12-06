@@ -12,11 +12,13 @@
  * grant that is asked to resolve it first (callers answer 400 unknown_unit). Fail closed: scoped roles without the needed jurisdiction
  * (a politician with no constituency) cover nothing.
  */
-import { getDb, getStore, listRolesDetailed, listRolesDetailedAsync } from "../core";
-import { identityDb } from "../core/asyncBridge";
+import { listRolesDetailedAsync } from "../core";
+import { identityDb, issuesDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
+import { GeoStore } from "../../data/repos/geo";
+import type { Db } from "../../data/types";
 import type { RoleName } from "../core";
-import { ancestors, getUnit, villageConstituencies } from "../geo/service";
+import { ancestorsAsync, getUnitAsync, villageConstituenciesAsync } from "../geo/service";
 import type { Unit } from "../geo/service";
 
 export interface Grant { role: RoleName; jurisdiction: string | null; department: string | null }
@@ -43,32 +45,7 @@ export function validateGrantJurisdiction(role: string, jurisdiction: string): s
   return null;
 }
 
-/** Level-aware check once geography is loaded: a politician's unit must be a constituency, the others' a state. Null = fine (or geography empty). */
-export function validateGrantUnit(role: string, jurisdiction: string, asOf?: string | Date): string | null {
-  const bad = validateGrantJurisdiction(role, jurisdiction);
-  if (bad || !jurisdiction.trim() || !(SCOPED_ROLES as readonly string[]).includes(role)) return bad;
-  const n = (getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number } | undefined)?.c ?? 0;
-  if (!n) return null;
-  const u = getUnit(jurisdiction.trim(), asOf);
-  if (!u) return "unknown_jurisdiction";
-  if (role === "politician" && u.level !== "constituency") return "politician_needs_constituency";
-  if (role !== "politician" && u.level !== "state") return "state_level_only";
-  return null;
-}
-
 /** Every grant the person holds for the role (core roles table; officers also from the legacy officer_role claim table). */
-export function grantsOf(personId: string, role: RoleName): Grant[] {
-  const out: Grant[] = listRolesDetailed(personId).filter((r) => r.role === role).map((r) => ({ role, jurisdiction: r.jurisdiction, department: r.department }));
-  if (role === "officer" || role === "moderator") {
-    try {
-      const l = getDb().prepare("SELECT department, jurisdiction_lgd FROM officer_role WHERE person_id = ? AND role = ?").get(personId, role) as { department: string | null; jurisdiction_lgd: string | null } | undefined;
-      if (l) out.push({ role, jurisdiction: l.jurisdiction_lgd || null, department: l.department || null });
-    } catch { /* legacy table not created */ }
-  }
-  return out;
-}
-
-/** Same as grantsOf on the async data layer. */
 export async function grantsOfAsync(personId: string, role: RoleName): Promise<Grant[]> {
   const out: Grant[] = (await listRolesDetailedAsync(personId)).filter((r) => r.role === role).map((r) => ({ role, jurisdiction: r.jurisdiction, department: r.department }));
   if (role === "officer" || role === "moderator") {
@@ -80,36 +57,44 @@ export async function grantsOfAsync(personId: string, role: RoleName): Promise<G
   return out;
 }
 
+/** Describe a unit for dashboards (names in both languages). */
+export const describeUnit = (u: Unit | null) => (u ? { lgd: u.lgd, level: u.level, name_en: u.name_en, name_te: u.name_te } : null);
+
+/*
+ * Geography questions on the async data layer (S-250). The synchronous twins were removed once the scope routes, the admin role requests
+ * and the representatives reply check all ran on it.
+ */
+const geoStore = (db?: Db) => new GeoStore(db ?? issuesDb());
+
+/** Level-aware check once geography is loaded: a politician's unit must be a constituency, the others' a state. Null = fine (or geography empty). */
+export async function validateGrantUnitAsync(role: string, jurisdiction: string, asOf?: string | Date, db?: Db): Promise<string | null> {
+  const bad = validateGrantJurisdiction(role, jurisdiction);
+  if (bad || !jurisdiction.trim() || !(SCOPED_ROLES as readonly string[]).includes(role)) return bad;
+  if (!(await geoStore(db).countUnits())) return null;
+  const u = await getUnitAsync(jurisdiction.trim(), asOf, db);
+  if (!u) return "unknown_jurisdiction";
+  if (role === "politician" && u.level !== "constituency") return "politician_needs_constituency";
+  if (role !== "politician" && u.level !== "state") return "state_level_only";
+  return null;
+}
+
 /** The unit codes whose grant would reach `unit` at `asOf`; null when the unit does not exist then. */
-export function unitsReaching(unit: string, asOf?: string | Date): Set<string> | null {
-  const u = getUnit(unit, asOf);
+export async function unitsReachingAsync(unit: string, asOf?: string | Date, db?: Db): Promise<Set<string> | null> {
+  const u = await getUnitAsync(unit, asOf, db);
   if (!u) return null;
-  const a = day(asOf), db = getStore("issues");
-  const set = new Set(ancestors(unit, asOf).map((x) => x.lgd));
-  if (u.level === "village") for (const c of villageConstituencies(unit, asOf)) set.add(c.lgd);
-  else if (u.level === "mandal") {
-    const rows = db.prepare(`SELECT DISTINCT vc.constituency_lgd AS c FROM admin_unit v JOIN village_constituency vc ON vc.village_lgd = v.lgd_code
-      WHERE v.parent_lgd = ? AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?) AND vc.valid_from <= ? AND (vc.valid_to IS NULL OR vc.valid_to > ?)`)
-      .all(unit, a, a, a, a) as { c: string }[];
-    for (const r of rows) set.add(r.c);
-  } else if (u.level === "constituency") {
-    const rows = db.prepare(`SELECT DISTINCT COALESCE(m.parent_lgd, v.parent_lgd) AS d FROM village_constituency vc JOIN admin_unit v ON v.lgd_code = vc.village_lgd
-      LEFT JOIN admin_unit m ON m.lgd_code = v.parent_lgd AND m.level = 'mandal'
-      WHERE vc.constituency_lgd = ? AND vc.valid_from <= ? AND (vc.valid_to IS NULL OR vc.valid_to > ?) AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?) LIMIT 200`)
-      .all(unit, a, a, a, a) as { d: string | null }[];
-    for (const r of rows) if (r.d) set.add(r.d);
-  }
+  const a = day(asOf), g = geoStore(db);
+  const set = new Set((await ancestorsAsync(unit, asOf, db)).map((x) => x.lgd));
+  if (u.level === "village") for (const c of await villageConstituenciesAsync(unit, asOf, db)) set.add(c.lgd);
+  else if (u.level === "mandal") for (const c of await g.constituenciesOfMandal(unit, a)) set.add(c);
+  else if (u.level === "constituency") for (const d of await g.districtsOfConstituency(unit, a)) set.add(d);
   return set;
 }
 
 /** Does the grant reach the unit at asOf? Unscoped (state-level) grants reach every existing unit; unknown units are never reached. */
-export function scopeCovers(grant: Pick<Grant, "role" | "jurisdiction">, unit: string, asOf?: string | Date): boolean {
-  const reach = unitsReaching(unit, asOf);
+export async function scopeCoversAsync(grant: Pick<Grant, "role" | "jurisdiction">, unit: string, asOf?: string | Date, db?: Db): Promise<boolean> {
+  const reach = await unitsReachingAsync(unit, asOf, db);
   if (!reach) return false;
   const j = (grant.jurisdiction ?? "").trim();
   if (!j) return grant.role !== "politician"; // a politician grant without a constituency is invalid: it reaches nothing
   return reach.has(j);
 }
-
-/** Describe a unit for dashboards (names in both languages). */
-export const describeUnit = (u: Unit | null) => (u ? { lgd: u.lgd, level: u.level, name_en: u.name_en, name_te: u.name_te } : null);
