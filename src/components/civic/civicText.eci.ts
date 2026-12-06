@@ -14,6 +14,7 @@ export const ECI_EN = {
   "c.eci.scheduleTitle": "Schedule", "c.eci.election": "Election", "c.eci.phase": "Phase", "c.eci.date": "Date (YYYY-MM-DD)", "c.eci.source": "Source link (https)", "c.eci.addDate": "Add date", "c.eci.noDates": "No dates entered yet.",
   "c.eci.proposed": "Proposed", "c.eci.announced": "Announced", "c.eci.announce": "Mark announced", "c.eci.needSource": "A date can be marked announced only with a source link.",
   "c.eci.history": "Past elections loaded", "c.eci.seats": "seats", "c.eci.turnout": "average turnout", "c.eci.wins": "Seats won",
+  // copy-lint-allow: municipal ward election results, not survey copy
   "c.eci.ward": "Municipal ward-level results", "c.eci.wardNone": "Not loaded.", "c.eci.wardPending": "Waiting for your approval before anything is fetched:",
   "c.eci.err": "That did not work. Check the fields and try again.",
 };
@@ -32,6 +33,7 @@ export const ECI_TE = {
   "c.eci.scheduleTitle": "షెడ్యూల్", "c.eci.election": "ఎన్నిక", "c.eci.phase": "దశ", "c.eci.date": "తేదీ (YYYY-MM-DD)", "c.eci.source": "ఆధార లింక్ (https)", "c.eci.addDate": "తేదీని చేర్చండి", "c.eci.noDates": "ఇంకా తేదీలు నమోదు కాలేదు.",
   "c.eci.proposed": "ప్రతిపాదించబడింది", "c.eci.announced": "ప్రకటించబడింది", "c.eci.announce": "ప్రకటించినట్లు గుర్తించండి", "c.eci.needSource": "ఆధార లింక్ ఉంటేనే తేదీని ప్రకటించినట్లు గుర్తించగలరు.",
   "c.eci.history": "లోడ్ అయిన గత ఎన్నికలు", "c.eci.seats": "స్థానాలు", "c.eci.turnout": "సగటు పోలింగ్ శాతం", "c.eci.wins": "గెలిచిన స్థానాలు",
+  // copy-lint-allow: municipal ward election results, not survey copy
   "c.eci.ward": "పురపాలక వార్డు స్థాయి ఫలితాలు", "c.eci.wardNone": "లోడ్ కాలేదు.", "c.eci.wardPending": "ఏదైనా తీసుకురావడానికి ముందు మీ ఆమోదం కోసం వేచి ఉంది:",
   "c.eci.err": "అది పని చేయలేదు. వివరాలను సరిచూసి మళ్ళీ ప్రయత్నించండి.",
 };
