@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # work branches too: the auto-merge workflow acts on a branch only after CI passed on its pushed commit
+    branches: [main, 'claude/**', 'stories/**', 'worktree-*']
   pull_request:
 
 jobs:
@@ -78,7 +79,7 @@ jobs:
         run: npm run lint:eslint
       - name: Docs check (.env.example covers every env var the code reads)
         run: npm run check:docs
-      - name: Unit and API tests with coverage (thresholds: server/civic, src/lib)
+      - name: "Unit and API tests with coverage (thresholds: server/civic, src/lib)"
         run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest.json
       - name: Data validation
         run: npm run pipeline:validate
