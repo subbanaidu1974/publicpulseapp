@@ -1,0 +1,98 @@
+name: Auto-merge to main
+
+# When CI passes on a pushed work branch (claude/*, stories/*, worktree-*), open a pull request into main if there is
+# none and merge it. Nothing is merged unless CI succeeded on that exact commit, and nothing is ever force-pushed.
+#
+# Switch it off without editing code: set the repository variable AUTO_MERGE to "off"
+# (Settings > Secrets and variables > Actions > Variables).
+#
+# One-time setup in the repository settings (a workflow cannot change these):
+#   Settings > Actions > General > Workflow permissions:
+#     "Read and write permissions" and "Allow GitHub Actions to create and approve pull requests".
+#   If main has a branch protection rule that requires reviews, it will refuse these merges: leave reviews off for
+#   main or add this workflow's actor to the bypass list.
+#
+# A merge here means every job in CI (.github/workflows/ci.yml: unit tests, MySQL data layer, and the checks job with
+# lint, type check, build and the Playwright browser suite) passed on that commit. A conflict or a failing CI leaves
+# the branch alone and any pull request open.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: open a pull request and merge it
+    runs-on: ubuntu-latest
+    if: >-
+      vars.AUTO_MERGE != 'off' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (startsWith(github.event.workflow_run.head_branch, 'claude/') ||
+       startsWith(github.event.workflow_run.head_branch, 'stories/') ||
+       startsWith(github.event.workflow_run.head_branch, 'worktree-'))
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Stop if the branch has moved on since CI ran
+        id: fresh
+        run: |
+          tip=$(gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null || true)
+          if [ "$tip" != "$SHA" ]; then
+            echo "Branch tip ($tip) is not the commit CI passed on ($SHA); a newer run will handle it."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip when the branch adds nothing to main
+        id: ahead
+        if: steps.fresh.outputs.go == 'yes'
+        run: |
+          n=$(gh api "repos/$GH_REPO/compare/main...$SHA" --jq .ahead_by)
+          echo "Branch is $n commit(s) ahead of main."
+          if [ "$n" = "0" ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Open the pull request if there is none
+        id: pr
+        if: steps.ahead.outputs.go == 'yes'
+        run: |
+          num=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$num" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "Merge $BRANCH" \
+              --body "Opened automatically: CI passed on $SHA. Merged automatically by the auto-merge workflow when it can be merged cleanly."
+            num=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+          fi
+          echo "number=$num" >> "$GITHUB_OUTPUT"
+
+      - name: Merge it when it merges cleanly
+        if: steps.pr.outputs.number != ''
+        run: |
+          num="${{ steps.pr.outputs.number }}"
+          for i in 1 2 3 4 5 6; do
+            state=$(gh pr view "$num" --json mergeable --jq .mergeable)
+            [ "$state" != "UNKNOWN" ] && break
+            sleep 10
+          done
+          if [ "$state" != "MERGEABLE" ]; then
+            gh pr comment "$num" --body "Not merged automatically: the pull request is $state (conflicts with main?). Left open for a person."
+            echo "::warning::PR #$num is $state, left open"
+            exit 0
+          fi
+          gh pr merge "$num" --merge --match-head-commit "$SHA" \
+            --subject "Merge $BRANCH into main (#$num)" \
+            --body "Automatic merge: CI passed on $SHA."
