@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, MysqlDb, parseMysqlUrl, SqliteDb, type Db, type Migration } from "../data";
+import { observeDb } from "../data/observe";
 import { baseDbPath } from "../civic/core/stores";
 
 const TABLES = (mysql: boolean) => `
@@ -103,7 +104,7 @@ function open(): Db {
 
 let current: Promise<Db> | null = null;
 export function contentDb(): Promise<Db> {
-  current ??= (async () => { const db = open(); await migrateContent(db); return db; })().catch((e) => { current = null; throw e; });
+  current ??= (async () => { const db = open(); await migrateContent(db); return observeDb(db, { store: "content" }); })().catch((e) => { current = null; throw e; });
   return current;
 }
 /** Tests: use this database (already migrated), or forget the cached one. */

@@ -8,6 +8,7 @@
  */
 import { storeMigrationStatus, STORE_NAMES } from "../civic/core/stores";
 import { dbMetricLines } from "../data/observe";
+import { registerMediaChecks } from "../media/health";
 import { registerMetrics, registerReadyCheck } from "../obs";
 import { sharedConfigured, sharedDb } from "./db";
 import { leaseSkips } from "./lease";
@@ -31,6 +32,7 @@ export function installObservability(env: NodeJS.ProcessEnv = process.env): void
   if (sharedConfigured(env)) {
     registerReadyCheck("sharedStore", async () => { await (await sharedDb(env)).get("SELECT COUNT(*) AS n FROM migrations"); }, { required: false });
   }
+  registerMediaChecks(env); // the object store and the content database, when uploads are enabled
   registerMetrics("db", dbMetricLines);
   registerMetrics("leases", leaseSkipLines);
   registerMetrics("sharedRate", () => ["# HELP pulse_shared_rate_fallbacks_total Requests limited by this server alone because the shared store did not answer.",

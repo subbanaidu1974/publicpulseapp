@@ -22,6 +22,7 @@ import path from "node:path";
 import type { Request, RequestHandler, Response } from "express";
 import { SqliteDb, type Db } from "../data";
 import { IdempotencyStore } from "../data/repos/idempotency";
+import { observeDb } from "../data/observe";
 import { getKeys } from "../civic/core";
 import { baseDbPath } from "../civic/core/stores";
 import { registerJob } from "../civic/jobs";
@@ -50,7 +51,7 @@ export function idempotencyStore(): Promise<IdempotencyStore> {
   if (opened?.file === file) return opened.store;
   if (file !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = SqliteDb.open(file);
-  const store = IdempotencyStore.migrated(db);
+  const store = IdempotencyStore.migrated(observeDb(db, { store: "idempotency" })); // SQLite only, so the wrapper cannot hide the engine class the migration lock needs
   const mine = { file, db, store };
   opened = mine;
   store.catch(() => { if (opened === mine) opened = null; }); // a failed start is tried again next time
