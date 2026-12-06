@@ -29,6 +29,28 @@ export interface Manifest { schema: 1; datasets: ManifestEntry[] }
 export const REFERENCE_FILES = ["data/reference/parties.json", "data/reference/alliances.json", "data/reference/panchayat/results-AP.json", "data/reference/panchayat/results-TG.json"] as const;
 export const MANIFEST_NAME = "manifest.json";
 
+/** S-212: panchayat unit-level files, listed only when the pipeline has written one from an approved source (none exists yet). */
+export const OPTIONAL_UNIT_FILES = ["data/reference/panchayat/units-AP.json", "data/reference/panchayat/units-TG.json"] as const;
+
+type UnitSource = { publisher?: string; url?: string; licenceKey?: string; retrieved?: string };
+function unitEntry(root: string, rel: string): ManifestEntry {
+  const abs = resolve(root, rel);
+  const json = JSON.parse(readFileSync(abs, "utf8")) as { source?: UnitSource; otherSources?: UnitSource[]; elections?: { units?: unknown[] }[] };
+  const sources = [json.source, ...(json.otherSources ?? [])].filter((x): x is UnitSource => !!x);
+  const uniq = (a: (string | undefined)[]) => [...new Set(a.filter((x): x is string => !!x))];
+  const keys = uniq(sources.map((x) => x.licenceKey));
+  const st = rel.slice(-7, -5);
+  return {
+    id: `panchayat-units-${st.toLowerCase()}`, path: rel, bytes: statSync(abs).size, sha256: sha256Of(abs),
+    rows: (json.elections ?? []).reduce((n, e) => n + (e.units?.length ?? 0), 0),
+    asOf: uniq(sources.map((x) => x.retrieved)).sort().pop() ?? null, provenance: "approved-source", demo: false,
+    sources: uniq(sources.map((x) => x.url)),
+    // Every source needs its own licence key: if one is missing the entry gets none, and verifyManifest then fails, which is intended.
+    licences: keys.length && sources.every((x) => x.licenceKey) ? [...keys, "project-derived"] : [],
+    attribution: `Panchayat unit-level results for ${st}: ${uniq(sources.map((x) => x.publisher)).join("; ")}. Reformatted by People Pulse from approved sources.`,
+  };
+}
+
 interface Rule {
   match: RegExp; id: (p: string) => string; sources: string[]; licences: string[]; attribution: string; asOf?: string;
 }
@@ -163,6 +185,7 @@ export function buildManifest(genDir: string = GENERATED, root: string = ROOT): 
       asOf: s.asOf, provenance: "hand-curated", demo: false, ...r,
     });
   }
+  for (const rel of OPTIONAL_UNIT_FILES) if (existsSync(resolve(root, rel))) datasets.push(unitEntry(root, rel));
   datasets.sort((a, b) => a.id.localeCompare(b.id));
   return { schema: 1, datasets };
 }
@@ -205,7 +228,7 @@ export function verifyManifest(genDir: string = GENERATED, root: string = ROOT):
     if (rel === MANIFEST_NAME || !rel.endsWith(".json") && !rel.endsWith(".geojson")) continue;
     if (!listed.has(`data/generated/${rel}`)) errs.push(`manifest: data/generated/${rel} has no manifest entry`);
   }
-  for (const rel of REFERENCE_FILES) if (existsSync(resolve(root, rel)) && !listed.has(rel)) errs.push(`manifest: ${rel} has no manifest entry`);
+  for (const rel of [...REFERENCE_FILES, ...OPTIONAL_UNIT_FILES]) if (existsSync(resolve(root, rel)) && !listed.has(rel)) errs.push(`manifest: ${rel} has no manifest entry`);
   return errs;
 }
 

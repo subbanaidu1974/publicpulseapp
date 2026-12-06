@@ -27,11 +27,15 @@
           "mandal": "Tamsi",
           "posts": 6,
           "unopposed": true,
+          "lgdCode": "195677",
+          "reservation": {
+            "category": "SC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 1",
             "partyBacked": "Sample Party A"
-          },
-          "lgdCode": "195677"
+          }
         },
         {
           "name": "Ghotkuri",
@@ -39,11 +43,15 @@
           "mandal": "Tamsi",
           "posts": 8,
           "unopposed": false,
+          "turnoutPct": 77,
+          "reservation": {
+            "category": "ST",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 2",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 77
+          }
         },
         {
           "name": "Girigaon",
@@ -51,11 +59,15 @@
           "mandal": "Tamsi",
           "posts": 10,
           "unopposed": false,
+          "turnoutPct": 84,
+          "reservation": {
+            "category": "BC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 3",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 84
+          }
         },
         {
           "name": "Ada",
@@ -63,12 +75,16 @@
           "mandal": "Jainath",
           "posts": 12,
           "unopposed": false,
+          "turnoutPct": 91,
+          "lgdCode": "195180",
+          "reservation": {
+            "category": "GEN",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 4",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 91,
-          "lgdCode": "195180"
+          }
         },
         {
           "name": "Bahadurpur",
@@ -76,11 +92,14 @@
           "mandal": "Jainath",
           "posts": 6,
           "unopposed": false,
+          "turnoutPct": 73,
+          "reservation": {
+            "category": "SC"
+          },
           "winner": {
             "name": "SAMPLE WINNER 5",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 73
+          }
         },
         {
           "name": "Belluri",
@@ -99,12 +118,16 @@
           "mandal": "Kerameri",
           "posts": 10,
           "unopposed": false,
+          "turnoutPct": 87,
+          "lgdCode": "195315",
+          "reservation": {
+            "category": "BC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 7",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 87,
-          "lgdCode": "195315"
+          }
         },
         {
           "name": "Devapur",
@@ -112,11 +135,15 @@
           "mandal": "Kerameri",
           "posts": 12,
           "unopposed": false,
+          "turnoutPct": 94,
+          "reservation": {
+            "category": "GEN",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 8",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 94
+          }
         },
         {
           "name": "Goyagaon",
@@ -124,11 +151,15 @@
           "mandal": "Kerameri",
           "posts": 6,
           "unopposed": false,
+          "turnoutPct": 76,
+          "reservation": {
+            "category": "SC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 9",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 76
+          }
         },
         {
           "name": "Bambara",
@@ -136,12 +167,15 @@
           "mandal": "Wankidi",
           "posts": 8,
           "unopposed": false,
+          "turnoutPct": 83,
+          "lgdCode": "195764",
+          "reservation": {
+            "category": "ST"
+          },
           "winner": {
             "name": "SAMPLE WINNER 10",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 83,
-          "lgdCode": "195764"
+          }
         },
         {
           "name": "Bendera",
@@ -149,6 +183,10 @@
           "mandal": "Wankidi",
           "posts": 10,
           "unopposed": true,
+          "reservation": {
+            "category": "BC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 11",
             "partyBacked": "Sample Party A"
@@ -188,11 +226,15 @@
           "mandal": "Tamsi",
           "posts": 6,
           "unopposed": true,
+          "lgdCode": "195677",
+          "reservation": {
+            "category": "ST",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 1",
             "partyBacked": "Sample Party A"
-          },
-          "lgdCode": "195677"
+          }
         },
         {
           "name": "Ghotkuri",
@@ -200,11 +242,15 @@
           "mandal": "Tamsi",
           "posts": 8,
           "unopposed": false,
+          "turnoutPct": 80,
+          "reservation": {
+            "category": "ST",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 2",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 80
+          }
         },
         {
           "name": "Girigaon",
@@ -212,11 +258,15 @@
           "mandal": "Tamsi",
           "posts": 10,
           "unopposed": false,
+          "turnoutPct": 87,
+          "reservation": {
+            "category": "BC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 3",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 87
+          }
         },
         {
           "name": "Ada",
@@ -224,12 +274,16 @@
           "mandal": "Jainath",
           "posts": 12,
           "unopposed": false,
+          "turnoutPct": 94,
+          "lgdCode": "195180",
+          "reservation": {
+            "category": "SC",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 4",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 94,
-          "lgdCode": "195180"
+          }
         },
         {
           "name": "Bahadurpur",
@@ -237,11 +291,14 @@
           "mandal": "Jainath",
           "posts": 6,
           "unopposed": false,
+          "turnoutPct": 76,
+          "reservation": {
+            "category": "SC"
+          },
           "winner": {
             "name": "SAMPLE WINNER 5",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 76
+          }
         },
         {
           "name": "Belluri",
@@ -260,12 +317,16 @@
           "mandal": "Kerameri",
           "posts": 10,
           "unopposed": false,
+          "turnoutPct": 90,
+          "lgdCode": "195315",
+          "reservation": {
+            "category": "GEN",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 7",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 90,
-          "lgdCode": "195315"
+          }
         },
         {
           "name": "Devapur",
@@ -273,11 +334,15 @@
           "mandal": "Kerameri",
           "posts": 12,
           "unopposed": false,
+          "turnoutPct": 97,
+          "reservation": {
+            "category": "GEN",
+            "women": false
+          },
           "winner": {
             "name": "SAMPLE WINNER 8",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 97
+          }
         },
         {
           "name": "Goyagaon",
@@ -285,11 +350,15 @@
           "mandal": "Kerameri",
           "posts": 6,
           "unopposed": false,
+          "turnoutPct": 79,
+          "reservation": {
+            "category": "SC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 9",
             "partyBacked": "Sample Party A"
-          },
-          "turnoutPct": 79
+          }
         },
         {
           "name": "Bambara",
@@ -297,12 +366,15 @@
           "mandal": "Wankidi",
           "posts": 8,
           "unopposed": false,
+          "turnoutPct": 86,
+          "lgdCode": "195764",
+          "reservation": {
+            "category": "BC"
+          },
           "winner": {
             "name": "SAMPLE WINNER 10",
             "partyBacked": "Sample Party B"
-          },
-          "turnoutPct": 86,
-          "lgdCode": "195764"
+          }
         },
         {
           "name": "Bendera",
@@ -310,6 +382,10 @@
           "mandal": "Wankidi",
           "posts": 10,
           "unopposed": true,
+          "reservation": {
+            "category": "BC",
+            "women": true
+          },
           "winner": {
             "name": "SAMPLE WINNER 11",
             "partyBacked": "Sample Party A"
@@ -332,7 +408,7 @@
           "district": "Adilabad",
           "mandal": "Tamsi",
           "posts": 8,
-          "turnoutPct": 78.0,
+          "turnoutPct": 78,
           "winner": {
             "name": "SAMPLE WINNER 13"
           }
@@ -343,7 +419,7 @@
           "mandal": "Tamsi",
           "lgdCode": "195766",
           "posts": 8,
-          "turnoutPct": 74.0,
+          "turnoutPct": 74,
           "winner": {
             "name": "SAMPLE WINNER 14"
           }

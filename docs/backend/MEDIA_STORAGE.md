@@ -87,3 +87,57 @@ Read each encrypted local file, verify it decrypts, write it to the private buck
 
 ## 10. Not decided here
 Provider and region, whether video upload is in the first release, size caps, CDN vendor, the scanner (a managed scanning service or a self-run ClamAV worker), and cross-region replication. These are S-246, S-257, S-260 and S-261.
+
+## 11. What is built (S-258, partly)
+`server/media/` implements sections 5 and 6 behind `MEDIA_UPLOADS_ENABLED=1` (off by default):
+- `ObjectStore` (put, get, head, delete, list, presigned put and get) with a **local-folder adapter only**. There is no S3 adapter until the provider is chosen (S-257), and production refuses to start with uploads on.
+- Two-step upload: `POST /civic/media/uploads`, `PUT` to the returned URL (single use, 10 minutes, bound to size and type), `POST /civic/media/uploads/{id}/complete`, then `GET` / `DELETE /civic/media/{id}` and `GET /civic/media/{id}/content`.
+- At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
+- `media_object` and `media_variant` live in a separate content database (`civic.content.db`, or MySQL via `MEDIA_DB_URL`), never in the identity store.
+
+Not built, or weaker than the table above:
+- The default scanner is the existing heuristic one. **It is not a virus scanner.**
+- No image re-encoding or thumbnails; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
+- Audio duration is not checked. Metadata inside WebM and MP4 containers is not rewritten. Video is not probed.
+- No multipart upload: the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB).
+- Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
+- The scan runs inside the completion request; there is no worker queue yet.
+
+## 12. Retention and purge (S-262, partly)
+`server/media/purge.ts`, job `mediaPurge`, hourly. It also runs when uploads are switched off but a content database exists, so retention never stops silently.
+- Each row has a `retention_until` taken from an existing rule: `issue_photo` the issue-media period (180 days today, `data/civic/retention-policy.json`). Consultation audio has no stated retention period in the code or in RETENTION.md, so none is set (kept until taken down). Published material is kept until taken down. **No new retention period was introduced.**
+- Past its date a ready object is soft-deleted (unreadable). A citizen's private file is then removed at once (as issue media today); material an administrator published keeps `MEDIA_RECOVERY_DAYS` (default 7, the example in section 7) before its bytes go.
+- Uploads that never became ready (waiting, stuck while scanning, rejected) are purged after the existing unattached window (24 hours).
+- Orphan sweeper: objects older than that window that no row refers to. It stops and reports (`orphansHeld`) when the table is empty or more than 200 would go, since that points to the wrong database rather than leftovers.
+- `purgeMediaNow(id)` is the takedown purge: bytes and rows at once. The audit log records ids and counts (`media.purge`, `media.purged`), never content.
+- Not wired yet (wave 2): account erasure through the async outbox, and deleting media with the issue or consultation it belongs to.
+
+## 13. Migration tool (S-259, partly)
+`npm run media:migrate` (`scripts/media-migrate.ts`, logic in `server/media/migrate.ts`). Dry run unless `--apply`; `--source issue_media|photo_submission|consultation_audio`, `--limit N`, `--json`, `--rollback`.
+- **Dry run** opens every row and file, decrypts, and checks size and sha256 (issue media have no recorded hash: the AES-GCM check and the recorded size stand in). It writes nothing.
+- **Apply** writes the object, reads it back and compares the checksum, then adds a `ready` row whose `source_ref` names where it came from. A second run reports everything as already done (and flags a source that changed since). After an apply every copied object is re-read and compared with its recorded sha256.
+- **Rollback** removes the copied objects and rows only. **Local files are never deleted or changed**, and the owning rows (issue, submission, consultation) are not pointed at the new object: that is wave 2.
+- Skipped on purpose, with a count: voice notes (no purpose), uploads not attached to a report (the existing purge removes them within a day), rows past their retention date, submissions that are not approved (public material only; pending and rejected photos have no private home here). Upload type rules are not applied to files that already exist. Consultation audio is plain on disk today and is encrypted in the store.
+- Refused in production while only the local-folder store exists. Tested only on made-up files in temporary folders; it has **not** been run on real data.
+
+## 14. Delivery, caching, CSP and cost report (S-261, partly)
+- Public objects have keys `public/<sha256>-<id>.<ext>`: the bytes under a key never change. `GET /civic/media/{id}` returns `url`: `<MEDIA_PUBLIC_BASE_URL>/<key>` when that is set (cached for a year by whatever sits in front; a takedown then needs that cache purged), otherwise a signed link to `GET /civic/media/blob` that is the same for everyone within an hour, valid one to two hours, answers `Cache-Control: public, max-age=<time left>, immutable`, and is checked against the row each time (a takedown ends it at once). Private objects have no such link: only `GET /civic/media/{id}/content` after an authorisation check.
+- `buildCsp` adds the origin of `MEDIA_PUBLIC_BASE_URL` (https, no credentials or query) to `img-src` and `media-src` and nowhere else. **Nothing new is allowed by default.**
+- Per-purpose size caps are in `server/media/purposes.ts` and can be set with `MEDIA_MAX_BYTES_<PURPOSE>`.
+- `GET /civic/media/admin/usage` (admin) and a daily job report stored bytes and object counts per purpose (measured), and costs worked out from inputs the owner supplies: storage price per GB-month, egress price per GB, expected egress GB per month, a monthly budget and a stored-GB budget. **No input has a default**; whatever depends on a missing one is shown as `"not set"`, and a total built from only some inputs is marked `partial`. Past `MEDIA_BUDGET_ALERT_PERCENT` (80) of a budget the report lists a warning, at the budget "over"; the daily job writes an audit entry with the kinds only.
+- Not built: a CDN (none is chosen), measurement of bytes actually served (egress is an estimate input), cache purge on takedown.
+
+## 15. Admin media API v2 (S-269, partly)
+Library videos are broadcast items (`/civic/videocast`) whose file is a `video` media object. What members see is still decided by the existing rules: the item starts `pending`, a **different** admin approves it with `POST /civic/videocast/admin/{id}/approve`, a recall or silence window works as before. Routes added (all behind `MEDIA_UPLOADS_ENABLED=1`):
+
+| Route | Who | Second factor |
+|---|---|---|
+| `GET /civic/media/admin/library-videos?limit&cursor` | admin | no |
+| `POST /civic/media/admin/library-videos` `{media_id, title_en, credit, confirm_neutral, confirm_rights, ...}` | admin | yes (`x-totp-code`) |
+| `POST /civic/media/admin/library-videos/{videoId}/replace` | admin | yes |
+| `POST /civic/media/admin/library-videos/{videoId}/takedown` `{note?, purge_now?}` | admin | yes |
+| `GET /civic/media/admin/videos/{videoId}/transcode` | admin | no |
+
+Uploading the file is the ordinary two-step upload with `purpose: "video"` (admin only). A ready, registered file is playable by any signed-in member only while its item is **live** (`GET /civic/media/{id}/content`, with `Range` support); the item's `media_url` is that path. A **replacement is a new pending item** with its own approval, so a file is never swapped under an approved item; the old item stays until taken down. A takedown recalls (or refuses) the item, makes the file unreadable at once and purges the bytes after the recovery window, or now with `purge_now`. Every change is audited (`media.library.*`).
+- **Transcode state** is a field (`queued` always, for now) with `transcoder: "not_configured"`: nothing transcodes until S-260, the original file plays, and `renditions` is empty. No HLS, no poster.
+- Two small additive changes in `server/civic/videocast/index.ts`: `Bad` is exported and `createVideo` takes an optional `trusted` file address (a file this server holds), so the broadcast text rules and pending limit are reused rather than copied.

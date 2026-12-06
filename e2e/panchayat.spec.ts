@@ -1,0 +1,189 @@
+/**
+ * Panchayat browsing (S-214 to S-218) on the sample unit file the test server loads for Telangana (invented numbers, labelled as such).
+ * Andhra Pradesh has no unit file, so it shows the "not loaded" state on the same server.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const PAGE = '/?state=TG#/analytics/panchayat';
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function seriousViolations(page: Page, testId: string) {
+  await expect(page.getByTestId(testId)).toBeVisible();
+  // From the top of the page, so the sticky navigation bar is not lying across whatever was scrolled to by the last click.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const r = await new AxeBuilder({ page }).include(`[data-testid=${testId}]`).withTags(TAGS).analyze();
+  return r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary})`).join(' | ')}`);
+}
+
+const group = (page: Page, key: string) => page.locator(`[data-testid=panchayat-group][data-key="${key}"]`);
+const openGroup = (page: Page, key: string) => group(page, key).getByTestId('panchayat-open').click();
+
+/** Press Tab until the element has the focus: proves it can be reached without a pointer. */
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  for (let i = 0; i < 80; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('the element was not reached with the Tab key');
+}
+
+test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
+  test('@E2E-389 drill-down keeps the view in the address: it can be shared, reloaded and stepped back through', async ({ page, context }) => {
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-fixture')).toBeVisible();
+    await openGroup(page, 'Adilabad');
+    await expect(page).toHaveURL(/district=Adilabad/);
+    await openGroup(page, 'Tamsi');
+    await expect(page).toHaveURL(/mandal=Tamsi/);
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    const rows = await page.getByTestId('panchayat-unit').count();
+
+    const shared = await context.newPage();
+    await shared.goto(page.url());
+    await expect(shared.getByTestId('panchayat-crumbs')).toContainText('Tamsi');
+    await expect(shared.getByTestId('panchayat-unit')).toHaveCount(rows);
+    await shared.close();
+
+    await page.goBack();
+    await expect(group(page, 'Tamsi')).toBeVisible();
+    await expect(page.getByTestId('panchayat-unit')).toHaveCount(0);
+    await page.goBack();
+    await expect(group(page, 'Adilabad')).toBeVisible();
+    await page.goForward();
+    await expect(group(page, 'Tamsi')).toBeVisible();
+
+    await page.getByTestId('panchayat-search').fill('Sample New Village');
+    await expect(page.getByTestId('panchayat-unit')).toHaveCount(1);
+    await expect(page).toHaveURL(/q=Sample\+New\+Village/);
+    await page.reload();
+    await expect(page.getByTestId('panchayat-search')).toHaveValue('Sample New Village');
+    await expect(page.getByTestId('panchayat-unit')).toHaveCount(1);
+  });
+
+  test('@E2E-389 an address naming an election that does not exist can be reset', async ({ page }) => {
+    await page.goto(`${PAGE}?election=gone&st=TG`);
+    await expect(page.getByTestId('panchayat-browse')).toContainText(/could not be shown/);
+    await page.getByTestId('panchayat-reset').click();
+    await expect(group(page, 'Adilabad')).toBeVisible();
+  });
+
+  test('@E2E-390 comparison by reservation shows each cycle with its source and changes; winners are counted only where backing is stated', async ({ page }) => {
+    await page.goto(PAGE);
+    const trend = page.locator('[data-testid=panchayat-trend][data-level=gp]');
+    await expect(trend.locator('[data-testid=panchayat-reservation-row][data-year="2025"][data-category=SC]')).toBeVisible();
+    await expect(trend.locator('[data-testid=panchayat-reservation-row][data-year="2019"][data-category=none]')).toContainText('Not stated');
+    const cycles = trend.getByTestId('panchayat-cycle');
+    await expect(cycles).toHaveCount(2);
+    for (const c of await cycles.all()) await expect(c.getByTestId('panchayat-row-source')).toContainText(/SAMPLE DATA FOR TESTS/);
+    await expect(cycles.nth(1).getByTestId('panchayat-changes')).toContainText(/2 unit\(s\) not found in the earlier cycle/);
+    const counts = page.getByTestId('panchayat-party-counts');
+    await expect(counts).toHaveAttribute('data-basis', 'backed');
+    await expect(counts).toContainText(/officially non-party/);
+    const names = await counts.getByTestId('panchayat-party-row').locator('th').allInnerTexts();
+    expect(names).toEqual(['Sample Party A', 'Sample Party B']);
+    await expect(counts.getByTestId('panchayat-party-notstated')).toHaveText('No party stated for 2 of 14 units.');
+  });
+
+  test('@E2E-391 the pager moves through a long list and keeps the page in the address', async ({ page }) => {
+    // The sample file is small, so the page numbers are added to the real answer here; the paging itself is tested against the API.
+    await page.route('**/api/v1/analytics/panchayat/TG/units*', async (route) => {
+      const asked = Number(new URL(route.request().url()).searchParams.get('page') ?? '1');
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), page: asked, pages: 3 } });
+    });
+    await page.goto(`${PAGE}?district=Adilabad&mandal=Tamsi&st=TG`);
+    await expect(page.getByTestId('panchayat-page-of')).toHaveText('Page 1 of 3');
+    await expect(page.getByTestId('panchayat-prev')).toBeDisabled();
+    await page.getByTestId('panchayat-next').click();
+    await expect(page.getByTestId('panchayat-page-of')).toHaveText('Page 2 of 3');
+    await expect(page).toHaveURL(/page=2/);
+    await page.getByTestId('panchayat-prev').click();
+    await expect(page).not.toHaveURL(/page=/);
+  });
+
+  test('@E2E-392 the whole path works with the keyboard alone', async ({ page }) => {
+    await page.goto(PAGE);
+    await expect(group(page, 'Adilabad')).toBeVisible();
+    await page.getByTestId('panchayat-election').focus();
+    await tabTo(page, page.getByTestId('panchayat-search'));
+    await tabTo(page, group(page, 'Adilabad').getByTestId('panchayat-open'));
+    await page.keyboard.press('Enter');
+    await expect(group(page, 'Tamsi')).toBeVisible();
+    await page.getByTestId('panchayat-search').focus();
+    await tabTo(page, group(page, 'Tamsi').getByTestId('panchayat-open'));
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    await page.getByTestId('panchayat-search').focus();
+    await tabTo(page, page.getByTestId('panchayat-crumbs').getByRole('button').first());
+    await page.keyboard.press('Enter');
+    await expect(group(page, 'Adilabad')).toBeVisible();
+    await page.getByTestId('panchayat-search').focus();
+    await page.keyboard.type('Sample New');
+    await expect(page.getByTestId('panchayat-unit')).toHaveCount(1);
+  });
+
+  test('@E2E-393 no serious accessibility violations: districts, a panchayat list, the empty state, in English and Telugu', async ({ page }) => {
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-trends')).toBeVisible();
+    expect(await seriousViolations(page, 'panchayat-page')).toEqual([]);
+    await openGroup(page, 'Adilabad');
+    await openGroup(page, 'Tamsi');
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    expect(await seriousViolations(page, 'panchayat-page')).toEqual([]);
+    await page.goto('/?state=AP#/analytics/panchayat');
+    await expect(page.getByTestId('panchayat-browse-empty')).toContainText(/not loaded yet/);
+    expect(await seriousViolations(page, 'panchayat-page')).toEqual([]);
+    await page.addInitScript(() => { try { localStorage.setItem('pp-lang', 'te'); } catch { /* ignore */ } });
+    await page.goto(PAGE);
+    await page.reload();
+    await expect(page.getByTestId('panchayat-party-counts')).toContainText(/[ఀ-౿]/);
+    expect(await seriousViolations(page, 'panchayat-page')).toEqual([]);
+  });
+
+  test('@E2E-393 at 375 px the page does not scroll sideways at any level', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-trends')).toBeVisible();
+    await fits();
+    await openGroup(page, 'Adilabad');
+    await openGroup(page, 'Tamsi');
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    await fits();
+    await page.goto('/?state=TG#/constituency/TG/8');
+    await page.getByTestId('profile-panchayat-mandal').filter({ hasText: 'Tamsi' }).locator('summary').click();
+    await fits();
+  });
+
+  test('@E2E-394 a constituency page lists its mandals and panchayats, with loaded results only where a row matched', async ({ page }) => {
+    await page.goto('/?state=TG#/constituency/TG/8');
+    const section = page.getByTestId('profile-panchayats');
+    await expect(section.getByTestId('profile-panchayat-fixture')).toContainText(/SAMPLE DATA/);
+    await expect(section.getByTestId('profile-panchayat-status')).toContainText('2025');
+    const tamsi = section.getByTestId('profile-panchayat-mandal').filter({ hasText: 'Tamsi' });
+    await tamsi.locator('summary').click();
+    await expect(tamsi.locator('[data-testid=profile-panchayat][data-loaded=true]').first()).toContainText(/SAMPLE WINNER/);
+    await expect(tamsi.locator('[data-testid=profile-panchayat][data-loaded=false]').first()).toContainText('not loaded');
+    await expect(section.getByTestId('profile-panchayat-without')).toContainText(/no mandal for/);
+    expect(await seriousViolations(page, 'profile-panchayats')).toEqual([]);
+    await section.getByTestId('profile-panchayat-browse').click();
+    await expect(page.getByTestId('panchayat-page')).toBeVisible();
+  });
+
+  test('@E2E-394 a mandal shared between two seats is marked on both, and a state without a file says not loaded', async ({ page }) => {
+    for (const [seat, other] of [[112, 113], [113, 112]]) {
+      await page.goto(`/?state=TG#/constituency/TG/${seat}`);
+      const mandal = page.locator('[data-testid=profile-panchayat-mandal][data-code="4757"]');
+      await expect(mandal).toHaveAttribute('data-shared', 'true');
+      await mandal.locator('summary').click();
+      await expect(mandal.getByTestId('profile-panchayat-shared')).toContainText(`#${other}`);
+    }
+    await page.goto('/?state=AP#/constituency/AP/1');
+    const section = page.getByTestId('profile-panchayats');
+    await expect(section.getByTestId('profile-panchayat-status')).toContainText(/not loaded yet/);
+    await expect(section.getByTestId('profile-panchayat-fixture')).toHaveCount(0);
+    await expect(section.locator('[data-testid=profile-panchayat][data-loaded=true]')).toHaveCount(0);
+  });
+});

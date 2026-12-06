@@ -5,7 +5,8 @@ import type { PartyCompareRow, PcCompareRow, IncumbencySummary, CandidateTrail }
 import type { StateCode, ElectionType } from "../lib/states";
 import type { PartyHistory } from "../lib/partyHistory";
 import type { PanchayatResponse, PanchayatSource } from "../lib/panchayat";
-import type { Group, JoinStats, JoinedUnit, Trend } from "../lib/panchayatUnits";
+import type { Group, JoinStats, JoinedUnit, Trend, UnitTally } from "../lib/panchayatUnits";
+import type { SeatMandal } from "../lib/panchayatSeats";
 import { reportShed, shedFrom } from "../lib/degraded";
 
 /** Typed client for the analytics endpoints (server/analytics-api.ts). */
@@ -16,7 +17,11 @@ export interface PanchayatUnitsResponse {
   elections: { id: string; level: "gp" | "mptc" | "zptc"; year: number; period: string; units: number }[];
   election?: { id: string; level: "gp" | "mptc" | "zptc"; year: number; period: string; phases: { date: string }[]; caveats: string[] };
   view?: "district" | "mandal" | "units" | "search"; district?: string | null; mandal?: string | null; q?: string | null;
-  groups?: Group[]; units?: JoinedUnit[]; unitTotal?: number; join?: JoinStats;
+  groups?: Group[]; units?: JoinedUnit[]; unitTotal?: number; page?: number; pages?: number; pageSize?: number; tally?: UnitTally; join?: JoinStats;
+}
+export interface PanchayatSeatResponse {
+  state: StateCode; acNo: number; available: boolean; loaded: boolean; fixture: boolean;
+  election: { id: string; year: number; period: string } | null; source: PanchayatSource | null; mandals: SeatMandal[]; withoutMandal: number;
 }
 export interface PanchayatTrendsResponse { state: StateCode; loaded: boolean; fixture: boolean; source?: PanchayatSource; notes: string[]; problems: string[]; trends: Trend[] }
 export type PartiesResponse = PartyHistory & { demo: boolean; notes: string[]; source: SourceEnv | null };
@@ -72,7 +77,8 @@ export const analytics = {
   electors: (state: StateCode) => get<ElectorsResponse>(`/electors/${state}`),
   parties: (state: StateCode) => get<PartiesResponse>(`/analytics/parties/${state}`),
   panchayat: (state: StateCode) => get<PanchayatResponse>(`/analytics/panchayat/${state}`),
-  panchayatUnits: (state: StateCode, p: { election?: string; district?: string; mandal?: string; q?: string }) => get<PanchayatUnitsResponse>(`/analytics/panchayat/${state}/units`, p),
+  panchayatUnits: (state: StateCode, p: { election?: string; district?: string; mandal?: string; q?: string; page?: number }) => get<PanchayatUnitsResponse>(`/analytics/panchayat/${state}/units`, p),
+  panchayatSeat: (state: StateCode, acNo: number) => get<PanchayatSeatResponse>(`/analytics/panchayat/${state}/constituency/${acNo}`),
   panchayatTrends: (state: StateCode) => get<PanchayatTrendsResponse>(`/analytics/panchayat/${state}/trends`),
   history: (state: StateCode) => get<HistoryResponse>(`/history/${state}`),
   byelections: (p: { state?: StateCode; type?: ElectionType; acNo?: number }) => get<ByElectionsResponse>("/byelections", p),

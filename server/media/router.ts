@@ -1,0 +1,171 @@
+/**
+ * Media storage routes (S-258), mounted at /api/v1/civic/media after the media hub. Everything is behind MEDIA_UPLOADS_ENABLED=1 (off by
+ * default): when off, requests pass straight through this router. Ids are constrained, so the hub's paths and `/videos` are never captured.
+ */
+import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
+import { hasRoleAsync, requireAuth, requireRole } from "../civic/core";
+import { requireMfa } from "../civic/admin/routes";
+import { parseRange } from "../civic/consultations/staff";
+import { Bad } from "../civic/videocast";
+import { isProductionEnv } from "../civic/guards";
+import { MediaError } from "../civic/issues/media";
+import { asyncRoute } from "../data/http";
+import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
+import { LocalObjectStore } from "./objectStore";
+import { contentDb } from "./db";
+import { immutableCache } from "./delivery";
+import "./purge"; // registers the hourly purge job
+import { MediaRepo } from "./repo";
+import { usageReport } from "./usage"; // also registers the daily budget check
+import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
+
+/** The reasons this process must not start; empty when uploads are off. */
+export function mediaProductionProblems(): string[] {
+  if (!uploadsEnabled() || !isProductionEnv()) return [];
+  return storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : [];
+}
+
+function sendError(res: Response, e: unknown): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (e instanceof MediaError) return void res.status(e.status).json({ error: e.message, ...e.extra });
+  // The broadcast rules (text, limits, who may approve) answer in their own codes.
+  if (e instanceof Bad) return void res.status(e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400).json({ error: e.message, code: e.code });
+  console.error("[media]", (e as Error).message);
+  res.status(500).json({ error: "server error", code: "error" });
+}
+const handle = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
+  asyncRoute(async (req, res) => { try { await fn(req, res); } catch (e) { sendError(res, e); } });
+
+/** Skip the route unless the parameter looks like one of our ids. */
+const idParam = (name: string): RequestHandler => (req, _res, next) => (isMediaId(String(req.params[name])) ? next() : next("route"));
+
+async function actorOf(req: Request): Promise<Actor> {
+  const id = req.person!.id;
+  const isAdmin = await hasRoleAsync(id, "admin");
+  return { id, isAdmin, isReviewer: isAdmin || (await hasRoleAsync(id, "moderator")) };
+}
+
+function sendBytes(res: Response, data: Buffer, mime: string, cache: string, range?: string): void {
+  res.setHeader("Content-Type", mime);
+  res.setHeader("Content-Disposition", "inline");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+  res.setHeader("Cache-Control", cache);
+  res.setHeader("Accept-Ranges", "bytes"); // a video player seeks with ranges
+  const r = parseRange(range, data.length);
+  if (r === "bad") { res.setHeader("Content-Range", `bytes */${data.length}`); return void res.status(416).end(); }
+  if (r === null) return void res.status(200).end(data);
+  res.setHeader("Content-Range", `bytes ${r[0]}-${r[1]}/${data.length}`);
+  res.status(206).end(data.subarray(r[0], r[1] + 1));
+}
+
+export function createMediaStoreRouter(): Router {
+  const problems = mediaProductionProblems();
+  if (problems.length) throw new Error("media storage refuses to start in production: " + problems.join("; "));
+  const mediaStoreRouter = Router();
+  mediaStoreRouter.use((_req, _res, next) => (uploadsEnabled() ? next() : next("router")));
+
+  mediaStoreRouter.post("/uploads", requireAuth, express.json({ limit: "4kb" }), handle(async (req, res) => {
+    const ticket = await createUpload(await actorOf(req), (req.body ?? {}) as Record<string, unknown>);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json(ticket);
+  }));
+
+  // The upload URL of the local store. As with a presigned S3 URL, the signature is the authority: no session is involved.
+  mediaStoreRouter.put("/blob", (req: Request, res: Response, next: NextFunction) => {
+    const store = objectStore();
+    if (!(store instanceof LocalObjectStore)) return next("route");
+    const check = store.verify("PUT", req.query as Record<string, unknown>);
+    if (check.ok === false) return sendError(res, new MediaError(403, check.reason === "expired" ? "the upload URL has expired" : "the upload URL is not valid", { code: check.reason === "expired" ? "upload_url_expired" : "bad_signature" }));
+    express.raw({ type: () => true, limit: check.req.size })(req, res, (err?: unknown) => {
+      if (err) {
+        const tooBig = (err as { type?: string }).type === "entity.too.large";
+        return sendError(res, new MediaError(tooBig ? 413 : 400, tooBig ? "the file is larger than the upload URL allows" : "the upload could not be read", { code: tooBig ? "size_mismatch" : "upload_invalid" }));
+      }
+      const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      receiveUpload(check.req, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), type)
+        .then(() => { res.setHeader("Cache-Control", "no-store"); res.status(200).json({ ok: true }); })
+        .catch((e) => sendError(res, e));
+    });
+  });
+
+  // The signed download link of the local store (S-261), for public objects only. The row is checked each time, so a takedown ends it at once.
+  mediaStoreRouter.get("/blob", (req: Request, res: Response, next: NextFunction) => {
+    const store = objectStore();
+    if (!(store instanceof LocalObjectStore)) return next("route");
+    const check = store.verify("GET", req.query as Record<string, unknown>);
+    if (check.ok === false) return sendError(res, new MediaError(403, check.reason === "expired" ? "the link has expired" : "the link is not valid", { code: check.reason === "expired" ? "link_expired" : "bad_signature" }));
+    (async () => {
+      const found = check.req.key.startsWith("public/") ? await new MediaRepo(await contentDb()).readyByKey(check.req.key) : undefined;
+      const data = found ? await store.get(check.req.key) : null;
+      if (!found || !data) throw new MediaError(404, "no such media", { code: "not_found" });
+      sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000));
+    })().catch((e) => sendError(res, e));
+  });
+
+  mediaStoreRouter.get("/admin/usage", requireAuth, handle(async (req, res) => {
+    if (!(await actorOf(req)).isAdmin) throw new MediaError(403, "only an administrator may read the usage report", { code: "forbidden" });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await usageReport());
+  }));
+
+  // ---- Admin media API v2 (S-269): library videos held by the store. Changes need an administrator, a second factor and are audited. ----
+  const adminOnly = requireRole("admin");
+  const videoParam: RequestHandler = (req, _res, next) => (isVideoId(String(req.params.videoId)) ? next() : next("route"));
+  const admin = (req: Request) => ({ id: req.person!.id, isAdmin: true, isReviewer: true });
+  mediaStoreRouter.get("/admin/library-videos", adminOnly, handle(async (req, res) => {
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new MediaError(400, "limit must be a whole number from 1 to 200", { code: "invalid_limit" });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await listLibraryVideos(req.person!.id, limit, typeof req.query.cursor === "string" ? req.query.cursor : null));
+  }));
+  mediaStoreRouter.post("/admin/library-videos", adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json(await registerLibraryVideo(req.person!.id, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.post("/admin/library-videos/:videoId/replace", videoParam, adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json(await replaceLibraryVideo(req.person!.id, req.params.videoId, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.post("/admin/library-videos/:videoId/takedown", videoParam, adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await takedownLibraryVideo(admin(req), req.params.videoId, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.get("/admin/videos/:videoId/transcode", videoParam, adminOnly, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await transcodeState(req.params.videoId));
+  }));
+
+  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, handle(async (req, res) => {
+    const out = await completeUpload(req.person!.id, req.params.uploadId);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(out);
+  }));
+
+  mediaStoreRouter.get("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {
+    const view = await describeMedia(await actorOf(req), req.params.mediaId);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(view);
+  }));
+
+  // Public material needs no session; private material needs one and the right to read it. Anything not `ready` does not exist here.
+  mediaStoreRouter.get("/:mediaId/content", idParam("mediaId"), (req: Request, res: Response, next: NextFunction) => {
+    readableRow(req.params.mediaId).then(async (row) => {
+      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300", req.headers.range);
+      res.locals.mediaRow = row;
+      next();
+    }).catch((e) => sendError(res, e));
+  }, requireAuth, handle(async (req, res) => {
+    const row = res.locals.mediaRow as Awaited<ReturnType<typeof readableRow>>;
+    if (!mayReadPrivate(row, await actorOf(req)) && !(await memberMayPlay(row))) throw new MediaError(403, "you may not read this file", { code: "forbidden" });
+    sendBytes(res, await readBytes(row), row.content_type, "private, no-store", req.headers.range);
+  }));
+
+  mediaStoreRouter.delete("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {
+    await deleteMedia(await actorOf(req), req.params.mediaId);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(204).end();
+  }));
+
+  return mediaStoreRouter;
+}

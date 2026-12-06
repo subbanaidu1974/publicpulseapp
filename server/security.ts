@@ -14,7 +14,19 @@ export function mediaVideoHosts(): string[] {
   return (process.env.MEDIA_VIDEO_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter((h) => /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(h));
 }
 
+/**
+ * The origin that serves public media objects (S-261): MEDIA_PUBLIC_BASE_URL, https only. Unset means none (the default), and objects come from this site.
+ * It is added to img-src and media-src, nothing else.
+ */
+export function mediaPublicOrigin(): string | null {
+  try {
+    const u = new URL(process.env.MEDIA_PUBLIC_BASE_URL ?? "");
+    return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash ? u.origin : null;
+  } catch { return null; }
+}
+
 export function buildCsp(dev: boolean): string {
+  const publicMedia = mediaPublicOrigin();
   const d: Record<string, string[]> = {
     "default-src": ["'self'"],
     // Dev only: vite injects an inline react-refresh preamble and uses eval-free HMR over ws.
@@ -22,8 +34,8 @@ export function buildCsp(dev: boolean): string {
     // React inline style attributes and Leaflet positioning need inline styles.
     "style-src": ["'self'", "'unsafe-inline'"],
     "font-src": ["'self'", "data:"],
-    "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com"], // the one third-party image host: YouTube thumbnails in the Media Watch list. Maps are drawn from our own boundary data
-    "media-src": ["'self'", "blob:", ...mediaVideoHosts().map((h) => `https://${h}`)],
+    "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com", ...(publicMedia ? [publicMedia] : [])], // the one third-party image host: YouTube thumbnails in the Media Watch list. Maps are drawn from our own boundary data
+    "media-src": ["'self'", "blob:", ...mediaVideoHosts().map((h) => `https://${h}`), ...(publicMedia ? [publicMedia] : [])],
     "connect-src": dev ? ["'self'", "ws:", "wss:"] : ["'self'"],
     "frame-src": ["https://www.youtube-nocookie.com"], // only YouTube's own embed player, (the Media tab may start it when the reader chooses Watch or Live)
     "worker-src": ["'self'", "blob:"],

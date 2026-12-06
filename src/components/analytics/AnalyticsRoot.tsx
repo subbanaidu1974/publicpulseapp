@@ -8,7 +8,8 @@ import PartiesPage from "./PartiesPage";
 import ElectorsPage from "./ElectorsPage";
 import PanchayatPage from "./PanchayatPage";
 
-export const isAnalyticsHash = (hash: string) => /^#\/analytics\/(turnout|compare|history|parties|electors|panchayat)\/?$/.test(hash);
+/** The panchayat page may carry its view after a "?" (S-214); the other pages take nothing. */
+export const isAnalyticsHash = (hash: string) => /^#\/analytics\/((turnout|compare|history|parties|electors)\/?|panchayat\/?(\?.*)?)$/.test(hash);
 const parse = (hash: string) => (/^#\/analytics\/([a-z]+)/.exec(hash)?.[1] ?? "turnout") as "turnout" | "compare" | "history" | "parties" | "electors" | "panchayat";
 
 /** Quiet link strip placed above the legacy analytics page so the new pages are reachable without typing a hash. */
