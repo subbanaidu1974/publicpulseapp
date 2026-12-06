@@ -15,7 +15,11 @@
  */
 import crypto from "node:crypto";
 import express, { Router } from "express";
-import { audit, getDb, getKeys, getStore, registerMigration, requireAuth, requireRole } from "../core";
+import { getKeys, registerMigration, requireAuth, requireRole } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { asyncRoute } from "../../data/http";
+import { BroadcastStore, registeredAccounts, type PollRow } from "../../data/repos/broadcast";
+import { lockInTx, sdb, surveyTx } from "../surveys/db";
 import { asksPartyPreference as policyAsksParty } from "../surveys/panel";
 
 registerMigration("bpoll_001_core", `
@@ -29,7 +33,7 @@ CREATE TABLE bpoll_done (poll_id TEXT NOT NULL, pseudonym TEXT NOT NULL, PRIMARY
 CREATE TABLE bpoll_counts (poll_id TEXT NOT NULL, q INTEGER NOT NULL, opt INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (poll_id, q, opt));
 `, "survey");
 
-const db = () => getStore("survey");
+const polls = () => new BroadcastStore(sdb());
 export const MIN_RESULTS = 10; // per-question counts are hidden until this many people answered
 const MAX_OPEN = 3, MAX_QUESTIONS = 5, MAX_OPTIONS = 6, MIN_OPTIONS = 2;
 const NOTE = {
@@ -43,7 +47,6 @@ const SCALE5 = [
 
 interface Opt { label_en: string; label_te: string | null; prefer_not: boolean }
 interface Q { kind: "single" | "multi" | "scale5"; text_en: string; text_te: string | null; max_select: number; min_select?: number; options: Opt[] }
-interface PollRow { id: string; title_en: string; title_te: string | null; intro_en: string | null; intro_te: string | null; questions_json: string; status: string; opened_at: string; closes_at: string | null; closed_at: string | null }
 
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
 const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
@@ -102,22 +105,19 @@ const pollPublic = (p: PollRow) => ({
 });
 
 /** Closes polls whose end time passed (called on every read, so no job is needed). */
-export function closeDuePolls(now: Date = new Date()): number {
-  return Number(db().prepare("UPDATE bpoll_polls SET status = 'closed', closed_at = ? WHERE status = 'open' AND closes_at IS NOT NULL AND closes_at <= ?").run(now.toISOString(), now.toISOString()).changes);
-}
+export const closeDuePolls = (now: Date = new Date()): Promise<number> => polls().closeDue(now.toISOString());
 
 /** The oldest open poll this person has not answered. Admins are never blocked: they run the polls (they can still answer through the same route). */
-export function pendingFor(personId: string, roles: string[], now: Date = new Date()): ReturnType<typeof pollPublic> | null {
+export async function pendingFor(personId: string, roles: string[], now: Date = new Date()): Promise<ReturnType<typeof pollPublic> | null> {
   if (roles.includes("admin")) return null;
-  closeDuePolls(now);
-  const open = db().prepare("SELECT * FROM bpoll_polls WHERE status = 'open' AND opened_at <= ? ORDER BY opened_at, id").all(now.toISOString()) as unknown as PollRow[];
-  for (const p of open) {
-    if (!db().prepare("SELECT 1 FROM bpoll_done WHERE poll_id = ? AND pseudonym = ?").get(p.id, pseud(p.id, personId))) return pollPublic(p);
+  await closeDuePolls(now);
+  for (const p of await polls().openAt(now.toISOString())) {
+    if (!(await polls().hasAnswered(p.id, pseud(p.id, personId)))) return pollPublic(p);
   }
   return null;
 }
 
-export function createPoll(adminId: string, body: Record<string, unknown>, now: Date = new Date()): ReturnType<typeof pollPublic> {
+export async function createPoll(adminId: string, body: Record<string, unknown>, now: Date = new Date()): Promise<ReturnType<typeof pollPublic>> {
   const title_en = str(body.title_en), title_te = str(body.title_te) || null, intro_en = str(body.intro_en) || null, intro_te = str(body.intro_te) || null;
   if (title_en.length < 5 || title_en.length > 120 || (title_te && title_te.length > 160)) throw new Bad("bad_title", "title: 5 to 120 characters");
   for (const t of [title_en, title_te ?? "", intro_en ?? "", intro_te ?? ""]) if (t && (hasLink(t) || asksSecret(t) || asksPartyPreference(t))) throw new Bad("question_refused", "the title or introduction contains a link, asks for a secret, or asks for a party choice");
@@ -136,50 +136,53 @@ export function createPoll(adminId: string, body: Record<string, unknown>, now: 
     if (Number.isNaN(t.getTime()) || t.getTime() <= start.getTime() || t.getTime() > start.getTime() + 30 * 86_400_000) throw new Bad("bad_closes_at", "closes_at must be after the start and within 30 days of it");
     closes_at = t.toISOString();
   }
-  closeDuePolls(now);
-  if ((db().prepare("SELECT COUNT(*) AS c FROM bpoll_polls WHERE status = 'open'").get() as { c: number }).c >= MAX_OPEN) throw new Bad("too_many_open", `at most ${MAX_OPEN} polls can be open or scheduled at once; close one first`);
+  await closeDuePolls(now);
   const id = crypto.randomUUID();
-  db().prepare("INSERT INTO bpoll_polls (id, title_en, title_te, intro_en, intro_te, questions_json, status, created_by_pseudonym, opened_at, closes_at) VALUES (?,?,?,?,?,?, 'open', ?,?,?)")
-    .run(id, title_en, title_te, intro_en, intro_te, JSON.stringify(questions), getKeys().hmac("survey-actor", adminId), start.toISOString(), closes_at);
-  for (let q = 0; q < questions.length; q++) for (let o = 0; o < questions[q].options.length; o++) db().prepare("INSERT INTO bpoll_counts (poll_id, q, opt, n) VALUES (?,?,?,0)").run(id, q, o);
-  audit(adminId, start > now ? "broadcast.schedule" : "broadcast.open", "bpoll:" + id, { questions: questions.length });
-  return pollPublic(db().prepare("SELECT * FROM bpoll_polls WHERE id = ?").get(id) as unknown as PollRow);
-}
-
-export function answerPoll(personId: string, pollId: string, answers: unknown, now: Date = new Date()): void {
-  closeDuePolls(now);
-  const p = db().prepare("SELECT * FROM bpoll_polls WHERE id = ?").get(pollId) as unknown as PollRow | undefined;
-  if (!p) throw new Bad("not_found", "no such poll");
-  if (p.status !== "open") throw new Bad("closed", "this poll is closed");
-  if (p.opened_at > now.toISOString()) throw new Bad("not_started", "this poll has not started yet");
-  const qs = JSON.parse(p.questions_json) as Q[];
-  if (!Array.isArray(answers) || answers.length !== qs.length) throw new Bad("incomplete", "answer every question");
-  const picked = qs.map((q, i) => {
-    const a = answers[i];
-    if (!Array.isArray(a) || a.length < 1) throw new Bad("incomplete", `question ${i + 1} has no answer`);
-    const idx = [...new Set(a.map(Number))];
-    if (idx.some((n) => !Number.isInteger(n) || n < 0 || n >= q.options.length)) throw new Bad("bad_option", `question ${i + 1}: unknown option`);
-    const prefer = idx.some((n) => q.options[n].prefer_not);
-    if (prefer && idx.length > 1) throw new Bad("bad_option", `question ${i + 1}: "prefer not to say" cannot be combined`);
-    if (!prefer && idx.length < (q.min_select ?? 1)) throw new Bad("bad_option", `question ${i + 1}: choose at least ${q.min_select}`);
-    if (idx.length > q.max_select) throw new Bad("bad_option", `question ${i + 1}: choose at most ${q.max_select}`);
-    return idx;
+  return surveyTx(async (tx, log) => {
+    await lockInTx(tx, "bpoll.open"); // the cap is counted behind one lock, so two admins (or two servers) cannot both take the last place
+    const store = new BroadcastStore(tx);
+    if ((await store.openCount()) >= MAX_OPEN) throw new Bad("too_many_open", `at most ${MAX_OPEN} polls can be open or scheduled at once; close one first`);
+    await store.insert({ id, title_en, title_te, intro_en, intro_te, questions_json: JSON.stringify(questions), created_by_pseudonym: getKeys().hmac("survey-actor", adminId), opened_at: start.toISOString(), closes_at }, questions.map((q) => q.options.length));
+    log(adminId, start > now ? "broadcast.schedule" : "broadcast.open", "bpoll:" + id, { questions: questions.length });
+    return pollPublic((await store.get(id))!);
   });
-  const s = db(); s.exec("BEGIN IMMEDIATE");
-  try {
-    const r = s.prepare("INSERT OR IGNORE INTO bpoll_done (poll_id, pseudonym) VALUES (?,?)").run(pollId, pseud(pollId, personId));
-    if (Number(r.changes) === 0) throw new Bad("already_answered", "you have already answered this poll");
-    picked.forEach((idx, q) => idx.forEach((o) => s.prepare("UPDATE bpoll_counts SET n = n + 1 WHERE poll_id = ? AND q = ? AND opt = ?").run(pollId, q, o)));
-    s.exec("COMMIT");
-  } catch (e) { s.exec("ROLLBACK"); throw e; }
 }
 
-function results(id: string) {
-  const p = db().prepare("SELECT * FROM bpoll_polls WHERE id = ?").get(id) as unknown as PollRow | undefined;
+export async function answerPoll(personId: string, pollId: string, answers: unknown, now: Date = new Date()): Promise<void> {
+  await closeDuePolls(now);
+  await surveyTx(async (tx) => {
+    const store = new BroadcastStore(tx);
+    const p = await store.lock(pollId); // a close that runs at the same moment either waits for this answer or refuses it
+    if (!p) throw new Bad("not_found", "no such poll");
+    if (p.status !== "open") throw new Bad("closed", "this poll is closed");
+    if (p.opened_at > now.toISOString()) throw new Bad("not_started", "this poll has not started yet");
+    const qs = JSON.parse(p.questions_json) as Q[];
+    if (!Array.isArray(answers) || answers.length !== qs.length) throw new Bad("incomplete", "answer every question");
+    const picked = qs.map((q, i) => {
+      const a = answers[i];
+      if (!Array.isArray(a) || a.length < 1) throw new Bad("incomplete", `question ${i + 1} has no answer`);
+      const idx = [...new Set(a.map(Number))];
+      if (idx.some((n) => !Number.isInteger(n) || n < 0 || n >= q.options.length)) throw new Bad("bad_option", `question ${i + 1}: unknown option`);
+      const prefer = idx.some((n) => q.options[n].prefer_not);
+      if (prefer && idx.length > 1) throw new Bad("bad_option", `question ${i + 1}: "prefer not to say" cannot be combined`);
+      if (!prefer && idx.length < (q.min_select ?? 1)) throw new Bad("bad_option", `question ${i + 1}: choose at least ${q.min_select}`);
+      if (idx.length > q.max_select) throw new Bad("bad_option", `question ${i + 1}: choose at most ${q.max_select}`);
+      return idx;
+    });
+    if (!(await store.markAnswered(pollId, pseud(pollId, personId)))) throw new Bad("already_answered", "you have already answered this poll");
+    await store.count(pollId, picked);
+  });
+}
+
+async function results(id: string) {
+  // one transaction, so the response total (which decides suppression) and the counters are read from the same moment
+  const { p, responses, counts } = await sdb().tx(async (tx) => {
+    const store = new BroadcastStore(tx);
+    const p: PollRow | undefined = await store.get(id);
+    return { p, responses: p ? await store.responses(id) : 0, counts: p ? await store.counts(id) : [] };
+  });
   if (!p) throw new Bad("not_found", "no such poll");
-  const responses = (db().prepare("SELECT COUNT(*) AS c FROM bpoll_done WHERE poll_id = ?").get(id) as { c: number }).c;
   const shown = responses >= MIN_RESULTS;
-  const counts = db().prepare("SELECT q, opt, n FROM bpoll_counts WHERE poll_id = ?").all(id) as { q: number; opt: number; n: number }[];
   const qs = JSON.parse(p.questions_json) as Q[];
   return {
     ...pollPublic(p), status: p.status === "open" && p.opened_at > new Date().toISOString() ? "scheduled" : p.status, closed_at: p.closed_at, responses, min_results: MIN_RESULTS, suppressed: !shown,
@@ -189,23 +192,25 @@ function results(id: string) {
 
 export const broadcastRouter = Router();
 broadcastRouter.use(express.json({ limit: "32kb" }));
-const wrap = (fn: (req: express.Request, res: express.Response) => void) => (req: express.Request, res: express.Response): void => {
-  try { fn(req, res); } catch (e) { if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : e.code === "already_answered" || e.code === "closed" || e.code === "too_many_open" || e.code === "not_started" ? 409 : 400, e.code, e.message); else { console.error(e); fail(res, 500, "error", "server error"); } }
-};
+const wrap = (fn: (req: express.Request, res: express.Response) => Promise<void>) => asyncRoute(async (req, res) => {
+  try { await fn(req, res); } catch (e) { if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : e.code === "already_answered" || e.code === "closed" || e.code === "too_many_open" || e.code === "not_started" ? 409 : 400, e.code, e.message); else { console.error(e); fail(res, 500, "error", "server error"); } }
+});
 
-broadcastRouter.post("/admin", requireAuth, requireRole("admin"), wrap((req, res) => { res.status(201).json(createPoll(req.person!.id, req.body ?? {})); }));
-broadcastRouter.get("/admin", requireAuth, requireRole("admin"), wrap((_req, res) => {
-  closeDuePolls();
-  const rows = db().prepare("SELECT id FROM bpoll_polls ORDER BY opened_at DESC LIMIT 100").all() as { id: string }[];
-  res.json({ polls: rows.map((r) => { const x = results(r.id); return { id: x.id, title_en: x.title_en, status: x.status, opened_at: x.opened_at, closes_at: x.closes_at, closed_at: x.closed_at, responses: x.responses }; }), registered_users: (getDb().prepare("SELECT COUNT(*) AS c FROM persons WHERE deleted_at IS NULL").get() as { c: number }).c });
+broadcastRouter.post("/admin", requireAuth, requireRole("admin"), wrap(async (req, res) => { res.status(201).json(await createPoll(req.person!.id, req.body ?? {})); }));
+broadcastRouter.get("/admin", requireAuth, requireRole("admin"), wrap(async (_req, res) => {
+  await closeDuePolls();
+  const list = [];
+  for (const r of await polls().recentIds()) { const x = await results(r.id); list.push({ id: x.id, title_en: x.title_en, status: x.status, opened_at: x.opened_at, closes_at: x.closes_at, closed_at: x.closed_at, responses: x.responses }); }
+  res.json({ polls: list, registered_users: await registeredAccounts(identityDb()) });
 }));
-broadcastRouter.get("/admin/:id/results", requireAuth, requireRole("admin"), wrap((req, res) => { res.json(results(String(req.params.id))); }));
-broadcastRouter.post("/admin/:id/close", requireAuth, requireRole("admin"), wrap((req, res) => {
-  const r = db().prepare("UPDATE bpoll_polls SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'open'").run(new Date().toISOString(), String(req.params.id));
-  if (Number(r.changes) === 0) throw new Bad("not_found", "no open poll with that id");
-  audit(req.person!.id, "broadcast.close", "bpoll:" + String(req.params.id));
+broadcastRouter.get("/admin/:id/results", requireAuth, requireRole("admin"), wrap(async (req, res) => { res.json(await results(String(req.params.id))); }));
+broadcastRouter.post("/admin/:id/close", requireAuth, requireRole("admin"), wrap(async (req, res) => {
+  const id = String(req.params.id);
+  await surveyTx(async (tx, log) => {
+    if (!(await new BroadcastStore(tx).close(id, new Date().toISOString()))) throw new Bad("not_found", "no open poll with that id");
+    log(req.person!.id, "broadcast.close", "bpoll:" + id);
+  });
   res.json({ ok: true });
 }));
-broadcastRouter.get("/pending", requireAuth, wrap((req, res) => { res.set("Cache-Control", "no-store"); res.json({ poll: pendingFor(req.person!.id, req.person!.roles) }); }));
-broadcastRouter.post("/:id/answer", requireAuth, wrap((req, res) => { answerPoll(req.person!.id, String(req.params.id), req.body?.answers); res.json({ ok: true }); }));
-
+broadcastRouter.get("/pending", requireAuth, wrap(async (req, res) => { res.set("Cache-Control", "no-store"); res.json({ poll: await pendingFor(req.person!.id, req.person!.roles) }); }));
+broadcastRouter.post("/:id/answer", requireAuth, wrap(async (req, res) => { await answerPoll(req.person!.id, String(req.params.id), req.body?.answers); res.json({ ok: true }); }));
