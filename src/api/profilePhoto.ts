@@ -6,7 +6,7 @@ export const profilePhotoApi = {
   /** An object URL for an <img>, or null when there is no photo (or no session). The caller revokes it. */
   url: async (): Promise<string | null> => {
     const tok = tokenStore.get(); if (!tok) return null;
-    try { const r = await fetch(URL_, { headers: { authorization: `Bearer ${tok}` }, cache: "no-store" }); return r.ok ? URL.createObjectURL(await r.blob()) : null; } catch { return null; }
+    try { const r = await fetch(URL_, { headers: { authorization: `Bearer ${tok}` }, cache: "no-store" }); if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; } return URL.createObjectURL(await r.blob()); } catch { return null; }
   },
   set: async (blob: Blob): Promise<void> => {
     const tok = tokenStore.get();

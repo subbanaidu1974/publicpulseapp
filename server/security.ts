@@ -1,5 +1,6 @@
 import express from "express";
 import type { Express, NextFunction, Request, RequestHandler, Response, Router } from "express";
+import { matches } from "./http/etag";
 import { log } from "./obs";
 import crypto from "crypto";
 import zlib from "zlib";
@@ -61,7 +62,8 @@ export function corsPolicy(allowlist: string[]): RequestHandler {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,Idempotency-Key,If-None-Match"); // S-265, S-270
+      res.setHeader("Access-Control-Expose-Headers", "ETag");
       res.setHeader("Access-Control-Max-Age", "600");
       if (req.method === "OPTIONS") return void res.status(204).end();
     } else if (req.method === "OPTIONS" && typeof origin === "string") {
@@ -161,15 +163,17 @@ export function rateLimiter(opts: RateLimitOptions): RequestHandler {
 
 export function readCache(maxAgeSeconds = 60): RequestHandler {
   return (req, res, next) => {
-    if (req.method !== "GET") return next();
+    if (req.method !== "GET" && req.method !== "HEAD") return next(); // HEAD answers with the same headers as GET (S-268)
     const json = res.json.bind(res);
     res.json = ((body: unknown) => {
       if (res.statusCode === 200) {
         if (!res.getHeader("Cache-Control")) res.setHeader("Cache-Control", `public, max-age=${maxAgeSeconds}`);
         if (res.getHeader("Cache-Control") !== "no-store") {
-          const etag = `"${crypto.createHash("sha1").update(JSON.stringify(body)).digest("base64url")}"`;
+          // A route whose answer carries the time it was made names its own validator, over the data alone (S-268).
+          const own = res.getHeader("ETag");
+          const etag = typeof own === "string" ? own : `"${crypto.createHash("sha1").update(JSON.stringify(body)).digest("base64url")}"`;
           res.setHeader("ETag", etag);
-          if (req.headers["if-none-match"] === etag) return res.status(304).end();
+          if (matches(req.get("If-None-Match"), etag)) return res.status(304).end(); // lists and W/ tags too (RFC 9110)
         }
       }
       return json(body);
@@ -177,6 +181,12 @@ export function readCache(maxAgeSeconds = 60): RequestHandler {
     next();
   };
 }
+
+/** Civic answers are about people: a read that says nothing about caching may be kept by no browser or proxy (S-268). A route that sets its own Cache-Control keeps it. */
+export const civicNoStore: RequestHandler = (req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD") res.setHeader("Cache-Control", "no-store");
+  next();
+};
 
 /* ---------------- app assembly ---------------- */
 
@@ -211,7 +221,7 @@ export function buildApiApp(opts: BuildOptions): Express {
   app.use("/api/v1", limiter);
 
   // 1. civic first: owns its parsers and limits
-  if (opts.civicRouter) app.use("/api/v1/civic", opts.civicRouter);
+  if (opts.civicRouter) app.use("/api/v1/civic", civicNoStore, opts.civicRouter);
   // 2. small global parser for everything else
   app.use(express.json({ limit: "16kb" }));
   // 3. read-only public API with cache headers

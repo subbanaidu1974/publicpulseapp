@@ -3,9 +3,10 @@ info:
   title: People Pulse API
   version: 1.0.0-design
   description: |
-    Design contract. Covers the shared rules (errors, paging, auth, idempotency) and the NEW media endpoints.
-    The 347 existing routes are listed in ROUTE_INVENTORY.md; story S-247 generates their entries and adds
-    a contract test. Nothing here is implemented yet.
+    The hand-written half of the API contract: the shared rules (errors, paging, auth, idempotency) and the media
+    operations. The paths of every route in the code are generated into openapi.routes.yaml (S-247); the two are
+    merged into one document by scripts/route-inventory-contract.ts, which tests/contract/ checks against the running
+    app. Operations marked `x-status: planned` are designed and not built.
 servers:
   - url: /api/v1
 tags:
@@ -20,6 +21,7 @@ paths:
     post:
       tags: [media]
       operationId: createUpload
+      x-status: planned
       summary: Start an upload (step 1 of 2)
       description: Returns a short-lived presigned URL. The file goes straight to object storage, not through the API.
       parameters:
@@ -44,6 +46,7 @@ paths:
     post:
       tags: [media]
       operationId: completeUpload
+      x-status: planned
       summary: Finish an upload (step 2 of 2)
       description: Verifies size and sha256, then queues scanning and processing. The object is not readable until state is ready.
       parameters:
@@ -80,6 +83,7 @@ paths:
     get:
       tags: [media]
       operationId: getMedia
+      x-status: planned
       summary: State and variants of one media object
       parameters:
         - { name: mediaId, in: path, required: true, schema: { type: string } }
@@ -93,6 +97,7 @@ paths:
     delete:
       tags: [media]
       operationId: deleteMedia
+      x-status: planned
       summary: Delete a media object (owner, or admin for takedown); purge is audited
       responses:
         "204": { description: Deleted }
@@ -102,6 +107,7 @@ paths:
     get:
       tags: [media]
       operationId: getMediaContent
+      x-status: planned
       summary: Stream a private object after an authorisation check
       description: Only for private media. Public media is served by CDN URL. May answer 302 to a signed URL valid for about a minute.
       parameters:
@@ -115,11 +121,53 @@ paths:
         "302": { description: Redirect to a short-lived signed URL }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /civic/media/report:
+    post:
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /civic/media/admin/sources:
+    get:
+      description: |
+        Media sources, newest first. Without limit and cursor the answer is unpaged, as before; with either, it is one page and carries next_cursor.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "400": { $ref: "#/components/responses/Error" }
+  /civic/media/admin/reports:
+    get:
+      description: |
+        Member reports, open first, then newest. Without limit and cursor the answer is unpaged, as before; with either, it is one page and carries next_cursor.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "400": { $ref: "#/components/responses/Error" }
+  /civic/media/news:
+    get:
+      description: |
+        Without limit and cursor this is the v1 answer. With either (v2, S-270) it is one page of every kept item, headlines and videos together,
+        newest first, with next_cursor and an ETag; send it back in If-None-Match to get 304 when nothing changed.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - { name: state, in: query, schema: { type: string, enum: [AP, TG] } }
+      responses:
+        "304": { description: Not modified (paged requests) }
+        "400": { $ref: "#/components/responses/Error" }
   /civic/media/videos:
     get:
       tags: [media]
       operationId: listVideos
       summary: Library videos for the Watch tab (v2)
+      description: |
+        Signed-in members, like the v1 video list. Videos an admin kept in the Watch library, approved by a second admin, started and not withdrawn,
+        newest first. Always paged. Nothing is hosted or processed by us yet: every item has kind "link" and a media_url, renditions is empty and
+        poster_url, manifest_url and duration_ms are null. lang is accepted; every item carries both titles, so it changes nothing today.
+        Cache-Control is no-store; a client keeping its own copy revalidates it with If-None-Match.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
@@ -138,10 +186,13 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Video" } }
                   next_cursor: { type: string, nullable: true }
         "304": { description: Not modified }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /civic/media/admin/videos/{videoId}/transcode:
     get:
       tags: [media]
       operationId: getTranscodeState
+      x-status: planned
       summary: Admin view of processing state for an uploaded video
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
@@ -163,6 +214,7 @@ paths:
     get:
       tags: [ops]
       operationId: readyz
+      x-mount: root
       summary: Readiness (database per store, object storage, queue)
       security: []
       responses:
@@ -219,7 +271,7 @@ components:
       type: object
       required: [error, code, message, request_id]
       properties:
-        error: { type: string, description: Machine code, kept for older clients }
+        error: { type: string, description: "Machine code, kept for older clients" }
         code: { type: string }
         message: { type: string }
         request_id: { type: string }
@@ -232,7 +284,7 @@ components:
         content_type: { type: string }
         size_bytes: { type: integer, minimum: 1 }
         sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
-        owner_item: { type: string, description: Id of the report or consultation the file belongs to, where the purpose needs one }
+        owner_item: { type: string, description: "Id of the report or consultation the file belongs to, where the purpose needs one" }
     UploadTicket:
       type: object
       required: [upload_id, method, url, expires_at]
@@ -283,7 +335,12 @@ components:
         kind: { type: string, enum: [own, youtube, link] }
         title_en: { type: string }
         title_te: { type: string, nullable: true }
-        source: { type: string }
+        source: { type: string, description: The credit line }
+        media_url: { type: string, description: "For kind link, the file on its approved host" }
+        media_type: { type: string, enum: [video, audio] }
+        note_en: { type: string, nullable: true }
+        note_te: { type: string, nullable: true }
+        transcript: { type: string, nullable: true }
         poster_url: { type: string, nullable: true }
         manifest_url: { type: string, nullable: true, description: HLS playlist for own videos }
         renditions: { type: array, items: { $ref: "#/components/schemas/Rendition" } }

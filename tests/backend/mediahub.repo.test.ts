@@ -37,6 +37,36 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(typeof (await s.enabledLive())[0].health_ok).toBe("number");
       } finally { await done(); }
     });
+    it("paging reads (S-265, S-270): sources, reports, news and library videos continue exactly after the key already seen, ties included", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new MediaHubStore(db);
+        await s.insertSource(src("s1", { enabled: 1 })); await s.insertSource(src("s2", { created_at: at(5), enabled: 1, state: "TG" })); await s.insertSource(src("s3"));
+        expect((await s.sourcesAfter(null, 10)).map((x) => x.id)).toEqual(["s2", "s3", "s1"]);
+        expect((await s.sourcesAfter([at(1), "s3"], 10)).map((x) => x.id)).toEqual(["s1"]);
+        expect((await s.sourcesAfter(null, 1)).map((x) => x.id)).toEqual(["s2"]);
+
+        for (const [i, r] of ["r1", "r2", "r3"].entries()) await s.addReport({ id: r, kind: "news", item_id: "item" + i, reason: "wrong", note: null, reporter: "h" + i, at: at(i === 2 ? 3 : 2) });
+        await s.closeReports("news", "item2", "a1", at(4), "dismiss");
+        expect((await s.reportsAfter(null, 10)).map((x) => x.id)).toEqual(["r2", "r1", "r3"]);
+        expect((await s.reportsAfter([1, at(2), "r2"], 10)).map((x) => x.id)).toEqual(["r1", "r3"]);
+        expect((await s.reportsAfter([1, at(2), "r1"], 10)).map((x) => x.id)).toEqual(["r3"]);
+        expect(await s.reportsAfter([0, at(3), "r3"], 10)).toEqual([]);
+
+        await s.insertNews(news(1, "s1", { published: at(7) })); await s.insertNews(news(2, "s2", { published: at(7) })); await s.insertNews(news(3, "s1", { published: at(8) })); await s.insertNews(news(4, "s3", { published: at(9) }));
+        expect((await s.newsAfter(at(0), null, null, 10)).map((x) => x.id)).toEqual(["n3", "n2", "n1"]);
+        expect((await s.newsAfter(at(0), null, [at(7), "n2"], 10)).map((x) => x.id)).toEqual(["n1"]);
+        expect((await s.newsAfter(at(0), "AP", null, 10)).map((x) => x.id)).toEqual(["n3", "n1"]);
+        expect((await s.newsAfter(at(8), null, null, 1)).map((x) => x.id)).toEqual(["n3"]);
+
+        const clip = (id: string, liveAt: string, library: number, status = "live") => db.run("INSERT INTO vcast_videos (id,title_en,media_url,kind,credit,status,created_by,created_at,live_at,library) VALUES (?,?,?,?,?,?,?,?,?,?)", [id, "T " + id, "https://m.example/a.mp4", "video", "c", status, "a1", at(1), liveAt, library]);
+        await clip("v1", at(5), 1); await clip("v2", at(5), 1); await clip("v3", at(6), 0); await clip("v4", at(30), 1); await clip("v5", at(4), 1, "recalled");
+        const seen = await s.libraryAfter(at(20), null, 10);
+        expect(seen.map((x) => x.id)).toEqual(["v2", "v1"]);
+        expect(seen[0]).toMatchObject({ library: 1, views: 0 });
+        expect((await s.libraryAfter(at(20), [at(5), "v2"], 10)).map((x) => x.id)).toEqual(["v1"]);
+      } finally { await done(); }
+    });
     it("fetching: due sources, a fetch mark, ok and error marks, a story seen again is not added twice, old news is deleted", async () => {
       const { db, done } = await make();
       try {

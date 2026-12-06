@@ -19,16 +19,28 @@
  *   GET  /admin/reports           admin: reports, open first
  *   POST /admin/reports/:id/resolve  admin: {action: "dismiss"|"takedown"}
  *   GET  /admin/numbers           admin: aggregate counts per item (hidden under the minimum)
+ *
+ * S-265: errors are {error, code, message, request_id}; POST /report takes an optional Idempotency-Key; the two admin lists page when asked with
+ * ?limit= or ?cursor= (and answer exactly as before when not asked).
+ *
+ * S-270 (v2 reads):
+ *   GET  /videos?limit&cursor&lang  signed-in: the video library, a page at a time, with an ETag. Renditions, poster and duration are empty until
+ *                                   we host and process video ourselves (S-258, S-260).
+ *   GET  /news?limit&cursor         the news list a page at a time (every kept item, in time order), with an ETag; without them, the v1 answer.
  */
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import { audit, getKeys, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
-import { MediaHubStore, type SourceRow } from "../../data/repos/mediahub";
+import { MediaHubStore, type NewsRow, type SourceRow } from "../../data/repos/mediahub";
 import { isProductionEnv } from "../guards";
 import { mediaVideoHosts } from "../../security";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
 import { recallVideo } from "../videocast";
+import { sendError } from "../../http/errors";
+import { idempotent } from "../../http/idempotency";
+import { PAGE_DEFAULT, PageError, pageOf, parsePage, type Page } from "../../http/paging";
+import { sendWithEtag } from "../../http/etag";
 
 registerMigration("mhub_001_core", `
 CREATE TABLE mhub_sources (
@@ -245,7 +257,7 @@ const REASONS = ["wrong", "partisan", "offensive", "broken", "other"] as const;
 
 class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
-const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
+const fail = (res: express.Response, status: number, code: string, message: string): void => sendError(res, status, code, message);
 const st = (): MediaHubStore => new MediaHubStore(identityDb());
 const isLocal = (h: string) => h === "localhost" || h === "127.0.0.1";
 
@@ -442,6 +454,35 @@ export async function refreshDue(fetcher: Fetcher = realFetch, now: Date = new D
   for (const d of due) await refreshSource(d, fetcher, now).catch(() => undefined);
 }
 
+const newsItem = (r: NewsRow) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) });
+const newsSources = async (now: Date) => {
+  const staleBefore = new Date(now.getTime() - STALE_HOURS * 3_600_000).toISOString();
+  return (await st().enabledNewsSources()).map((s) => ({ ...srcPublic(s), stale: !!s.feed_url && (!s.last_ok_at || s.last_ok_at < staleBefore) }));
+};
+
+/** One page of the same news (S-270): every kept item, headlines and videos together in time order, without the caps of the single answer. */
+export async function newsPage(state: string | undefined, page: Page, now: Date = new Date()) {
+  const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
+  const stt = state === "AP" || state === "TG" ? state : null;
+  const cut = pageOf(await st().newsAfter(since, stt, page.after as [string, string] | null, page.limit + 1), page, "mhub-news", (r) => [r.published_at, r.id]);
+  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+  const digest = (await st().newsAfter(dayAgo, stt, null, 5)).map(newsItem);
+  return { items: cut.rows.map(newsItem), digest, sources: await newsSources(now), label: "publisher", next_cursor: cut.next_cursor };
+}
+
+/** The video library as the v2 list gives it (S-270). Today every item is a link to a file on an approved host: `kind` "link", and nothing processed by us. */
+export async function libraryVideos(page: Page, now: Date = new Date()) {
+  const cut = pageOf(await st().libraryAfter(now.toISOString(), page.after as [string, string] | null, page.limit + 1), page, "mhub-videos", (r) => [r.live_at!, r.id]);
+  return {
+    items: cut.rows.map((r) => ({
+      id: r.id, kind: "link" as const, title_en: r.title_en, title_te: r.title_te, source: r.credit, live_at: r.live_at,
+      media_url: r.media_url, media_type: r.kind, note_en: r.note_en, note_te: r.note_te, transcript: r.transcript,
+      poster_url: null, manifest_url: null, renditions: [] as never[], duration_ms: null,
+    })),
+    next_cursor: cut.next_cursor,
+  };
+}
+
 export async function newsFor(state: string | undefined, now: Date = new Date()) {
   const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
   const stt = state === "AP" || state === "TG" ? state : null;
@@ -449,12 +490,10 @@ export async function newsFor(state: string | undefined, now: Date = new Date())
   const heads = await st().newsRows(since, stt, false, 150);
   const vids = await st().newsRows(since, stt, true, 400);
   const rows = [...heads, ...vids].sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : 0));
-  const items = rows.map((r) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) }));
+  const items = rows.map(newsItem);
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
   const digest = items.filter((i) => i.published_at >= dayAgo).slice(0, 5);
-  const srcs = await st().enabledNewsSources();
-  const staleBefore = new Date(now.getTime() - STALE_HOURS * 3_600_000).toISOString();
-  return { items, digest, sources: srcs.map((s) => ({ ...srcPublic(s), stale: !!s.feed_url && (!s.last_ok_at || s.last_ok_at < staleBefore) })), label: "publisher" };
+  return { items, digest, sources: await newsSources(now), label: "publisher" };
 }
 
 /* ---------------- live channels ---------------- */
@@ -463,7 +502,7 @@ export async function checkStream(id: string, fetcher: Fetcher = realFetch, now:
   const s = await getSource(id);
   if (s.kind !== "live" || !s.stream_url) throw new Bad("no_stream", "this channel has no stream address to check");
   if (youtubeId(s.stream_url) || isYoutubeLiveChannel(s.stream_url)) throw new Bad("youtube_unchecked", "a YouTube stream plays in YouTube's own player; we cannot check it from here");
-  let ok = false;
+  let ok: boolean;
   try { const r = await fetcher(s.stream_url, { method: "HEAD", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); ok = r.ok; } catch { ok = false; }
   await st().setHealth(id, ok, now.toISOString());
   return ok;
@@ -566,7 +605,8 @@ export const mediaRouter = Router();
 mediaRouter.use(express.json({ limit: "16kb" }));
 const wrap = (fn: (req: express.Request, res: express.Response) => void | Promise<void>) => (req: express.Request, res: express.Response): void => {
   Promise.resolve().then(() => fn(req, res)).catch((e) => {
-    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_enabled", "already_reported"].includes(e.code) ? 409 : e.code === "fetch_failed" ? 502 : 400, e.code, e.message);
+    if (e instanceof PageError) fail(res, 400, e.code, e.message);
+    else if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_enabled", "already_reported"].includes(e.code) ? 409 : e.code === "fetch_failed" ? 502 : 400, e.code, e.message);
     else { console.error(e); fail(res, 500, "error", "server error"); }
   });
 };
@@ -574,18 +614,30 @@ const adminOnly = [requireAuth, requireRole("admin")];
 
 mediaRouter.get("/news", wrap(async (req, res) => {
   res.set("Cache-Control", "no-store");
+  const page = parsePage(req.query, "mhub-news", ["string", "string"]);
   await ensureDemoNews(); await applyPreviewSources();
   void refreshDue().catch(() => undefined); // never makes the reader wait
-  res.json(await newsFor(typeof req.query.state === "string" ? req.query.state : undefined));
+  const state = typeof req.query.state === "string" ? req.query.state : undefined;
+  if (page) return sendWithEtag(req, res, await newsPage(state, page));
+  res.json(await newsFor(state));
+}));
+mediaRouter.get("/videos", requireAuth, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store"); // signed-in only: no shared or disk cache; a client that keeps its own copy revalidates it with If-None-Match
+  const lang = req.query.lang;
+  if (lang !== undefined && lang !== "te" && lang !== "en") return fail(res, 400, "bad_lang", "lang must be te or en");
+  const page = parsePage(req.query, "mhub-videos", ["string", "string"]) ?? { limit: PAGE_DEFAULT, after: null };
+  sendWithEtag(req, res, await libraryVideos(page));
 }));
 mediaRouter.get("/preview", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ preview: previewSourcesEnabled() }); }));
 mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await applyPreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));
 mediaRouter.post("/click", wrap(async (req, res) => { await countClick(str(req.body?.kind), str(req.body?.id)); res.json({ ok: true }); }));
-mediaRouter.post("/report", requireAuth, wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
+mediaRouter.post("/report", requireAuth, idempotent(), wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
 
 mediaRouter.get("/admin/sources", ...adminOnly, wrap(async (req, res) => {
-  const rows = await st().allSources();
-  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts() });
+  const page = parsePage(req.query, "mhub-sources", ["string", "string"]);
+  const cut = page && pageOf(await st().sourcesAfter(page.after as [string, string] | null, page.limit + 1), page, "mhub-sources", (s) => [s.created_at, s.id]);
+  const rows = cut ? cut.rows : await st().allSources();
+  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 mediaRouter.post("/admin/videos", ...adminOnly, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
 mediaRouter.post("/admin/sources", ...adminOnly, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
@@ -595,9 +647,11 @@ mediaRouter.post("/admin/sources/:id/enable", ...adminOnly, wrap(async (req, res
 mediaRouter.post("/admin/sources/:id/disable", ...adminOnly, wrap(async (req, res) => { await disableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 mediaRouter.post("/admin/sources/:id/refresh", ...adminOnly, wrap(async (req, res) => { res.json(await refreshSource(String(req.params.id))); }));
 mediaRouter.post("/admin/sources/:id/check", ...adminOnly, wrap(async (req, res) => { res.json({ ok: await checkStream(String(req.params.id)) }); }));
-mediaRouter.get("/admin/reports", ...adminOnly, wrap(async (_req, res) => {
-  const rows = await st().reports();
-  res.json({ reports: rows });
+mediaRouter.get("/admin/reports", ...adminOnly, wrap(async (req, res) => {
+  const page = parsePage(req.query, "mhub-reports", ["number", "string", "string"]);
+  if (!page) return void res.json({ reports: await st().reports() });
+  const cut = pageOf(await st().reportsAfter(page.after as [number, string, string] | null, page.limit + 1), page, "mhub-reports", (r) => [r.status === "open" ? 1 : 0, String(r.created_at), String(r.id)]);
+  res.json({ reports: cut.rows, next_cursor: cut.next_cursor });
 }));
 mediaRouter.post("/admin/reports/:id/resolve", ...adminOnly, wrap(async (req, res) => { await resolveReport(req.person!.id, String(req.params.id), req.body?.action); res.json({ ok: true }); }));
 mediaRouter.get("/admin/numbers", ...adminOnly, wrap(async (_req, res) => { res.json(await numbers()); }));

@@ -7,7 +7,8 @@ import { basemapRouter } from "./server/basemap";
 import { buildApiApp } from "./server/security";
 import { installConsole, log, obsRouter, requestContext } from "./server/obs";
 import { migrationStatus, pingStores } from "./server/civic/core";
-import { demoProvenance } from "./server/civic/guards";
+import { demoProvenance, isProductionEnv } from "./server/civic/guards";
+import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
 
 dotenv.config();
@@ -38,6 +39,7 @@ async function startServer() {
   }));
   app.use(basemapRouter()); // S-191: self-hosted OpenStreetMap map background (404 when the file is not installed); before the API edge limiter, a map makes many small range requests
   app.use(api);
+  if (!isProductionEnv()) reportUnlabelledRoutes([app, api], (m) => log.warn(m)); // S-263: a route with no authorisation label is said out loud
 
   // Vite Server Middleware Routing
   if (dev) {

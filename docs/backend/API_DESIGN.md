@@ -20,9 +20,16 @@ Design only. The baseline is the 347 routes in [ROUTE_INVENTORY.md](ROUTE_INVENT
 ## 3. Conventions (target; existing routes are brought in line when touched, story S-265)
 **Versioning.** Path prefix `/api/v1`. Response header `X-API-Version`. Deprecations carry `Deprecation` and `Sunset` headers.
 
-**Authentication.** `Authorization: Bearer <session token>`; tokens are opaque, server-side sessions (existing). Admin actions additionally need a fresh second factor (existing). No credentials in query strings.
+**Authentication.** `Authorization: Bearer <session token>`; tokens are opaque, server-side sessions (existing). Some admin actions additionally need a fresh second factor (labelled `admin+mfa` below); others today need the admin role only. No credentials in query strings.
 
 **Authorisation.** Every route declares one of `public`, `member`, `role:<name>[+scope]`, `admin`, `admin+mfa`, `webhook`. The declaration is data (a table in code, exported into the contract), and a test fails if a mounted route has none (S-263).
+
+The table is `server/authz/table.ts`; it records what each route does and enforces nothing itself. `tests/authz/` walks the running application (not the source), fails on a route without a label or a label without a route, and probes the refusals over HTTP: no session, a person with no role, a person holding every other role, an admin without a second factor, an unsigned webhook. Outside production the server also logs unlabelled routes at start-up. A new route needs a line in the table.
+
+What the table shows as it stands today, recorded for a decision and deliberately not changed by S-263:
+- A second factor is asked for role changes, break-glass requests, officer verify and reject, notification admin writes and the assisted-participation switch. Media sources, video broadcasts, broadcast polls, people takedowns, photo decisions, count-day approvals, hamlet review and survey administration need the admin role only.
+- The telephone webhooks accept unsigned calls outside production when neither a signing secret nor an address list is configured.
+- A few role routes validate input or look the item up before the role check, so a signed-in person without the role can get 400 or 404 instead of 403.
 
 **Errors.** One JSON shape, already used by most routes:
 ```json
@@ -34,7 +41,23 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 
 **Idempotency.** Writes a client may retry (report an issue, "me too", submit a survey answer, report a media item, finish an upload) accept `Idempotency-Key` (a UUID, kept 24 hours). The same key and body returns the first result; a different body with the same key is 422. Existing one-per-person rules (for example one report per person per item) stay and remain the real guard.
 
-**Caching.** Public GETs set `ETag` and `Cache-Control` (versioned snapshots `immutable`, listings `max-age` with `stale-while-revalidate`). Civic GETs are `no-store`. `If-None-Match` is honoured.
+**What of these three is built (S-265, first part).** The helpers are `server/http/errors.ts`, `paging.ts` and `idempotency.ts`; today only the media hub uses them.
+- Errors: the media hub's own refusals and failures carry all four fields. A sign-in or role refusal still comes from the shared guards in their older shape, and other modules are unchanged.
+- Paging: `GET /civic/media/admin/sources` (newest first) and `/admin/reports` (open first, then newest) page when asked with `limit` or `cursor`. They keep their own field names (`sources`, `reports`) and add `next_cursor`; without either parameter the answer is as before, including the cap of 100 reports. A report resolved while someone is paging moves to the resolved part of the list.
+- Idempotency: `POST /civic/media/report`. A repeat with the same key and body gets the saved answer with `Idempotency-Replayed: true`; another body is 422 `idempotency_key_reused`; a repeat while the first still runs is 409 `idempotency_in_progress`. JSON answers of 2xx and settled 4xx are saved for 24 hours, encrypted, under a keyed hash of person, method, path and key, in a database of its own (`CIVIC_IDEMPOTENCY_DB`). The record is not written in one transaction with the route's own write, so the route's own duplicate rule stays the real guard.
+- Anonymous survey and broadcast answers must not get this middleware: a person-scoped record would tie a person to an answer that is built to have no person. A retry there needs a design tied to the anonymous credential.
+- A browser on a listed origin (`CORS_ORIGINS`) may send the header.
+
+**Public media API v2, what is built (S-270, first part).** The v1 routes answer as before.
+- `GET /civic/media/videos` (signed in, like the v1 video list): the Watch library only, newest first, 50 a page by default and 200 at most. Every item is `kind: "link"`; `renditions` is empty and `poster_url`, `manifest_url`, `duration_ms` are null until we host and process video (S-258, S-260).
+- `GET /civic/media/news` with `limit` or `cursor`: every kept item in time order, with `next_cursor`.
+- Both carry a strong `ETag` over the bytes sent and answer 304 to a matching `If-None-Match`, with `Cache-Control: no-store`. A browser on a listed origin may send `If-None-Match` and read `ETag`.
+
+**Caching** (S-268, checked by `tests/contract/caching.test.ts`).
+- Every public read says who may keep it; one that may be kept carries an `ETag` over its data, so it changes when the data changes, and answers a matching `If-None-Match` (also in a list, or weak) and `HEAD`. `GET /data-freshness` carries the time of the answer, so its tag is weak and covers everything but that time. One exception: consultation clause audio matches only its exact tag.
+- `immutable` is used only for count-day snapshots, whose address names the version.
+- A civic read that says nothing about caching is `no-store`. The civic reads another party may keep are the published ones listed in that test (consultations, surveys, public issues, schemes, officer domains). Two signed-in reads are not `no-store`: an issue photo (`private, max-age=3600`) and the journalist export, which answers with the same bytes and headers as the public export (`public, max-age=300`).
+- Not built: no read replica exists and public reads use the same store as writes; no index was added.
 
 **Rate limits.** Per-IP and per-session buckets, returned in `RateLimit-*` headers; stricter on sign-in, codes and uploads (existing limits are kept; story S-264 moves the counters to a shared store).
 
@@ -43,6 +66,15 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 **Language.** `Accept-Language: te|en` or `?lang=`; text fields come with `_en` and `_te` pairs as today.
 
 **Files.** Never sent through JSON. Uploads use the two-step flow in section 6; downloads are by CDN URL (public) or by an authorised API stream (private).
+
+## 3a. The contract and its checks (S-247)
+- The contract is two files read as one: `openapi.routes.yaml` (generated by `npm run backend:contract`: every route in the code, its `x-auth` label and recorded shapes) and `openapi.yaml` (hand written: shared rules and media operations; `x-status: planned` marks what is designed and not built). `npx tsx scripts/route-inventory-contract.ts out.json` writes the merged document.
+- `tests/contract/contract.test.ts` resolves every `$ref` and compares the merged contract with the routes of the running application, both ways.
+- Shapes live in `contract-shapes.json`. They are recorded from real requests on invented test data (`tests/contract/scenarios.ts`): `RECORD_SHAPES=1 npx vitest run tests/contract/shapes.test.ts`, then `npm run backend:contract`. A normal run repeats the requests and fails when an answer no longer fits. A shape says what was seen: an array that was always empty has no item shape, and a field present in every sample is listed as required.
+- Writes get their shapes from the journeys in `tests/contract/journeys.ts`. Where a write needs an outside party, the journey uses a stand-in in the test process (the development SMS and mail outboxes, a software security key, a key capability and a receipt gateway that answer fixed values, a count-day review item written to a temporary folder): such a shape is the shape of our answer and does not show that a provider works.
+- Not covered by a shape: refusals and errors (only the successful answers the scenarios got are recorded), other variants of an answer than the one the journey took, and anything under "part never observed" below.
+
+Shapes recorded: 373 of 373 operations (102 of 102 public reads); 144 of them have a part never observed.
 
 ## 4. Screen to API map (current UI)
 | Screen or tab | What it shows | Main routes (see the inventory for the full list) | Notes for the backend |

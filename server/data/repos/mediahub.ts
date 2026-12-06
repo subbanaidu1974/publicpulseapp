@@ -1,4 +1,5 @@
 import type { Db, Param } from "../types";
+import type { VideoRow } from "./videocast";
 
 /**
  * Media hub (S-225 to S-245) on the data layer: permitted sources, the news kept from them for a week, the live channel directory, member reports and
@@ -37,6 +38,11 @@ export class MediaHubStore {
   async source(id: string): Promise<SourceRow | undefined> { return norm(await this.db.get<SourceRow>("SELECT * FROM mhub_sources WHERE id = ?", [id])); }
   async sourceExists(id: string): Promise<boolean> { return !!(await this.db.get("SELECT 1 AS x FROM mhub_sources WHERE id = ?", [id])); }
   async allSources(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources ORDER BY created_at DESC")).map((r) => norm(r)!); }
+  /** Newest first, `limit` rows after the sort key (created_at, id) of the last row already seen (S-265 paging). */
+  async sourcesAfter(after: [string, string] | null, limit: number): Promise<SourceRow[]> {
+    const where = after ? "WHERE created_at < ? OR (created_at = ? AND id < ?)" : "";
+    return (await this.db.all<SourceRow>(`SELECT * FROM mhub_sources ${where} ORDER BY created_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [after[0], after[0], after[1]] : [])).map((r) => norm(r)!);
+  }
   async enabledNewsSources(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'news' AND enabled = 1")).map((r) => norm(r)!); }
   async enabledLive(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'live' AND enabled = 1 ORDER BY name_en")).map((r) => norm(r)!); }
   async dueIds(beforeIso: string): Promise<string[]> { return (await this.db.all<{ id: string }>("SELECT id FROM mhub_sources WHERE kind = 'news' AND feed_url IS NOT NULL AND enabled = 1 AND (last_fetch_at IS NULL OR last_fetch_at < ?)", [beforeIso])).map((r) => r.id); }
@@ -62,6 +68,21 @@ export class MediaHubStore {
     return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
       WHERE s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ? ${state ? "AND (s.state = ? OR s.state = 'BOTH')" : ""} AND n.link ${videos ? "LIKE" : "NOT LIKE"} 'https://www.youtube.com/watch%'
       ORDER BY n.published_at DESC LIMIT ${lim}`, state ? [sinceIso, state] : [sinceIso]);
+  }
+  /** Every kept item of the enabled sources, newest first: `limit` rows after the sort key (published_at, id) of the last row already seen (S-270 paging). */
+  newsAfter(sinceIso: string, state: "AP" | "TG" | null, after: [string, string] | null, limit: number): Promise<NewsRow[]> {
+    const params: Param[] = [sinceIso];
+    let where = "s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ?";
+    if (state) { where += " AND (s.state = ? OR s.state = 'BOTH')"; params.push(state); }
+    if (after) { where += " AND (n.published_at < ? OR (n.published_at = ? AND n.id < ?))"; params.push(after[0], after[0], after[1]); }
+    return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
+      WHERE ${where} ORDER BY n.published_at DESC, n.id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, params);
+  }
+  /** Library videos a member may see now (approved, started, not withdrawn), newest first, after the sort key (live_at, id) of the last one seen (S-270). */
+  async libraryAfter(nowIso: string, after: [string, string] | null, limit: number): Promise<VideoRow[]> {
+    const where = after ? " AND (live_at < ? OR (live_at = ? AND id < ?))" : "";
+    return (await this.db.all<VideoRow>(`SELECT * FROM vcast_videos WHERE status = 'live' AND library = 1 AND live_at <= ?${where} ORDER BY live_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [nowIso, after[0], after[0], after[1]] : [nowIso]))
+      .map((r) => ({ ...r, library: Number(r.library), views: Number(r.views) }));
   }
   async hideNews(id: string): Promise<void> { await this.db.run("UPDATE mhub_news SET hidden = 1 WHERE id = ?", [id]); }
   async newsTitle(id: string): Promise<string | undefined> { return (await this.db.get<{ title: string }>("SELECT title FROM mhub_news WHERE id = ?", [id]))?.title; }
@@ -91,6 +112,13 @@ export class MediaHubStore {
   openReport(id: string): Promise<{ kind: string; item_id: string } | undefined> { return this.db.get("SELECT kind, item_id FROM mhub_reports WHERE id = ? AND status = 'open'", [id]); }
   async closeReports(kind: string, itemId: string, by: string, at: string, resolution: string): Promise<void> { await this.db.run("UPDATE mhub_reports SET status = 'resolved', resolved_by = ?, resolved_at = ?, resolution = ? WHERE kind = ? AND item_id = ? AND status = 'open'", [by, at, resolution, kind, itemId]); }
   reports(): Promise<Record<string, unknown>[]> { return this.db.all("SELECT id, kind, item_id, reason, note, created_at, status, resolution FROM mhub_reports ORDER BY (status = 'open') DESC, created_at DESC LIMIT 100"); }
+
+  /** Open reports first, then newest: `limit` rows after the sort key (open 1/0, created_at, id) of the last row already seen (S-265 paging). */
+  reportsAfter(after: [number, string, string] | null, limit: number): Promise<Record<string, unknown>[]> {
+    const open = "(CASE WHEN status = 'open' THEN 1 ELSE 0 END)";
+    const where = after ? `WHERE ${open} < ? OR (${open} = ? AND (created_at < ? OR (created_at = ? AND id < ?)))` : "";
+    return this.db.all(`SELECT id, kind, item_id, reason, note, created_at, status, resolution FROM mhub_reports ${where} ORDER BY ${open} DESC, created_at DESC, id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, after ? [after[0], after[0], after[1], after[1], after[2]] : []);
+  }
 
   // ---- development preview ----
   async previewOn(at: string, note: string, date: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 1, enabled_by = 'preview-setting', enabled_at = ?, permission_note = ?, permission_date = ?, contact = 'preview@example.invalid' WHERE id LIKE 'cand-%' AND enabled = 0 AND permission_note IS NULL", [at, note, date]); }
