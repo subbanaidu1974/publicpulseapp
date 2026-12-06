@@ -34,6 +34,9 @@ test.describe('state switching and elections explorer', () => {
     });
     await openElections(page, 'TG');
     await expect.poll(async () => page.getByTestId('elections-year-select').locator('option').allTextContents()).toEqual(['2023', '2018']);
+    // The page may still have a second /states request in flight in the handler above; a handler that outlives the test is reported by Playwright
+    // as an error outside any test and the next test then does not run. Wait for the handlers to finish before the test ends.
+    await page.unrouteAll({ behavior: 'wait' });
   });
 
   test('@E2E-10 elections page shows TG 2023 assembly tally and ECI source', async ({ page }) => {

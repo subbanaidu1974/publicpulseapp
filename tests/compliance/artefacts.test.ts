@@ -60,7 +60,9 @@ describe("UT-compliance-artefacts (S-150)", () => {
   });
 
   it("@E2E-165 ARTEFACT_TEXT.md is up to date with the notice, page and banner text", () => {
-    expect(rd("docs/compliance/ARTEFACT_TEXT.md")).toBe(render());
+    // Line endings are not content: a checkout with core.autocrlf turns the committed LF into CRLF.
+    const lf = (s: string) => s.replace(/\r\n/g, "\n");
+    expect(lf(rd("docs/compliance/ARTEFACT_TEXT.md"))).toBe(lf(render()));
   });
 
   it("@E2E-165 every legal statement section in the counsel pack carries a verification marker", () => {

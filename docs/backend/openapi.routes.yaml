@@ -2470,7 +2470,7 @@ paths:
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"original_playable":{"type":"boolean"},"renditions":{"type":"array","items":{}},"transcode_error":{"nullable":true},"transcode_state":{"type":"string"},"transcoder":{"type":"string"},"video_id":{"type":"string"}},"required":["media_id","original_playable","renditions","transcode_error","transcode_state","transcoder","video_id"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"media_id":{"type":"string"},"original_playable":{"type":"boolean"},"poster":{"type":"boolean"},"renditions":{"type":"array","items":{}},"transcode_error":{"nullable":true},"transcode_state":{"type":"string"},"transcoder":{"type":"string"},"transcoder_real":{"type":"boolean"},"video_id":{"type":"string"}},"required":["media_id","original_playable","poster","renditions","transcode_error","transcode_state","transcoder","transcoder_real","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/blob":
     get:

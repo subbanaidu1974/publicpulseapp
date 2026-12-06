@@ -6,7 +6,7 @@ import { buildContract, operations } from "../../scripts/route-inventory-contrac
 
 const ROOT = path.resolve(__dirname, "../..");
 
-describe("static API reference (S-276) @E2E-249", () => {
+describe("static API reference (S-276) @E2E-317", () => {
   const contract = buildContract(ROOT);
   const text = renderReference(contract);
 
