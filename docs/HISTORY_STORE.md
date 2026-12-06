@@ -1,4 +1,4 @@
-# History store (local SQLite)
+# History store (SQLite by default, MySQL optional)
 
 A queryable, versioned **projection** of the election, people and geography data. The JSON under `data/generated/**` and `data/reference/**` stays authoritative and in git; the database is rebuilt from it and adds what flat files cannot: results joined to the boundary version in force, office-holder validity intervals, and an append-only log of every dataset change.
 
@@ -12,6 +12,10 @@ npm run history:build -- --reset # delete the file first: discards revision hist
 ```
 
 File: `HISTORY_DB` (default `data/history.db`, git-ignored, with `-wal`/`-shm` side files). `HISTORY_AUTO_RECORD` controls the refresh hook (below).
+
+## Engine (S-254)
+
+The store is reached through the async data layer (`server/data/repos/history.ts`). By default it is the SQLite file above. With `HISTORY_DB_URL` set to a MySQL 8.4 database, `history:build`, the refresh hook and the API use that database instead. Both engines have the same tables and append-only triggers; a `history.db` built before the port is taken over as it is. A rebuild empties and refills the projection tables inside one transaction, so readers see the previous projection until it commits. `--reset` is refused for MySQL: this tool never drops a server database. The order of names inside the `alliance` field of seats-over-time is not defined by either engine. Backup of a MySQL history database is not covered by any script here.
 
 ## Schema (version 1)
 

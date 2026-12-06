@@ -28,71 +28,71 @@ function fixture(name: string, holder: { person: string; start: string } = { per
 }
 
 describe("history store build", () => {
-  it("projects results with boundary version, share, NOTA and winner margin", () => {
+  it("projects results with boundary version, share, NOTA and winner margin", async () => {
     const root = fixture("a"), dbPath = path.join(tmp, "a.db");
-    const r = buildHistory({ root, dbPath });
+    const r = await buildHistory({ root, dbPath });
     expect(r.counts.elections).toBe(2);
     expect(r.counts.results).toBe(4);
-    const db = openHistoryDb(dbPath, { readOnly: true });
-    const win = db.prepare("SELECT * FROM results WHERE candidate = 'X'").get() as Record<string, unknown>;
+    const db = await openHistoryDb(dbPath, { readOnly: true });
+    const win = await db.get("SELECT * FROM results WHERE candidate = 'X'");
     expect(win).toMatchObject({ share_pct: 50, margin: 120, party_code: "TDP", is_nota: 0 });
-    expect(db.prepare("SELECT is_nota, margin FROM results WHERE party = 'NOTA'").get()).toMatchObject({ is_nota: 1, margin: null });
-    expect(db.prepare("SELECT boundary_version FROM elections WHERE year = 2019").get()).toMatchObject({ boundary_version: "delimitation-2008" });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM party_alliances").get()).toMatchObject({ n: 1 });
-    db.close();
+    expect(await db.get("SELECT is_nota, margin FROM results WHERE party = 'NOTA'")).toMatchObject({ is_nota: 1, margin: null });
+    expect(await db.get("SELECT boundary_version FROM elections WHERE year = 2019")).toMatchObject({ boundary_version: "delimitation-2008" });
+    expect(await db.get("SELECT COUNT(*) AS n FROM party_alliances")).toMatchObject({ n: 1 });
+    await db.close();
   });
 
-  it("is idempotent: a second build adds no revisions and no duplicate rows", () => {
+  it("is idempotent: a second build adds no revisions and no duplicate rows", async () => {
     const root = fixture("b"), dbPath = path.join(tmp, "b.db");
-    const first = buildHistory({ root, dbPath });
+    const first = await buildHistory({ root, dbPath });
     expect(first.revisions.length).toBeGreaterThan(0);
-    const again = buildHistory({ root, dbPath });
+    const again = await buildHistory({ root, dbPath });
     expect(again.revisions).toHaveLength(0);
     expect(again.counts).toEqual(first.counts);
   });
 
-  it("records a linked revision with a diff summary when a dataset changes, and keeps history across rebuilds", () => {
+  it("records a linked revision with a diff summary when a dataset changes, and keeps history across rebuilds", async () => {
     const root = fixture("c"), dbPath = path.join(tmp, "c.db");
-    buildHistory({ root, dbPath, now: new Date("2026-01-01T00:00:00Z") });
+    await buildHistory({ root, dbPath, now: new Date("2026-01-01T00:00:00Z") });
     write(root, "data/reference/history/byelections.json", { records: [] });
-    const r = buildHistory({ root, dbPath, trigger: "refresh", now: new Date("2026-02-01T00:00:00Z") });
+    const r = await buildHistory({ root, dbPath, trigger: "refresh", now: new Date("2026-02-01T00:00:00Z") });
     expect(r.revisions.map((x) => x.dataset)).toEqual(["history-byelections"]);
-    const db = openHistoryDb(dbPath, { readOnly: true });
-    const rows = db.prepare("SELECT * FROM dataset_revisions WHERE dataset = 'history-byelections' ORDER BY id").all() as Record<string, unknown>[];
+    const db = await openHistoryDb(dbPath, { readOnly: true });
+    const rows = await db.all<Record<string, unknown>>("SELECT * FROM dataset_revisions WHERE dataset = 'history-byelections' ORDER BY id");
     expect(rows).toHaveLength(2);
     expect(rows[1].previous_revision_id).toBe(rows[0].id);
     expect(rows[1].trigger).toBe("refresh");
     expect(JSON.parse(rows[1].diff_summary as string)).toMatchObject({ rowsBefore: 1, rowsAfter: 0, rowDelta: -1 });
-    db.close();
+    await db.close();
   });
 
-  it("dataset_revisions and manual_corrections are append-only; --reset starts clean", () => {
+  it("dataset_revisions and manual_corrections are append-only; --reset starts clean", async () => {
     const root = fixture("d"), dbPath = path.join(tmp, "d.db");
-    buildHistory({ root, dbPath });
-    const db = openHistoryDb(dbPath);
-    expect(() => db.exec("DELETE FROM dataset_revisions")).toThrow(/append-only/);
-    expect(() => db.exec("UPDATE dataset_revisions SET dataset = 'x'")).toThrow(/append-only/);
-    expect(() => recordCorrection(db, { actor: "editor", table: "results", key: "k", field: "votes", reason: " " })).toThrow();
-    const id = recordCorrection(db, { actor: "editor", table: "results", key: "AP-2019-assembly#7", field: "votes", oldValue: "500", newValue: "501", reason: "typo", sourceUrl: "https://example.org" });
+    await buildHistory({ root, dbPath });
+    const db = await openHistoryDb(dbPath);
+    await expect(db.exec("DELETE FROM dataset_revisions")).rejects.toThrow(/append-only/);
+    await expect(db.exec("UPDATE dataset_revisions SET dataset = 'x'")).rejects.toThrow(/append-only/);
+    await expect(recordCorrection(db, { actor: "editor", table: "results", key: "k", field: "votes", reason: " " })).rejects.toThrow();
+    const id = await recordCorrection(db, { actor: "editor", table: "results", key: "AP-2019-assembly#7", field: "votes", oldValue: "500", newValue: "501", reason: "typo", sourceUrl: "https://example.org" });
     expect(id).toBeGreaterThan(0);
-    expect(() => db.exec("DELETE FROM manual_corrections")).toThrow(/append-only/);
-    db.close();
-    const r = buildHistory({ root, dbPath, reset: true });
+    await expect(db.exec("DELETE FROM manual_corrections")).rejects.toThrow(/append-only/);
+    await db.close();
+    const r = await buildHistory({ root, dbPath, reset: true });
     expect(r.counts.dataset_revisions).toBe(r.revisions.length);
   });
 
-  it("office holders keep validity intervals: a changed slot closes the old holder at the new start", () => {
+  it("office holders keep validity intervals: a changed slot closes the old holder at the new start", async () => {
     const root = fixture("e"), dbPath = path.join(tmp, "e.db");
-    buildHistory({ root, dbPath });
+    await buildHistory({ root, dbPath });
     write(root, "data/reference/people/office-holders.json", { records: [{ id: "AP-cm", state: "AP", role: "Chief Minister", person: "B Two", start: "2024-06-12", sources: ["https://example.org/c"] }] });
-    buildHistory({ root, dbPath });
-    const db = openHistoryDb(dbPath, { readOnly: true });
-    const all = db.prepare("SELECT person, start_date, end_date, current FROM office_holders ORDER BY start_date").all();
+    await buildHistory({ root, dbPath });
+    const db = await openHistoryDb(dbPath, { readOnly: true });
+    const all = await db.all("SELECT person, start_date, end_date, current FROM office_holders ORDER BY start_date");
     expect(all).toEqual([
       { person: "A One", start_date: "2019-06-01", end_date: "2024-06-12", current: 0 },
       { person: "B Two", start_date: "2024-06-12", end_date: null, current: 1 },
     ]);
-    db.close();
+    await db.close();
   });
 
   it("maps years to boundary versions", () => {
@@ -102,15 +102,15 @@ describe("history store build", () => {
     expect(boundaryVersionForYear(sets, 1999)).toBeNull();
   });
 
-  it("refresh hook never throws, and skips when no database exists", () => {
+  it("refresh hook never throws, and skips when no database exists", async () => {
     const root = fixture("f");
     const prev = process.env.HISTORY_DB; process.env.HISTORY_DB = path.join(tmp, "f-missing.db");
     try {
-      expect(recordRefreshRevision(root, {})).toMatchObject({ ok: true, skipped: "no history database" });
-      expect(recordRefreshRevision(root, { HISTORY_AUTO_RECORD: "0" })).toMatchObject({ skipped: "disabled" });
-      expect(recordRefreshRevision(root, { HISTORY_AUTO_RECORD: "1" })).toMatchObject({ ok: true });
+      expect(await recordRefreshRevision(root, {})).toMatchObject({ ok: true, skipped: "no history database" });
+      expect(await recordRefreshRevision(root, { HISTORY_AUTO_RECORD: "0" })).toMatchObject({ skipped: "disabled" });
+      expect(await recordRefreshRevision(root, { HISTORY_AUTO_RECORD: "1" })).toMatchObject({ ok: true });
       fs.writeFileSync(process.env.HISTORY_DB, "not a database");
-      expect(recordRefreshRevision(root, {}).ok).toBe(false); // failure is reported, not thrown
+      expect((await recordRefreshRevision(root, {})).ok).toBe(false); // failure is reported, not thrown
     } finally { if (prev === undefined) delete process.env.HISTORY_DB; else process.env.HISTORY_DB = prev; }
   });
 });
@@ -118,10 +118,10 @@ describe("history store build", () => {
 describe("history API", () => {
   let server: Server, base: string, dbPath: string;
   const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, headers: r.headers, body: (await r.json().catch(() => null)) as any }; };
-  beforeAll(() => {
+  beforeAll(async () => {
     const root = fixture("api");
     dbPath = path.join(tmp, "api.db");
-    buildHistory({ root, dbPath });
+    await buildHistory({ root, dbPath });
     process.env.HISTORY_DB = dbPath;
     const app = express();
     app.use("/api/v1", createApiRouter(loadDatasets()));
@@ -178,8 +178,8 @@ describe("history API", () => {
 });
 
 describe("history store on the real data", () => {
-  it("builds from the repository JSON", () => {
-    const r = buildHistory({ root: process.cwd(), dbPath: path.join(tmp, "real.db") });
+  it("builds from the repository JSON", { timeout: 60_000 }, async () => {
+    const r = await buildHistory({ root: process.cwd(), dbPath: path.join(tmp, "real.db") });
     expect(r.counts.results).toBeGreaterThan(10000);
     expect(r.counts.elections).toBeGreaterThan(5);
     expect(r.counts.office_holders).toBeGreaterThan(0);

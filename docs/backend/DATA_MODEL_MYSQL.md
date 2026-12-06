@@ -18,6 +18,18 @@ Design only. Source of truth for what exists today: `STORE_TABLES` in `server/ci
 - **Stronger separation (recommended for production):** `pp_audit` and `pp_identity` on separate instances. The code already treats them as separate connections, so this is configuration (S-272).
 - Content tables (`mhub_*`, `vcast_*`) are in identity today only because they were registered to the default store. First port keeps them there (no redesign during a migration); a later optional story can give them a `pp_content` schema. Media object metadata (section 5) is new and is placed in `pp_content`.
 
+**Content schema decision (S-254).** The first port keeps today's placement: `mhub_*`, `vcast_*` and `notify_*` stay in `pp_identity` and broadcast polls stay in `pp_survey`. Moving tables during a migration adds risk and gives users nothing. Only new media metadata goes to `pp_content`. Revisit when `pp_identity` needs narrower grants or its own instance (S-272). Where each content and operations area is today (checked by `tests/backend/contentAreas.test.ts`):
+
+| Area | Data access | Tables |
+|---|---|---|
+| Broadcast polls | `server/data/repos/broadcast.ts` | `bpoll_*` (`pp_survey`) |
+| Videocast | `repos/videocast.ts` | `vcast_*` (`pp_identity`) |
+| Media hub | `repos/mediahub.ts` | `mhub_*` (`pp_identity`) |
+| Notifications | `repos/notify.ts` (one synchronous erasure hook remains in `notify/schema.ts`) | `notify_*` (`pp_identity`) |
+| History | `repos/history.ts`, `HISTORY_DB_URL` | its own database: public data, no grant to or from the civic schemas |
+| Count day | files | none |
+| Jobs | in the process | none today (the `jobs` entry in the table above has no table behind it) |
+
 ## 2. Data access in code (S-248)
 ```ts
 interface Db {
