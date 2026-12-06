@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
-import { createEmailPerson, normalizeEmail, personOnEmail } from "../../../server/civic/identity/email";
+import { createEmailPerson, normalizeEmail, personOnEmailAsync } from "../../../server/civic/identity/email";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { EMAIL_REHASH, rehashTable } from "../../../server/civic/providers/rehash";
 import { setProviderLogger } from "../../../server/civic/providers/util";
@@ -27,14 +27,14 @@ describe("email identity under key rotation (S-165)", () => {
     const email = normalizeEmail("rotate.me@example.org")!;
     const p = await createEmailPerson({ email, pin: "7391", consentVersion: "v1" });
     await kp.rotate("phone");
-    expect(personOnEmail(email)?.id).toBe(p.id); // dual-read finds the old hash and moves it
+    expect((await personOnEmailAsync(email))?.id).toBe(p.id); // dual-read finds the old hash and moves it
     expect(getDb().prepare("SELECT email_hash FROM persons WHERE id = ?").get(p.id)).toMatchObject({ email_hash: kp.hmacVersioned("phone", "email:" + email, 2) });
     const later = await createEmailPerson({ email: normalizeEmail("second@example.org")!, pin: "7392", consentVersion: "v1" });
-    const dry = rehashTable(EMAIL_REHASH, { dryRun: true });
+    const dry = (await rehashTable(EMAIL_REHASH, { dryRun: true }));
     expect(dry).toMatchObject({ scanned: 2, dryRun: true });
-    const real = rehashTable(EMAIL_REHASH, { dryRun: false });
+    const real = (await rehashTable(EMAIL_REHASH, { dryRun: false }));
     expect(real.unrecoverable).toBe(0);
-    expect(rehashTable(EMAIL_REHASH, { dryRun: true })).toMatchObject({ stale: 0, encStale: 0 });
-    expect(personOnEmail(normalizeEmail("second@example.org")!)?.id).toBe(later.id);
+    expect((await rehashTable(EMAIL_REHASH, { dryRun: true }))).toMatchObject({ stale: 0, encStale: 0 });
+    expect((await personOnEmailAsync(normalizeEmail("second@example.org")!))?.id).toBe(later.id);
   });
 });

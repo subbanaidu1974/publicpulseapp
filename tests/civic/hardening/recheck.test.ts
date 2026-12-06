@@ -31,7 +31,8 @@ function activated(vol: { id: string }, label = "Lakshmi", ref = "HH-7") {
 const rechecks = (token: string) => call("GET", "/volunteer/rechecks", undefined, token);
 
 describe("re-check sampler as a scheduled job with a task queue (S-159)", () => {
-  it("@E2E-183 the job is registered, runs on a schedule and honours CIVIC_RECHECK_FRACTION", () => {
+  it("@E2E-183 the job is registered, runs on a schedule and honours CIVIC_RECHECK_FRACTION", async () => {
+    const settled = () => new Promise((r) => setImmediate(r)); // the job runs on the async data layer
     const j = defaultJobs().find((x) => x.name === "enrolmentRecheck");
     expect(j).toBeTruthy();
     expect(j!.intervalMs).toBeGreaterThan(0);
@@ -40,11 +41,13 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     process.env.CIVIC_RECHECK_FRACTION = "0"; // sampling off
     startJobs({ force: true });
     expect(runJob("enrolmentRecheck")).toBe(true);
+    await settled();
     stopJobs();
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks").get()).toEqual({ c: 0 });
     process.env.CIVIC_RECHECK_FRACTION = "1";
     startJobs({ force: true });
     runJob("enrolmentRecheck");
+    await settled();
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 3 });
     stopJobs();
     const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'enrolment.recheck%'").all() as { action: string }[]).map((r) => r.action);
@@ -52,12 +55,12 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     expect(acts).toContain("enrolment.recheck_sampled");
   });
 
-  it("@E2E-183 each enrolment gets ONE draw: a run that skips it does not leave it eligible for the next run", () => {
+  it("@E2E-183 each enrolment gets ONE draw: a run that skips it does not leave it eligible for the next run", async () => {
     const vol = volunteer("org-a");
     for (let i = 0; i < 20; i++) activated(vol);
-    const first = runRecheckSampler({ fraction: 0.2, rng: () => 0.9 }); // nobody drawn
+    const first = await runRecheckSampler({ fraction: 0.2, rng: () => 0.9 }); // nobody drawn
     expect(first).toMatchObject({ sampled: 0, tasks: 0 });
-    const second = runRecheckSampler({ fraction: 1, rng: () => 0 }); // would draw everybody if they were still undecided
+    const second = await runRecheckSampler({ fraction: 1, rng: () => 0 }); // would draw everybody if they were still undecided
     expect(second.sampled).toBe(0);
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolments WHERE recheck_state = 'not_sampled'").get()).toEqual({ c: 20 });
   });
@@ -65,7 +68,7 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
   it("@E2E-183 only an INDEPENDENT volunteer sees and answers a task: not the enrolling volunteer, not their organisation, not a resident", async () => {
     const enrolling = volunteer("org-a"), colleague = volunteer("org-a"), independent = volunteer("org-b");
     const { adult } = activated(enrolling, "Lakshmi", "HH-7");
-    expect(runRecheckSampler({ fraction: 1, rng: () => 0 })).toMatchObject({ sampled: 1, tasks: 1 });
+    expect(await runRecheckSampler({ fraction: 1, rng: () => 0 })).toMatchObject({ sampled: 1, tasks: 1 });
 
     expect((await rechecks(enrolling.token)).json.rechecks).toEqual([]);
     expect((await rechecks(colleague.token)).json.rechecks).toEqual([]);
@@ -97,14 +100,14 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     const enrolling = volunteer("org-a"), reviewer = volunteer("org-b");
     activated(enrolling);
     const t0 = new Date();
-    runRecheckSampler({ fraction: 1, rng: () => 0, now: t0 });
+    await runRecheckSampler({ fraction: 1, rng: () => 0, now: t0 });
     const id = (getDb().prepare("SELECT id FROM enrolment_rechecks").get() as { id: string }).id;
-    const late = runRecheckSampler({ fraction: 0, now: new Date(t0.getTime() + 15 * 86400000) });
+    const late = await runRecheckSampler({ fraction: 0, now: new Date(t0.getTime() + 15 * 86400000) });
     expect(late.expired).toBe(1);
     expect(getDb().prepare("SELECT status FROM enrolment_rechecks").get()).toEqual({ status: "expired" });
     expect((await call("POST", `/volunteer/rechecks/${id}/result`, { outcome: "confirmed" }, reviewer.token)).status).toBe(409);
     const second = activated(enrolling, "Sita");
-    runRecheckSampler({ fraction: 1, rng: () => 0 });
+    await runRecheckSampler({ fraction: 1, rng: () => 0 });
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 1 });
     deleteAccount(second.adult.id);
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 0 });

@@ -24,7 +24,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import express, { Router } from "express";
-import { audit, getDb, getKeys, registerMigration, type SmsProvider } from "../core";
+import { audit, getKeys, registerMigration, type SmsProvider } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { asyncRoute } from "../../data/http";
+import { SmsLedger, type SmsRow } from "../../data/repos/providers";
 import { CircuitBreaker, ProviderError, assertSecureUrl, backoffMs, postJson, providerLog, verifySignature, type FetchLike } from "./util";
 
 export type SmsStatus = "queued" | "sent" | "delivered" | "failed";
@@ -148,10 +151,10 @@ export interface SmsProviderV2 extends SmsProvider {
   readonly contract: 2;
   submit(to: string, text: string, o?: { idempotencyKey?: string }): Promise<SmsSendResult>;
   sendTemplated(to: string, templateId: string, vars: Record<string, string>, o?: { idempotencyKey?: string }): Promise<SmsSendResult>;
-  handleReceipt(r: SmsReceipt, now?: number): { matched: boolean; applied: boolean };
+  handleReceipt(r: SmsReceipt, now?: number): Promise<{ matched: boolean; applied: boolean }>;
   runRetries(now?: number): Promise<{ processed: number }>;
-  deadLetters(limit?: number): DeadLetter[];
-  health(): SmsHealth;
+  deadLetters(limit?: number): Promise<DeadLetter[]>;
+  health(): Promise<SmsHealth>;
 }
 
 export type SmsState = "pending" | "retry" | SmsStatus | "dead" | "budget_exhausted";
@@ -192,10 +195,8 @@ CREATE INDEX idx_sms_ledger_msg ON sms_ledger(provider_msg_id);
 CREATE INDEX idx_sms_ledger_due ON sms_ledger(status, next_attempt_at);
 `);
 
-interface Row {
-  idem_key: string; phone_hash: string; payload_enc: string | null; template_id: string | null; segments: number; status: string; provider_msg_id: string | null;
-  attempts: number; next_attempt_at: number | null; cost_micro: number; cost_known: number; currency: string | null; last_error: string | null; created_at: number; updated_at: number;
-}
+const ledger = (): SmsLedger => new SmsLedger(identityDb());
+const priorResult = (idem: string, prior: SmsRow): SmsSendResult => ({ state: prior.status as SmsState, idempotencyKey: idem, ...(prior.provider_msg_id ? { messageId: prior.provider_msg_id } : {}), deduped: true, degraded: prior.status === "retry" || prior.status === "dead" });
 interface Payload { to: string; text: string }
 
 export interface SmsGatewayOpts {
@@ -249,24 +250,22 @@ export class ManagedSmsProvider implements SmsProviderV2 {
       throw new SmsTemplateError(m ? `template "${m.template.id}" has no DLT template id; refusing to send in production` : "message text is not an approved DLT template; refusing to send in production");
     }
     const idem = o.idempotencyKey ?? getKeys().hmac("sms-idem", `${to}|${text}|${Math.floor(now / this.o.dedupeWindowMs)}`);
-    const db = getDb();
-    const prior = db.prepare("SELECT * FROM sms_ledger WHERE idem_key = ?").get(idem) as unknown as Row | undefined;
-    if (prior) return { state: prior.status as SmsState, idempotencyKey: idem, ...(prior.provider_msg_id ? { messageId: prior.provider_msg_id } : {}), deduped: true, degraded: prior.status === "retry" || prior.status === "dead" };
+    const prior = await ledger().get(idem);
+    if (prior) return priorResult(idem, prior);
     const cap = this.o.dailyCostCap ?? num(process.env.CIVIC_SMS_DAILY_COST_CAP);
-    if (cap != null && this.costSummary(now - 86_400_000, now + 1).knownCost >= cap) {
+    if (cap != null && (await this.costSummary(now - 86_400_000, now + 1)).knownCost >= cap) {
       providerLog("sms", "budget_exhausted", { cap });
       return { state: "budget_exhausted", idempotencyKey: idem, degraded: true };
     }
     const k = getKeys();
-    db.prepare("INSERT INTO sms_ledger (idem_key, phone_hash, payload_enc, template_id, segments, status, attempts, next_attempt_at, created_at, updated_at) VALUES (?,?,?,?,?,'pending',0,?,?,?)")
-      .run(idem, k.hmac("phone", to), k.encrypt("sms-payload", JSON.stringify({ to, text } satisfies Payload)), m?.template.id ?? null, smsSegments(text), now, now, now);
+    const added = await ledger().insert({ idem_key: idem, phone_hash: k.hmac("phone", to), payload_enc: k.encrypt("sms-payload", JSON.stringify({ to, text } satisfies Payload)), template_id: m?.template.id ?? null, segments: smsSegments(text), at: now });
+    if (!added) return priorResult(idem, (await ledger().get(idem))!); // the same message was submitted at the same moment: one send
     return this.attempt(idem, now);
   }
 
   /** One transport attempt for a ledger row (inline for a fresh message, from runRetries for a due one). Never throws. */
   private async attempt(idem: string, now: number): Promise<SmsSendResult> {
-    const db = getDb();
-    const row = db.prepare("SELECT * FROM sms_ledger WHERE idem_key = ?").get(idem) as unknown as Row | undefined;
+    const row = await ledger().get(idem);
     if (!row || !row.payload_enc || (row.status !== "pending" && row.status !== "retry")) return { state: (row?.status as SmsState) ?? "dead", idempotencyKey: idem, deduped: true };
     const p = JSON.parse(getKeys().decrypt("sms-payload", row.payload_enc)) as Payload;
     const tpl = row.template_id ? this.registry.get(row.template_id) : undefined;
@@ -285,8 +284,7 @@ export class ManagedSmsProvider implements SmsProviderV2 {
       const known = unit != null && Number.isFinite(unit);
       const cost = known ? Math.round((unit as number) * row.segments * 1e6) : 0;
       const status: SmsStatus = (["queued", "sent", "delivered", "failed"] as const).includes(res.status) ? res.status : "queued";
-      db.prepare("UPDATE sms_ledger SET status = ?, provider_msg_id = ?, attempts = ?, payload_enc = NULL, next_attempt_at = NULL, cost_micro = ?, cost_known = ?, currency = ?, last_error = ?, updated_at = ? WHERE idem_key = ?")
-        .run(status, res.messageId, attempts, cost, known ? 1 : 0, res.currency ?? this.currency(), status === "failed" ? "vendor_failed" : null, this.now(), idem);
+      await ledger().accepted(idem, { status, messageId: res.messageId, attempts, costMicro: cost, costKnown: known, currency: res.currency ?? this.currency(), error: status === "failed" ? "vendor_failed" : null, at: this.now() });
       return { state: status, idempotencyKey: idem, messageId: res.messageId, templateId: tpl?.id, degraded: false };
     } catch (e) {
       const pe = e instanceof ProviderError ? e : new ProviderError("transport error", "network");
@@ -297,11 +295,11 @@ export class ManagedSmsProvider implements SmsProviderV2 {
       const tag = pe.kind + (pe.status ? ":" + pe.status : "");
       if (retry) {
         const at = this.now() + Math.max(1, backoffMs(Math.max(1, used), this.o.backoffBaseMs, this.o.backoffCapMs, this.o.rand));
-        db.prepare("UPDATE sms_ledger SET status = 'retry', attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ? WHERE idem_key = ?").run(used, at, tag, this.now(), idem);
+        await ledger().retryLater(idem, used, at, tag, this.now());
         providerLog("sms", "retry_scheduled", { attempt: used, error: tag, template: row.template_id ?? "none" });
         return { state: "retry", idempotencyKey: idem, degraded: true, templateId: tpl?.id };
       }
-      db.prepare("UPDATE sms_ledger SET status = 'dead', attempts = ?, next_attempt_at = NULL, last_error = ?, updated_at = ? WHERE idem_key = ?").run(used, tag, this.now(), idem);
+      await ledger().dead(idem, used, tag, this.now());
       providerLog("sms", "dead_letter", { attempts: used, error: tag, template: row.template_id ?? "none" });
       try { audit("system", "sms.dead_letter", idem.slice(0, 16), { template: row.template_id, attempts: used, error: tag }); } catch { /* audit must not break sending */ }
       return { state: "dead", idempotencyKey: idem, degraded: true, templateId: tpl?.id };
@@ -317,60 +315,51 @@ export class ManagedSmsProvider implements SmsProviderV2 {
 
   /** Attempt every pending/retry message that is due. Call from a timer (startSmsRetryLoop) or a job. */
   async runRetries(now = this.now()): Promise<{ processed: number }> {
-    const due = getDb().prepare("SELECT idem_key FROM sms_ledger WHERE status IN ('pending','retry') AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT 100").all(now) as { idem_key: string }[];
-    for (const d of due) await this.attempt(d.idem_key, now);
+    const due = await ledger().due(now);
+    for (const idem of due) await this.attempt(idem, now);
     return { processed: due.length };
   }
 
   /** Apply a delivery receipt. Never moves a message backwards (a late "sent" after "delivered" is ignored); unknown ids are reported, not stored. */
-  handleReceipt(r: SmsReceipt, now = this.now()): { matched: boolean; applied: boolean } {
-    const db = getDb();
-    const row = db.prepare("SELECT * FROM sms_ledger WHERE provider_msg_id = ?").get(r.messageId) as unknown as Row | undefined;
-    if (!row) return { matched: false, applied: false };
-    if (row.status === "delivered" || row.status === "failed" || row.status === "dead") return { matched: true, applied: false };
-    if (r.status === "failed") {
-      db.prepare("UPDATE sms_ledger SET status = 'failed', payload_enc = NULL, last_error = ?, updated_at = ? WHERE idem_key = ?").run((r.errorCode ?? "failed").slice(0, 40), now, row.idem_key);
+  handleReceipt(r: SmsReceipt, now = this.now()): Promise<{ matched: boolean; applied: boolean }> {
+    return identityDb().tx(async (t) => {
+      const l = new SmsLedger(t);
+      const row = await l.lockByMessageId(r.messageId);
+      if (!row) return { matched: false, applied: false };
+      if (row.status === "delivered" || row.status === "failed" || row.status === "dead") return { matched: true, applied: false };
+      if (r.status === "failed") {
+        await l.failedByReceipt(row.idem_key, (r.errorCode ?? "failed").slice(0, 40), now);
+        return { matched: true, applied: true };
+      }
+      if ((RANK[r.status] ?? -1) <= (RANK[row.status] ?? 0)) return { matched: true, applied: false };
+      await l.setStatus(row.idem_key, r.status, now);
       return { matched: true, applied: true };
-    }
-    if ((RANK[r.status] ?? -1) <= (RANK[row.status] ?? 0)) return { matched: true, applied: false };
-    db.prepare("UPDATE sms_ledger SET status = ?, updated_at = ? WHERE idem_key = ?").run(r.status, now, row.idem_key);
-    return { matched: true, applied: true };
+    });
   }
 
-  status(idem: string): { state: SmsState; attempts: number; messageId: string | null; error: string | null } | null {
-    const r = getDb().prepare("SELECT status, attempts, provider_msg_id, last_error FROM sms_ledger WHERE idem_key = ?").get(idem) as { status: SmsState; attempts: number; provider_msg_id: string | null; last_error: string | null } | undefined;
-    return r ? { state: r.status, attempts: r.attempts, messageId: r.provider_msg_id, error: r.last_error } : null;
+  async status(idem: string): Promise<{ state: SmsState; attempts: number; messageId: string | null; error: string | null } | null> {
+    const r = await ledger().get(idem);
+    return r ? { state: r.status as SmsState, attempts: r.attempts, messageId: r.provider_msg_id, error: r.last_error } : null;
   }
 
-  deadLetters(limit = 100): DeadLetter[] {
-    return (getDb().prepare("SELECT idem_key, template_id, attempts, last_error, created_at, payload_enc IS NOT NULL AS has FROM sms_ledger WHERE status = 'dead' ORDER BY created_at DESC LIMIT ?").all(limit) as
-      { idem_key: string; template_id: string | null; attempts: number; last_error: string | null; created_at: number; has: number }[])
-      .map((r) => ({ idempotencyKey: r.idem_key, templateId: r.template_id, attempts: r.attempts, error: r.last_error, createdAt: r.created_at, hasPayload: !!r.has }));
+  async deadLetters(limit = 100): Promise<DeadLetter[]> {
+    return (await ledger().deadLetters(limit)).map((r) => ({ idempotencyKey: r.idem_key, templateId: r.template_id, attempts: r.attempts, error: r.last_error, createdAt: r.created_at, hasPayload: r.has }));
   }
   /** Operator action: give a dead letter (payload still held) a fresh set of attempts. */
-  requeueDeadLetter(idem: string, now = this.now()): boolean {
-    const r = getDb().prepare("UPDATE sms_ledger SET status = 'retry', attempts = 0, next_attempt_at = ?, updated_at = ? WHERE idem_key = ? AND status = 'dead' AND payload_enc IS NOT NULL").run(now, now, idem);
-    return Number(r.changes) > 0;
-  }
+  requeueDeadLetter(idem: string, now = this.now()): Promise<boolean> { return ledger().requeue(idem, now); }
   /** Drop payloads of dead letters older than `payloadMs` (default 24 h) and whole rows older than `rowMs` (default 90 days). */
-  purge(now = this.now(), payloadMs = 86_400_000, rowMs = 90 * 86_400_000): { payloads: number; rows: number } {
-    const db = getDb();
-    const a = db.prepare("UPDATE sms_ledger SET payload_enc = NULL WHERE payload_enc IS NOT NULL AND status = 'dead' AND updated_at < ?").run(now - payloadMs);
-    const b = db.prepare("DELETE FROM sms_ledger WHERE created_at < ? AND status NOT IN ('pending','retry')").run(now - rowMs);
-    return { payloads: Number(a.changes), rows: Number(b.changes) };
-  }
+  purge(now = this.now(), payloadMs = 86_400_000, rowMs = 90 * 86_400_000): Promise<{ payloads: number; rows: number }> { return ledger().purge(now - payloadMs, now - rowMs); }
 
-  health(): SmsHealth {
-    const c = getDb().prepare("SELECT SUM(status='pending') AS p, SUM(status='retry') AS r, SUM(status='dead') AS d FROM sms_ledger").get() as { p: number | null; r: number | null; d: number | null };
+  async health(): Promise<SmsHealth> {
+    const c = await ledger().counts();
     const breaker = this.breaker.state;
-    return { breaker, pending: c.p ?? 0, retrying: c.r ?? 0, dead: c.d ?? 0, degraded: breaker !== "closed" || (c.r ?? 0) > 0 };
+    return { breaker, pending: c.pending, retrying: c.retrying, dead: c.dead, degraded: breaker !== "closed" || c.retrying > 0 };
   }
 
   /** Spend between two instants. Messages whose price was unknown are counted separately, never silently as free. */
-  costSummary(sinceMs = 0, untilMs = this.now() + 1): { messages: number; segments: number; knownCost: number; unknownCostMessages: number; currency: string } {
-    const r = getDb().prepare("SELECT COUNT(*) AS n, COALESCE(SUM(segments),0) AS seg, COALESCE(SUM(cost_micro),0) AS micro, COALESCE(SUM(1 - cost_known),0) AS unk FROM sms_ledger WHERE provider_msg_id IS NOT NULL AND created_at >= ? AND created_at < ?")
-      .get(sinceMs, untilMs) as { n: number; seg: number; micro: number; unk: number };
-    return { messages: r.n, segments: r.seg, knownCost: r.micro / 1e6, unknownCostMessages: r.unk, currency: this.currency() };
+  async costSummary(sinceMs = 0, untilMs = this.now() + 1): Promise<{ messages: number; segments: number; knownCost: number; unknownCostMessages: number; currency: string }> {
+    const r = await ledger().spend(sinceMs, untilMs);
+    return { messages: r.messages, segments: r.segments, knownCost: r.micro / 1e6, unknownCostMessages: r.unknown, currency: this.currency() };
   }
 }
 
@@ -436,12 +425,12 @@ let gateway: ManagedSmsProvider | null = null;
 export function setSmsGateway(g: ManagedSmsProvider | null): void { gateway = g; }
 export function getSmsGateway(): ManagedSmsProvider | null { return gateway; }
 /** For the UI: true while sends are being retried or the vendor circuit is open. False when no managed provider is installed. */
-export function smsDegraded(): boolean { try { return gateway?.health().degraded ?? false; } catch { return false; } }
+export async function smsDegraded(): Promise<boolean> { try { return (await gateway?.health())?.degraded ?? false; } catch { return false; } }
 
 /** POST /api/v1/civic/channels/sms-receipt. Mount before the channels router (server/civic/index.ts does). */
 export function createSmsReceiptRouter(): Router {
   const r = Router();
-  r.post("/", express.raw({ type: () => true, limit: "256kb" }), (req, res) => {
+  r.post("/", express.raw({ type: () => true, limit: "256kb" }), asyncRoute(async (req, res) => {
     const gw = gateway;
     if (!gw) return void res.status(503).json({ error: "sms_provider_not_installed" });
     const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
@@ -454,10 +443,10 @@ export function createSmsReceiptRouter(): Router {
     let receipts: SmsReceipt[];
     try { receipts = (gw.transport.parseReceipt ?? parseNeutralReceipts)(raw); } catch { return void res.status(400).json({ error: "bad_receipt" }); }
     let applied = 0, unmatched = 0;
-    for (const x of receipts) { const o = gw.handleReceipt(x); if (!o.matched) unmatched++; else if (o.applied) applied++; }
+    for (const x of receipts) { const o = await gw.handleReceipt(x); if (!o.matched) unmatched++; else if (o.applied) applied++; }
     providerLog("sms", "receipts", { count: receipts.length, applied, unmatched });
     res.json({ ok: true, received: receipts.length, applied, unmatched });
-  });
+  }));
   return r;
 }
 

@@ -4,7 +4,7 @@
  *
  * ROLES (addition; for the issues agent and other modules): roles live in the `roles` table keyed to person_id.
  *   grantRole(grantedBy, personId, role, jurisdiction?)  grantedBy = an admin person id or "system" (ops); throws otherwise; audited.
- *   revokeRole(revokedBy, personId, role)                audited.
+ *   revokeRoleAsync(revokedBy, personId, role)           audited.
  *   hasRole(personId, role, jurisdiction?)               role = "admin" | "officer" | "moderator". A grant with a null jurisdiction covers
  *                                                        every jurisdiction; a scoped grant covers only that exact scope string.
  *   listRoles(personId)                                  [{role, jurisdiction}]
@@ -16,10 +16,10 @@
  *   Sessions   createSession(personId, {label?}) (TTL CIVIC_SESSION_TTL_DAYS, default 7, sliding refresh, hard cap CIVIC_SESSION_MAX_DAYS=30)
  *              listSessions(personId) / revokeSessionById(personId, id) / revokeSessions(personId) (all); req.sessionId set by requireAuth.
  *   Roles      RoleName now: admin officer moderator politician journalist eci_liaison geo_reviewer volunteer (ROLE_NAMES exported).
- *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)  hasAnyRole(person, roles[], scope?)
+ *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
  *              listRolesDetailed(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
- *   Audit      auditHead(), auditPublicEntries(from, limit), anchorStatus(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
+ *   Audit      auditHeadAsync(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
  *              env CIVIC_ANCHOR_URL (+ CIVIC_ANCHOR_SECRET) selects the HTTP witness; CIVIC_AUDIT_ANCHOR_FILE the file sink.
  *
  * Dev-only providers: key provider derives keys from an env master key; SMS provider logs to console.
@@ -32,13 +32,15 @@ import path from "node:path";
 import type { NextFunction, Request, Response } from "express";
 import {
   STORE_NAMES, STORE_TABLES, assertStorePlacement, backupStoreTo, closeStores, getStore, legacyDbFile, migrateStore, misplacedTables, registerMigration,
-  registeredMigrations, runInStore, storeFile, storeMigrationStatus, tablesOf, writeAtCommit, type StoreMigrationStatus, type StoreName,
+  registeredMigrations, runInStore, runJoined, storeFile, storeMigrationStatus, tablesOf, writeAtCommit, type StoreMigrationStatus, type StoreName,
 } from "./stores";
 import { importLegacyDatabase } from "./legacy";
 import { CoreStore, type SessionInfo } from "../../data/repos/core";
-import { identityDb } from "./asyncBridge";
+import { auditDb, identityDb, otherStoreDb } from "./asyncBridge";
 import type { Db } from "../../data";
 import { scrubAuditMeta } from "./auditscrub";
+import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../../data/auditChain";
+import { AuditStore } from "../../data/repos/audit";
 
 export { SCRUBBED, auditScrubCount, findAuditViolations, maskPhones, resetAuditScrubCount, scrubAuditMeta } from "./auditscrub";
 
@@ -396,20 +398,10 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 // Limits: someone with DB write access AND the audit key can rebuild the chain; the external anchor (head hash
 // published to a sink outside the DB) is what detects that.
 
-const REDACTED = "[redacted]";
-
-export function canonicalJson(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
-  const o = v as Record<string, unknown>;
-  return "{" + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalJson(o[k])).join(",") + "}";
-}
-const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
-const GENESIS = "0".repeat(64);
-
-function rowHash(prev: string, r: { seq: number; ts: string; action: string; actor_d: string; object_d: string; meta_d: string }): string {
-  return sha256(prev + canonicalJson({ seq: r.seq, ts: r.ts, action: r.action, actor_d: r.actor_d, object_d: r.object_d, meta_d: r.meta_d }));
-}
+const REDACTED = AUDIT_REDACTED;
+const GENESIS = AUDIT_GENESIS;
+const rowHash = auditRowHash; // shared with the data-layer audit repository (server/data/auditChain.ts), so both write the same bytes
+export { canonicalJson };
 
 /** Append to the hash-chained audit log. Phone numbers, PINs, OTPs, tokens and response contents never reach the log: scrubAuditMeta redacts them (S-160, T-31). */
 export function audit(actor: string, action: string, object: string, meta?: Record<string, unknown>): void {
@@ -457,6 +449,8 @@ export interface AnchorSink {
   publish(rec: AnchorRecord): void | Promise<void>;
   /** Anchors this sink has durably accepted (sync: network sinks answer from their acknowledgement ledger). */
   list(): AnchorRecord[];
+  /** The same on the data layer, for sinks whose answer comes from the database. */
+  listAsync?(db?: Db): Promise<AnchorRecord[]>;
   /** Short label for status endpoints. */
   kind?: string;
   /** Network sinks: re-send anchors that were not acknowledged yet. */
@@ -530,6 +524,7 @@ export class HttpWitnessAnchorSink implements AnchorSink {
   list(): AnchorRecord[] {
     return getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'acked' ORDER BY seq").all() as unknown as AnchorRecord[];
   }
+  listAsync(db: Db = auditDb()): Promise<AnchorRecord[]> { return auditReads(db).ackedAnchors(); }
   pendingCount(): number {
     return (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_anchors WHERE status = 'pending'").get() as { c: number }).c;
   }
@@ -564,29 +559,19 @@ export function anchorAuditHead(): AnchorRecord | null {
   return rec;
 }
 
-/** (addition, S-144) Latest chain head: `count` is the number of entries. Null when the log is empty. */
-export function auditHead(): { seq: number; hash: string; ts: string; count: number } | null {
-  const d = getStore("audit");
-  const last = d.prepare("SELECT seq, hash, ts FROM audit_log ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string; ts: string } | undefined;
-  if (!last) return null;
-  const count = (d.prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
-  return { ...last, count };
-}
-
+// Reads of the log through the data layer (S-250). They never open a transaction on the audit handle, which the synchronous writer shares.
+const auditReads = (db: Db): AuditStore => new AuditStore(db, getKeys());
+/** Latest chain head with the number of entries; null when the log is empty. */
+export function auditHeadAsync(db: Db = auditDb()): Promise<{ seq: number; hash: string; ts: string; count: number } | null> { return auditReads(db).head(); }
 /**
  * (addition, S-144) Public, redacted view of the chain from `fromSeq` (inclusive): sequence, hour-bucketed time, the coarse action class
  * (text before the first "." or "_") and the row hashes. No actor, no object, no meta, so it can be published without leaking who did what.
  */
-export function auditPublicEntries(fromSeq = 1, limit = 200): { entries: { seq: number; hour: string; class: string; prev_hash: string; hash: string }[]; next_from: number | null } {
-  const from = Math.max(1, Math.floor(Number(fromSeq)) || 1);
-  const lim = Math.min(500, Math.max(1, Math.floor(Number(limit)) || 200));
-  const rows = getStore("audit").prepare("SELECT seq, ts, action, prev_hash, hash FROM audit_log WHERE seq >= ? ORDER BY seq ASC LIMIT ?").all(from, lim + 1) as unknown as
-    { seq: number; ts: string; action: string; prev_hash: string; hash: string }[];
-  const page = rows.slice(0, lim).map((r) => ({
-    seq: r.seq, hour: r.ts.slice(0, 13) + ":00:00Z", class: r.action.split(/[._]/)[0].slice(0, 24), prev_hash: r.prev_hash, hash: r.hash,
-  }));
-  return { entries: page, next_from: rows.length > lim ? rows[lim].seq : null };
-}
+export function auditPublicEntriesAsync(fromSeq = 1, limit = 200, db: Db = auditDb()): ReturnType<AuditStore["publicEntries"]> { return auditReads(db).publicEntries(fromSeq, limit); }
+/** The row hash at a sequence number, or null. */
+export function auditHashAtAsync(seq: number, db: Db = auditDb()): Promise<string | null> { return auditReads(db).hashAt(seq); }
+/** How many entries each action has (counts only). */
+export function auditActionCountsAsync(db: Db = auditDb()): Promise<{ action: string; n: number }[]> { return auditReads(db).actionCounts(); }
 
 export interface AnchorStatus {
   sink: string;
@@ -597,20 +582,19 @@ export interface AnchorStatus {
   unanchored_entries: number;
   chain_ok: boolean;
 }
+const sinkAnchors = async (db: Db): Promise<AnchorRecord[]> => { const sink = getAnchorSink(); return sink.listAsync ? sink.listAsync(db) : sink.list(); };
+/** Same as verifyAuditChain on the async data layer: the same checks against the same anchors. */
+export async function verifyAuditChainAsync(db: Db = auditDb()): Promise<AuditVerification> { return auditReads(db).verifyWithoutHead(await sinkAnchors(db)); }
 /** (addition, S-144) Compare the local head with the last anchored value (local ledger). Async witness comparison: see admin/audit routes. */
-export function anchorStatus(): AnchorStatus {
+export async function anchorStatusAsync(db: Db = auditDb()): Promise<AnchorStatus> {
   const sink = getAnchorSink();
-  const anchors = sink.list();
+  const anchors = await sinkAnchors(db);
   const last = anchors.length ? anchors.reduce((a, b) => (b.seq >= a.seq ? b : a)) : null;
-  const head = auditHead();
-  let matches: boolean | null = null;
-  if (last) {
-    const row = getStore("audit").prepare("SELECT hash FROM audit_log WHERE seq = ?").get(last.seq) as { hash: string } | undefined;
-    matches = !!row && row.hash === last.hash;
-  }
+  const head = await auditHeadAsync(db);
+  const matches = last ? (await auditHashAtAsync(last.seq, db)) === last.hash : null;
   return {
     sink: sink.kind ?? "custom", head: head ? { seq: head.seq, hash: head.hash } : null, last_anchor: last, anchor_matches_chain: matches,
-    unanchored_entries: head ? head.seq - (last?.seq ?? 0) : 0, chain_ok: verifyAuditChain().ok,
+    unanchored_entries: head ? head.seq - (last?.seq ?? 0) : 0, chain_ok: (await verifyAuditChainAsync(db)).ok,
   };
 }
 
@@ -687,14 +671,22 @@ export async function recordConsentAsync(personId: string, purpose: string, vers
  *                                                      transaction commits, driven by the erasure outbox (identity store) and retried
  *                                                      by the `retryErasureOutbox` job until it succeeds.
  * runErasureHooks(personId) is the all-in-one form (identity hooks, then the other stores) used by tests and scripts.
+ *
+ * Every registration has an async twin on the data layer (`registerErasureHookAsync`, `registerErasureSubjectsAsync`,
+ * `registerStoreErasureHookAsync`), used by the `...Async` runners and `drainErasureOutboxAsync`. A twin gets the transaction handle and
+ * must use only that handle (calling the bridge again inside it would wait for itself). A hook without a twin runs synchronously inside the
+ * same transaction on SQLite; on MySQL the async runner refuses it, so an erasure is never reported done while a store was skipped.
  */
 export type ErasureHook = (personId: string) => void;
 export type StoreErasureHook = (subjects: string[]) => void;
 /** The same hook on the async data layer: it gets the person id and the transaction handle of the erasure. */
 export type ErasureHookAsync = (personId: string, db: Db) => Promise<void>;
+/** The async twin of a store hook: the pseudonyms and the transaction handle of THAT store. Idempotent, like the synchronous one. */
+export type StoreErasureHookAsync = (subjects: string[], db: Db) => Promise<void>;
+export type ErasureSubjectsAsync = (personId: string, db: Db) => Promise<string[]>;
 const erasureHooks: { name: string; fn: ErasureHook; asyncFn?: ErasureHookAsync }[] = [];
-const storeErasureHooks: { store: StoreName; name: string; fn: StoreErasureHook }[] = [];
-const subjectProviders: { name: string; fn: (personId: string) => string[] }[] = [];
+const storeErasureHooks: { store: StoreName; name: string; fn: StoreErasureHook; asyncFn?: StoreErasureHookAsync }[] = [];
+const subjectProviders: { name: string; fn: (personId: string) => string[]; asyncFn?: ErasureSubjectsAsync }[] = [];
 export function registerErasureHook(name: string, fn: ErasureHook): void {
   const i = erasureHooks.findIndex((h) => h.name === name);
   if (i >= 0) erasureHooks[i] = { name, fn, asyncFn: erasureHooks[i].asyncFn }; else erasureHooks.push({ name, fn });
@@ -708,16 +700,43 @@ export function registerErasureHookAsync(name: string, fn: ErasureHookAsync): vo
 export function registerStoreErasureHook(store: StoreName, name: string, fn: StoreErasureHook): void {
   if (store === "identity") throw new Error("identity-store erasure hooks use registerErasureHook (they receive the person id)");
   const i = storeErasureHooks.findIndex((h) => h.name === name);
-  if (i >= 0) storeErasureHooks[i] = { store, name, fn }; else storeErasureHooks.push({ store, name, fn });
+  if (i >= 0) storeErasureHooks[i] = { store, name, fn, asyncFn: storeErasureHooks[i].asyncFn }; else storeErasureHooks.push({ store, name, fn });
+}
+/** Gives an already registered store hook its async twin. */
+export function registerStoreErasureHookAsync(store: StoreName, name: string, fn: StoreErasureHookAsync): void {
+  const h = storeErasureHooks.find((x) => x.name === name && x.store === store);
+  if (!h) throw new Error(`register the synchronous ${store} store erasure hook first: ${name}`);
+  h.asyncFn = fn;
 }
 export function registerErasureSubjects(name: string, fn: (personId: string) => string[]): void {
   const i = subjectProviders.findIndex((h) => h.name === name);
-  if (i >= 0) subjectProviders[i] = { name, fn }; else subjectProviders.push({ name, fn });
+  if (i >= 0) subjectProviders[i] = { name, fn, asyncFn: subjectProviders[i].asyncFn }; else subjectProviders.push({ name, fn });
+}
+/** Gives an already registered subject provider its async twin (it reads the identity store through the given handle). */
+export function registerErasureSubjectsAsync(name: string, fn: ErasureSubjectsAsync): void {
+  const p = subjectProviders.find((x) => x.name === name);
+  if (!p) throw new Error("register the synchronous erasure subject provider first: " + name);
+  p.asyncFn = fn;
+}
+/** Same as collectErasureSubjects inside an async identity transaction. */
+export async function collectErasureSubjectsAsync(personId: string, db: Db): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of subjectProviders) out.push(...(p.asyncFn ? await p.asyncFn(personId, db) : joined("identity", p.name, db, () => p.fn(personId))));
+  return [...new Set(out)];
+}
+/** Runs a synchronous registration inside an async transaction; that only works when the transaction is on the same SQLite handle. */
+function joined<T>(store: StoreName, name: string, db: Db, fn: () => T, held?: (() => void)[]): T {
+  if (db.engine !== "sqlite") throw new Error(`erasure hook "${name}" (${store} store) has no async twin, so it cannot run on ${db.engine}`);
+  const r = runJoined(store, fn);
+  if (held) held.push(...r.held); else for (const write of r.held) write();
+  return r.value;
 }
 /** Pseudonyms of `personId` in the other stores (call before the identity hooks delete the links). */
 export function collectErasureSubjects(personId: string): string[] {
   return [...new Set(subjectProviders.flatMap((p) => p.fn(personId)))];
 }
+/** Registered identity-store hooks, in run order, and whether each has an async twin (ported modules must). */
+export const identityErasureHookTwins = (): { name: string; hasAsync: boolean }[] => erasureHooks.map((h) => ({ name: h.name, hasAsync: !!h.asyncFn }));
 /** Identity-store hooks only (run inside the caller's identity transaction). Returns the hook names. */
 export function runIdentityErasureHooks(personId: string): string[] {
   const ran: string[] = [];
@@ -727,7 +746,9 @@ export function runIdentityErasureHooks(personId: string): string[] {
 /** Same as runIdentityErasureHooks inside an async transaction: a hook with an async twin uses it, the others run synchronously on the same connection. */
 export async function runIdentityErasureHooksAsync(personId: string, db: Db): Promise<string[]> {
   const ran: string[] = [];
-  for (const h of erasureHooks) { if (h.asyncFn) await h.asyncFn(personId, db); else h.fn(personId); ran.push(h.name); }
+  const held: (() => void)[] = [];
+  for (const h of erasureHooks) { if (h.asyncFn) await h.asyncFn(personId, db); else joined("identity", h.name, db, () => h.fn(personId), held); ran.push(h.name); }
+  for (const write of held) write(); // audit entries of the synchronous hooks, before the caller commits
   return ran;
 }
 /** Other-store hooks for the given pseudonyms. All hooks of one store run in ONE transaction of that store (a failure rolls that store back and throws; nothing is skipped silently). */
@@ -740,10 +761,37 @@ export function runStoreErasureHooks(subjects: string[]): string[] {
   }
   return ran;
 }
+/**
+ * Same as runStoreErasureHooks with the async twins. All hooks of one store run in ONE transaction of that store. A store none of whose
+ * hooks has a twin runs exactly as before. `storeDb` gives the handle of a store (default: the bridge over the SQLite store).
+ */
+export async function runStoreErasureHooksAsync(subjects: string[], storeDb: (store: Exclude<StoreName, "identity">) => Db = otherStoreDb): Promise<string[]> {
+  const ran: string[] = [];
+  for (const store of new Set(storeErasureHooks.map((h) => h.store))) {
+    const mine = storeErasureHooks.filter((h) => h.store === store);
+    const db = storeDb(store as Exclude<StoreName, "identity">);
+    if (db.engine === "sqlite" && mine.every((h) => !h.asyncFn)) runInStore(store, () => { for (const h of mine) h.fn(subjects); });
+    else await db.tx(async (t) => {
+      const held: (() => void)[] = [];
+      for (const h of mine) { if (h.asyncFn) await h.asyncFn(subjects, t); else joined(store, h.name, t, () => h.fn(subjects), held); }
+      for (const write of held) write();
+    });
+    ran.push(...mine.map((h) => h.name));
+  }
+  return ran;
+}
 /** Every hook for one person, in order: subjects, identity hooks, other stores. Not atomic across stores (see above). */
 export function runErasureHooks(personId: string): string[] {
   const subjects = collectErasureSubjects(personId);
   return [...runIdentityErasureHooks(personId), ...runStoreErasureHooks(subjects)];
+}
+
+/** Same as runErasureHooks with the async twins: subjects and identity hooks in one identity transaction, then the other stores. */
+export async function runErasureHooksAsync(personId: string): Promise<string[]> {
+  let subjects: string[] = [];
+  let ran: string[] = [];
+  await identityDb().tx(async (t) => { subjects = await collectErasureSubjectsAsync(personId, t); ran = await runIdentityErasureHooksAsync(personId, t); });
+  return [...ran, ...await runStoreErasureHooksAsync(subjects)];
 }
 
 /** Queue the cross-store part of an erasure in the identity store (call inside the identity transaction that erases the person). */
@@ -762,6 +810,51 @@ export function pendingErasureCount(): number {
   return (getDb().prepare("SELECT COUNT(*) AS c FROM erasure_outbox").get() as { c: number }).c;
 }
 export interface OutboxResult { done: number; failed: number; storeHooks: string[]; auditRedacted: number }
+export function pendingErasureCountAsync(db: Db = identityDb()): Promise<number> { return new CoreStore(db).erasureCount(); }
+export interface OutboxOptions {
+  /** The identity store holding the outbox. */
+  db?: Db;
+  storeDb?: (store: Exclude<StoreName, "identity">) => Db;
+  /** Audit redaction. Default: the synchronous audit store, which is the one the running application writes. */
+  redactAudit?: (personId: string) => number | Promise<number>;
+}
+/** Rows being worked by this process, so a request and the retry job never run the same row at the same time. */
+const erasing = new Set<string>();
+/**
+ * Same as drainErasureOutbox on the async data layer. Same order and the same promise: idempotent, a failing step keeps the row for the next
+ * run, never throws. It does not claim rows between servers; the job runner does that (one server holds the job).
+ */
+export async function drainErasureOutboxAsync(only?: string, opts: OutboxOptions = {}): Promise<OutboxResult> {
+  const out: OutboxResult = { done: 0, failed: 0, storeHooks: [], auditRedacted: 0 };
+  let box: CoreStore;
+  let ids: string[];
+  try {
+    box = new CoreStore(opts.db ?? identityDb());
+    ids = (await box.pendingErasures(only)).map((r) => r.id);
+  } catch { return out; } // identity store not migrated / closed
+  for (const id of ids) {
+    if (erasing.has(id)) continue;
+    erasing.add(id);
+    try {
+      const r = (await box.pendingErasures(id))[0]; // read again: it may have been finished since the list was made
+      if (!r) continue;
+      if (!r.stores_done) {
+        out.storeHooks.push(...await runStoreErasureHooksAsync(JSON.parse(r.subjects) as string[], opts.storeDb));
+        await box.markErasureStoresDone(id);
+      }
+      if (!r.audit_done) {
+        out.auditRedacted += await (opts.redactAudit ?? redactAuditFor)(r.person_id);
+        await box.markErasureAuditDone(id);
+      }
+      await box.finishErasure(id);
+      out.done++;
+    } catch (e) {
+      out.failed++;
+      try { await box.failErasure(id, String((e as Error).message ?? e)); } catch { /* store closed */ }
+    } finally { erasing.delete(id); }
+  }
+  return out;
+}
 /**
  * Work the erasure outbox: for each pending row unlink the pseudonyms in the other stores, then redact the person's audit rows, then drop
  * the row. Idempotent; a failing step keeps the row (attempts, last_error) for the next run. Never throws. `only` limits it to one row.
@@ -844,16 +937,6 @@ export function grantRole(grantedBy: string, personId: string, role: RoleName, j
   });
 }
 
-/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
-export function revokeRole(revokedBy: string, personId: string, role: RoleName): void {
-  if (revokedBy !== "system" && !hasRole(revokedBy, "admin")) throw new Error("only an admin can revoke roles");
-  runInTransaction(() => {
-    getDb().prepare("DELETE FROM roles WHERE person_id = ? AND role = ?").run(personId, role);
-    if (role === "volunteer") getDb().prepare("UPDATE persons SET role = 'resident' WHERE id = ? AND role = 'volunteer'").run(personId);
-    audit(revokedBy, "role.revoke", "person:" + personId, { role });
-  });
-}
-
 const isPersonVolunteer = (personId: string): boolean =>
   !!getDb().prepare("SELECT 1 AS x FROM persons WHERE id = ? AND role = 'volunteer' AND deleted_at IS NULL").get(personId);
 
@@ -864,11 +947,6 @@ export function hasRole(personId: string, role: RoleName, jurisdiction?: string 
   if (rows.length === 0) return role === "volunteer" && isPersonVolunteer(personId);
   if (jurisdiction == null || jurisdiction === "") return true;
   return rows.some((r) => r.j === "" || r.j === jurisdiction);
-}
-
-/** (addition) True when the person holds at least one of the roles (same scope rule as hasRole). */
-export function hasAnyRole(personId: string, roles: RoleName[], jurisdiction?: string | null): boolean {
-  return roles.some((r) => hasRole(personId, r, jurisdiction));
 }
 
 export function listRoles(personId: string): { role: RoleName; jurisdiction: string | null }[] {
@@ -908,7 +986,7 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
 }
-/** Same as revokeRole on the async data layer. */
+/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
   await (db ?? identityDb()).tx(async (t) => {

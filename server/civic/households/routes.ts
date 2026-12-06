@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerMigration, requireAuth } from "../core";
+import { audit, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
 import { phoneHashCandidates } from "../providers/rehash";
-import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPersonAsync, hashPinAsync, personsOnSim, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
+import { DEGRADED_NOTICE, WEAK_PIN_MESSAGE, checkPin, getPersonAsync, hashPinAsync, phoneHash, rateAllowAsync, rateCountAsync, smsBudgetAllow, weakPinReason } from "../identity/service";
 import { ENROL_CONTEXTS, createEnrolment, enrolQuota as enrolQuotaFn } from "../identity/enrolment";
 import householdInviteV1 from "./notices/household_invite.v1.json";
 import minorDependentV1 from "./notices/minor_dependent.v1.json";
@@ -520,5 +520,9 @@ registerErasureHook("households", (personId) => {
       }
     }
   });
+  if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
+});
+registerErasureHookAsync("households", async (personId, tdb) => {
+  const dissolved = await tdb.tx(async (t) => { const s = new HouseholdStore(t); await s.detachPerson(personId); return s.eraseHead(personId); });
   if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
 });

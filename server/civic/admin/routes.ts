@@ -29,7 +29,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import {
-  ROLE_NAMES, anchorStatus, audit, auditHead, auditPrivilegedRead, auditPublicEntries, getAnchorSink, getKeys, getStore, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
+  ROLE_NAMES, anchorStatusAsync, audit, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPrivilegedRead, auditPublicEntriesAsync, getAnchorSink, getKeys, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
   requireRole, requireAuth, revokeRoleAsync,
 } from "../core";
 import type { RoleName } from "../core";
@@ -260,9 +260,9 @@ const pubLimit = (name: string, limit: number) => async (req: Request, res: Resp
   next();
 };
 
-auditRouter.get("/head", pubLimit("head", 120), wrap((_req, res) => {
-  const h = auditHead();
-  const a = anchorStatus();
+auditRouter.get("/head", pubLimit("head", 120), wrap(async (_req, res) => {
+  const h = await auditHeadAsync();
+  const a = await anchorStatusAsync();
   res.json({
     head: h ? { seq: h.seq, hash: h.hash, ts: h.ts } : null,
     count: h?.count ?? 0,
@@ -271,9 +271,8 @@ auditRouter.get("/head", pubLimit("head", 120), wrap((_req, res) => {
 }));
 
 /** Counts only: how many entries per action class, and how often break-glass was requested, approved, denied and used. No actor, object or metadata. */
-auditRouter.get("/summary", pubLimit("summary", 60), wrap((_req, res) => {
-  const d = getStore("audit");
-  const rows = d.prepare("SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action").all() as { action: string; n: number }[];
+auditRouter.get("/summary", pubLimit("summary", 60), wrap(async (_req, res) => {
+  const rows = await auditActionCountsAsync();
   const byClass: Record<string, number> = {};
   const bg = { requests: 0, approvals: 0, denials: 0, uses: 0, self_approval_refusals: 0 };
   let total = 0;
@@ -290,20 +289,19 @@ auditRouter.get("/summary", pubLimit("summary", 60), wrap((_req, res) => {
   res.json({ total, by_class: byClass, break_glass: bg });
 }));
 
-auditRouter.get("/entries", pubLimit("entries", 60), wrap((req, res) => {
-  res.json(auditPublicEntries(Number(req.query.from) || 1, Number(req.query.limit) || 200));
+auditRouter.get("/entries", pubLimit("entries", 60), wrap(async (req, res) => {
+  res.json(await auditPublicEntriesAsync(Number(req.query.from) || 1, Number(req.query.limit) || 200));
 }));
 
 auditRouter.get("/verify", pubLimit("verify", 6), wrap(async (_req, res) => {
-  const a = anchorStatus();
+  const a = await anchorStatusAsync();
   const sink = getAnchorSink();
   let witness: { reachable: boolean; seq?: number; hash?: string; matches_local?: boolean } | null = null;
   if (sink.fetchLast) {
     try {
       const w = await sink.fetchLast();
       if (w) {
-        const row = getStore("audit").prepare("SELECT hash FROM audit_log WHERE seq = ?").get(w.seq) as { hash: string } | undefined;
-        witness = { reachable: true, seq: w.seq, hash: w.hash, matches_local: !!row && row.hash === w.hash };
+        witness = { reachable: true, seq: w.seq, hash: w.hash, matches_local: (await auditHashAtAsync(w.seq)) === w.hash };
       } else witness = { reachable: true };
     } catch { witness = { reachable: false }; }
   }

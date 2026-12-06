@@ -1,4 +1,5 @@
 import type { Db } from "../types";
+import { RateStore } from "./rate";
 
 /**
  * Sign-in lockout state (S-59) on the data layer: one row per (person, source) holding the wrong-PIN streak, the lock and the time of the last good
@@ -6,12 +7,47 @@ import type { Db } from "../types";
  */
 export interface PinFailRow { failed: number; locked_until: string | null; ok_at: string | null }
 
+export interface PinAttempt {
+  personId: string; sourceKey: string; good: boolean; now: number;
+  /** Keyed rate key, window and size of the per-person ceiling on wrong PINs. */
+  ceilingKey: string; ceilingWindowMs: number; ceiling: number;
+  lockoutAfter: number; lockoutMs: number;
+}
+export interface PinOutcome { result: "ok" | "wrong" | "locked" | "just_locked" | "limited"; failed: number }
+
+/**
+ * Records one verified PIN attempt as ONE transaction: the (person, source) row is locked, then the lock, the ceiling, the streak and the
+ * ceiling event are read and written together. Attempts verified at the same moment are therefore counted one after another: exactly one of
+ * them sets the lock, and every attempt settled after it is answered "locked", a correct PIN included. The caller verifies the PIN first
+ * (hashing is not done inside a transaction).
+ */
+export function settlePinAttempt(db: Db, a: PinAttempt): Promise<PinOutcome> {
+  return db.tx(async (t): Promise<PinOutcome> => {
+    const pins = new PinFailureStore(t), rates = new RateStore(t), atIso = new Date(a.now).toISOString();
+    const row = await pins.lockRow(a.personId, a.sourceKey, atIso);
+    if (row.locked_until && new Date(row.locked_until).getTime() > a.now) return { result: "locked", failed: row.failed };
+    if (!row.ok_at && (await rates.count(a.ceilingKey, a.ceilingWindowMs, a.now)) >= a.ceiling) return { result: "limited", failed: row.failed };
+    if (a.good) { await pins.success(a.personId, a.sourceKey, atIso); return { result: "ok", failed: 0 }; }
+    await rates.allow(a.ceilingKey, Number.MAX_SAFE_INTEGER, a.ceilingWindowMs, a.now); // record the wrong attempt
+    const failed = (row.locked_until ? 0 : row.failed) + 1; // an expired lock starts a fresh streak
+    const lock = failed >= a.lockoutAfter ? new Date(a.now + a.lockoutMs).toISOString() : null;
+    await pins.failure(a.personId, a.sourceKey, failed, lock, atIso);
+    return { result: lock ? "just_locked" : "wrong", failed };
+  });
+}
+
 export class PinFailureStore {
   constructor(private db: Db) {}
 
   async row(personId: string, sourceKey: string): Promise<PinFailRow | undefined> {
     const r = await this.db.get<PinFailRow>("SELECT failed, locked_until, ok_at FROM pin_failures WHERE person_id = ? AND source_key = ?", [personId, sourceKey]);
     return r && { ...r, failed: Number(r.failed) };
+  }
+  /** The row of a source, created empty if missing, locked until the surrounding transaction ends. */
+  async lockRow(personId: string, sourceKey: string, atIso: string): Promise<PinFailRow> {
+    await this.db.upsert("pin_failures", { person_id: personId, source_key: sourceKey, failed: 0, locked_until: null, ok_at: null, updated_at: atIso }, ["person_id", "source_key"], "none");
+    const r = (await this.db.get<PinFailRow>(this.db.forUpdate("SELECT failed, locked_until, ok_at FROM pin_failures WHERE person_id = ? AND source_key = ?"), [personId, sourceKey]))!;
+    return { ...r, failed: Number(r.failed) };
   }
   /** A good PIN: the streak and any lock clear, and the source is remembered as one that has signed in. */
   async success(personId: string, sourceKey: string, atIso: string): Promise<void> {

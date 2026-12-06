@@ -104,18 +104,18 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
     it("@E2E-78 delivery receipts map to queued/sent/delivered/failed per message id and never move a message backwards", async () => {
       await make();
       const r = await h.provider.submit(PHONE, "People Pulse code: 200001. Valid for 5 minutes. Do not share it.");
-      const st = () => h.provider.status(r.idempotencyKey)!.state;
+      const st = async () => (await h.provider.status(r.idempotencyKey))!.state;
       expect(await h.deliverReceipt(r.messageId!, "sent")).toBe(200);
-      expect(st()).toBe("sent");
+      expect(await st()).toBe("sent");
       expect(await h.deliverReceipt(r.messageId!, "queued")).toBe(200); // late, lower: ignored
-      expect(st()).toBe("sent");
+      expect(await st()).toBe("sent");
       await h.deliverReceipt(r.messageId!, "delivered");
-      expect(st()).toBe("delivered");
+      expect(await st()).toBe("delivered");
       await h.deliverReceipt(r.messageId!, "failed"); // terminal states stay
-      expect(st()).toBe("delivered");
+      expect(await st()).toBe("delivered");
       const r2 = await h.provider.submit(PHONE, "People Pulse code: 200002. Valid for 5 minutes. Do not share it.");
       await h.deliverReceipt(r2.messageId!, "failed", "DND");
-      expect(h.provider.status(r2.idempotencyKey)).toMatchObject({ state: "failed", error: "DND" });
+      expect((await h.provider.status(r2.idempotencyKey))).toMatchObject({ state: "failed", error: "DND" });
       expect(await h.deliverReceipt("unknown-id", "delivered")).toBe(200); // unknown ids are accepted and ignored
     });
 
@@ -123,7 +123,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       await make();
       const r = await h.provider.submit(PHONE, "People Pulse code: 300001. Valid for 5 minutes. Do not share it.");
       expect(await h.deliverForgedReceipt(r.messageId!, "delivered")).toBe(401);
-      expect(h.provider.status(r.idempotencyKey)!.state).not.toBe("delivered");
+      expect((await h.provider.status(r.idempotencyKey))!.state).not.toBe("delivered");
     });
 
     it("@E2E-78 timeouts: a hanging vendor never blocks the caller beyond the deadline; the message is queued for retry and health degrades", async () => {
@@ -133,7 +133,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       const r = await h.provider.submit(PHONE, "People Pulse code: 400001. Valid for 5 minutes. Do not share it.");
       expect(Date.now() - t0).toBeLessThan(1500);
       expect(r).toMatchObject({ state: "retry", degraded: true });
-      expect(h.provider.health().degraded).toBe(true);
+      expect((await h.provider.health()).degraded).toBe(true);
     });
 
     it("@E2E-78 quiet failure policy: a vendor outage never throws to the caller, retries with backoff, then delivers once the vendor is back", async () => {
@@ -145,7 +145,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       const run = await h.provider.runRetries(later());
       expect(run.processed).toBe(1);
       expect(h.received()).toHaveLength(1);
-      expect(h.provider.health().retrying).toBe(0);
+      expect((await h.provider.health()).retrying).toBe(0);
     });
 
     it("@E2E-78 retries are bounded: after maxAttempts the message is dead-lettered (audited, no payload leak) and can be requeued by an operator", async () => {
@@ -154,15 +154,15 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       const r = await h.provider.submit(PHONE, "People Pulse code: 600001. Valid for 5 minutes. Do not share it.");
       expect(r.state).toBe("retry");
       await h.provider.runRetries(later());
-      expect(h.provider.status(r.idempotencyKey)).toMatchObject({ state: "dead", attempts: 2 });
-      const dl = h.provider.deadLetters();
+      expect((await h.provider.status(r.idempotencyKey))).toMatchObject({ state: "dead", attempts: 2 });
+      const dl = (await h.provider.deadLetters());
       expect(dl).toHaveLength(1);
       expect(JSON.stringify(dl)).not.toContain("600001");
       expect(dl[0]).toMatchObject({ templateId: "otp", attempts: 2 });
       h.setMode("ok");
-      expect(h.provider.requeueDeadLetter(r.idempotencyKey)).toBe(true);
+      expect((await h.provider.requeueDeadLetter(r.idempotencyKey))).toBe(true);
       await h.provider.runRetries(later());
-      expect(h.provider.status(r.idempotencyKey)!.messageId).toBeTruthy();
+      expect((await h.provider.status(r.idempotencyKey))!.messageId).toBeTruthy();
     });
 
     it("@E2E-78 a permanent vendor rejection (HTTP 4xx) is dead-lettered at once, not retried", async () => {
@@ -177,7 +177,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       await make({ unitCost: 0.25 });
       await h.provider.send(PHONE, "People Pulse code: 800001. Valid for 5 minutes. Do not share it."); // 1 GSM segment
       await h.provider.send(PHONE, "పీపుల్ పల్స్: మీ ఫిర్యాదు సంఖ్య ISS-77."); // UCS-2
-      const c = h.provider.costSummary(0, Date.now() + 1000);
+      const c = (await h.provider.costSummary(0, Date.now() + 1000));
       expect(c.messages).toBe(2);
       expect(c.segments).toBe(1 + smsSegments("పీపుల్ పల్స్: మీ ఫిర్యాదు సంఖ్య ISS-77."));
       expect(c.knownCost).toBeCloseTo(0.25 * c.segments, 5);
@@ -186,7 +186,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       resetDbForTests(); migrate();
       await make({ unitCost: null });
       await h.provider.send(PHONE, "People Pulse code: 800002. Valid for 5 minutes. Do not share it.");
-      const u = h.provider.costSummary(0, Date.now() + 1000);
+      const u = (await h.provider.costSummary(0, Date.now() + 1000));
       expect(u).toMatchObject({ messages: 1, knownCost: 0, unknownCostMessages: 1 });
     });
 
@@ -194,7 +194,7 @@ export function runSmsProviderContract(name: string, factory: SmsHarnessFactory)
       await make({ unitCost: 0.25 });
       h.setVendorPrice(0.5);
       await h.provider.send(PHONE, "People Pulse code: 810001. Valid for 5 minutes. Do not share it.");
-      expect(h.provider.costSummary(0, Date.now() + 1000).knownCost).toBeCloseTo(0.5, 5);
+      expect((await h.provider.costSummary(0, Date.now() + 1000)).knownCost).toBeCloseTo(0.5, 5);
     });
 
     it("@E2E-78 a daily cost cap holds further sends with state budget_exhausted instead of spending", async () => {

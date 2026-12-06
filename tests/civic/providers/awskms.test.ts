@@ -91,7 +91,7 @@ describe("AWS KMS adapter internals (S-64)", () => {
     await expect(mk().warm()).rejects.toThrow(/DisabledException/);
     sim.disabled.clear();
     const p = mk(); await p.warm();
-    const rec = (p as unknown as { registry: KeyRegistry }).registry.list()[0];
+    const rec = (await (p as unknown as { registry: KeyRegistry }).registry.list())[0];
     const body = JSON.stringify({ CiphertextBlob: rec.wrapped, EncryptionContext: { aad: "civic-key:other:1" } });
     const r = await fetch(sim.url, { method: "POST", headers: signed(body, "Decrypt"), body });
     expect(((await r.json()) as { __type: string }).__type).toBe("InvalidCiphertextException");

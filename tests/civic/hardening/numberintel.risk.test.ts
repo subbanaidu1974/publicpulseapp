@@ -2,7 +2,7 @@
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, resetDbForTests, getStore } from "../../../server/civic/core";
-import { isSurveyEligible, numberFlags, numberRisk, setNumberIntelligence } from "../../../server/civic/identity/service";
+import { isSurveyEligibleAsync, numberFlags, numberRisk, setNumberIntelligence } from "../../../server/civic/identity/service";
 import { startMockIntelServer, type MockIntelServer } from "../../../server/civic/providers/mock/intelServer";
 import { HttpNumberIntel } from "../../../server/civic/providers/numberintel";
 import { setProviderLogger } from "../../../server/civic/providers/util";
@@ -34,14 +34,14 @@ describe("number-intelligence risk in identity (S-162)", () => {
     facts({ ported_recently: true });
     const p = await signupVia(call, PHONE);
     expect(flagsOf(p.id).sort()).toEqual(["number_ported", "number_risk_medium"]);
-    expect(isSurveyEligible(p.id, new Date(Date.now() + 40 * 86400000))).toBe(true); // reduced trust, not excluded
+    expect(await isSurveyEligibleAsync(p.id, new Date(Date.now() + 40 * 86400000))).toBe(true); // reduced trust, not excluded
   });
 
   it("@E2E-186 a recycled number is flagged recently_reissued: T0-restricted, never survey-eligible until a volunteer confirms it", async () => {
     facts({ recycled: true });
     const p = await signupVia(call, PHONE);
     expect(flagsOf(p.id)).toEqual(expect.arrayContaining(["recently_reissued", "number_risk_high"]));
-    expect(isSurveyEligible(p.id, new Date(Date.now() + 40 * 86400000))).toBe(false);
+    expect(await isSurveyEligibleAsync(p.id, new Date(Date.now() + 40 * 86400000))).toBe(false);
     expect(p.person.flags).toContain("recently_reissued");
   });
 

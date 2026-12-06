@@ -19,7 +19,9 @@
  *   {url}/v1/hmac    { key_id, data_b64 }                -> { mac_hex }        (only for adopters whose policy forbids exporting an HMAC key at all)
  */
 import crypto from "node:crypto";
-import { getDb, registerMigration, type KeyProvider } from "../core";
+import { registerMigration, type KeyProvider } from "../core";
+import { identityDb } from "../core/asyncBridge";
+import { ProviderKeys } from "../../data/repos/providers";
 import { CircuitBreaker, ProviderError, assertSecureUrl, postJson, providerLog, type FetchLike } from "./util";
 
 /** Every purpose the civic code uses today. A purpose outside this list (or outside `extra`) cannot be used until provisioned: fail closed. */
@@ -82,10 +84,11 @@ export interface KmsBackend {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 export interface KeyRecord { purpose: string; version: number; kekId: string; wrapped: string; createdAt: number; retiredAt: number | null }
+/** The in-memory registry answers at once; the stored one through the data layer, so callers await every call. */
 export interface KeyRegistry {
-  list(): KeyRecord[];
-  put(r: KeyRecord): void;
-  retire(purpose: string, version: number, at: number): void;
+  list(): KeyRecord[] | Promise<KeyRecord[]>;
+  put(r: KeyRecord): void | Promise<void>;
+  retire(purpose: string, version: number, at: number): void | Promise<void>;
 }
 
 export class MemoryKeyRegistry implements KeyRegistry {
@@ -109,17 +112,13 @@ CREATE TABLE provider_keys (
 
 /** Wrapped data keys in the identity store. Useless without the KMS KEK; back it up with the identity store. */
 export class SqlKeyRegistry implements KeyRegistry {
-  list(): KeyRecord[] {
-    return (getDb().prepare("SELECT purpose, version, kek_id, wrapped, created_at, retired_at FROM provider_keys ORDER BY purpose, version").all() as
-      { purpose: string; version: number; kek_id: string; wrapped: string; created_at: number; retired_at: number | null }[])
-      .map((r) => ({ purpose: r.purpose, version: r.version, kekId: r.kek_id, wrapped: r.wrapped, createdAt: r.created_at, retiredAt: r.retired_at }));
+  async list(): Promise<KeyRecord[]> {
+    return (await new ProviderKeys(identityDb()).list()).map((r) => ({ purpose: r.purpose, version: r.version, kekId: r.kek_id, wrapped: r.wrapped, createdAt: r.created_at, retiredAt: r.retired_at }));
   }
-  put(r: KeyRecord): void {
-    getDb().prepare("INSERT INTO provider_keys (purpose, version, kek_id, wrapped, created_at, retired_at) VALUES (?,?,?,?,?,?)").run(r.purpose, r.version, r.kekId, r.wrapped, r.createdAt, r.retiredAt);
+  put(r: KeyRecord): Promise<void> {
+    return new ProviderKeys(identityDb()).put({ purpose: r.purpose, version: r.version, kek_id: r.kekId, wrapped: r.wrapped, created_at: r.createdAt, retired_at: r.retiredAt });
   }
-  retire(purpose: string, version: number, at: number): void {
-    getDb().prepare("UPDATE provider_keys SET retired_at = ? WHERE purpose = ? AND version = ?").run(at, purpose, version);
-  }
+  retire(purpose: string, version: number, at: number): Promise<void> { return new ProviderKeys(identityDb()).retire(purpose, version, at); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -234,7 +233,7 @@ export class EnvelopeKeyProvider implements KeyProviderV2 {
 
   async warm(purposes: readonly string[] = [...this.purposes]): Promise<void> {
     if (this.destroyed) throw new Error("key provider destroyed");
-    this.records = this.registry.list();
+    this.records = await this.registry.list();
     // Unwrap every non-retired record we do not hold (or hold stale). A failure throws: the app must not start half-keyed.
     for (const r of this.records) {
       if (r.retiredAt !== null) continue;
@@ -257,7 +256,7 @@ export class EnvelopeKeyProvider implements KeyProviderV2 {
     const dk = crypto.randomBytes(32);
     const wrapped = await this.backend.wrap(this.o.kekId, dk, aadFor(purpose, version));
     const rec: KeyRecord = { purpose, version, kekId: this.o.kekId, wrapped, createdAt: this.now(), retiredAt: null };
-    this.registry.put(rec);
+    await this.registry.put(rec);
     this.records.push(rec);
     this.activate(rec, dk);
     return rec;
@@ -277,7 +276,7 @@ export class EnvelopeKeyProvider implements KeyProviderV2 {
     const rec = this.records.find((r) => r.purpose === purpose && r.version === version && r.retiredAt === null);
     if (!rec) throw new Error("no such active version");
     const at = this.now();
-    this.registry.retire(purpose, version, at); rec.retiredAt = at;
+    await this.registry.retire(purpose, version, at); rec.retiredAt = at;
     const e = this.cache.get(this.ck(purpose, version));
     if (e) { this.zero(e); this.cache.delete(this.ck(purpose, version)); }
     providerLog("kms", "retired", { purpose, version });

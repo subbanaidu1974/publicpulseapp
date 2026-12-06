@@ -4,13 +4,14 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, collectErasureSubjects, drainErasureOutbox, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
+  audit, collectErasureSubjects, collectErasureSubjectsAsync, drainErasureOutbox, drainErasureOutboxAsync, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
   runIdentityErasureHooks, runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
 import { OtpStore } from "../../data/repos/otp";
-import { PinFailureStore } from "../../data/repos/pinFailures";
+import { IdentityStore } from "../../data/repos/identity";
+import { PinFailureStore, settlePinAttempt } from "../../data/repos/pinFailures";
 import { RateStore } from "../../data/repos/rate";
 import { CoreStore } from "../../data/repos/core";
 import { identityDb } from "../core/asyncBridge";
@@ -208,20 +209,10 @@ export function rateAllow(rawKey: string, limit: number, windowMs: number, now =
 const rates = (): RateStore => new RateStore(identityDb());
 /** Same as rateAllow on the async data layer (the same table and the same keys). The caller waits for the answer; use it wherever the caller can. */
 export function rateAllowAsync(rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> { return rates().allow(getKeys().hmac("rate", rawKey), limit, windowMs, now); }
-/** Same as rateCount on the async data layer. */
-export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> { return rates().count(getKeys().hmac("rate", rawKey), windowMs, now); }
-/** Same as rateReset on the async data layer. */
-export function rateResetAsync(rawKey: string): Promise<void> { return rates().reset(getKeys().hmac("rate", rawKey)); }
-
 /** Count events in the window without recording one. */
-export function rateCount(rawKey: string, windowMs: number, now = Date.now()): number {
-  const key = getKeys().hmac("rate", rawKey);
-  return (getDb().prepare("SELECT COUNT(*) AS c FROM rate_events WHERE key = ? AND ts >= ?").get(key, now - windowMs) as { c: number }).c;
-}
+export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> { return rates().count(getKeys().hmac("rate", rawKey), windowMs, now); }
 /** Forget the events of a rate key (used when the owner proves control of the number). */
-export function rateReset(rawKey: string): void {
-  getDb().prepare("DELETE FROM rate_events WHERE key = ?").run(getKeys().hmac("rate", rawKey));
-}
+export function rateResetAsync(rawKey: string): Promise<void> { return rates().reset(getKeys().hmac("rate", rawKey)); }
 
 /**
  * ASN proxy: the network prefix of an address (/24 for IPv4, /48 for IPv6). Real ASN lookup needs a database; the
@@ -388,13 +379,10 @@ export const phoneHash = (e164: string) => getKeys().hmac("phone", e164);
 export function getPerson(id: string): PersonRow | undefined {
   return getDb().prepare("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL").get(id) as unknown as PersonRow | undefined;
 }
-export function personsOnSim(hash: string): PersonRow[] {
-  return getDb().prepare("SELECT * FROM persons WHERE phone_hash = ? AND deleted_at IS NULL ORDER BY created_at").all(hash) as unknown as PersonRow[];
-}
 /**
  * (S-161) Every live account on a number, under ANY active key version, so a key rotation locks nobody out while the rehash runs. Single-write,
  * lazy migration: a row found under an older hash is rewritten to the current hash (and its encrypted phone re-encrypted) right here, so
- * logging in is itself part of the migration. With one active version this is the same query as personsOnSim(phoneHash(e164)).
+ * logging in is itself part of the migration. With one active version this is the same query as personsOnSimAsync(phoneHash(e164)).
  */
 export function personsOnPhone(e164: string): PersonRow[] {
   const cands = phoneHashCandidates(e164);
@@ -413,7 +401,7 @@ export function personsOnPhone(e164: string): PersonRow[] {
 }
 /** Same as getPerson on the async data layer. */
 export async function getPersonAsync(id: string): Promise<PersonRow | undefined> { return (await new CoreStore(identityDb()).person(id)) as PersonRow | undefined; }
-/** Same as personsOnSim on the async data layer. */
+/** Every live account stored under this phone hash. */
 export async function personsOnSimAsync(hash: string): Promise<PersonRow[]> { return (await new CoreStore(identityDb()).onPhoneHash(hash)) as PersonRow[]; }
 /** Same as personsOnPhone on the async data layer, including the lazy move to the current key version (the moves and their audit entry go together). */
 export async function personsOnPhoneAsync(e164: string): Promise<PersonRow[]> {
@@ -430,15 +418,10 @@ export async function personsOnPhoneAsync(e164: string): Promise<PersonRow[]> {
   }
   return rows;
 }
-/** Same as simMembers on the async data layer. */
+/** Everyone on the same SIM as `p` (including p), by the clear number when it is still on file, else by the stored hash. */
 export async function simMembersAsync(p: PersonRow): Promise<PersonRow[]> {
   if (p.phone_enc) { try { return await personsOnPhoneAsync(getKeys().decrypt("phone", p.phone_enc)); } catch { /* fall through */ } }
   return p.phone_hash ? personsOnSimAsync(p.phone_hash) : [];
-}
-/** Everyone on the same SIM as `p` (including p), by the clear number when it is still on file, else by the stored hash. */
-export function simMembers(p: PersonRow): PersonRow[] {
-  if (p.phone_enc) { try { return personsOnPhone(getKeys().decrypt("phone", p.phone_enc)); } catch { /* fall through */ } }
-  return p.phone_hash ? personsOnSim(p.phone_hash) : [];
 }
 
 /** Synchronous twin of createPersonAsync, kept for tests and the e2e seed (the same statements, on the synchronous handle). */
@@ -480,14 +463,14 @@ export const PENDING_FLAG = "pending_activation";
 export const EMAIL_ONLY_FLAG = "email_only";
 const BLOCKING_FLAGS = ["recently_reissued", "voip", PENDING_FLAG, EMAIL_ONLY_FLAG];
 export const isPendingActivation = (p: Pick<PersonRow, "flags">): boolean => (JSON.parse(p.flags) as string[]).includes(PENDING_FLAG);
+
 /** Eligibility for any Pulse Survey: past the 14-day age gate, no blocking number-intelligence flag, not deleted. */
-export function isSurveyEligible(personId: string, now: Date = new Date()): boolean {
-  const p = getPerson(personId);
-  if (!p) return false;
-  if (new Date(p.eligible_from).getTime() > now.getTime()) return false;
-  const flags = JSON.parse(p.flags) as string[];
-  return !flags.some((f) => BLOCKING_FLAGS.includes(f));
-}
+const eligible = (p: PersonRow | undefined, now: Date): boolean => {
+  if (!p || new Date(p.eligible_from).getTime() > now.getTime()) return false;
+  return !(JSON.parse(p.flags) as string[]).some((f) => BLOCKING_FLAGS.includes(f));
+};
+/** Whether the person may take part in a Pulse Survey now. */
+export async function isSurveyEligibleAsync(personId: string, now: Date = new Date()): Promise<boolean> { return eligible(await getPersonAsync(personId), now); }
 
 /** Admin/ops operation (no HTTP route): enrol a volunteer, optionally with an organisation id for independence checks. */
 export function grantVolunteer(personId: string, org?: string): void {
@@ -498,7 +481,7 @@ export function grantVolunteer(personId: string, org?: string): void {
 export function publicPerson(p: PersonRow, now = new Date()) {
   return {
     id: p.id, tier: p.tier, label: p.label, role: p.role, eligible_from: p.eligible_from,
-    survey_eligible: isSurveyEligible(p.id, now), flags: JSON.parse(p.flags) as string[], residence_declared: !!p.residence_declared_at,
+    survey_eligible: eligible(p, now), flags: JSON.parse(p.flags) as string[], residence_declared: !!p.residence_declared_at,
   };
 }
 
@@ -524,16 +507,11 @@ export async function checkPin(p: PersonRow, pin: string, now = new Date(), sour
   if (row?.locked_until && new Date(row.locked_until).getTime() > t) return "locked";
   const ceilingKey = "pin:person:" + p.id;
   if (!row?.ok_at && (await rateCountAsync(ceilingKey, PIN_CEILING_WINDOW_MS, t)) >= pinCeiling()) return "limited";
-  let failed = row && !row.locked_until ? row.failed : 0; // an expired lock starts a fresh streak
-  if (!isPendingActivation(p) && p.pin_salt && p.pin_hash && await verifyPinAsync(pin, p.pin_salt, p.pin_hash)) {
-    await st.success(p.id, sk, now.toISOString());
-    return "ok";
-  }
-  await rateAllowAsync(ceilingKey, Number.MAX_SAFE_INTEGER, PIN_CEILING_WINDOW_MS, t); // record the wrong attempt
-  failed += 1;
-  const lock = failed >= LOCKOUT_AFTER ? new Date(t + LOCKOUT_MS).toISOString() : null;
-  await st.failure(p.id, sk, failed, lock, now.toISOString());
-  if (!lock) return "wrong";
+  const good = !isPendingActivation(p) && !!p.pin_salt && !!p.pin_hash && await verifyPinAsync(pin, p.pin_salt, p.pin_hash);
+  // The decision is taken again inside one transaction: other attempts may have been settled while this PIN was being hashed.
+  const { result, failed } = await settlePinAttempt(identityDb(), { personId: p.id, sourceKey: sk, good, now: t,
+    ceilingKey: getKeys().hmac("rate", ceilingKey), ceilingWindowMs: PIN_CEILING_WINDOW_MS, ceiling: pinCeiling(), lockoutAfter: LOCKOUT_AFTER, lockoutMs: LOCKOUT_MS });
+  if (result !== "just_locked") return result;
   audit("system", "pin.lockout", "person:" + p.id, { attempts: failed });
   if (p.phone_enc && await rateAllowAsync("pinnotice:" + p.id, 1, LOCKOUT_MS, t)) {
     // Tell the SIM holder (the number's owner). Never include any PIN or who set it.
@@ -545,20 +523,7 @@ export async function checkPin(p: PersonRow, pin: string, now = new Date(), sour
 /** Is any source currently locked out of this person's sign-in? (informational, for the SIM members list) */
 export function isLockedAnywhere(personId: string, now = new Date()): Promise<boolean> { return pins().lockedAnywhere(personId, now.toISOString()); }
 
-/** Owner recovery (after a fresh OTP on the number): set a new PIN, clear every lock and the ceiling counter. */
-export function resetPin(personId: string, newPin: string): void {
-  const { salt, hash } = hashPin(newPin);
-  runInTransaction(() => {
-    const d = getDb();
-    d.prepare("UPDATE persons SET pin_salt = ?, pin_hash = ?, failed_pins = 0, locked_until = NULL WHERE id = ? AND deleted_at IS NULL").run(salt, hash, personId);
-    d.prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId);
-    rateReset("pin:person:" + personId);
-    d.prepare("DELETE FROM sessions WHERE person_id = ?").run(personId);
-    audit(personId, "pin.recover", "person:" + personId, {});
-  });
-}
-
-/** (S-73) resetPin with the PIN hashed off the event loop. Also revokes every session (S-59: recovery/PIN change signs out all devices). */
+/** Owner recovery (after a fresh OTP on the number): set a new PIN (hashed off the event loop, S-73), clear every lock and the ceiling counter, and revoke every session (S-59). */
 export async function resetPinAsync(personId: string, newPin: string): Promise<void> {
   const h = await hashPinAsync(newPin);
   await identityDb().tx(async (t) => {
@@ -585,65 +550,77 @@ export type AttestResult =
   | { ok: true; tier: Tier; independent_attestors: number }
   | { ok: false; status: number; error: string };
 
-export function attest(attestorId: string, subjectId: string, now = new Date()): AttestResult {
-  const d = getDb();
-  const a = getPerson(attestorId);
-  if (!a || a.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can attest" };
-  if (attestorId === subjectId) return { ok: false, status: 403, error: "cannot attest yourself" };
-  const s = getPerson(subjectId);
-  if (!s) return { ok: false, status: 404, error: "person not found" };
-  if (!s.residence_declared_at) return { ok: false, status: 409, error: "person has not declared a residence" };
-  if (a.phone_hash && a.phone_hash === s.phone_hash) return { ok: false, status: 403, error: "attestor shares a SIM with the person" };
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
-  const used = (d.prepare("SELECT COUNT(*) AS c FROM attestations WHERE attestor_id = ? AND ts >= ?").get(attestorId, dayStart) as { c: number }).c;
-  if (used >= attestQuota()) return { ok: false, status: 429, error: "daily attestation quota reached" };
-  // S-136: whoever enrolled the person (the volunteer, or anyone from that volunteer's organisation) is not an independent attestor.
-  const enr = d.prepare(`SELECT e.volunteer_id AS vid, v.org AS org FROM enrolments e LEFT JOIN persons v ON v.id = e.volunteer_id
-                         WHERE e.person_id = ? AND e.status IN ('activated','legacy') ORDER BY e.created_at DESC LIMIT 1`).get(subjectId) as { vid: string; org: string | null } | undefined;
-  if (enr && (enr.vid === attestorId || (a.org && enr.org === a.org))) return { ok: false, status: 409, error: "attestors must be independent of the volunteer who enrolled this person" };
-  const existing = d.prepare(
-    `SELECT a.attestor_id AS aid, p.phone_hash AS ph, p.org AS org FROM attestations a LEFT JOIN persons p ON p.id = a.attestor_id WHERE a.subject_id = ?`)
-    .all(subjectId) as unknown as { aid: string; ph: string | null; org: string | null }[];
-  if (existing.some((e) => e.aid === attestorId)) return { ok: false, status: 409, error: "already attested by you" };
-  for (const e of existing) {
-    if ((a.phone_hash && e.ph === a.phone_hash) || (a.org && e.org === a.org)) return { ok: false, status: 409, error: "attestors must be independent (different SIM and organisation)" };
-  }
-  d.prepare("INSERT INTO attestations (id, subject_id, attestor_id, ts) VALUES (?,?,?,?)").run(crypto.randomUUID(), subjectId, attestorId, now.toISOString());
-  const n = existing.length + 1;
-  let tier = s.tier;
-  if (n >= 2 && s.tier === "T1") {
-    tier = "T2";
-    d.prepare("UPDATE persons SET tier = 'T2' WHERE id = ?").run(subjectId);
-  }
-  // Attestor identity is logged here (actor) and is never returned to the attested person.
-  audit(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
-  return { ok: true, tier, independent_attestors: n };
+/**
+ * One volunteer confirms a declared residence; two independent ones make T2. The whole decision is one transaction that locks the attestor
+ * (daily quota) and the person (who has already attested), so simultaneous requests cannot both slip past a rule.
+ */
+export function attest(attestorId: string, subjectId: string, now = new Date()): Promise<AttestResult> {
+  return identityDb().tx(async (t): Promise<AttestResult> => {
+    const core = new CoreStore(t), marks = new IdentityStore(t);
+    const a = (await core.lockPerson(attestorId)) as PersonRow | undefined;
+    if (!a || a.role !== "volunteer") return { ok: false, status: 403, error: "only enrolled volunteers can attest" };
+    if (attestorId === subjectId) return { ok: false, status: 403, error: "cannot attest yourself" };
+    const s = (await core.lockPerson(subjectId)) as PersonRow | undefined;
+    if (!s) return { ok: false, status: 404, error: "person not found" };
+    if (!s.residence_declared_at) return { ok: false, status: 409, error: "person has not declared a residence" };
+    if (a.phone_hash && a.phone_hash === s.phone_hash) return { ok: false, status: 403, error: "attestor shares a SIM with the person" };
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+    if ((await marks.attestationsGivenSince(attestorId, dayStart)) >= attestQuota()) return { ok: false, status: 429, error: "daily attestation quota reached" };
+    // S-136: whoever enrolled the person (the volunteer, or anyone from that volunteer's organisation) is not an independent attestor.
+    const enr = await marks.enrolledBy(subjectId);
+    if (enr && (enr.vid === attestorId || (a.org && enr.org === a.org))) return { ok: false, status: 409, error: "attestors must be independent of the volunteer who enrolled this person" };
+    const existing = await marks.attestorsOf(subjectId);
+    if (existing.some((e) => e.aid === attestorId)) return { ok: false, status: 409, error: "already attested by you" };
+    for (const e of existing) {
+      if ((a.phone_hash && e.ph === a.phone_hash) || (a.org && e.org === a.org)) return { ok: false, status: 409, error: "attestors must be independent (different SIM and organisation)" };
+    }
+    await marks.addAttestation(crypto.randomUUID(), subjectId, attestorId, now.toISOString());
+    const n = existing.length + 1;
+    let tier = s.tier;
+    if (n >= 2 && s.tier === "T1") { tier = "T2"; await core.raiseToT2(subjectId); }
+    // Attestor identity is logged here (actor) and is never returned to the attested person.
+    audit(attestorId, "attest.residence", "person:" + subjectId, { independent_attestors: n, tier });
+    return { ok: true, tier, independent_attestors: n };
+  });
+}
+
+/** Declares (or changes) a residence: T1, and earlier attestations of a T2 person no longer apply. */
+export async function declareResidence(person: Pick<PersonRow, "id" | "tier">, residence: string, unit: string | null, now = new Date()): Promise<void> {
+  await identityDb().tx(async (t) => {
+    const core = new CoreStore(t);
+    await core.declareResidence(person.id, getKeys().encrypt("residence", residence), unit, now.toISOString());
+    if (person.tier === "T2") await new IdentityStore(t).dropAttestationsAbout(person.id);
+    await core.touchActive(person.id, now.toISOString());
+    audit(person.id, "residence.declare", "person:" + person.id, { unit: unit ?? "" });
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
 // has_responded + account deletion + retention
 // ---------------------------------------------------------------------------------------------
 
-/** Mark that a person responded to a survey (one row per person per survey; holds no answer content). */
-export function markResponded(personId: string, surveyId: string): void {
-  getDb().prepare("INSERT OR IGNORE INTO has_responded (person_id, survey_id, ts) VALUES (?,?,?)").run(personId, surveyId, new Date().toISOString());
-  touchActive(personId);
-}
-/** Record that a survey closed; retention for its respondents runs from this date (or later activity). */
-export function markSurveyClosed(surveyId: string, closedAt: Date = new Date()): void {
-  getDb().prepare("INSERT OR REPLACE INTO survey_closures (survey_id, closed_at) VALUES (?,?)").run(surveyId, closedAt.toISOString());
-}
 export function hasResponded(personId: string, surveyId: string): boolean {
   return !!getDb().prepare("SELECT 1 AS x FROM has_responded WHERE person_id = ? AND survey_id = ?").get(personId, surveyId);
 }
+/** Mark that a person responded to a survey (one row per person per survey; holds no answer content). Mark and activity time together. */
+export async function markRespondedAsync(personId: string, surveyId: string, now: Date = new Date()): Promise<void> {
+  await identityDb().tx(async (t) => { await new IdentityStore(t).addResponded(personId, surveyId, now.toISOString()); await new CoreStore(t).touchActive(personId, now.toISOString()); });
+}
+/** Record that a survey closed; retention for its respondents runs from this date (or later activity). */
+export function markSurveyClosedAsync(surveyId: string, closedAt: Date = new Date()): Promise<void> { return new IdentityStore(identityDb()).setSurveyClosed(surveyId, closedAt.toISOString()); }
+export function hasRespondedAsync(personId: string, surveyId: string): Promise<boolean> { return new IdentityStore(identityDb()).responded(personId, surveyId); }
+/** Marks recent activity on the async data layer. */
+export function touchActiveAsync(personId: string, now: Date = new Date()): Promise<void> { return new CoreStore(identityDb()).touchActive(personId, now.toISOString()); }
 
+const redactedRef = (): string => "redacted:" + crypto.randomBytes(8).toString("hex");
 // Redact has_responded references: keep the row (turnout counts stay right) but unlink it from the person.
 registerErasureHook("identity.has_responded", (personId) => {
   const d = getDb();
   const rows = d.prepare("SELECT survey_id FROM has_responded WHERE person_id = ?").all(personId) as { survey_id: string }[];
   const upd = d.prepare("UPDATE has_responded SET person_id = ? WHERE person_id = ? AND survey_id = ?");
-  for (const r of rows) upd.run("redacted:" + crypto.randomBytes(8).toString("hex"), personId, r.survey_id);
+  for (const r of rows) upd.run(redactedRef(), personId, r.survey_id);
 });
+registerErasureHookAsync("identity.has_responded", async (personId, db) => { await new IdentityStore(db).unlinkResponses(personId, redactedRef); });
 registerErasureHook("identity.pin_failures", (personId) => { getDb().prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("identity.pin_failures", (personId, db) => new PinFailureStore(db).clearPerson(personId));
 registerErasureHook("identity.attestations", (personId) => {
@@ -651,6 +628,7 @@ registerErasureHook("identity.attestations", (personId) => {
   d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(personId);
   d.prepare("UPDATE attestations SET attestor_id = 'redacted' WHERE attestor_id = ?").run(personId);
 });
+registerErasureHookAsync("identity.attestations", (personId, db) => new IdentityStore(db).eraseAttestations(personId));
 
 /**
  * Erase an account (S-74: stores are separate, so this is staged).
@@ -681,17 +659,17 @@ export function deleteAccount(personId: string): { hooks: string[]; audit_rows_r
   return { hooks, audit_rows_redacted: r.auditRedacted, pending_cross_store: pending };
 }
 
-/** Same as deleteAccount with stage 1 on the async data layer: one transaction, hooks with an async twin use it. Stage 2 (other stores, audit redaction) is unchanged. */
+/** Same as deleteAccount on the async data layer: stage 1 is one transaction, and both stages use a hook's async twin when it has one. Audit redaction is unchanged. */
 export async function deleteAccountAsync(personId: string): Promise<{ hooks: string[]; audit_rows_redacted: number; pending_cross_store: boolean }> {
   let outboxId = "";
   let identityHooks: string[] = [];
   await identityDb().tx(async (t) => {
-    const subjects = collectErasureSubjects(personId); // before the hooks delete the identity-side links
+    const subjects = await collectErasureSubjectsAsync(personId, t); // before the hooks delete the identity-side links
     identityHooks = await runIdentityErasureHooksAsync(personId, t);
     await new CoreStore(t).erasePerson(personId, new Date().toISOString());
     outboxId = await enqueueStoreErasureAsync(personId, subjects, t);
   });
-  const r = drainErasureOutbox(outboxId);
+  const r = await drainErasureOutboxAsync(outboxId);
   const hooks = [...identityHooks, ...r.storeHooks];
   const pending = r.done === 0;
   audit("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
@@ -703,11 +681,10 @@ export const retentionDays = () => Number(process.env.CIVIC_RETENTION_DAYS || 18
 /**
  * Retention job. Removes expired OTPs/sessions/rate counters/stale PIN-source rows, and clears the encrypted phone copy and residence
  * data of accounts whose retention anchor is older than the window. The anchor is the LATEST of: last activity (sign-up, sign-in,
- * residence, survey response), residence declaration, and the close date of any survey the person responded to (markSurveyClosed).
+ * residence, survey response), residence declaration, and the close date of any survey the person responded to (markSurveyClosedAsync).
  * Creation date is only the fallback for rows with no activity recorded. The keyed phone hash stays so login and
  * one-account-per-adult checks work. Pass windowDays to override.
  */
-/** Same as purgeExpired on the async data layer (the same anchor rules and the same counts). The scheduled job uses this one. */
 export async function purgeExpiredAsync(now: Date = new Date(), windowDays: number = retentionDays()): Promise<Record<string, number>> {
   const db = identityDb();
   const core = new CoreStore(db);
@@ -725,35 +702,6 @@ export async function purgeExpiredAsync(now: Date = new Date(), windowDays: numb
     sessions: await core.purgeSessions(iso),
     rate_events: await new RateStore(db).purgeBefore(now.getTime() - DAY),
     pin_sources: await new PinFailureStore(db).purgeBefore(cutoff),
-    residence,
-    phone_copies: phoneCopies,
-  };
-  audit("system", "retention.purge", "identity", out);
-  return out;
-}
-export function purgeExpired(now: Date = new Date(), windowDays: number = retentionDays()): Record<string, number> {
-  const d = getDb();
-  const iso = now.toISOString();
-  const cutoff = new Date(now.getTime() - windowDays * DAY).toISOString();
-  const run = (sql: string, ...a: (string | number)[]) => Number(d.prepare(sql).run(...a).changes);
-  const cands = d.prepare(
-    `SELECT p.id AS id, p.created_at AS created_at, p.last_active_at AS last_active_at, p.residence_declared_at AS res_at,
-            p.phone_enc IS NOT NULL AS has_phone, p.residence_enc IS NOT NULL AS has_res,
-            (SELECT MAX(c.closed_at) FROM has_responded h JOIN survey_closures c ON c.survey_id = h.survey_id WHERE h.person_id = p.id) AS closed_at
-       FROM persons p WHERE p.deleted_at IS NULL AND (p.phone_enc IS NOT NULL OR p.residence_enc IS NOT NULL)`).all() as unknown as
-    { id: string; created_at: string; last_active_at: string | null; res_at: string | null; has_phone: number; has_res: number; closed_at: string | null }[];
-  let phoneCopies = 0, residence = 0;
-  for (const c of cands) {
-    const anchor = [c.created_at, c.last_active_at, c.res_at, c.closed_at].filter((x): x is string => !!x).sort().pop()!;
-    if (anchor >= cutoff) continue;
-    if (c.has_res) residence += run("UPDATE persons SET residence_enc = NULL, residence_unit = NULL WHERE id = ?", c.id);
-    if (c.has_phone) phoneCopies += run("UPDATE persons SET phone_enc = NULL, phone_purged_at = ? WHERE id = ?", iso, c.id);
-  }
-  const out = {
-    otps: run("DELETE FROM otps WHERE expires_at < ?", iso),
-    sessions: run("DELETE FROM sessions WHERE expires_at < ?", iso),
-    rate_events: run("DELETE FROM rate_events WHERE ts < ?", now.getTime() - DAY),
-    pin_sources: run("DELETE FROM pin_failures WHERE updated_at < ?", cutoff),
     residence,
     phone_copies: phoneCopies,
   };

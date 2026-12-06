@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { anchorStatus, audit, auditHead, auditPrivilegedRead, getStore, listRolesDetailedAsync, requireAuth } from "../core";
+import { anchorStatusAsync, audit, auditHeadAsync, auditPrivilegedRead, getStore, listRolesDetailedAsync, requireAuth } from "../core";
 import type { RoleName } from "../core";
 import { jobsStatus } from "../jobs";
 import { MIN_CELL } from "../issues/service";
@@ -22,7 +22,9 @@ import { isPoliticalTopic } from "../surveys/publish";
 import { registryNow } from "../surveys/types";
 import { surveysAllowed } from "../../window";
 import { asyncRoute } from "../../data/http";
-import { describeUnit, grantsOf, scopeCovers, unitsReaching } from "./model";
+import { describeUnit, grantsOfAsync, scopeCovers, unitsReaching } from "./model";
+import { auditDb } from "../core/asyncBridge";
+import { blockActionCounts } from "../../data/repos/audit";
 import type { Unit } from "../geo/service";
 import type { Grant } from "./model";
 
@@ -40,6 +42,13 @@ function denied(req: Request, res: Response, roles: RoleName[], unit: string | n
   deny(res, status, reason, { code: reason });
 }
 
+/** The grants a person holds for any of the roles, in the order the roles are listed. */
+async function grantsOfAll(personId: string, roles: RoleName[]): Promise<Grant[]> {
+  const out: Grant[] = [];
+  for (const r of roles) out.push(...(await grantsOfAsync(personId, r)));
+  return out;
+}
+
 /**
  * Middleware factory. Authenticates, then needs one of `roles` whose grant reaches the unit asked for (`unitFromReq`; null/empty = the
  * caller's own scope). Sets req.scope. 403 `outside_scope` when a grant exists but does not reach the unit; officers must also match the
@@ -48,9 +57,8 @@ function denied(req: Request, res: Response, roles: RoleName[], unit: string | n
 export function requireScope(roles: RoleName | RoleName[], unitFromReq: (req: Request) => string | null | undefined, opts: { department?: (req: Request) => string | null | undefined; asOf?: (req: Request) => string | undefined } = {}): RequestHandler {
   const list = Array.isArray(roles) ? roles : [roles];
   return (req: Request, res: Response, next: NextFunction): void => {
-    requireAuth(req, res, () => {
-      const pid = req.person!.id;
-      const grants = list.flatMap((r) => grantsOf(pid, r));
+    const check = asyncRoute(async () => {
+      const grants = await grantsOfAll(req.person!.id, list);
       const asked = (unitFromReq(req) ?? "").trim() || null;
       if (!grants.length) return denied(req, res, list, asked, "role_required", 403);
       const asOf = opts.asOf?.(req);
@@ -70,6 +78,7 @@ export function requireScope(roles: RoleName | RoleName[], unitFromReq: (req: Re
       if (sawDept && !sawOutside) return denied(req, res, list, unit, "department_mismatch", 403);
       denied(req, res, list, unit, "outside_scope", 403);
     });
+    requireAuth(req, res, () => check(req, res, next));
   };
 }
 
@@ -133,9 +142,8 @@ const hasChildren = (u: Unit): boolean => {
   return !!getStore("issues").prepare(`SELECT 1 AS x FROM admin_unit WHERE parent_lgd = ? AND ${VALID_SQL} LIMIT 1`).get(u.lgd, a, a);
 };
 
-scopeRouter.get("/units", requireAuth, (req, res) => {
-  const pid = req.person!.id;
-  const grants = TREE_ROLES.flatMap((r) => grantsOf(pid, r));
+scopeRouter.get("/units", requireAuth, asyncRoute(async (req, res) => {
+  const grants = await grantsOfAll(req.person!.id, TREE_ROLES);
   const parentCode = str(req.query.parent), level = str(req.query.level);
   if (!grants.length) return denied(req, res, TREE_ROLES, parentCode || null, "role_required", 403);
   if (level && !TREE_LEVELS.includes(level)) return deny(res, 400, "level_invalid", { code: "level_invalid", levels: TREE_LEVELS });
@@ -162,7 +170,7 @@ scopeRouter.get("/units", requireAuth, (req, res) => {
   const filtered = list.filter((u) => (!level || u.level === level) && inScope(u)).sort((a, b) => a.name_en.localeCompare(b.name_en));
   const units = filtered.slice(0, TREE_MAX).map((u) => ({ ...describeUnit(u)!, parent: u.parent, has_children: hasChildren(u) }));
   res.json({ parent: describeUnit(parent), level: level || null, units, total: filtered.length, truncated: filtered.length > TREE_MAX, read_only: true });
-});
+}));
 
 // ---------------------------------------------------------------------------------------------
 // issues summary
@@ -225,13 +233,13 @@ scopeRouter.get("/surveys/summary", requireScope(["politician", "officer", "jour
 // ---------------------------------------------------------------------------------------------
 // audit and integrity (election commission liaison)
 // ---------------------------------------------------------------------------------------------
-scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => null), (req, res) => {
+scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => null), asyncRoute(async (req, res) => {
   auditPrivilegedRead(req.person!.id, "scope:audit_summary", "integrity dashboard read (" + req.scope!.role + ")");
-  const head = auditHead();
-  const a = anchorStatus();
+  const head = await auditHeadAsync();
+  const a = await anchorStatusAsync();
   const j = jobsStatus();
   let blocks: { action: string; n: number }[] = [];
-  try { blocks = getStore("audit").prepare("SELECT action, COUNT(*) AS n FROM audit_log WHERE action LIKE '%block%' GROUP BY action ORDER BY action").all() as unknown as typeof blocks; } catch { /* audit store missing */ }
+  try { blocks = await blockActionCounts(auditDb()); } catch { /* audit store missing */ }
   res.json({
     head: head ? { seq: head.seq, hash: head.hash, ts: head.ts, count: head.count } : null,
     anchors: { sink: a.sink, last_anchor: a.last_anchor, anchor_matches_chain: a.anchor_matches_chain, unanchored_entries: a.unanchored_entries, chain_ok: a.chain_ok },
@@ -239,7 +247,7 @@ scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => n
     block_log: { total: blocks.reduce((s, b) => s + b.n, 0), by_action: blocks },
     read_only: true,
   });
-});
+}));
 
 // ---------------------------------------------------------------------------------------------
 // journalist bulk export: the SAME bytes as the public export

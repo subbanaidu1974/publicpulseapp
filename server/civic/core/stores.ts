@@ -140,6 +140,28 @@ export function writeAtCommit(write: () => void): void {
   if (txActive === 0 || flushing) write(); else held.push(write);
 }
 
+/**
+ * Runs synchronous legacy code inside a transaction that the async data layer already opened on this store's handle (S-250, the erasure
+ * framework): a nested runInStore becomes a SAVEPOINT instead of a second BEGIN, and audit entries are held as in any transaction. The held
+ * entries are returned; the caller writes them before it commits.
+ */
+export function runJoined<T>(name: StoreName, fn: () => T): { value: T; held: (() => void)[] } {
+  const depth = txDepth.get(name) ?? 0;
+  const mark = held.length;
+  txDepth.set(name, depth + 1);
+  txActive++;
+  try {
+    const value = fn();
+    return { value, held: held.splice(mark) };
+  } catch (e) {
+    held.length = Math.min(held.length, mark);
+    throw e;
+  } finally {
+    txActive--;
+    txDepth.set(name, depth);
+  }
+}
+
 /** Run fn in one transaction of ONE store (outermost = BEGIN IMMEDIATE, nested = SAVEPOINT). Any throw rolls that store back. */
 export function runInStore<T>(name: StoreName, fn: () => T): T {
   const d = getStore(name);

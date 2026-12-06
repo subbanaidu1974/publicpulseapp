@@ -73,7 +73,7 @@ describe("remote KMS adapter internals (S-64)", () => {
     const reg = new MemoryKeyRegistry();
     const p = mk({ registry: reg });
     await p.warm(["phone", "otp"]);
-    const recs = reg.list();
+    const recs = (await reg.list());
     const swapped = new MemoryKeyRegistry();
     const phone = recs.find((r) => r.purpose === "phone")!, otp = recs.find((r) => r.purpose === "otp")!;
     swapped.put({ ...phone, purpose: "otp", wrapped: phone.wrapped }); // otp row now carries phone's wrapped key

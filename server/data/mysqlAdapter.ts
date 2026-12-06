@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import mysql, { type Pool, type PoolConnection, type PoolOptions } from "mysql2/promise";
 import { DbError, ident, type Db, type Param, type RunResult } from "./types";
 
@@ -5,14 +6,31 @@ export interface MysqlConfig {
   host: string; port?: number; user: string; password: string; database: string;
   /** Connections per instance (default 10). */
   poolSize?: number;
-  /** TLS on (required in production; the default is on unless host is localhost or 127.0.0.1). */
+  /** TLS. Always on for another machine (it cannot be switched off); optional, and off by default, for a database on this machine. */
   ssl?: boolean;
+  /** PEM text of the certificate authority that signed the server certificate; without it the system authorities are used. */
+  ca?: string;
+}
+
+export const isLoopbackHost = (host: string): boolean => host === "localhost" || host === "127.0.0.1" || host === "::1";
+
+/**
+ * The TLS settings of a connection (S-272); undefined means unencrypted, which is only possible on this machine. For another machine the
+ * certificate chain AND the host name are checked. mysql2 checks the name only when asked (`verifyIdentity`), and cannot check it for a
+ * bare IP address, so another machine must be named by a host name that is in its certificate.
+ */
+export function tlsOptions(cfg: Pick<MysqlConfig, "host" | "ssl" | "ca">): { rejectUnauthorized: true; verifyIdentity?: true; ca?: string } | undefined {
+  const local = isLoopbackHost(cfg.host);
+  if (!local && cfg.ssl === false) throw new Error(`TLS cannot be switched off for the database host ${cfg.host}`);
+  if (!local && isIP(cfg.host)) throw new Error(`name the database host ${cfg.host} by its host name: the server certificate cannot be checked against an address`);
+  if (!(cfg.ssl ?? !local)) return undefined;
+  return { rejectUnauthorized: true, ...(local ? {} : { verifyIdentity: true as const }), ...(cfg.ca ? { ca: cfg.ca } : {}) };
 }
 
 /** Parse mysql://user:pass@host:port/database (test and deployment configuration). */
 export function parseMysqlUrl(url: string, database?: string): MysqlConfig {
   const u = new URL(url);
-  return { host: u.hostname, port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: database ?? (u.pathname.replace(/^\//, "") || "mysql") };
+  return { host: u.hostname.replace(/^\[(.*)\]$/, "$1"), port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: database ?? (u.pathname.replace(/^\//, "") || "mysql") };
 }
 
 function toDbError(e: unknown): DbError {
@@ -31,6 +49,17 @@ function toDbError(e: unknown): DbError {
   return new DbError(kind, String(err.message ?? e), code, e);
 }
 
+/**
+ * A connection that never finished its handshake has sent no statement, so opening it again is safe. mysql2 reports this as "connect ETIMEDOUT"
+ * (the code alone is not enough: a timeout during a statement must never be repeated).
+ */
+export const isConnectTimeout = (e: unknown): boolean => /^connect ETIMEDOUT/.test(String((e as { message?: string } | null)?.message ?? ""));
+export async function retryConnect<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let n = 1; ; n++) {
+    try { return await fn(); } catch (e) { if (!isConnectTimeout(e) || n >= attempts) throw e; }
+  }
+}
+
 const bind = (p?: Param[]): (string | number | bigint | null)[] => (p ?? []).map((v) => (typeof v === "boolean" ? (v ? 1 : 0) : v));
 
 function upsertSql(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none"): { sql: string; params: Param[] } {
@@ -47,7 +76,7 @@ type Exec = Pool | PoolConnection;
 
 async function run1(x: Exec, sql: string, p?: Param[]): Promise<RunResult> {
   try {
-    const [r] = await x.query(sql, bind(p));
+    const [r] = await retryConnect(() => x.query(sql, bind(p)));
     const h = r as { affectedRows?: number; insertId?: number };
     return { changes: Number(h.affectedRows ?? 0), lastId: /^\s*insert/i.test(sql) && h.insertId ? Number(h.insertId) : null };
   } catch (e) { throw toDbError(e); }
@@ -79,7 +108,6 @@ export class MysqlDb implements Db {
   private pool: Pool;
   private opts: PoolOptions;
   constructor(cfg: MysqlConfig) {
-    const local = cfg.host === "localhost" || cfg.host === "127.0.0.1";
     const opts: PoolOptions = {
       host: cfg.host, port: cfg.port ?? 3306, user: cfg.user, password: cfg.password, database: cfg.database,
       connectionLimit: cfg.poolSize ?? 10, waitForConnections: true, queueLimit: 200, connectTimeout: 10_000,
@@ -88,17 +116,19 @@ export class MysqlDb implements Db {
       flags: ["+FOUND_ROWS"],
       // Counts and ids as numbers; no BigInt surprises. Timestamps are text columns (see types.ts), so nothing is converted.
       supportBigNumbers: true, bigNumberStrings: false, dateStrings: true, decimalNumbers: true,
-      ssl: (cfg.ssl ?? !local) ? { rejectUnauthorized: true } : undefined,
+      ssl: tlsOptions(cfg),
     };
     this.opts = opts;
     this.pool = mysql.createPool(opts);
   }
   async get<T>(sql: string, p?: Param[]) { const rows = await this.all<T>(sql, p); return rows[0]; }
-  async all<T>(sql: string, p?: Param[]) { try { const [r] = await this.pool.query(sql, bind(p)); return r as T[]; } catch (e) { throw toDbError(e); } }
+  async all<T>(sql: string, p?: Param[]) { try { const [r] = await retryConnect(() => this.pool.query(sql, bind(p))); return r as T[]; } catch (e) { throw toDbError(e); } }
   run(sql: string, p?: Param[]) { return run1(this.pool, sql, p); }
   async exec(sql: string) {
     // Multi-statement text needs its own connection with multipleStatements on.
-    const c = await mysql.createConnection({ host: this.opts.host, port: this.opts.port, user: this.opts.user, password: this.opts.password, database: this.opts.database, charset: "utf8mb4", ssl: this.opts.ssl, multipleStatements: true });
+    let c: mysql.Connection;
+    try { c = await retryConnect(() => mysql.createConnection({ host: this.opts.host, port: this.opts.port, user: this.opts.user, password: this.opts.password, database: this.opts.database, charset: "utf8mb4", ssl: this.opts.ssl, multipleStatements: true })); }
+    catch (e) { throw toDbError(e); }
     try { await c.query(sql); } catch (e) { throw toDbError(e); } finally { await c.end(); }
   }
   async upsert(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none") { const u = upsertSql(table, row, keys, update); return run1(this.pool, u.sql, u.params); }
@@ -107,7 +137,7 @@ export class MysqlDb implements Db {
     const attempts = Math.max(1, opts.retries ?? 3);
     for (let n = 1; ; n++) {
       let c: PoolConnection;
-      try { c = await this.pool.getConnection(); } catch (e) { throw toDbError(e); }
+      try { c = await retryConnect(() => this.pool.getConnection()); } catch (e) { throw toDbError(e); }
       try {
         await c.query("START TRANSACTION");
         const r = await fn(new MysqlTx(c));
@@ -123,7 +153,7 @@ export class MysqlDb implements Db {
   }
   /** Advisory lock for jobs that must run on one server at a time (migrations). Returns a release function, or null when not obtained in time. */
   async lock(name: string, seconds = 60): Promise<(() => Promise<void>) | null> {
-    const c = await this.pool.getConnection();
+    const c = await retryConnect(() => this.pool.getConnection());
     const [r] = await c.query("SELECT GET_LOCK(?, ?) AS got", [name, seconds]);
     if (!(r as { got: number }[])[0]?.got) { c.release(); return null; }
     return async () => { try { await c.query("SELECT RELEASE_LOCK(?)", [name]); } finally { c.release(); } };

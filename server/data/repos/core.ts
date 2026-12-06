@@ -10,6 +10,7 @@ export type Row = Record<string, any>;
 export interface SessionInfo { id: string; created_at: string; last_seen_at: string | null; expires_at: string; label: string | null }
 export interface AuthRow { id: string; tier: string; exp: string; sid: string | null; created: string; seen: string | null }
 
+export interface OutboxRow { id: string; person_id: string; subjects: string; stores_done: number; audit_done: number }
 export interface NewPerson { id: string; phone_hash: string | null; phone_enc: string | null; email_hash: string | null; email_enc: string | null; pin_salt: string | null; pin_hash: string | null; label: string | null; flags: string; created_at: string; eligible_from: string }
 
 export class CoreStore {
@@ -72,6 +73,18 @@ export class CoreStore {
     await this.db.run("INSERT INTO erasure_outbox (id, person_id, subjects, created_at) VALUES (?,?,?,?)", [id, personId, subjectsJson, atIso]);
   }
 
+  /** The erasure outbox, oldest first (one row with `only`). */
+  async pendingErasures(only?: string): Promise<OutboxRow[]> {
+    const cols = "SELECT id, person_id, subjects, stores_done, audit_done FROM erasure_outbox";
+    const rows = only ? await this.db.all<Row>(cols + " WHERE id = ?", [only]) : await this.db.all<Row>(cols + " ORDER BY created_at LIMIT 200");
+    return rows.map((r) => ({ id: r.id, person_id: r.person_id, subjects: r.subjects, stores_done: Number(r.stores_done), audit_done: Number(r.audit_done) }));
+  }
+  async markErasureStoresDone(id: string): Promise<void> { await this.db.run("UPDATE erasure_outbox SET stores_done = 1 WHERE id = ?", [id]); }
+  async markErasureAuditDone(id: string): Promise<void> { await this.db.run("UPDATE erasure_outbox SET audit_done = 1 WHERE id = ?", [id]); }
+  async finishErasure(id: string): Promise<void> { await this.db.run("DELETE FROM erasure_outbox WHERE id = ?", [id]); }
+  async failErasure(id: string, error: string): Promise<void> { await this.db.run("UPDATE erasure_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?", [error.slice(0, 200), id]); }
+  async erasureCount(): Promise<number> { return Number((await this.db.get<{ c: number | string }>("SELECT COUNT(*) AS c FROM erasure_outbox"))!.c); }
+
   /** Retention: removes sessions past their expiry; returns how many. */
   async purgeSessions(nowIso: string): Promise<number> { return Number((await this.db.run("DELETE FROM sessions WHERE expires_at < ?", [nowIso])).changes); }
   /**
@@ -90,6 +103,23 @@ export class CoreStore {
   async clearResidence(personId: string): Promise<number> { return Number((await this.db.run("UPDATE persons SET residence_enc = NULL, residence_unit = NULL WHERE id = ?", [personId])).changes); }
   /** Retention: clears the encrypted phone copy and records when; the keyed phone hash stays so sign-in keeps working. */
   async clearPhoneCopy(personId: string, atIso: string): Promise<number> { return Number((await this.db.run("UPDATE persons SET phone_enc = NULL, phone_purged_at = ? WHERE id = ?", [atIso, personId])).changes); }
+
+  /** A declared residence (encrypted by the caller) puts the person in T1; call inside a transaction with what depends on it. */
+  async declareResidence(personId: string, residenceEnc: string, unit: string | null, atIso: string): Promise<void> {
+    await this.db.run("UPDATE persons SET residence_enc = ?, residence_unit = ?, residence_declared_at = ?, tier = 'T1' WHERE id = ?", [residenceEnc, unit, atIso, personId]);
+  }
+  /** Adds a phone to an account that has none (the e-mail upgrade path). False when it already had one. */
+  async addPhone(personId: string, hash: string, enc: string, flagsJson: string): Promise<boolean> {
+    return Number((await this.db.run("UPDATE persons SET phone_hash = ?, phone_enc = ?, flags = ? WHERE id = ? AND phone_hash IS NULL", [hash, enc, flagsJson, personId])).changes) > 0;
+  }
+  /** Reads the person with a row lock; call inside a transaction. */
+  lockPerson(id: string): Promise<Row | undefined> { return this.db.get<Row>(this.db.forUpdate("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL"), [id]); }
+  async raiseToT2(personId: string): Promise<void> { await this.db.run("UPDATE persons SET tier = 'T2' WHERE id = ?", [personId]); }
+
+  /** The issues module's officer_role claim rows for a person (kept in the identity store; read for scope grants). */
+  legacyOfficerClaim(personId: string, role: string): Promise<{ department: string | null; jurisdiction_lgd: string | null } | undefined> {
+    return this.db.get("SELECT department, jurisdiction_lgd FROM officer_role WHERE person_id = ? AND role = ?", [personId, role]);
+  }
 
   /** Marks recent activity (anchors the retention window). */
   async touchActive(personId: string, atIso: string): Promise<void> { await this.db.run("UPDATE persons SET last_active_at = ? WHERE id = ?", [atIso, personId]); }

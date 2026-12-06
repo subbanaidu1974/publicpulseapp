@@ -291,7 +291,7 @@ describe("households: volunteer enrolment (S-136)", () => {
     expect(db.prepare("SELECT COUNT(*) AS c FROM attestations WHERE subject_id=?").get(r.body.personId)).toEqual({ c: 0 });
     expect(JSON.stringify(getStore("audit").prepare("SELECT meta FROM audit_log").all())).not.toContain("9222222222");
     expect((await activate(code, otp, "4821")).status).toBe(400); // single use
-    expect(getEnrolmentContext(r.body.personId)).toMatchObject({ volunteer_id: vol.id, context_kind: "shg", context_ref: "shg-12", status: "activated" });
+    expect(await getEnrolmentContext(r.body.personId)).toMatchObject({ volunteer_id: vol.id, context_kind: "shg", context_ref: "shg-12", status: "activated" });
   });
 
   it("@E2E-151 pending enrolments expire after 72 hours and are deleted; the number is free again", async () => {
@@ -312,11 +312,11 @@ describe("households: volunteer enrolment (S-136)", () => {
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
     await activate(code, otp, "4821");
     getDb().prepare("UPDATE persons SET residence_declared_at=?, tier='T1' WHERE id=?").run(new Date().toISOString(), r.body.personId);
-    const res = attest(vol.id, r.body.personId);
+    const res = await attest(vol.id, r.body.personId);
     expect("error" in res && res.status).toBe(409);
-    const picked = sampleEnrolmentsForRecheck({ fraction: 1, rng: () => 0 });
+    const picked = await sampleEnrolmentsForRecheck({ fraction: 1, rng: () => 0 });
     expect(picked).toContainEqual({ enrolment_id: r.body.enrolmentId, person_id: r.body.personId, volunteer_id: vol.id, context_kind: "shg", context_ref: "shg-7" });
-    expect(sampleEnrolmentsForRecheck({ fraction: 1, rng: () => 0 })).toEqual([]); // each enrolment is sampled once
+    expect(await sampleEnrolmentsForRecheck({ fraction: 1, rng: () => 0 })).toEqual([]); // each enrolment is sampled once
   });
 
   it("enforces the per-volunteer daily quota", async () => {

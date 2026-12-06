@@ -48,12 +48,14 @@ if (URL_) {
     it("the migration lock lets only one server migrate at a time", async () => {
       const { db, done } = await makeMysql();
       try {
-        const rel = await db.lock("pp_test_lock", 1);
+        // GET_LOCK names are server-wide, so a fixed name would collide with another run against the same server.
+        const name = "pp_test_lock_" + crypto.randomBytes(5).toString("hex");
+        const rel = await db.lock(name, 1);
         expect(rel).toBeTruthy();
-        const second = await db.lock("pp_test_lock", 1);
+        const second = await db.lock(name, 1);
         expect(second).toBeNull();
         await rel!();
-        const third = await db.lock("pp_test_lock", 1);
+        const third = await db.lock(name, 1);
         expect(third).toBeTruthy();
         await third!();
       } finally { await done(); }

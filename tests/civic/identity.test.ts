@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHook, verifyAuditChain, getStore } from "../../server/civic/core";
-import { identityRouter, grantVolunteer, isSurveyEligible, markResponded, markSurveyClosed, purgeExpired, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
+import { identityRouter, grantVolunteer, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
 
 let server: Server;
 let base = "";
@@ -94,12 +94,12 @@ describe("identity: sign-up (S-18)", () => {
     expect(a.person.flags).toContain("recently_reissued");
     expect(a.person.survey_eligible).toBe(false);
     const day15 = new Date(Date.now() + 15 * 86400000);
-    expect(isSurveyEligible(a.id, day15)).toBe(false); // flag blocks even after the age gate
+    expect(await isSurveyEligibleAsync(a.id, day15)).toBe(false); // flag blocks even after the age gate
 
     const b = await signup(PHONE);
     expect(b.person.survey_eligible).toBe(false); // under 14 days
-    expect(isSurveyEligible(b.id, new Date(Date.now() + 13 * 86400000))).toBe(false);
-    expect(isSurveyEligible(b.id, day15)).toBe(true);
+    expect(await isSurveyEligibleAsync(b.id, new Date(Date.now() + 13 * 86400000))).toBe(false);
+    expect(await isSurveyEligibleAsync(b.id, day15)).toBe(true);
 
     const voip = [...DEV_NUMBER_FIXTURES.voip][0];
     expect((await call("POST", "/signup/request", { phone: voip })).status).toBe(403);
@@ -125,7 +125,7 @@ describe("identity: shared SIM (S-19)", () => {
     // A's PIN does not open B's account
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821", person_id: bId })).status).toBe(401);
     // each answers separately
-    markResponded(a.id, "S1"); markResponded(bId, "S1");
+    await markRespondedAsync(a.id, "S1"); await markRespondedAsync(bId, "S1");
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM has_responded WHERE survey_id = 'S1'").get()).toEqual({ c: 2 });
     // another SIM does not see them
     const other = await signup(PHONE2);
@@ -273,7 +273,7 @@ describe("identity: erasure and retention (S-43)", () => {
     registerErasureHook("test.hook", (id) => hookSeen.push(id));
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
-    markResponded(a.id, "S1"); markResponded(a.id, "S2");
+    await markRespondedAsync(a.id, "S1"); await markRespondedAsync(a.id, "S2");
     audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
     const before = (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
 
@@ -310,11 +310,11 @@ describe("identity: erasure and retention (S-43)", () => {
   it("@E2E-53 retention job removes phone copies and residence data older than the window, keeps the rest", async () => {
     const a = await signup(PHONE);
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
-    const inWindow = purgeExpired(new Date(Date.now() + 5 * 86400000));
+    const inWindow = await purgeExpiredAsync(new Date(Date.now() + 5 * 86400000));
     expect(inWindow.phone_copies).toBe(0); expect(inWindow.residence).toBe(0);
     const row = () => getDb().prepare("SELECT phone_enc, residence_enc, phone_hash, phone_purged_at FROM persons WHERE id = ?").get(a.id) as Record<string, unknown>;
     expect(row().phone_enc).not.toBeNull();
-    const out = purgeExpired(new Date(Date.now() + 200 * 86400000));
+    const out = await purgeExpiredAsync(new Date(Date.now() + 200 * 86400000));
     expect(out.phone_copies).toBe(1); expect(out.residence).toBe(1);
     expect(row().phone_enc).toBeNull(); expect(row().residence_enc).toBeNull();
     expect(row().phone_hash).not.toBeNull(); // login keeps working
@@ -329,12 +329,12 @@ describe("identity: erasure and retention (S-43)", () => {
     const a = await signup(PHONE);
     const b = await signup(PHONE2);
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
-    markResponded(b.id, "S9");
+    await markRespondedAsync(b.id, "S9");
     // A was active 100 days from now; B responded to a survey that closed 150 days from now
     getDb().prepare("UPDATE persons SET last_active_at = ?, residence_declared_at = ? WHERE id = ?").run(new Date(Date.now() + 100 * day).toISOString(), new Date(Date.now() - 400 * day).toISOString(), a.id);
     getDb().prepare("UPDATE persons SET last_active_at = ? WHERE id = ?").run(new Date(Date.now() - 400 * day).toISOString(), b.id);
     getDb().prepare("UPDATE persons SET created_at = ? WHERE id IN (?, ?)").run(new Date(Date.now() - 400 * day).toISOString(), a.id, b.id);
-    markSurveyClosed("S9", new Date(Date.now() + 150 * day));
+    await markSurveyClosedAsync("S9", new Date(Date.now() + 150 * day));
     expect((await purgeExpiredAsync(new Date(Date.now() + 200 * day))).phone_copies).toBe(0); // both anchored within 180 days
     const out = await purgeExpiredAsync(new Date(Date.now() + 290 * day)); // A idle 190d; B closed 140d ago
     expect(out.phone_copies).toBe(1);
@@ -346,7 +346,7 @@ describe("identity: erasure and retention (S-43)", () => {
   it("account deletion is atomic: a failing erasure hook rolls everything back", async () => {
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
-    markResponded(a.id, "S1");
+    await markRespondedAsync(a.id, "S1");
     audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
     registerErasureHook("test.zz_fail", () => { throw new Error("boom"); });
     try {
