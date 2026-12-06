@@ -67,8 +67,9 @@ export class SqliteDb implements Db {
   private c: Conn;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(handle: DatabaseSync, private owns = true) { this.c = new Conn(handle); }
-  /** Open (or create) a database file, or ":memory:". Foreign keys on; WAL for files. */
-  static open(file: string): SqliteDb {
+  /** Open (or create) a database file, or ":memory:". Foreign keys on; WAL for files. `readOnly` opens an existing file without changing it. */
+  static open(file: string, opts: { readOnly?: boolean } = {}): SqliteDb {
+    if (opts.readOnly) return new SqliteDb(new DatabaseSync(file, { readOnly: true }));
     const h = new DatabaseSync(file);
     h.exec("PRAGMA foreign_keys = ON;");
     if (file !== ":memory:") h.exec("PRAGMA journal_mode = WAL;");

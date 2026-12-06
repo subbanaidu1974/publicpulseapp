@@ -53,6 +53,8 @@ export const STORE_TABLES: Record<StoreName, string[]> = {
     "bpoll_polls", "bpoll_done", "bpoll_counts",
     // anonymous credential + responses (server/civic/surveys/responses.ts, credential.ts)
     "survey_signing_key", "spent_token", "survey_response", "survey_response_assisted", "response_journal",
+    // lock rows for counted limits (server/civic/surveys/db.ts)
+    "survey_lock",
     // bill consultations (server/civic/consultations/schema.ts)
     "consultations", "consultation_versions", "consultation_corrections", "consultation_panel_reviews", "consultation_audio_reviews", "consultation_log",
     "consultation_feedback", "consultation_burst", "consultation_comment_reviews", "consultation_machine_items", "consultation_themes", "consultation_responses",

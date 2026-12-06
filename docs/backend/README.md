@@ -13,6 +13,8 @@ The app already has a working server (Express and TypeScript, about 347 routes, 
 | [ROUTE_INVENTORY.md](ROUTE_INVENTORY.md) | Every route that exists today, generated from the code (the baseline that must keep working) |
 | [DATA_MODEL_MYSQL.md](DATA_MODEL_MYSQL.md) | How the four SQLite stores become MySQL schemas, type and SQL rules, key tables as DDL, backups, security |
 | [MEDIA_STORAGE.md](MEDIA_STORAGE.md) | Where images and videos live, the options compared, the recommendation, the metadata tables and the upload flow |
+| [PUBLIC_DATASETS_DECISION.md](PUBLIC_DATASETS_DECISION.md) | Whether public election data stays in files or moves to MySQL, with the measurements (S-255) |
+| [CAPACITY_MEASUREMENTS.md](CAPACITY_MEASUREMENTS.md) | EXPLAIN, pool size and id format measurements on synthetic volume, and the one index they justified (S-274) |
 | [openapi.routes.yaml](openapi.routes.yaml) | Generated OpenAPI paths for every route in the code (no shapes yet, auth labels come with S-263) |
 | [openapi.yaml](openapi.yaml) | A machine-readable contract for the shared rules and the new media endpoints (the rest of the paths are generated into openapi.routes.yaml by S-247) |
 

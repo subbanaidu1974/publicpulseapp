@@ -5,7 +5,9 @@
  * when the request is authenticated, the person) and globally, per survey per UTC day. Counters hold hashes, never IPs or person ids.
  */
 import crypto from "node:crypto";
-import { getStore, registerMigration } from "../core";
+import { registerMigration } from "../core";
+import { SurveyBudgetStore } from "../../data/repos/surveyBudget";
+import { sdb, surveyTx } from "./db";
 
 registerMigration("survey-results-001-budget", `
 CREATE TABLE IF NOT EXISTS survey_query_budget (
@@ -27,26 +29,33 @@ const day = (now: Date) => now.toISOString().slice(0, 10);
 const secsToMidnight = (now: Date) => Math.max(1, Math.ceil((Date.parse(day(now) + "T00:00:00Z") + 86_400_000 - now.getTime()) / 1000));
 const hash = (kind: string, v: string, d: string) => `${kind}:` + crypto.createHash("sha256").update(`${kind}|${d}|${v}`).digest("hex").slice(0, 24);
 
-/** Pure decision from current counters. */
-export function evaluateBudget(counts: { global: number; callers: number[] }, limits: BudgetLimits): "ok" | "caller" | "global" {
-  if (counts.global >= limits.global) return "global";
-  if (counts.callers.some((c) => c >= limits.perCaller)) return "caller";
-  return "ok";
-}
+class Spent extends Error { constructor(public scope: "caller" | "global") { super("budget_spent"); } }
 
-/** Count one query for (survey, caller); refuses (without counting) when a budget is spent. Never throws on its own bookkeeping. */
-export function consumeBudget(surveyId: string, caller: BudgetCaller, now: Date = new Date(), limits: BudgetLimits = budgetLimits()): BudgetDecision {
-  const db = getStore("survey");
+/** Count one query for (survey, caller); refuses (without counting) when a budget is spent. */
+export async function consumeBudget(surveyId: string, caller: BudgetCaller, now: Date = new Date(), limits: BudgetLimits = budgetLimits()): Promise<BudgetDecision> {
   const d = day(now);
-  const buckets = ["global"];
-  if (caller.ip) buckets.push(hash("ip", caller.ip, d));
-  if (caller.personId) buckets.push(hash("person", caller.personId, d));
-  const get = db.prepare("SELECT n FROM survey_query_budget WHERE day = ? AND survey_id = ? AND bucket = ?");
-  const cur = buckets.map((b) => (get.get(d, surveyId, b) as { n: number } | undefined)?.n ?? 0);
-  const verdict = evaluateBudget({ global: cur[0], callers: cur.slice(1) }, limits);
-  if (verdict !== "ok") return { ok: false, scope: verdict, retryAfterSec: secsToMidnight(now) };
-  const up = db.prepare("INSERT INTO survey_query_budget (day, survey_id, bucket, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, survey_id, bucket) DO UPDATE SET n = n + 1");
-  for (const b of buckets) up.run(d, surveyId, b);
-  db.prepare("DELETE FROM survey_query_budget WHERE day < ?").run(day(new Date(now.getTime() - 3 * 86_400_000)));
-  return { ok: true, remaining: Math.max(0, limits.perCaller - Math.max(...cur.slice(1), 0) - 1) };
+  const callers: string[] = [];
+  if (caller.ip) callers.push(hash("ip", caller.ip, d));
+  if (caller.personId) callers.push(hash("person", caller.personId, d));
+  let highest: number;
+  try {
+    highest = await surveyTx(async (tx) => {
+      const store = new SurveyBudgetStore(tx);
+      // always global first, then the caller's buckets; a refusal rolls back the counts already taken
+      if ((await store.take(d, surveyId, "global", limits.global)) === null) throw new Spent("global");
+      let max = 0;
+      for (const b of callers) {
+        const n = await store.take(d, surveyId, b, limits.perCaller);
+        if (n === null) throw new Spent("caller");
+        max = Math.max(max, n);
+      }
+      return max;
+    });
+  } catch (e) {
+    if (e instanceof Spent) return { ok: false, scope: e.scope, retryAfterSec: secsToMidnight(now) };
+    throw e;
+  }
+  // housekeeping, outside the transaction; a failure here is retried by the next query
+  await new SurveyBudgetStore(sdb()).dropBefore(day(new Date(now.getTime() - 3 * 86_400_000))).catch(() => 0);
+  return { ok: true, remaining: Math.max(0, limits.perCaller - Math.max(highest, 1)) };
 }

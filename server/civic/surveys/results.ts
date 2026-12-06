@@ -14,6 +14,7 @@ import { surveysAllowed } from "../../window";
 import { registerJob } from "../jobs";
 import { ancestors } from "../geo/service";
 import { consumeBudget } from "./budget";
+import { asyncRoute } from "../../data/http";
 import {
   DISCLAIMER_EN, DISCLAIMER_TE, LEVELS, METHOD_URL, accumulate, findBannedWording, isPoliticalTopic, partitionLevels, policyFromEnv, publishGate, publishTree,
   sha256Hex, stableStringify, type Level, type PathStep, type PublishPolicy, type PublishedTree,
@@ -351,14 +352,14 @@ function publicState(row: StoredFigures | null, now: Date): boolean {
   return true;
 }
 
-function serve(req: Request, res: Response, which: "snapshot" | "method") {
+async function serve(req: Request, res: Response, which: "snapshot" | "method") {
   const now = registryNow();
   const by = (which === "snapshot" ? parseBy(req.query) : { ok: true, by: null }) as { ok: boolean; by?: string | null; error?: string };
   if (!by.ok) return refuse(res, 400, by.error ?? "bad_request");
   const id = String(req.params.id ?? "").slice(0, 80);
   const row = getStoredFigures(id);
   if (!publicState(row, now)) return refuse(res, 403, "not_published", { disclaimer_en: DISCLAIMER_EN, disclaimer_te: DISCLAIMER_TE });
-  const budget = consumeBudget(id, { ip: ipOf(req), personId: req.person?.id ?? null }, now);
+  const budget = await consumeBudget(id, { ip: ipOf(req), personId: req.person?.id ?? null }, now);
   if (!budget.ok) { res.setHeader("Retry-After", String((budget as { retryAfterSec: number }).retryAfterSec)); return refuse(res, 429, "budget_exceeded"); }
   const etag = `"${(which === "snapshot" ? row!.sha256 : row!.method_sha256).slice(0, 40)}${by.by ? "-" + by.by : ""}"`;
   res.setHeader("ETag", etag);
@@ -373,8 +374,8 @@ function serve(req: Request, res: Response, which: "snapshot" | "method") {
 }
 
 // copy-lint-allow: route path, not copy
-resultsRouter.get("/:id/results/method", (req, res) => serve(req, res, "method"));
+resultsRouter.get("/:id/results/method", asyncRoute((req, res) => serve(req, res, "method")));
 // copy-lint-allow: route path, not copy
-resultsRouter.get("/:id/results", (req, res) => serve(req, res, "snapshot"));
+resultsRouter.get("/:id/results", asyncRoute((req, res) => serve(req, res, "snapshot")));
 
 void LEVELS;
