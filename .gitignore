@@ -45,3 +45,6 @@ data/history.db-*
 data/basemap/*.pmtiles
 # S-200: photos people submitted, pending review (never committed, never served until approved)
 data/photo-submissions/
+
+# staging server secrets (deploy/staging.env.example is the template)
+deploy/staging.env
