@@ -44,7 +44,7 @@ export const MIN_VIEWS_SHOWN = 10; // play counts are hidden below this, like po
 const MAX_PENDING = 20, MAX_LIVE_LISTED = 30;
 const VIDEO_EXT = /\.(mp4|m4v|webm|ogv)$/i, AUDIO_EXT = /\.(mp3|m4a|ogg|oga|opus|wav)$/i;
 
-class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
+export class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
 const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
 const st = (): VideoStore => new VideoStore(identityDb());
@@ -78,13 +78,14 @@ const mine = (r: Row, me: string) => r.created_by === me;
 const status = (r: Row, now: string) => (r.status === "live" && r.live_at && r.live_at > now ? "scheduled" : r.status);
 const member = (r: Row) => ({ library: r.library === 1, transcript: r.transcript, id: r.id, title_en: r.title_en, title_te: r.title_te, note_en: r.note_en, note_te: r.note_te, media_url: r.media_url, kind: r.kind, credit: r.credit, live_at: r.live_at });
 
-export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date()): Promise<Row> {
+/** `trusted` is a file this server holds itself (server/media, S-269): its address is not checked against the outside host list. */
+export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio" }): Promise<Row> {
   const title_en = cleanText("title", body.title_en, 5, 120, true)!, title_te = cleanText("title_te", body.title_te, 3, 160, false);
   const note_en = cleanText("note", body.note_en, 3, 400, false), note_te = cleanText("note_te", body.note_te, 3, 600, false);
   const credit = cleanText("credit", body.credit, 3, 160, true)!;
   const transcript = cleanText("transcript", body.transcript, 20, 4000, false);
   const library = body.library === true ? 1 : 0;
-  const { url, kind } = checkMediaUrl(str(body.media_url));
+  const { url, kind } = trusted ?? checkMediaUrl(str(body.media_url));
   if (body.confirm_neutral !== true || body.confirm_rights !== true) throw new Bad("confirm_required", "tick both boxes: the video does not promote a party or candidate, and we have the right to show it");
   let publish_at: string | null = null;
   if (body.publish_at !== undefined && body.publish_at !== null && body.publish_at !== "") {

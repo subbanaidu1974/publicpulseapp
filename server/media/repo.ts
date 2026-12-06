@@ -23,6 +23,32 @@ export interface MediaVariantRow { media_id: string; variant: string; object_key
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const norm = (r: MediaObjectRow): MediaObjectRow => ({ ...r, size_bytes: Number(r.size_bytes), stored_bytes: num(r.stored_bytes) });
 
+export type TranscodeState = "queued" | "running" | "ready" | "failed";
+export interface LibraryLink { video_id: string; media_id: string; transcode_state: TranscodeState; transcode_error: string | null; replaces: string | null; created_at: string }
+export interface LibraryListRow extends LibraryLink { media_state: MediaState; size_bytes: number; content_type: string }
+
+/** Which broadcast item shows which video object (S-269). */
+export class LibraryRepo {
+  constructor(private db: Db) {}
+  async link(l: { video_id: string; media_id: string; replaces: string | null; created_at: string }): Promise<void> {
+    await this.db.run("INSERT INTO media_library_video (video_id, media_id, replaces, created_at) VALUES (?,?,?,?)", [l.video_id, l.media_id, l.replaces, l.created_at]);
+  }
+  byVideo(videoId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE video_id = ?", [videoId]); }
+  byMedia(mediaId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE media_id = ?", [mediaId]); }
+  async setTranscode(videoId: string, state: TranscodeState, error: string | null): Promise<boolean> {
+    return (await this.db.run("UPDATE media_library_video SET transcode_state = ?, transcode_error = ? WHERE video_id = ?", [state, error, videoId])).changes === 1;
+  }
+  /** Newest first. `after` is the (created_at, video_id) of the last row of the previous page. */
+  async list(limit: number, after: { created_at: string; video_id: string } | null): Promise<LibraryListRow[]> {
+    const sel = "SELECT l.*, m.state AS media_state, m.size_bytes AS size_bytes, m.content_type AS content_type FROM media_library_video l JOIN media_object m ON m.id = l.media_id";
+    const n = Math.max(1, Math.min(200, Math.floor(limit)));
+    const rows = after
+      ? await this.db.all<LibraryListRow>(`${sel} WHERE l.created_at < ? OR (l.created_at = ? AND l.video_id < ?) ORDER BY l.created_at DESC, l.video_id DESC LIMIT ${n}`, [after.created_at, after.created_at, after.video_id])
+      : await this.db.all<LibraryListRow>(`${sel} ORDER BY l.created_at DESC, l.video_id DESC LIMIT ${n}`);
+    return rows.map((r) => ({ ...r, size_bytes: Number(r.size_bytes) }));
+  }
+}
+
 export class MediaRepo {
   constructor(private db: Db) {}
 
@@ -102,7 +128,11 @@ export class MediaRepo {
   }
   /** The row and its variants go together. */
   async hardDelete(id: string): Promise<void> {
-    await this.db.tx(async (tx) => { await tx.run("DELETE FROM media_variant WHERE media_id = ?", [id]); await tx.run("DELETE FROM media_object WHERE id = ?", [id]); });
+    await this.db.tx(async (tx) => {
+      await tx.run("DELETE FROM media_variant WHERE media_id = ?", [id]);
+      await tx.run("DELETE FROM media_library_video WHERE media_id = ?", [id]);
+      await tx.run("DELETE FROM media_object WHERE id = ?", [id]);
+    });
   }
   async keyKnown(key: string): Promise<boolean> {
     return !!(await this.db.get("SELECT 1 AS x FROM media_object WHERE object_key = ?", [key])) || !!(await this.db.get("SELECT 1 AS x FROM media_variant WHERE object_key = ?", [key]));

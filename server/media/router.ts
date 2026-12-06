@@ -3,10 +3,14 @@
  * default): when off, requests pass straight through this router. Ids are constrained, so the hub's paths and `/videos` are never captured.
  */
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
-import { hasRoleAsync, requireAuth } from "../civic/core";
+import { hasRoleAsync, requireAuth, requireRole } from "../civic/core";
+import { requireMfa } from "../civic/admin/routes";
+import { parseRange } from "../civic/consultations/staff";
+import { Bad } from "../civic/videocast";
 import { isProductionEnv } from "../civic/guards";
 import { MediaError } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
+import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
 import { LocalObjectStore } from "./objectStore";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
@@ -24,6 +28,8 @@ export function mediaProductionProblems(): string[] {
 function sendError(res: Response, e: unknown): void {
   res.setHeader("Cache-Control", "no-store");
   if (e instanceof MediaError) return void res.status(e.status).json({ error: e.message, ...e.extra });
+  // The broadcast rules (text, limits, who may approve) answer in their own codes.
+  if (e instanceof Bad) return void res.status(e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400).json({ error: e.message, code: e.code });
   console.error("[media]", (e as Error).message);
   res.status(500).json({ error: "server error", code: "error" });
 }
@@ -39,13 +45,18 @@ async function actorOf(req: Request): Promise<Actor> {
   return { id, isAdmin, isReviewer: isAdmin || (await hasRoleAsync(id, "moderator")) };
 }
 
-function sendBytes(res: Response, data: Buffer, mime: string, cache: string): void {
+function sendBytes(res: Response, data: Buffer, mime: string, cache: string, range?: string): void {
   res.setHeader("Content-Type", mime);
   res.setHeader("Content-Disposition", "inline");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
   res.setHeader("Cache-Control", cache);
-  res.status(200).end(data);
+  res.setHeader("Accept-Ranges", "bytes"); // a video player seeks with ranges
+  const r = parseRange(range, data.length);
+  if (r === "bad") { res.setHeader("Content-Range", `bytes */${data.length}`); return void res.status(416).end(); }
+  if (r === null) return void res.status(200).end(data);
+  res.setHeader("Content-Range", `bytes ${r[0]}-${r[1]}/${data.length}`);
+  res.status(206).end(data.subarray(r[0], r[1] + 1));
 }
 
 export function createMediaStoreRouter(): Router {
@@ -98,6 +109,33 @@ export function createMediaStoreRouter(): Router {
     res.json(await usageReport());
   }));
 
+  // ---- Admin media API v2 (S-269): library videos held by the store. Changes need an administrator, a second factor and are audited. ----
+  const adminOnly = requireRole("admin");
+  const videoParam: RequestHandler = (req, _res, next) => (isVideoId(String(req.params.videoId)) ? next() : next("route"));
+  const admin = (req: Request) => ({ id: req.person!.id, isAdmin: true, isReviewer: true });
+  mediaStoreRouter.get("/admin/library-videos", adminOnly, handle(async (req, res) => {
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new MediaError(400, "limit must be a whole number from 1 to 200", { code: "invalid_limit" });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await listLibraryVideos(req.person!.id, limit, typeof req.query.cursor === "string" ? req.query.cursor : null));
+  }));
+  mediaStoreRouter.post("/admin/library-videos", adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json(await registerLibraryVideo(req.person!.id, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.post("/admin/library-videos/:videoId/replace", videoParam, adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json(await replaceLibraryVideo(req.person!.id, req.params.videoId, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.post("/admin/library-videos/:videoId/takedown", videoParam, adminOnly, express.json({ limit: "16kb" }), requireMfa, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await takedownLibraryVideo(admin(req), req.params.videoId, (req.body ?? {}) as Record<string, unknown>));
+  }));
+  mediaStoreRouter.get("/admin/videos/:videoId/transcode", videoParam, adminOnly, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await transcodeState(req.params.videoId));
+  }));
+
   mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, handle(async (req, res) => {
     const out = await completeUpload(req.person!.id, req.params.uploadId);
     res.setHeader("Cache-Control", "no-store");
@@ -113,14 +151,14 @@ export function createMediaStoreRouter(): Router {
   // Public material needs no session; private material needs one and the right to read it. Anything not `ready` does not exist here.
   mediaStoreRouter.get("/:mediaId/content", idParam("mediaId"), (req: Request, res: Response, next: NextFunction) => {
     readableRow(req.params.mediaId).then(async (row) => {
-      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300");
+      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300", req.headers.range);
       res.locals.mediaRow = row;
       next();
     }).catch((e) => sendError(res, e));
   }, requireAuth, handle(async (req, res) => {
     const row = res.locals.mediaRow as Awaited<ReturnType<typeof readableRow>>;
-    if (!mayReadPrivate(row, await actorOf(req))) throw new MediaError(403, "you may not read this file", { code: "forbidden" });
-    sendBytes(res, await readBytes(row), row.content_type, "private, no-store");
+    if (!mayReadPrivate(row, await actorOf(req)) && !(await memberMayPlay(row))) throw new MediaError(403, "you may not read this file", { code: "forbidden" });
+    sendBytes(res, await readBytes(row), row.content_type, "private, no-store", req.headers.range);
   }));
 
   mediaStoreRouter.delete("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {

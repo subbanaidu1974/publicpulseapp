@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import mysql from "mysql2/promise";
 import { MysqlDb, parseMysqlUrl, SqliteDb, type Db } from "../../server/data";
 import { migrateContent } from "../../server/media/db";
-import { MediaRepo, type NewMediaObject } from "../../server/media/repo";
+import { LibraryRepo, MediaRepo, type NewMediaObject } from "../../server/media/repo";
 
 /** Media objects in the content database (S-258). Runs on SQLite and, when MYSQL_TEST_URL is set, MySQL 8.4. */
 const at = (n: number): string => `2026-12-05T10:${String(n).padStart(2, "0")}:00.000Z`;
@@ -82,6 +82,28 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await r.count()).toBe(5);
         await r.hardDelete("e2");
         expect([await r.get("e2"), (await r.variants("e2")).length, await r.keyKnown("public/poster-e2.jpg"), await r.count()]).toEqual([undefined, 0, false, 4]);
+      } finally { await done(); }
+    });
+    it("library links: one file per item, paging newest first, the processing state is checked, and removing the object removes its link @E2E-399", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db), l = new LibraryRepo(db);
+        const vid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+        for (const n of [1, 2, 3]) { await r.insert(obj("m" + n)); await l.link({ video_id: vid(n), media_id: "m" + n, replaces: n === 3 ? vid(1) : null, created_at: at(n === 3 ? 2 : n) }); }
+        await expect(l.link({ video_id: vid(4), media_id: "m1", replaces: null, created_at: at(9) })).rejects.toMatchObject({ kind: "unique" });
+        expect(await l.byMedia("m2")).toMatchObject({ video_id: vid(2), transcode_state: "queued", transcode_error: null, replaces: null });
+        expect(await l.byVideo("nope")).toBeUndefined();
+        const first = await l.list(2, null);
+        expect(first.map((x) => x.video_id)).toEqual([vid(3), vid(2)]); // same time: the larger id first
+        expect(first[0]).toMatchObject({ media_state: "pending", size_bytes: 1234, content_type: "image/jpeg", replaces: vid(1) });
+        expect((await l.list(2, { created_at: first[1].created_at, video_id: first[1].video_id })).map((x) => x.video_id)).toEqual([vid(1)]);
+        expect(await l.setTranscode(vid(1), "failed", "no encoder")).toBe(true);
+        expect(await l.setTranscode("nope", "ready", null)).toBe(false);
+        expect(await l.byVideo(vid(1))).toMatchObject({ transcode_state: "failed", transcode_error: "no encoder" });
+        await expect(db.run("UPDATE media_library_video SET transcode_state = 'weird' WHERE video_id = ?", [vid(1)])).rejects.toBeDefined();
+        await r.hardDelete("m1");
+        expect(await l.byVideo(vid(1))).toBeUndefined();
       } finally { await done(); }
     });
     it("a variant is stored once per name and replaced on the same name", async () => {

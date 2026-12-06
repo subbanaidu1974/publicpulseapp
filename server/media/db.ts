@@ -66,6 +66,19 @@ export const MEDIA_MIGRATIONS: Migration[] = [
       mysql: "ALTER TABLE media_object ADD COLUMN source_ref VARCHAR(80) NULL, ADD UNIQUE KEY media_object_source (source_ref);",
     },
   },
+  // S-269: which broadcast item (identity store, vcast_videos.id) shows which video object, and the processing state of the file. Ids only: no person.
+  {
+    id: "media_004_library_video",
+    sql: `CREATE TABLE IF NOT EXISTS media_library_video (
+  video_id VARCHAR(36) NOT NULL PRIMARY KEY,
+  media_id VARCHAR(32) NOT NULL,
+  transcode_state VARCHAR(10) NOT NULL DEFAULT 'queued' CHECK (transcode_state IN ('queued','running','ready','failed')),
+  transcode_error VARCHAR(200),
+  replaces VARCHAR(36),
+  created_at VARCHAR(24) NOT NULL,
+  UNIQUE (media_id)
+);`,
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

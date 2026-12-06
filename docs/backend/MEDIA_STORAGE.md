@@ -126,3 +126,18 @@ Not built, or weaker than the table above:
 - Per-purpose size caps are in `server/media/purposes.ts` and can be set with `MEDIA_MAX_BYTES_<PURPOSE>`.
 - `GET /civic/media/admin/usage` (admin) and a daily job report stored bytes and object counts per purpose (measured), and costs worked out from inputs the owner supplies: storage price per GB-month, egress price per GB, expected egress GB per month, a monthly budget and a stored-GB budget. **No input has a default**; whatever depends on a missing one is shown as `"not set"`, and a total built from only some inputs is marked `partial`. Past `MEDIA_BUDGET_ALERT_PERCENT` (80) of a budget the report lists a warning, at the budget "over"; the daily job writes an audit entry with the kinds only.
 - Not built: a CDN (none is chosen), measurement of bytes actually served (egress is an estimate input), cache purge on takedown.
+
+## 15. Admin media API v2 (S-269, partly)
+Library videos are broadcast items (`/civic/videocast`) whose file is a `video` media object. What members see is still decided by the existing rules: the item starts `pending`, a **different** admin approves it with `POST /civic/videocast/admin/{id}/approve`, a recall or silence window works as before. Routes added (all behind `MEDIA_UPLOADS_ENABLED=1`):
+
+| Route | Who | Second factor |
+|---|---|---|
+| `GET /civic/media/admin/library-videos?limit&cursor` | admin | no |
+| `POST /civic/media/admin/library-videos` `{media_id, title_en, credit, confirm_neutral, confirm_rights, ...}` | admin | yes (`x-totp-code`) |
+| `POST /civic/media/admin/library-videos/{videoId}/replace` | admin | yes |
+| `POST /civic/media/admin/library-videos/{videoId}/takedown` `{note?, purge_now?}` | admin | yes |
+| `GET /civic/media/admin/videos/{videoId}/transcode` | admin | no |
+
+Uploading the file is the ordinary two-step upload with `purpose: "video"` (admin only). A ready, registered file is playable by any signed-in member only while its item is **live** (`GET /civic/media/{id}/content`, with `Range` support); the item's `media_url` is that path. A **replacement is a new pending item** with its own approval, so a file is never swapped under an approved item; the old item stays until taken down. A takedown recalls (or refuses) the item, makes the file unreadable at once and purges the bytes after the recovery window, or now with `purge_now`. Every change is audited (`media.library.*`).
+- **Transcode state** is a field (`queued` always, for now) with `transcoder: "not_configured"`: nothing transcodes until S-260, the original file plays, and `renditions` is empty. No HLS, no poster.
+- Two small additive changes in `server/civic/videocast/index.ts`: `Bad` is exported and `createVideo` takes an optional `trusted` file address (a file this server holds), so the broadcast text rules and pending limit are reused rather than copied.
