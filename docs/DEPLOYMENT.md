@@ -95,3 +95,46 @@ Every variable the code reads is documented in `.env.example` (enforced in CI by
 ## 7. Upgrades, migrations, rollback
 
 Migrations run at startup. Each applied migration stores a sha256 of its SQL; the server refuses to start if an applied migration's SQL changed (never edit an applied migration, add a new one). When migrations are pending on a non-empty database a copy is written first to `<db dir>/backups/pre-migrate-<timestamp>.db` (newest 5 kept). Rollback procedure: `docs/RUNBOOK.md`.
+
+That is today's single server on SQLite. Sections 8 to 10 are for the MySQL set-up and several servers, which do not exist in production yet.
+
+## 8. Several app servers and the migration job (S-275)
+
+**Status, said plainly.** The application still keeps identity, issues, survey and audit data in SQLite files on the server's own disk. The cutover to MySQL is S-256 and has not happened; the owner has not yet decided hosting, provider or budget (S-246). **The application therefore stays at one replica until the cutover.** Two servers on SQLite would each hold their own copy of the data. What already works across servers: the job leases and the edge rate limit on the shared store (`CIVIC_SHARED_DB_URL`, `docs/backend/BACKEND_ROADMAP.md`), and the migration job below. Nothing in this section has been rehearsed: no image was built, nothing was started from `docker-compose.replicas.yml`, and no rolling update or rollback was run anywhere.
+
+**The migration job.** `npm run db:migrate` (`scripts/db-migrate.ts`; in the image `node dist/scripts/db-migrate.cjs`) brings each MySQL database to the current migrations and exits. The servers do not migrate MySQL themselves. It reads one variable per database, `PP_MIGRATE_<NAME>_URL`, with NAME one of `IDENTITY`, `ISSUES`, `SURVEY`, `AUDIT`, `SHARED`, `CONTENT`, `HISTORY`, `IDEMPOTENCY`, the user in it having DDL rights on that database (the application users do not, `docs/backend/DB_SECURITY.md`); `PP_MIGRATE_<NAME>_PASSWORD` replaces the password, `PP_DB_TLS_CA` names the CA file. A database with no variable is skipped by name.
+
+- Each database is migrated under its own advisory lock (`GET_LOCK('pp_migrate:<name>')`), so two jobs started together take turns and the second finds nothing to do.
+- It stops at the first failure and lists the databases it did not reach. Drift (an applied migration edited afterwards) is refused, never repaired.
+- `--status` only reports and exits 1 when something is pending; `--only identity,issues` limits the run. Exit codes are in the header of the script.
+- A failed MySQL migration cannot be rolled back (MySQL commits DDL as it goes): read `docs/backend/MIGRATIONS.md` for the manual fix, correct the migration, run the job again.
+- Tested: on SQLite (apply once, second run empty, status, drift, stop at failure, usage errors). The MySQL test (two jobs at the same moment, each migration applied once) is written and runs when `MYSQL_TEST_URL` is set; see the handover for whether it was run.
+
+**Compose for several servers.** `docker-compose.replicas.yml` runs `migrate` once, then `app` (three replicas, health check on `/readyz`) behind an nginx (`deploy/nginx.replicas.conf`). It validates with `docker compose config` and has never been started. It is the wiring to use after the cutover.
+
+## 9. Rolling update (not rehearsed)
+
+The rule that makes a rolling update possible is the one the migration runner already has: **expand, then contract**. A migration only adds (tables, columns, indexes). The code that stops using something ships one release later, and only then does a migration remove it. During an update old and new servers run together against the same schema, so every migration of a release must work with the previous release's code.
+
+1. Take a backup (`docs/RUNBOOK.md` section 1) and confirm the last restore drill passed.
+2. Build the new image and tag it with the version (never `latest` in production).
+3. Run the job alone: `docker compose -f docker-compose.replicas.yml run --rm migrate`. Stop if it fails; the old servers keep running untouched.
+4. Replace the servers one at a time: stop one, start it on the new image, wait until `/readyz` answers 200 and the proxy shows it healthy, then the next. With plain Compose this is a loop of `docker compose up -d --no-deps --scale app=N` steps or recreating single containers; `deploy.update_config` in the file only takes effect under Swarm.
+5. Watch `/metrics` (5xx share, `pulse_job_last_ok`) for ten minutes before declaring done.
+
+**Rollback.** Because migrations only add, the previous image still works on the new schema: put the previous tag back, one server at a time, with the same health check. Do not run a down-migration; there are none. A migration that must be undone is undone by a new migration after the data was checked. If the new release wrote data the old code cannot read, restore from the backup of step 1 (`docs/RUNBOOK.md` section 4), which loses what was written since.
+
+## 10. Environment reference for the MySQL set-up
+
+Authoritative list: `.env.example` (every variable the code reads, enforced by `npm run check:docs`). The ones that matter for this section:
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `PP_MIGRATE_<NAME>_URL`, `PP_MIGRATE_<NAME>_PASSWORD` | `db-migrate` job | DDL user of one database |
+| `PP_DB_<STORE>_URL`, `PP_DB_<STORE>_PASSWORD`, `PP_DB_TLS_CA` | the data layer (S-272) | the application user of one store, and the CA file; the running application does not use MySQL for these stores yet |
+| `CIVIC_SHARED_DB_URL`, `CIVIC_SHARED_DB_POOL` | job leases, edge rate limit | the shared store of several servers (works today) |
+| `CIVIC_IDEMPOTENCY_DB` | `Idempotency-Key` | its own SQLite file today |
+| `CIVIC_ISSUES_READ_DB_URL` | public issue list and feed | optional read-only database; none exists |
+| `TRUST_PROXY` | rate limits | the number of proxy hops (1 behind the nginx of the replicas file) |
+
+Not decided and so not in this document: the MySQL provider and region, managed or self-run, the number of replicas, a secrets manager (S-246, S-272).

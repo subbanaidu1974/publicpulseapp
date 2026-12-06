@@ -1,0 +1,66 @@
+# People Pulse with several app servers on one MySQL (S-275). DESIGN, NOT YET RUNNABLE FOR REAL USE.
+#
+# The application still keeps identity, issues, survey and audit data in SQLite files on the server's own disk (the cutover is S-256). Until that
+# cutover, running more than one app server gives each server its own empty copy of the data. The ONLY pieces that already work across servers are the
+# ones on the shared store (job leases, the edge rate limit: CIVIC_SHARED_DB_URL) and the migration job below. So this file is the wiring to use after
+# the cutover, written now so that it can be reviewed; it has never been started, and no image has been built from this repository (no Docker image
+# is built or pulled by anyone who wrote it). Use docker-compose.yml (one server) for anything real today.
+#
+# Order of a deploy: build the new image, run `migrate` ONCE (it waits for MySQL, applies the pending migrations under a lock, and exits), then replace
+# the app servers one at a time. See "Rolling update" in docs/DEPLOYMENT.md. The job and the servers use the same image.
+#
+#   docker compose -f docker-compose.replicas.yml run --rm migrate                    # the job, alone
+#   docker compose -f docker-compose.replicas.yml up -d --scale app=3                 # the servers (the job runs first, once)
+#
+# Variables come from .env (see .env.example): the PP_MIGRATE_<NAME>_URL of a user with DDL rights on each database (NOT the application users),
+# and the application's own database settings. Nothing secret is written in this file.
+name: people-pulse-replicas
+
+x-image: &image people-pulse:latest   # built from ./Dockerfile; never pulled from anywhere
+
+services:
+  migrate:
+    image: *image
+    command: ["node", "dist/scripts/db-migrate.cjs"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+    restart: "no"                     # a failed migration must stop the deploy, not retry in a loop (the job retries the connection itself and then fails with a clear line)
+
+  app:
+    image: *image
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      TRUST_PROXY: "1"                # the proxy below is the one hop in front of the servers
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "3000"                        # reached through the proxy only
+    stop_grace_period: 30s            # finish requests in flight before a replacement; the app closes its listeners on SIGTERM
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      replicas: 3                     # `--scale app=N` overrides it
+      update_config:
+        parallelism: 1                # one server at a time (honoured by Swarm; with plain Compose follow the steps in docs/DEPLOYMENT.md)
+        order: start-first
+        failure_action: rollback
+
+  proxy:
+    image: nginx:1.27-alpine          # named, not pulled here; any proxy that balances over the app servers and sends X-Forwarded-For works
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:80"           # bind to loopback; TLS is terminated in front of this (docs/DEPLOYMENT.md section 3)
+    volumes:
+      - ./deploy/nginx.replicas.conf:/etc/nginx/conf.d/default.conf:ro

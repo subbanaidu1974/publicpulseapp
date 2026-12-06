@@ -26,6 +26,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# The migration job (dist/scripts/db-migrate.cjs, S-275) reads the generated MySQL baselines from beside itself.
+COPY --from=build /app/server/data/schema/*.mysql.sql ./dist/scripts/
 COPY --from=build /app/data/generated ./data/generated
 COPY --from=build /app/data/civic ./data/civic
 COPY package.json ./
