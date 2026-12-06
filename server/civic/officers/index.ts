@@ -21,14 +21,15 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { identityDb } from "../core/asyncBridge";
+import { identityDb, issuesDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
 import { audit, auditPrivilegedRead, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
-import { MediaError, attachMedia, claimMedia, getMedia, readMediaFile } from "../issues/media";
+import { MediaError, claimMediaAsync, getMediaAsync, readMediaFile } from "../issues/media";
+import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_LIST } from "../issues/categories";
 import { getUnit } from "../geo/service";
 import { getMail } from "../providers/mail";
@@ -202,12 +203,12 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
   if (await r.hasOpen(personId)) throw new OfficerError(409, "an application of yours is already under review", { code: "application_open" });
   const id = crypto.randomUUID();
   let mediaId: string;
-  try { mediaId = claimMedia(str(input.letter_ref), personId, "photo"); } catch (e) { if (e instanceof MediaError) throw new OfficerError(400, "attach the letter first (a JPEG or PNG scan)", { code: "letter_required" }); throw e; }
+  try { mediaId = await claimMediaAsync(str(input.letter_ref), personId, "photo"); } catch (e) { if (e instanceof MediaError) throw new OfficerError(400, "attach the letter first (a JPEG or PNG scan)", { code: "letter_required" }); throw e; }
   // only a complete, valid application uses up the monthly allowance, so a typo does not lock anyone out
   if (!(await rateAllowAsync("officer-apply:" + personId, applyPerPerson(), 30 * DAY, now.getTime()))) throw new OfficerError(429, "application limit reached; try again later", { code: "rate_limited" });
   const t = now.toISOString();
   await r.insert({ id, person_id: personId, details_enc: getKeys().encrypt(PURPOSE, JSON.stringify({ full_name: fullName, email: dom.email })), email_domain: dom.domain, department, designation, jurisdiction, letter_ref: "media:" + mediaId, at: t });
-  attachMedia(mediaId, "officer-application:" + id); // attached media is kept for the retention period instead of the 24 hour unattached purge
+  await new IssueMedia(issuesDb()).attach(mediaId, "officer-application:" + id); // attached media is kept for the retention period instead of the 24 hour unattached purge
   audit(personId, "officer.application.submit", "application:" + id, { department, domain: dom.domain, jurisdiction });
   return { id, status: "submitted" };
 }
@@ -278,7 +279,7 @@ officersRouter.get("/admin/queue", requireRole("admin"), wrap(async (req) => {
 
 officersRouter.get("/admin/applications/:id/letter", requireRole("admin"), asyncRoute(async (req, res) => {
   const r = await rowOf(String(req.params.id));
-  const m = r ? getMedia(r.letter_ref.replace(/^media:/, "")) : null;
+  const m = r ? await getMediaAsync(r.letter_ref.replace(/^media:/, "")) : null;
   const buf = m ? readMediaFile(m) : null;
   if (!r || !m || !buf) return void res.status(404).json({ error: "letter not found" });
   auditPrivilegedRead(req.person!.id, "officer_letter:" + r.id, "admin views an officer application letter");

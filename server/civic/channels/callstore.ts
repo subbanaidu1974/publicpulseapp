@@ -87,8 +87,8 @@ export const callStore: CallStore = {
   prune(nowMs) { return calls().prune(nowMs); },
 };
 
-/** Drop expired rows (called by the issues sweep, so abandoned calls do not linger). */
-export function pruneIvrCalls(nowMs = Date.now()): number { return Number(db().prepare("DELETE FROM ivr_call WHERE expires_at<=?").run(nowMs).changes); }
+/** Creates the call table and its late `dialect` column now (they are otherwise made on first use); the schema generator needs the real shape. */
+export function ensureIvrCallTable(): void { db(); }
 
 registerStoreErasureHook("issues", "channels.ivr_call", (subjects) => {
   for (const p of subjects) db().prepare("DELETE FROM ivr_call WHERE person_keys LIKE ?").run(`% ${p} %`);

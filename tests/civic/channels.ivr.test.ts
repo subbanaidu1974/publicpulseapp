@@ -11,7 +11,7 @@ import { loadDemoGeo } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPerson, checkPin, getPerson, pinCeiling } from "../../server/civic/identity/service";
 import { CATEGORY_LIST } from "../../server/civic/issues/categories";
-import { getMedia, readMediaFile, setMediaScanner } from "../../server/civic/issues/media";
+import { getMediaAsync, readMediaFile, setMediaScanner } from "../../server/civic/issues/media";
 import {
   CATEGORIES, PROMPTS, allowedRecordingUrl, createChannelsRouter, setRecordingFetcher, type ChannelDeps,
 } from "../../server/civic/channels/routes";
@@ -176,7 +176,7 @@ describe("aggregator recordings go through the media route (S-146)", () => {
     expect(issue.reporter_id).toBe(reporterPseudonym(done.body.referenceId, person.id)); // the issues store holds a pseudonym, never the person id
     expect(issue.photo_ref).toBeNull();
     expect(issue.voice_ref).toMatch(/^media:[0-9a-f]{32}$/);
-    const m = getMedia(issue.voice_ref.slice(6))!;
+    const m = (await getMediaAsync(issue.voice_ref.slice(6)))!;
     expect(m).toMatchObject({ kind: "voice", mime: "audio/wav", owner_id: mediaOwnerPseudonym(m.id, person.id), issue_id: done.body.referenceId });
     expect(readMediaFile(m)!.subarray(0, 4).toString()).toBe("RIFF");
     expect(fs.readFileSync(path.join(mediaDir, m.file)).subarray(0, 4).toString()).toBe("PPM1"); // encrypted at rest

@@ -11,7 +11,7 @@
  */
 import express, { Router } from "express";
 import { audit, requireAuth } from "../core";
-import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoId, removeProfilePhoto, setProfilePhoto, storeMedia } from "../issues/media";
+import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoIdAsync, removeProfilePhotoAsync, setProfilePhotoAsync, storeMedia } from "../issues/media";
 
 export function createProfilePhotoRouter(auth: express.RequestHandler = requireAuth): Router {
   const r = Router();
@@ -20,14 +20,14 @@ export function createProfilePhotoRouter(auth: express.RequestHandler = requireA
       const data = Buffer.isBuffer(req.body) ? req.body : null;
       if (!data || !data.length) throw new MediaError(400, "no file in request");
       const stored = await storeMedia(req.person!.id, data, String(req.headers["content-type"] ?? ""), new Date(), { expectKind: "photo" });
-      setProfilePhoto(req.person!.id, stored.id);
+      await setProfilePhotoAsync(req.person!.id, stored.id);
       audit(req.person!.id, "identity.photo.set", "profile_photo", { bytes: stored.bytes });
       res.json({ ok: true });
     } catch (e) { next(e); }
   });
   r.get("/photo", auth, async (req, res, next) => {
     try {
-      const id = profilePhotoId(req.person!.id);
+      const id = await profilePhotoIdAsync(req.person!.id);
       const row = id ? await getMediaAsync(id) : null;
       const buf = row ? readMediaFile(row) : null;
       if (!row || !buf) return void res.status(404).json({ error: "no photo" });
@@ -35,10 +35,12 @@ export function createProfilePhotoRouter(auth: express.RequestHandler = requireA
       res.send(buf);
     } catch (e) { next(e); }
   });
-  r.delete("/photo", auth, (req, res) => {
-    const had = removeProfilePhoto(req.person!.id);
-    if (had) audit(req.person!.id, "identity.photo.remove", "profile_photo", {});
-    res.json({ ok: true, removed: had });
+  r.delete("/photo", auth, async (req, res, next) => {
+    try {
+      const had = await removeProfilePhotoAsync(req.person!.id);
+      if (had) audit(req.person!.id, "identity.photo.remove", "profile_photo", {});
+      res.json({ ok: true, removed: had });
+    } catch (e) { next(e); }
   });
   // a refused upload (wrong type, too large, scan rejected, daily limit) keeps the MediaError status and its code
   r.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
