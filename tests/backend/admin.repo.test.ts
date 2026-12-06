@@ -102,6 +102,27 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         await expect(db.run("UPDATE role_requests SET action = 'sideways' WHERE id = 'r4'")).rejects.toMatchObject({ kind: "check" });
       } finally { await done(); }
     });
+    it("the request queue pages by (created_at, id) newest first, with equal times kept in a fixed order, and filters by status (S-265)", async () => {
+      const { db, done } = await make();
+      try {
+        const s = new AdminStore(db);
+        for (const n of [1, 2, 3, 4, 5]) await s.insertRequest(req(n, { at: at(n === 3 ? 2 : n) })); // r2 and r3 share a time
+        await s.reject("r5", "a2", at(50));
+        const seen: string[] = [];
+        let after: [string, string] | null = null;
+        for (let i = 0; i < 10; i++) {
+          const rows = await s.requestsAfter("pending", after, 3); // a page of 2 plus the look-ahead row
+          seen.push(...rows.slice(0, 2).map((r) => String(r.id)));
+          if (rows.length <= 2) break;
+          const last = rows[1];
+          after = [String(last.created_at), String(last.id)];
+        }
+        expect(seen).toEqual(["r4", "r3", "r2", "r1"]);
+        expect((await s.requests("pending")).map((r) => String(r.id))).toEqual(["r4", "r3", "r2", "r1"]);
+        expect((await s.requestsAfter("rejected", null, 5)).map((r) => String(r.id))).toEqual(["r5"]);
+        expect(await s.requestsAfter("pending", [at(1), "r1"], 5)).toEqual([]);
+      } finally { await done(); }
+    });
     it("role holders: filtered by person and role, left out when the person is deleted, newest grant first", async () => {
       const { db, done } = await make();
       try {

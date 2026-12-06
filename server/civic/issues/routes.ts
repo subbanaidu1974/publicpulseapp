@@ -3,18 +3,25 @@ import { requireAuth } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { IssueCore } from "../../data/repos/issueCore";
 import { asyncRoute } from "../../data/http";
+import { idempotent } from "../../http/idempotency";
+import { sendError } from "../../http/errors";
 import * as svc from "./service";
 import { MediaError, getMediaAsync, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
 import * as pub from "./public";
 import * as cur from "./curation";
 
+const DEFAULT_CODES: Record<number, string> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict", 410: "gone", 413: "too_large", 422: "unprocessable", 429: "rate_limited" };
+
 /** Build the router; `auth` is injectable so tests can run without the identity service. */
 export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   const r = Router();
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
+    // S-265: the old body ({error: text, ...extra}) is kept; `code`, `message` and `request_id` are added (a route's own `code` wins).
+    const refuse = (status: number, text: string, extra: Record<string, unknown>) =>
+      sendError(res, status, typeof extra.code === "string" ? extra.code : DEFAULT_CODES[status] ?? (status < 500 ? "bad_request" : "error"), text, { error: text, ...extra });
     const fail = (e: unknown) => {
-      if (e instanceof svc.HttpError) return res.status(e.status).json({ error: e.message, ...e.extra });
-      if (e instanceof MediaError) return res.status(e.status).json({ error: e.message, ...e.extra });
+      if (e instanceof svc.HttpError) return refuse(e.status, e.message, e.extra);
+      if (e instanceof MediaError) return refuse(e.status, e.message, e.extra);
       next(e);
     };
     try {
@@ -111,8 +118,9 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     res.send(buf);
   }));
 
-  r.post("/", auth, wrap(async (req, res) => { const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
-  r.post("/:id/me-too", auth, wrap(req => svc.meToo(req.params.id, pid(req))));
+  // S-265: both writes take an optional Idempotency-Key (a retry after a lost answer gets the saved answer, not a second report or me-too).
+  r.post("/", auth, idempotent(), wrap(async (req, res) => { const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
+  r.post("/:id/me-too", auth, idempotent(), wrap(req => svc.meToo(req.params.id, pid(req))));
   r.post("/:id/transition", auth, wrap(req => svc.transition(req.params.id, pid(req), req.body ?? {})));
   r.post("/:id/confirm", auth, wrap(req => svc.confirm(req.params.id, pid(req), String(req.body?.vote))));
   r.post("/:id/appeal", auth, wrap((req, res) => { res.status(201); return svc.appeal(req.params.id, pid(req), req.body?.reason); }));

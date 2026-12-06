@@ -285,3 +285,55 @@ describe("local object store, content checks and scan windows (S-258) @E2E-395",
     expect((await scanContent(exe, "video/mp4", scanner)).ok).toBe(false);
   });
 });
+
+describe("upload completion on the shared API helpers (S-265) @E2E-373", () => {
+  const completeKeyed = async (token: string, id: string, key?: string) => {
+    const r = await fetch(`${base}/uploads/${id}/complete`, { method: "POST", headers: { authorization: "Bearer " + token, ...(key ? { "idempotency-key": key } : {}) } });
+    return { status: r.status, json: (await r.json()) as Record<string, any>, replayed: r.headers.get("idempotency-replayed"), rid: r.headers.get("x-request-id") };
+  };
+
+  it("a completion retried with its Idempotency-Key gets the first answer; without the key the second completion is refused as before", async () => {
+    const me = mkPerson();
+    const file = jpeg("keyed");
+    const t = await ticket(me.token, file);
+    expect((await put(t.url, file)).status).toBe(200);
+    const key = crypto.randomUUID();
+    const first = await completeKeyed(me.token, t.upload_id, key);
+    expect([first.status, first.json]).toEqual([200, { media_id: t.upload_id, state: "ready" }]);
+    const retry = await completeKeyed(me.token, t.upload_id, key);
+    expect([retry.status, retry.json, retry.replayed]).toEqual([200, { media_id: t.upload_id, state: "ready" }, "true"]);
+    expect(filesUnder(dir)).toHaveLength(1); // the retry stored nothing more
+    const plain = await completeKeyed(me.token, t.upload_id);
+    expect(plain.status).toBe(409);
+    expect(plain.json).toMatchObject({ code: "already_completed", error: "this upload has already been completed", message: "this upload has already been completed" });
+    expect(plain.json.request_id).toBe(plain.rid);
+  });
+
+  it("simultaneous completions with one key store one file, and another person's key does not replay this person's answer", async () => {
+    const me = mkPerson(), other = mkPerson();
+    const file = jpeg("conc");
+    const t = await ticket(me.token, file);
+    expect((await put(t.url, file)).status).toBe(200);
+    const key = crypto.randomUUID();
+    const all = await Promise.all([1, 2, 3].map(() => completeKeyed(me.token, t.upload_id, key)));
+    expect(all.every((r) => r.status === 200 || (r.status === 409 && ["idempotency_in_progress", "already_completed"].includes(r.json.code)))).toBe(true);
+    expect(all.some((r) => r.status === 200)).toBe(true);
+    expect(filesUnder(dir)).toHaveLength(1);
+    // the same key from someone else is a different request: the upload is not theirs
+    const theirs = await completeKeyed(other.token, t.upload_id, key);
+    expect(theirs.status).toBe(404);
+    expect(theirs.replayed).toBeNull();
+  });
+
+  it("a 4xx refusal is saved with its key like any answer (so a client that retries after the file arrived must use a new key)", async () => {
+    const me = mkPerson();
+    const file = jpeg("early");
+    const t = await ticket(me.token, file);
+    const early = crypto.randomUUID();
+    expect((await completeKeyed(me.token, t.upload_id, early)).json.code).toBe("not_uploaded");
+    expect((await completeKeyed(me.token, t.upload_id, early)).replayed).toBe("true");
+    // a later attempt with a new key succeeds once the file has arrived
+    expect((await put(t.url, file)).status).toBe(200);
+    expect((await completeKeyed(me.token, t.upload_id, crypto.randomUUID())).status).toBe(200);
+  });
+});

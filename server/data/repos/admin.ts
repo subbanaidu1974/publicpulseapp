@@ -43,6 +43,13 @@ export class AdminStore {
     await this.db.run("INSERT INTO role_requests (id, action, person_id, role, jurisdiction, department, reason, requested_by, status, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?, 'pending', ?, ?)", [r.id, r.action, r.person_id, r.role, r.jurisdiction, r.department, r.reason, r.requested_by, r.at, r.expires_at]);
   }
   request(id: string): Promise<Row | undefined> { return this.db.get<Row>("SELECT * FROM role_requests WHERE id = ?", [id]); }
+  /** One page of the queue, newest first (ties by id), for `limit`/`cursor` paging (S-265): rows after the sort key `[created_at, id]`, at most `n`. */
+  requestsAfter(status: string, after: [string, string] | null, n: number): Promise<Row[]> {
+    const lim = Math.max(1, Math.min(1000, Math.floor(n)));
+    return after
+      ? this.db.all<Row>(`SELECT * FROM role_requests WHERE status = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ${lim}`, [status, after[0], after[0], after[1]])
+      : this.db.all<Row>(`SELECT * FROM role_requests WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ${lim}`, [status]);
+  }
   requests(status: string): Promise<Row[]> { return this.db.all<Row>("SELECT * FROM role_requests WHERE status = ? ORDER BY created_at DESC LIMIT 200", [status]); }
   /** Account erasure: the person's admin sign-in secret and recovery codes go, and their pending role requests (as subject or requester) expire. */
   async erasePerson(personId: string): Promise<void> {
