@@ -3,7 +3,8 @@
  * phone or id here, and the only handle they hold is a paper receipt code of which only a keyed hash is stored.
  * Assistants, coordinators, reviewers and admins appear only as keyed actor pseudonyms (server/civic/core/pseudonyms.ts), like moderators.
  */
-import { registerMigration, registerStoreErasureHook, getStore } from "../core";
+import { registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, getStore } from "../core";
+import { IssueErasure } from "../../data/repos/issueErasure";
 import "../issues/service"; // the `issue` table (and its channel column) must be migrated first
 
 registerMigration("assisted_001", `
@@ -59,3 +60,4 @@ registerStoreErasureHook("issues", "assisted.pseudonyms", (subjects) => {
     d.prepare(`UPDATE assisted_switch_request SET decided_by='erased' WHERE decided_by IN (${ph})`).run(...c);
   });
 });
+registerStoreErasureHookAsync("issues", "assisted.pseudonyms", (subjects, db) => new IssueErasure(db).assistedPseudonyms(subjects));

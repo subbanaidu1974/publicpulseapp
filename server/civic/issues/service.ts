@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureSubjects, registerMigration, registerStoreErasureHook } from "../core";
-import { actorPseudonym, linkPerson, pseudonymsOf, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
+import { audit, getDb, getKeys, getStore, hasRole, hasRoleAsync, listRolesDetailed, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { IdentityStore } from "../../data/repos/identity";
+import { IssueErasure } from "../../data/repos/issueErasure";
+import { actorPseudonym, linkPerson, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { OfficerRoles } from "../../data/repos/officerRole";
@@ -627,6 +629,17 @@ registerStoreErasureHook("issues", "issues.moderation", (subjects) => {
     d.prepare("UPDATE lexicon_change SET approvals=? WHERE id=?").run(JSON.stringify(list.map(x => (subjects.includes(x) ? "erased" : x))), r.id);
   }
 });
+
+// The same hooks on the async data layer (S-251 stage two): they run on the handle of their store, inside the transaction of that store.
+registerErasureSubjectsAsync("issues", (personId, db) => pseudonymsOfAsync(personId, db));
+registerErasureHookAsync("issues.links", (personId, db) => new IdentityStore(db).eraseIssueLinks(personId));
+registerStoreErasureHookAsync("issues", "issues.reporter", (subjects, db) => new IssueErasure(db).reporter(subjects));
+registerStoreErasureHookAsync("issues", "issues.me_too", (subjects, db) => new IssueErasure(db).meToo(subjects));
+registerStoreErasureHookAsync("issues", "issues.samples", (subjects, db) => new IssueErasure(db).samples(subjects));
+registerStoreErasureHookAsync("issues", "issues.appeals", (subjects, db) => new IssueErasure(db).appeals(subjects));
+registerErasureHookAsync("issues.officer", (personId, db) => new OfficerRoles(db).erase(personId));
+registerStoreErasureHookAsync("issues", "issues.officer_rebuttal", (subjects, db) => new IssueErasure(db).officerRebuttals(subjects));
+registerStoreErasureHookAsync("issues", "issues.moderation", (subjects, db) => new IssueErasure(db).moderation(subjects));
 
 // ---------- officer queue ----------
 /** Open, visible issues an officer may act on: inside their jurisdiction and (when the role has one) their department. */

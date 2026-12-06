@@ -209,10 +209,10 @@ describe("cross-store account erasure", () => {
       expect(box).toEqual([{ person_id: a.id, attempts: 1, last_error: "issues store unavailable", stores_done: 0 }]);
       fail = false;
       const job = defaultJobs().find((j) => j.name === "retryErasureOutbox")!;
-      expect(job.run(new Date())).toMatchObject({ done: 1, failed: 0, pending: 0 });
+      expect(await job.run(new Date())).toMatchObject({ done: 1, failed: 0, pending: 0 });
       expect(getDb().prepare("SELECT COUNT(*) c FROM erasure_outbox").get()).toMatchObject({ c: 0 });
       expect(getStore("issues").prepare("SELECT reporter_id, gps_enc FROM issue WHERE id=?").get(r.id)).toMatchObject({ reporter_id: "erased", gps_enc: null });
-      expect(job.run(new Date())).toMatchObject({ done: 0, failed: 0, pending: 0 }); // idempotent
+      expect(await job.run(new Date())).toMatchObject({ done: 0, failed: 0, pending: 0 }); // idempotent
       expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE redacted=1").get()).toMatchObject({ c: expect.any(Number) });
       expect(verifyAuditChain().ok).toBe(true);
     } finally { registerStoreErasureHook("issues", "test.second_step", () => { /* healthy */ }); }

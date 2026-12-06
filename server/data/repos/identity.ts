@@ -57,6 +57,8 @@ export class IdentityStore {
     for (const r of rows) await this.db.run("UPDATE has_responded SET person_id = ? WHERE person_id = ? AND survey_id = ?", [newRef(), personId, r.survey_id]);
     return rows.length;
   }
+  /** Account erasure: the encrypted way back from the person to their issue pseudonyms. */
+  async eraseIssueLinks(personId: string): Promise<void> { await this.db.run("DELETE FROM issue_links WHERE person_id = ?", [personId]); }
   /** Account erasure: attestations about the person go; ones the person gave stay, without saying who gave them. */
   async eraseAttestations(personId: string): Promise<void> {
     await this.db.run("DELETE FROM attestations WHERE subject_id = ?", [personId]);

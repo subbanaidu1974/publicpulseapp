@@ -6,7 +6,8 @@
  * (purpose "ivr-call-person") and rows are matched to a person for erasure through keyed pseudonyms in `person_keys`.
  * Account erasure deletes any call row that names the person (as the caller or among the adults on the shared SIM).
  */
-import { getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { IssueErasure } from "../../data/repos/issueErasure";
 import { issuesDb } from "../core/asyncBridge";
 import { IvrCalls, type CallRow } from "../../data/repos/ivrCalls";
 import { ivrPseudonym } from "../core/pseudonyms";
@@ -92,3 +93,4 @@ export function pruneIvrCalls(nowMs = Date.now()): number { return Number(db().p
 registerStoreErasureHook("issues", "channels.ivr_call", (subjects) => {
   for (const p of subjects) db().prepare("DELETE FROM ivr_call WHERE person_keys LIKE ?").run(`% ${p} %`);
 });
+registerStoreErasureHookAsync("issues", "channels.ivr_call", (subjects, tdb) => new IssueErasure(tdb).ivrCalls(subjects));

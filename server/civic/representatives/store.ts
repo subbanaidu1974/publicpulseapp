@@ -5,7 +5,8 @@
  * never shown publicly (the author and moderators can read them).
  * This file imports nothing from ../issues so the public issue page can use it without an import cycle.
  */
-import { getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { IssueErasure } from "../../data/repos/issueErasure";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type ReplyRow } from "../../data/repos/representatives";
 import type { Db } from "../../data/types";
@@ -55,6 +56,7 @@ registerStoreErasureHook("issues", "issues.rep_reply", (subjects) => {
     db().prepare(`UPDATE grievance_link SET requested_by = NULL WHERE requested_by IN (${inList(c.length)})`).run(...c);
   }
 });
+registerStoreErasureHookAsync("issues", "issues.rep_reply", (subjects, tdb) => new IssueErasure(tdb).repReply(subjects));
 
 export interface OfficialReplyView {
   label: "representative_reply";

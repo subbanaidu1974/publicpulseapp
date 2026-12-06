@@ -19,7 +19,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook } from "../core";
+import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -418,6 +418,15 @@ registerStoreErasureHook("issues", "issue_media", (subjects) => {
   for (let i = 0; i < subjects.length; i += 500) {
     const c = subjects.slice(i, i + 500);
     removeRows(idb().prepare(`SELECT id, file FROM issue_media WHERE owner_id IN (${c.map(() => "?").join(",")})`).all(...c) as { id: string; file: string }[]);
+  }
+});
+
+/** Stage two on the data layer: the person's uploads (rows and files) go; `db` is the issues-store transaction of the erasure. */
+registerStoreErasureHookAsync("issues", "issue_media", async (subjects, db) => {
+  const m = new IssueMedia(db);
+  for (const r of await m.byOwners(subjects)) {
+    try { fs.unlinkSync(path.join(mediaDir(), path.basename(r.file))); } catch { /* already gone */ }
+    await m.delete(r.id);
   }
 });
 
