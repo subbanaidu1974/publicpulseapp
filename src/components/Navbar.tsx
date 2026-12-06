@@ -99,7 +99,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
 
   return (
     <nav id="app-navbar" className="sticky top-0 z-50 bg-[#F9F7F2] text-[#121212] border-b border-black shadow-none font-sans">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-4 max-[374px]:px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           <div className="flex items-center space-x-2 sm:space-x-3 cursor-pointer min-w-0 shrink" onClick={() => handleNavClick("home")}>
             <div className="border border-black p-1.5 sm:p-2 bg-black text-[#F9F7F2] flex items-center justify-center shrink-0">
@@ -117,7 +117,8 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
               aria-label={t("state.label")}
               value={state}
               onChange={(e) => { if (isStateCode(e.target.value)) setState(e.target.value); }}
-              className="border border-black bg-transparent text-[10px] font-bold uppercase tracking-wider p-1.5 max-w-[6.5rem] sm:max-w-[9rem]"
+              // phones: mixed case and no letter spacing, so the whole state name fits
+              className="border border-black bg-transparent text-[10px] font-bold normal-case tracking-normal sm:uppercase sm:tracking-wider py-1.5 px-1 sm:px-1.5 max-w-[7rem] sm:max-w-[9rem]"
             >
               {Object.values(STATES).map((s) => (
                 <option key={s.code} value={s.code}>{lang === "te" ? s.nameTe : s.name}</option>
@@ -160,7 +161,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
               type="button"
               data-testid={signedIn ? "sign-out-mobile" : "sign-in-mobile"}
               onClick={signedIn ? () => void logout() : () => handleNavClick("civic")}
-              className="p-1.5 border border-black bg-black text-[#F9F7F2] text-[10px] font-bold uppercase tracking-wider"
+              className="p-1.5 border border-black bg-black text-[#F9F7F2] text-[10px] font-bold uppercase tracking-wider max-[359px]:hidden" /* too narrow: it is in the menu */
             >
               {signedIn ? t("nav.signout") : t("nav.signin")}
             </button>
