@@ -62,7 +62,7 @@ export const SURVEY_MYSQL_TRIGGERS: Record<string, string> = Object.fromEntries(
 export interface ForeignKey { table: string; column: string; refTable: string; refColumn: string }
 export function splitForeignKeys(table: string, sql: string): { sql: string; keys: ForeignKey[] } {
   const keys: ForeignKey[] = [];
-  if (/FOREIGN\s+KEY/i.test(sql)) throw new Error(`table ${table}: a table-level REFERENCES clause was not understood`);
+  if (/\bFOREIGN\s+KEY\b/i.test(sql)) throw new Error(`table ${table}: a table-level REFERENCES clause was not understood`);
   const out = sql.replace(/([(,\n])(\s*)(\w+)(\s+[^,\n]*?)\s+REFERENCES\s+(\w+)\s*\(\s*(\w+)\s*\)/g, (_m, lead: string, ws: string, column: string, rest: string, refTable: string, refColumn: string) => {
     keys.push({ table, column, refTable, refColumn });
     return lead + ws + column + rest;
