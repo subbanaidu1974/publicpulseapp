@@ -10,6 +10,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { migrate, MysqlDb, parseMysqlUrl, SqliteDb, type Db } from "../data";
 import { sharedMigrations } from "../data/schema/shared";
+import { observeDb } from "../data/observe";
 
 export type SharedConfig = { engine: "sqlite"; file: string } | { engine: "mysql"; url: string };
 
@@ -34,7 +35,7 @@ export async function openSharedDb(cfg: SharedConfig, env: NodeJS.ProcessEnv = p
     // from here on every write is a short statement or transaction: wait briefly for another process's write instead of failing at once
     if (cfg.engine === "sqlite") await db.exec("PRAGMA busy_timeout = 2000");
   } catch (e) { await db.close().catch(() => undefined); throw e; }
-  return db;
+  return observeDb(db, { store: "shared" }); // after migrating: the runner needs the engine's own class for its lock
 }
 
 let cached: { key: string; db: Promise<Db> } | null = null;

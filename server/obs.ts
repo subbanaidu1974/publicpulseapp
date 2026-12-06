@@ -1,5 +1,6 @@
 /**
- * Observability (S-67): structured JSON logger with redaction, request ids, health/readiness endpoints and Prometheus-text metrics.
+ * Observability (S-67, S-267): structured JSON logger with redaction, request ids, health/readiness endpoints and Prometheus-text metrics.
+ * Other modules add their own readiness checks and metrics (registerReadyCheck, registerMetrics) without changing this file.
  * No dependency. One JSON object per line on stdout (stderr for error level). Every line written while a request is in flight
  * carries `reqId` (AsyncLocalStorage). Phone numbers, OTPs, PINs, tokens and e-mail addresses never reach a log line:
  * redaction is by key name for structured fields and by pattern for free text.
@@ -161,7 +162,7 @@ export interface ReadyDeps {
   demoProvenance: () => string[];
 }
 
-export interface Readiness { ok: boolean; checks: Record<string, { ok: boolean; detail?: unknown }> }
+export interface Readiness { ok: boolean; checks: Record<string, { ok: boolean; detail?: unknown; required?: false }> }
 
 export function computeReadiness(d: ReadyDeps): Readiness {
   const checks: Readiness["checks"] = {};
@@ -191,6 +192,72 @@ export function computeReadiness(d: ReadyDeps): Readiness {
   return { ok: Object.values(checks).every((c) => c.ok), checks };
 }
 
+/* ---------------- checks and metrics other modules add (S-267) ---------------- */
+
+export interface ReadyCheckOptions {
+  /** false = reported (and visible in /metrics) but does not make /readyz answer 503: the server still serves without it. Default true. */
+  required?: boolean;
+  /** How long one probe waits for the check. Default 2000 ms. */
+  timeoutMs?: number;
+}
+interface ExtraCheck { check: () => unknown; required: boolean; timeoutMs: number; pending: { p: Promise<unknown>; since: number } | null; wasOk: boolean }
+
+const RESERVED = ["db", "migrations", "auditChain", "dataProvenance"];
+/** A check still unanswered after this many timeouts is given up, so a recovered store is probed afresh. */
+const ABANDON_AFTER = 10;
+const extraChecks = new Map<string, ExtraCheck>();
+
+/**
+ * Adds a named check to /readyz (a database, an object store). It passes when `check` resolves (a returned value becomes its `detail`) and
+ * fails when it throws, rejects or does not answer in time. /readyz is public, so a failure shows only "failed" or "timed out"; the error
+ * text goes to the log when the check starts failing. Registering a name again replaces it. Returns a function that removes it.
+ */
+export function registerReadyCheck(name: string, check: () => unknown, opts: ReadyCheckOptions = {}): () => void {
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) || RESERVED.includes(name)) throw new Error(`readiness check name not allowed: "${name}"`);
+  const mine: ExtraCheck = { check, required: opts.required ?? true, timeoutMs: opts.timeoutMs ?? 2000, pending: null, wasOk: true };
+  extraChecks.set(name, mine);
+  return () => { if (extraChecks.get(name) === mine) extraChecks.delete(name); };
+}
+
+async function runCheck(name: string, c: ExtraCheck): Promise<Readiness["checks"][string]> {
+  // probes that arrive while a check is still running share it: a hung store never collects a queue of queries
+  if (!c.pending || Date.now() - c.pending.since > c.timeoutMs * ABANDON_AFTER) {
+    const mine = { p: Promise.resolve().then(c.check), since: Date.now() };
+    c.pending = mine;
+    const clear = () => { if (c.pending === mine) c.pending = null; };
+    mine.p.then(clear, clear);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Error("timed out");
+  let out: Readiness["checks"][string];
+  try {
+    const detail = await Promise.race([c.pending.p, new Promise<never>((_r, reject) => { timer = setTimeout(() => reject(late), c.timeoutMs); })]);
+    out = detail === undefined ? { ok: true } : { ok: true, detail };
+    if (!c.wasOk) log.info("readiness check recovered", { check: name });
+  } catch (e) {
+    out = { ok: false, detail: e === late ? "timed out" : "failed" };
+    if (c.wasOk) log.error("readiness check failing", { check: name, message: redactString(String((e as Error)?.message ?? e)).slice(0, 200) });
+  } finally { clearTimeout(timer); }
+  c.wasOk = out.ok;
+  return c.required ? out : { ...out, required: false };
+}
+
+/** computeReadiness plus every registered check. This is what /readyz and the pulse_ready gauges answer with. */
+export async function computeReadinessAsync(d: ReadyDeps): Promise<Readiness> {
+  const base = computeReadiness(d);
+  const extra = await Promise.all([...extraChecks].map(async ([name, c]) => [name, await runCheck(name, c)] as const));
+  const checks = { ...base.checks, ...Object.fromEntries(extra) };
+  return { ok: Object.values(checks).every((c) => c.ok || c.required === false), checks };
+}
+
+const extraMetrics = new Map<string, () => string[]>();
+/** Adds lines in the Prometheus text format to /metrics. Labels must be low cardinality and carry no personal data. */
+export function registerMetrics(name: string, lines: () => string[]): () => void {
+  extraMetrics.set(name, lines);
+  return () => { if (extraMetrics.get(name) === lines) extraMetrics.delete(name); };
+}
+export function resetObsRegistryForTests(): void { extraChecks.clear(); extraMetrics.clear(); }
+
 export function renderMetrics(jobs: ReadyDeps["jobs"] | null, ready: Readiness | null): string {
   const out: string[] = [];
   out.push("# HELP pulse_http_requests_total HTTP requests by route class and status class.", "# TYPE pulse_http_requests_total counter");
@@ -213,7 +280,14 @@ export function renderMetrics(jobs: ReadyDeps["jobs"] | null, ready: Readiness |
       out.push("# HELP pulse_audit_chain_alarm 1 when audit chain verification has failed.", "# TYPE pulse_audit_chain_alarm gauge", `pulse_audit_chain_alarm ${j.alarm ? 1 : 0}`);
     } catch { /* jobs not available */ }
   }
-  if (ready) out.push("# HELP pulse_ready 1 when /readyz would answer 200.", "# TYPE pulse_ready gauge", `pulse_ready ${ready.ok ? 1 : 0}`);
+  if (ready) {
+    out.push("# HELP pulse_ready 1 when /readyz would answer 200.", "# TYPE pulse_ready gauge", `pulse_ready ${ready.ok ? 1 : 0}`);
+    out.push("# HELP pulse_ready_check 1 when this readiness check passes.", "# TYPE pulse_ready_check gauge");
+    for (const [name, c] of Object.entries(ready.checks)) out.push(`pulse_ready_check{check="${name}"} ${c.ok ? 1 : 0}`);
+  }
+  for (const [name, lines] of extraMetrics) {
+    try { out.push(...lines()); } catch (e) { log.warn("metrics provider failed", { provider: name, message: (e as Error).message }); }
+  }
   out.push("# HELP pulse_process_uptime_seconds Process uptime.", "# TYPE pulse_process_uptime_seconds gauge", `pulse_process_uptime_seconds ${Math.round(process.uptime())}`);
   return out.join("\n") + "\n";
 }
@@ -236,19 +310,20 @@ export function metricsAllowed(req: Pick<Request, "headers" | "socket">, env: No
   return LOOPBACK.has(req.socket.remoteAddress ?? "") && !req.headers["x-forwarded-for"];
 }
 
-/** /healthz (liveness: process answers), /readyz (DB, migrations, audit chain, provenance), /metrics. Mount at the app root. */
+/** /healthz (liveness: process answers), /readyz (DB, migrations, audit chain, provenance, registered checks), /metrics. Mount at the app root. */
 export function obsRouter(deps: ReadyDeps, env: NodeJS.ProcessEnv = process.env): Router {
   const r = makeRouter();
   const noStore: RequestHandler = (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); };
   r.get("/healthz", noStore, (_req, res) => { res.json({ ok: true, uptimeSeconds: Math.round(process.uptime()) }); });
-  r.get("/readyz", noStore, (_req, res) => {
-    const rd = computeReadiness(deps);
-    res.status(rd.ok ? 200 : 503).json({ ...rd, info: { degraded: degradedPayload(), dataFreshness: freshnessAlert() } });
+  r.get("/readyz", noStore, (_req, res, next) => {
+    computeReadinessAsync(deps).then((rd) => {
+      res.status(rd.ok ? 200 : 503).json({ ...rd, info: { degraded: degradedPayload(), dataFreshness: freshnessAlert() } });
+    }).catch(next);
   });
   r.get("/api/v1/degraded", (_req, res) => { res.setHeader("Cache-Control", "public, max-age=5, stale-while-revalidate=30, stale-if-error=300"); res.json(degradedPayload()); });
-  r.get("/metrics", noStore, (req, res) => {
+  r.get("/metrics", noStore, (req, res, next) => {
     if (!metricsAllowed(req, env)) return void res.status(404).type("text/plain").send("Not found\n");
-    res.type("text/plain; version=0.0.4").send(renderMetrics(deps.jobs, computeReadiness(deps)));
+    computeReadinessAsync(deps).then((rd) => { res.type("text/plain; version=0.0.4").send(renderMetrics(deps.jobs, rd)); }).catch(next);
   });
   return r;
 }

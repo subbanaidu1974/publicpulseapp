@@ -56,8 +56,14 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 | Symptom | Look at |
 |---|---|
 | Site down or 5xx | `/healthz`; container logs (JSON; find the `reqId` from a user report or the `X-Request-Id` response header) |
-| `/readyz` 503 | The failing check in the JSON body: `db`, `migrations` (pending or drift), `auditChain` (alarm) |
+| `/readyz` 503 | The failing check in the JSON body: `db`, `migrations` (pending or drift), `auditChain` (alarm), `identityStore` / `issuesStore` / `surveyStore` / `auditStore` (does not answer, or its migrations are pending or changed; the error text is in the log, not in the body) |
+| `sharedStore` `ok: false` in `/readyz` (still 200) | The shared operations store does not answer: leased jobs wait and the API limit is enforced per server only. Fix the store; nothing needs a restart |
 | `auditChain` alarm | Do not restart to clear it. Open `docs/BREACH_RUNBOOK.md`; compare the DB with the latest anchor and the newest backup |
 | Jobs failing | `/metrics`: `pulse_job_last_ok{job="..."} 0`; the admin endpoint `/api/v1/civic/ops/jobs` shows the last error text |
 | `/readyz` `info.dataFreshness.raised` | `GET /api/v1/data-freshness` lists stale datasets; refresh with `npm run refresh:data` (docs/DATA_REFRESH.md); undo with `-- --rollback` |
 | Startup refuses in production | The message lists each guard that failed (docs/DEPLOYMENT.md section 1) |
+| `slow query` in the log, `pulse_db_slow_queries_total` rising | A database call took `CIVIC_SLOW_QUERY_MS` (default 500) or longer. The line has the statement without values. Only databases wrapped by `server/data/observe.ts` are timed: today the shared operations store |
+
+## 7. Alerts
+
+`npm run ops:alerts -- --url http://127.0.0.1:3000/metrics --wait 60` evaluates the rules in `server/shared/alerts.ts` against one server (exit 0 quiet, 1 firing, 2 metrics unreadable; set `METRICS_TOKEN` when the server requires it). Without `--wait`, counter rules look at totals since the server started. It only prints. Nothing delivers an alert to a person yet: that needs a monitoring system and a channel, which have not been chosen, and the thresholds are proposals. Metrics are per process, so run it against every server.
