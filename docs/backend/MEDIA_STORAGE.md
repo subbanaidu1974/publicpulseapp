@@ -87,3 +87,18 @@ Read each encrypted local file, verify it decrypts, write it to the private buck
 
 ## 10. Not decided here
 Provider and region, whether video upload is in the first release, size caps, CDN vendor, the scanner (a managed scanning service or a self-run ClamAV worker), and cross-region replication. These are S-246, S-257, S-260 and S-261.
+
+## 11. What is built (S-258, partly)
+`server/media/` implements sections 5 and 6 behind `MEDIA_UPLOADS_ENABLED=1` (off by default):
+- `ObjectStore` (put, get, head, delete, list, presigned put and get) with a **local-folder adapter only**. There is no S3 adapter until the provider is chosen (S-257), and production refuses to start with uploads on.
+- Two-step upload: `POST /civic/media/uploads`, `PUT` to the returned URL (single use, 10 minutes, bound to size and type), `POST /civic/media/uploads/{id}/complete`, then `GET` / `DELETE /civic/media/{id}` and `GET /civic/media/{id}/content`.
+- At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
+- `media_object` and `media_variant` live in a separate content database (`civic.content.db`, or MySQL via `MEDIA_DB_URL`), never in the identity store.
+
+Not built, or weaker than the table above:
+- The default scanner is the existing heuristic one. **It is not a virus scanner.**
+- No image re-encoding or thumbnails; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
+- Audio duration is not checked. Metadata inside WebM and MP4 containers is not rewritten. Video is not probed.
+- No multipart upload: the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB).
+- Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
+- The scan runs inside the completion request; there is no worker queue yet.

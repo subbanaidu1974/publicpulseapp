@@ -1,0 +1,63 @@
+/**
+ * Media objects and their variants (S-258) on the async data layer, in the CONTENT database (db.ts), never the identity store. The owner is a
+ * keyed pseudonym per object, as for issue media. Same SQL on SQLite and MySQL; MySQL can return BIGINT as a string, so numbers are coerced here.
+ */
+import type { Db } from "../data";
+
+export type MediaState = "pending" | "scanning" | "ready" | "rejected" | "deleted";
+
+export interface MediaObjectRow {
+  id: string; owner_id: string; purpose: string; state: MediaState; content_type: string; size_bytes: number; sha256: string; owner_item: string | null;
+  object_key: string | null; stored_bytes: number | null; stored_sha256: string | null; reject_reason: string | null;
+  created_at: string; upload_expires_at: string; put_at: string | null; completed_at: string | null; retention_until: string | null; deleted_at: string | null;
+}
+export interface NewMediaObject { id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; created_at: string; upload_expires_at: string }
+export interface MediaVariantRow { media_id: string; variant: string; object_key: string; content_type: string; width: number | null; height: number | null; size_bytes: number; sha256: string }
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+const norm = (r: MediaObjectRow): MediaObjectRow => ({ ...r, size_bytes: Number(r.size_bytes), stored_bytes: num(r.stored_bytes) });
+
+export class MediaRepo {
+  constructor(private db: Db) {}
+
+  async insert(o: NewMediaObject): Promise<void> {
+    await this.db.run("INSERT INTO media_object (id, owner_id, purpose, state, content_type, size_bytes, sha256, owner_item, created_at, upload_expires_at) VALUES (?,?,?, 'pending', ?,?,?,?,?,?)",
+      [o.id, o.owner_id, o.purpose, o.content_type, o.size_bytes, o.sha256, o.owner_item, o.created_at, o.upload_expires_at]);
+  }
+  async get(id: string): Promise<MediaObjectRow | undefined> {
+    const r = await this.db.get<MediaObjectRow>("SELECT * FROM media_object WHERE id = ?", [id]);
+    return r && norm(r);
+  }
+
+  /** Spend the upload URL: true for exactly one caller, only while the row waits for its file and the ticket has not expired. */
+  async claimPut(id: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET put_at = ? WHERE id = ? AND state = 'pending' AND put_at IS NULL AND upload_expires_at > ?", [now, id, now])).changes === 1;
+  }
+  /** The bytes could not be written, so the ticket is not spent. */
+  async releasePut(id: string): Promise<void> { await this.db.run("UPDATE media_object SET put_at = NULL WHERE id = ? AND state = 'pending'", [id]); }
+
+  async claimScan(id: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET state = 'scanning' WHERE id = ? AND state = 'pending' AND put_at IS NOT NULL", [id])).changes === 1;
+  }
+  async backToPending(id: string): Promise<void> { await this.db.run("UPDATE media_object SET state = 'pending' WHERE id = ? AND state = 'scanning'", [id]); }
+  async reject(id: string, reason: string, now: string): Promise<void> {
+    await this.db.run("UPDATE media_object SET state = 'rejected', reject_reason = ?, completed_at = ? WHERE id = ? AND state = 'scanning'", [reason, now, id]);
+  }
+  /** False when the row left 'scanning' meanwhile (deleted by a takedown): the caller then removes the file it just wrote. */
+  async ready(id: string, r: { object_key: string; stored_bytes: number; stored_sha256: string; completed_at: string; retention_until: string | null }): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET state = 'ready', object_key = ?, stored_bytes = ?, stored_sha256 = ?, completed_at = ?, retention_until = ? WHERE id = ? AND state = 'scanning'",
+      [r.object_key, r.stored_bytes, r.stored_sha256, r.completed_at, r.retention_until, id])).changes === 1;
+  }
+  /** Unreadable from this moment; the bytes are removed later by the purge. */
+  async softDelete(id: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET state = 'deleted', deleted_at = ? WHERE id = ? AND state <> 'deleted'", [now, id])).changes === 1;
+  }
+
+  async addVariant(v: MediaVariantRow): Promise<void> {
+    await this.db.upsert("media_variant", { ...v }, ["media_id", "variant"]);
+  }
+  async variants(mediaId: string): Promise<MediaVariantRow[]> {
+    return (await this.db.all<MediaVariantRow>("SELECT * FROM media_variant WHERE media_id = ? ORDER BY variant", [mediaId]))
+      .map((v) => ({ ...v, width: num(v.width), height: num(v.height), size_bytes: Number(v.size_bytes) }));
+  }
+}

@@ -1,0 +1,95 @@
+import crypto from "node:crypto";
+import { describe, expect, it } from "vitest";
+import mysql from "mysql2/promise";
+import { MysqlDb, parseMysqlUrl, SqliteDb, type Db } from "../../server/data";
+import { migrateContent } from "../../server/media/db";
+import { MediaRepo, type NewMediaObject } from "../../server/media/repo";
+
+/** Media objects in the content database (S-258). Runs on SQLite and, when MYSQL_TEST_URL is set, MySQL 8.4. */
+const at = (n: number): string => `2026-12-05T10:${String(n).padStart(2, "0")}:00.000Z`;
+const obj = (id: string, o: Partial<NewMediaObject> = {}): NewMediaObject => ({ id, owner_id: "o".repeat(64), purpose: "issue_photo", content_type: "image/jpeg", size_bytes: 1234, sha256: "a".repeat(64), owner_item: null, created_at: at(0), upload_expires_at: at(10), ...o });
+
+function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<void> }>): void {
+  describe(`media objects repository on ${label} @E2E-395`, { timeout: 60_000 }, () => {
+    it("migrates once and again without change; a new object is pending with numbers as numbers; a duplicate id and an unknown state are refused", async () => {
+      const { db, done } = await make();
+      try {
+        expect((await migrateContent(db)).applied).toContain("media_001_objects");
+        expect((await migrateContent(db)).applied).toEqual([]);
+        const r = new MediaRepo(db);
+        await r.insert(obj("m1", { size_bytes: 3_000_000_000 }));
+        const row = (await r.get("m1"))!;
+        expect(row).toMatchObject({ state: "pending", size_bytes: 3_000_000_000, stored_bytes: null, put_at: null, object_key: null });
+        expect(await r.get("nope")).toBeUndefined();
+        await expect(r.insert(obj("m1"))).rejects.toMatchObject({ kind: "unique" });
+        await expect(db.run("UPDATE media_object SET state = 'open' WHERE id = 'm1'")).rejects.toBeDefined();
+      } finally { await done(); }
+    });
+    it("an upload URL is spent exactly once, even by two callers at the same time, and not after it expires", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db);
+        await r.insert(obj("m1")); await r.insert(obj("m2"));
+        expect((await Promise.all([r.claimPut("m1", at(1)), r.claimPut("m1", at(1))])).sort()).toEqual([false, true]);
+        await r.releasePut("m1");
+        expect(await r.claimPut("m1", at(2))).toBe(true);
+        expect(await r.claimPut("m2", at(10))).toBe(false);
+        expect(await r.claimPut("m2", at(11))).toBe(false);
+      } finally { await done(); }
+    });
+    it("scan, ready, reject and delete only move a row from the right state", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db);
+        await r.insert(obj("m1"));
+        const ready = { object_key: "private/m1", stored_bytes: 1000, stored_sha256: "b".repeat(64), completed_at: at(3), retention_until: at(30) };
+        expect(await r.claimScan("m1")).toBe(false); // no file yet
+        await r.claimPut("m1", at(1));
+        expect(await r.ready("m1", ready)).toBe(false); // not scanning
+        expect(await r.claimScan("m1")).toBe(true);
+        expect(await r.claimScan("m1")).toBe(false);
+        await r.backToPending("m1");
+        expect((await r.get("m1"))!.state).toBe("pending");
+        await r.claimScan("m1");
+        expect(await r.ready("m1", ready)).toBe(true);
+        expect(await r.get("m1")).toMatchObject({ state: "ready", stored_bytes: 1000, retention_until: at(30) });
+        await r.reject("m1", "late", at(4));
+        expect((await r.get("m1"))!.state).toBe("ready");
+        expect(await r.softDelete("m1", at(5))).toBe(true);
+        expect(await r.softDelete("m1", at(6))).toBe(false);
+        expect(await r.get("m1")).toMatchObject({ state: "deleted", deleted_at: at(5) });
+        await r.insert(obj("m2")); await r.claimPut("m2", at(1)); await r.claimScan("m2"); await r.reject("m2", "hash_mismatch", at(2));
+        expect(await r.get("m2")).toMatchObject({ state: "rejected", reject_reason: "hash_mismatch" });
+      } finally { await done(); }
+    });
+    it("a variant is stored once per name and replaced on the same name", async () => {
+      const { db, done } = await make();
+      try {
+        await migrateContent(db);
+        const r = new MediaRepo(db);
+        const v = { media_id: "m1", variant: "poster", object_key: "public/x", content_type: "image/jpeg", width: 640, height: null, size_bytes: 10, sha256: "c".repeat(64) };
+        await r.addVariant(v);
+        await r.addVariant({ ...v, size_bytes: 20 });
+        await r.addVariant({ ...v, variant: "360p" });
+        expect((await r.variants("m1")).map((x) => [x.variant, x.size_bytes, x.width, x.height])).toEqual([["360p", 10, 640, null], ["poster", 20, 640, null]]);
+        expect(await r.variants("m2")).toEqual([]);
+      } finally { await done(); }
+    });
+  });
+}
+
+suite("sqlite", async () => { const db = SqliteDb.open(":memory:"); return { db, done: () => db.close() }; });
+
+const URL_ = process.env.MYSQL_TEST_URL;
+if (URL_) {
+  suite("mysql", async () => {
+    const name = "pp_dev5_" + crypto.randomBytes(5).toString("hex");
+    const base = parseMysqlUrl(URL_);
+    const root = await mysql.createConnection({ host: base.host, port: base.port, user: base.user, password: base.password });
+    await root.query(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
+    const db = new MysqlDb({ ...parseMysqlUrl(URL_, name), poolSize: 4 });
+    return { db, done: async () => { await db.close(); await root.query(`DROP DATABASE ${name}`); await root.end(); } };
+  });
+}
