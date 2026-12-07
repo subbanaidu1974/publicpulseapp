@@ -1,0 +1,94 @@
+name: Release image
+
+# After CI passes on main, build the app image on GitHub, check that the built image really runs, and publish it to
+# the GitHub container registry. The VPS pulls it (deploy/vps/pull-and-deploy.sh); nothing is built on the server.
+# Free for a public repository: standard runners and public packages are not metered.
+#
+# No personal token is used: the workflow's own token may publish packages for this repository (packages: write).
+# Run it by hand from the Actions tab (Run workflow) to release a commit without waiting for a new push.
+# Switch it off without editing code: set the repository variable RELEASE_IMAGE to "off".
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: build, smoke test and publish
+    runs-on: ubuntu-latest
+    if: >-
+      vars.RELEASE_IMAGE != 'off' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    env:
+      REGISTRY: ghcr.io
+    steps:
+      - name: Work out the commit and the image name
+        id: meta
+        run: |
+          sha="${{ github.event.workflow_run.head_sha || github.sha }}"
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=${sha:0:9}" >> "$GITHUB_OUTPUT"
+          echo "image=$REGISTRY/$owner/people-pulse" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+
+      - name: Build (linux/amd64)
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}" \
+            -t "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short }}" \
+            -t "${{ steps.meta.outputs.image }}:staging" .
+
+      - name: Smoke test the built image (it must run small, like it will on the VPS)
+        run: |
+          img="${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short }}"
+          docker run -d --name smoke -m 384m -p 127.0.0.1:3299:3000 \
+            -e NODE_ENV=staging -e PORT=3000 -e SERVE_BUILT=1 -e CIVIC_ALLOW_DEMO=1 -e TRUST_PROXY=1 \
+            -e APP_URL=https://teluguvoter.com \
+            -e CIVIC_DEV_MASTER_KEY="$(openssl rand -hex 32)" -e CIVIC_BACKUP_KEY="$(openssl rand -hex 32)" "$img"
+          ok=0
+          for i in $(seq 1 40); do
+            if curl -fsS -m 3 http://127.0.0.1:3299/healthz >/dev/null 2>&1; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then docker logs --tail 40 smoke; echo "::error::the image did not become healthy"; exit 1; fi
+          curl -fsS -m 10 -o /dev/null http://127.0.0.1:3299/
+          curl -fsS -m 10 -o /dev/null http://127.0.0.1:3299/api/v1/degraded
+          for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:3299/; done
+          mem=$(docker stats --no-stream --format '{{.MemUsage}}' smoke | cut -d/ -f1)
+          echo "memory after a burst of requests: $mem"
+          mib=$(echo "$mem" | awk '/GiB/ {printf "%d", $1*1024; next} /MiB/ {printf "%d", $1; next} {print 0}')
+          if [ "$mib" -ge 300 ]; then echo "::error::memory $mem is over the 300 MiB limit"; exit 1; fi
+          docker rm -f smoke >/dev/null
+
+      - name: Log in to the registry with the workflow token
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+
+      - name: Publish
+        run: |
+          docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short }}"
+          docker push "${{ steps.meta.outputs.image }}:staging"
+          {
+            echo "### Image published"
+            echo "\`${{ steps.meta.outputs.image }}:staging\` and \`:${{ steps.meta.outputs.short }}\` (commit ${{ steps.meta.outputs.sha }})"
+            echo
+            echo "The server pulls it by itself (deploy/vps/systemd timer) or run: \`bash app-deploy.sh apps/people-pulse.conf up\`."
+          } >> "$GITHUB_STEP_SUMMARY"
