@@ -124,7 +124,10 @@ function pushRegistry(tags) {
     const r = run('docker', ['push', t], { quiet: true });
     if (r.status !== 0) {
       const text = `${r.stdout}${r.stderr}`;
-      if (/unauthorized|denied|authentication required|no basic auth/i.test(text)) {
+      if (/error from registry: denied|permission_denied|requested access to the resource is denied/i.test(text)) {
+        throw new Error(`the registry knows you but refuses the write. Usual causes: the token is a fine-grained one (the container registry needs a CLASSIC token with write:packages), or the logged-in GitHub user is not allowed to write to the owner in the image name (${t.split('/').slice(0, 2).join('/')}). Log in as that owner, or pass --image ghcr.io/<your-login>/people-pulse.`);
+      }
+      if (/unauthorized|authentication required|no basic auth/i.test(text)) {
         throw new Error(`the registry refused the push. Log in yourself, once, then run this again:\n  docker login ghcr.io -u <your GitHub user>\nUse a personal access token with the write:packages permission as the password. This script never sees it.`);
       }
       throw new Error(`docker push ${t} failed: ${text.trim().split('\n').slice(-3).join(' | ')}`);

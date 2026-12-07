@@ -35,28 +35,25 @@ bash app-deploy.sh apps/people-pulse.conf up        # deploys
 
 DNS: `teluguvoter.com` and `www.teluguvoter.com` need A records for `74.208.113.137` at atom.com before `up` (the certificate request fails otherwise; `check` tells you if they do not resolve).
 
-## Releasing: build on your computer, the server only pulls
+## Releasing: GitHub builds the image, the server only pulls
 
-The server has too little memory to build on (about 220 MB free, and the build needs over 1 GB), so the image is built on a developer machine and the server runs it. People Pulse needs about 90–130 MB to run. `apps/people-pulse.conf` therefore sets `BUILD=0` and `IMAGE=ghcr.io/subbanaidu1974/people-pulse:staging`.
+The server has too little memory to build on (about 220 MB free, and the build needs over 1 GB), so the image is built elsewhere and the server runs it. People Pulse needs about 90-130 MB to run. `apps/people-pulse.conf` therefore sets `BUILD=0` and `IMAGE=ghcr.io/subbanaidu1974/people-pulse:staging`.
 
-**On your computer, after a merge to main** (needs Docker; log in to the registry yourself once with `docker login ghcr.io -u <your GitHub user>`, using a personal access token with the `write:packages` permission as the password; nothing here ever sees it):
+**On GitHub, automatically.** `.github/workflows/release-image.yml` runs after CI passes on main (or by hand: Actions tab, "Release image", Run workflow). It builds the image for linux/amd64, starts it with a 384 MB limit, requires `/healthz`, the home page and an API route to answer and memory to stay under 300 MB, and only then publishes `:<commit>` and `:staging` to the GitHub container registry. It uses the workflow's own token (no personal token). It is free for a public repository. Set the repository variable `RELEASE_IMAGE` to `off` to switch it off.
 
-```powershell
-npm run release:image              # fetch origin/main from GitHub, build in a clean copy, smoke test, push
-npm run release:image -- --no-push # the same without publishing (a rehearsal)
-```
-
-It builds exactly what GitHub has (not your working folder), starts the built image with a 384 MB limit, requires `/healthz`, the home page and an API route to answer and memory to stay under 300 MB, and only then pushes `:<commit>` and `:staging`. Nothing is published if any step fails.
+**One-time, after the first publish:** the package is private by default. Either make it public (GitHub profile, Packages, `people-pulse`, Package settings, Change visibility; the image holds only the already-public demo app, no secrets) so the server pulls without a login, or keep it private and log in on the server with a classic token that has only `read:packages`.
 
 **On the server, once, in the IONOS console as root:**
 
 ```bash
-docker login ghcr.io -u <your GitHub user>     # a token with only read:packages; the image stays private
-cd /opt/people-pulse/deploy/vps
+# only if the package is private:
+docker login ghcr.io -u <your GitHub user>
+cd /opt/people-pulse && git pull
+cd deploy/vps
 bash app-deploy.sh apps/people-pulse.conf up   # first deploy: pulls the image, nginx, certificate
 ```
 
-**Automatic releases (optional, nothing is installed until you do it):** a timer pulls the image every 5 minutes and runs `up` only when it changed, so a release reaches the server without anyone logging in over SSH. The session gate on SSH is not involved.
+**Automatic releases on the server (optional, nothing is installed until you do it):** a timer pulls the image every 5 minutes and runs `up` only when it changed, so a release reaches the server without anyone logging in over SSH. The session gate on SSH is not involved.
 
 ```bash
 cp /opt/people-pulse/deploy/vps/systemd/pull-and-deploy@.* /etc/systemd/system/
@@ -66,6 +63,8 @@ journalctl -u pull-and-deploy@people-pulse.service -n 30     # what it did
 ```
 
 Stop it with `systemctl disable --now pull-and-deploy@people-pulse.timer`. A failed deploy is left as it is; read the journal.
+
+**Building on your own computer instead (optional):** `npm run release:image -- --no-push` fetches origin/main, builds in a clean copy and runs the same smoke test as a rehearsal. A real push from a computer needs a classic personal access token with `write:packages` (`docker login ghcr.io`), and the image name must match an account you can write to.
 
 ## Check it works
 
@@ -106,6 +105,6 @@ Do not turn this box into production by editing settings. Production needs the r
 - `deploy/vps/app-deploy.sh`: the generic deploy script.
 - `deploy/vps/apps/people-pulse.conf`, `deploy/vps/apps/example.conf`: per-app settings.
 - `deploy/vps/pull-and-deploy.sh` and `deploy/vps/systemd/`: the optional timer that pulls a new image.
-- `scripts/release-image.mjs` (`npm run release:image`): the local build, smoke test and publish.
+- `.github/workflows/release-image.yml`: builds, smoke tests and publishes the image on GitHub. `scripts/release-image.mjs` (`npm run release:image`) does the same on a computer.
 - `deploy/docker-compose.staging.yml`: People Pulse, published on `127.0.0.1:3200` only.
 - `deploy/staging.env.example`: the settings the app reads.
