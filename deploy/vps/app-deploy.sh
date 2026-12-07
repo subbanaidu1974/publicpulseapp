@@ -36,12 +36,13 @@ case $cmd in check | plan | up | down) ;; *) usage ;; esac
 # ---- settings (plain KEY=value lines; only these names are read) -----------------------------------------------
 APP_NAME= DOMAIN= WWW=1 PORT= REPO_URL= BRANCH=main APP_DIR= COMPOSE_FILE= ENV_FILE= ENV_EXAMPLE=
 GEN_SECRETS= HEALTH_PATH=/healthz BLOCK_PATHS= MAX_BODY=4m WEBROOT=/var/www/html MIN_FREE_MB=600 OTHER_SITES=
+BUILD=1 IMAGE=
 while IFS='=' read -r key value; do
   case $key in '' | '#'*) continue ;; esac
   value=${value%$'\r'}
   value=${value#\"}; value=${value%\"}
   case $key in
-    APP_NAME | DOMAIN | WWW | PORT | REPO_URL | BRANCH | APP_DIR | COMPOSE_FILE | ENV_FILE | ENV_EXAMPLE | GEN_SECRETS | HEALTH_PATH | BLOCK_PATHS | MAX_BODY | WEBROOT | MIN_FREE_MB | OTHER_SITES)
+    APP_NAME | DOMAIN | WWW | PORT | REPO_URL | BRANCH | APP_DIR | COMPOSE_FILE | ENV_FILE | ENV_EXAMPLE | GEN_SECRETS | HEALTH_PATH | BLOCK_PATHS | MAX_BODY | WEBROOT | MIN_FREE_MB | OTHER_SITES | BUILD | IMAGE)
       printf -v "$key" '%s' "$value" ;;
     *) echo "unknown setting $key in $conf" >&2; exit 2 ;;
   esac
@@ -139,7 +140,18 @@ settings() {
 # ---- 4 containers -----------------------------------------------------------------------------------------------
 containers() {
   step "4 containers (compose project $APP_NAME)"
-  act "${compose[@]}" up -d --build
+  if [ "$BUILD" = 1 ]; then
+    act "${compose[@]}" up -d --build
+  else
+    # the image is built elsewhere (a developer machine or CI): use it, never build on this small server
+    [ -n "$IMAGE" ] || { echo "BUILD=0 needs IMAGE=<name:tag> in $conf" >&2; return 1; }
+    export APP_IMAGE=$IMAGE
+    if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+      if [ "$cmd" = plan ]; then say would "pull $IMAGE (or it must be loaded first with: gunzip -c file.tar.gz | docker load)"
+      else docker pull "$IMAGE" || { echo "image $IMAGE is not on this server: pull it or docker load it first" >&2; return 1; }; fi
+    fi
+    act "${compose[@]}" up -d --no-build
+  fi
   [ "$cmd" = plan ] && return 0
   local i
   for i in $(seq 1 60); do

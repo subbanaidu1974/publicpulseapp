@@ -53,6 +53,7 @@
     "ci": "npm run lint && npm run lint:eslint && npm run check:docs && npm run test:coverage && npm run build && npm run test:e2e && npm run tracker -- --check",
     "lint:copy": "tsx scripts/lint-copy.ts",
     "scan:secrets": "tsx scripts/check-secrets.ts",
+    "release:image": "node scripts/release-image.mjs",
     "scan:pii": "tsx scripts/scan-pii.ts",
     "test:tooling": "vitest run tests/tooling",
     "test:ops": "vitest run tests/ops tests/tracker",

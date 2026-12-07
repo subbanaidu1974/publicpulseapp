@@ -17,9 +17,9 @@ The script only ever writes its own app's files: `/etc/nginx/sites-available/<AP
 
 Ports in use: 3190 and 4195 (deals4americans), 3200 (people-pulse). Never run `docker compose down -v` or `docker volume prune` on this server without reading what they list.
 
-## Running it
+## Running it (first time)
 
-SSH to this server runs through a session gate (`/usr/local/sbin/ssh-session-gate`) that blocks remote commands, so run the script **in the IONOS Cloud Panel console** as root. Do not remove the gate.
+Build and publish the image first (next section), then deploy. SSH to this server runs through a session gate (`/usr/local/sbin/ssh-session-gate`) that blocks remote commands, so run the script **in the IONOS Cloud Panel console** as root. Do not remove the gate.
 
 Get the files onto the server once (Docker, nginx, certbot and git must already be installed; deals4americans needed them too):
 
@@ -34,6 +34,38 @@ bash app-deploy.sh apps/people-pulse.conf up        # deploys
 `up` generates `CIVIC_DEV_MASTER_KEY` and `CIVIC_BACKUP_KEY` in `/opt/people-pulse/deploy/staging.env` (mode 600, never printed, never replaced once set). **Copy `CIVIC_BACKUP_KEY` to a password manager**: without it the encrypted backups cannot be restored (`docs/RUNBOOK.md`).
 
 DNS: `teluguvoter.com` and `www.teluguvoter.com` need A records for `74.208.113.137` at atom.com before `up` (the certificate request fails otherwise; `check` tells you if they do not resolve).
+
+## Releasing: build on your computer, the server only pulls
+
+The server has too little memory to build on (about 220 MB free, and the build needs over 1 GB), so the image is built on a developer machine and the server runs it. People Pulse needs about 90–130 MB to run. `apps/people-pulse.conf` therefore sets `BUILD=0` and `IMAGE=ghcr.io/subbanaidu1974/people-pulse:staging`.
+
+**On your computer, after a merge to main** (needs Docker; log in to the registry yourself once with `docker login ghcr.io -u <your GitHub user>`, using a personal access token with the `write:packages` permission as the password; nothing here ever sees it):
+
+```powershell
+npm run release:image              # fetch origin/main from GitHub, build in a clean copy, smoke test, push
+npm run release:image -- --no-push # the same without publishing (a rehearsal)
+```
+
+It builds exactly what GitHub has (not your working folder), starts the built image with a 384 MB limit, requires `/healthz`, the home page and an API route to answer and memory to stay under 300 MB, and only then pushes `:<commit>` and `:staging`. Nothing is published if any step fails.
+
+**On the server, once, in the IONOS console as root:**
+
+```bash
+docker login ghcr.io -u <your GitHub user>     # a token with only read:packages; the image stays private
+cd /opt/people-pulse/deploy/vps
+bash app-deploy.sh apps/people-pulse.conf up   # first deploy: pulls the image, nginx, certificate
+```
+
+**Automatic releases (optional, nothing is installed until you do it):** a timer pulls the image every 5 minutes and runs `up` only when it changed, so a release reaches the server without anyone logging in over SSH. The session gate on SSH is not involved.
+
+```bash
+cp /opt/people-pulse/deploy/vps/systemd/pull-and-deploy@.* /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now pull-and-deploy@people-pulse.timer
+journalctl -u pull-and-deploy@people-pulse.service -n 30     # what it did
+```
+
+Stop it with `systemctl disable --now pull-and-deploy@people-pulse.timer`. A failed deploy is left as it is; read the journal.
 
 ## Check it works
 
@@ -73,5 +105,7 @@ Do not turn this box into production by editing settings. Production needs the r
 
 - `deploy/vps/app-deploy.sh`: the generic deploy script.
 - `deploy/vps/apps/people-pulse.conf`, `deploy/vps/apps/example.conf`: per-app settings.
+- `deploy/vps/pull-and-deploy.sh` and `deploy/vps/systemd/`: the optional timer that pulls a new image.
+- `scripts/release-image.mjs` (`npm run release:image`): the local build, smoke test and publish.
 - `deploy/docker-compose.staging.yml`: People Pulse, published on `127.0.0.1:3200` only.
 - `deploy/staging.env.example`: the settings the app reads.
