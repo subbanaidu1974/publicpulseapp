@@ -1,0 +1,12 @@
+# Instance name = the app's settings file, e.g.  systemctl start pull-and-deploy@people-pulse.service
+# Install (once, as root in the IONOS console): see docs/DEPLOY_IONOS.md, "Automatic releases".
+[Unit]
+Description=Pull the %i image and deploy it when it changed
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/people-pulse/deploy/vps
+ExecStart=/bin/bash /opt/people-pulse/deploy/vps/pull-and-deploy.sh apps/%i.conf
+TimeoutStartSec=900
