@@ -358,7 +358,7 @@ apply_site() { # install $site.new, test, reload; put the previous file back if 
   mv "$site.new" "$site"
   ln -sfn "$site" "$enabled"
   if nginx -t >/dev/null 2>&1; then systemctl reload nginx; rm -f "$site.prev"; return 0; fi
-  nginx -t 2>&1 | tail -5 >&2
+  nginx -t 2>&1 | tail -5 >&2 || true # nginx -t fails here: without this, pipefail ends the script before the restore
   if [ $had = 1 ]; then mv "$site.prev" "$site"; else rm -f "$site" "$enabled"; fi
   echo "nginx refused the new file; the previous state is back" >&2
   return 1
