@@ -445,6 +445,10 @@ function writeAudit(actor: string, action: string, object: string, metaJson: str
 export function auditPrivilegedRead(actor: string, object: string, purpose: string): void {
   audit(actor, "read.sensitive", object, { purpose });
 }
+/** (S-253) The async form of auditPrivilegedRead. */
+export function auditPrivilegedReadAsync(actor: string, object: string, purpose: string): Promise<void> {
+  return auditAsync(actor, "read.sensitive", object, { purpose });
+}
 
 /** (addition) Redact every audit row whose actor or object refers to `subjectId` (bare id or "kind:<id>"). Chain still verifies. */
 export function redactAuditFor(subjectId: string): number {
@@ -675,7 +679,7 @@ export function recordConsent(personId: string, purpose: string, version: string
 export async function recordConsentAsync(personId: string, purpose: string, version: string, db?: Db): Promise<string> {
   const id = crypto.randomUUID();
   await new CoreStore(db ?? identityDb()).addConsent(id, personId, purpose, version, new Date().toISOString());
-  audit(personId, "consent.record", "consent:" + id, { purpose, version });
+  await auditAsync(personId, "consent.record", "consent:" + id, { purpose, version });
   return id;
 }
 
@@ -833,9 +837,11 @@ export interface OutboxOptions {
   /** The identity store holding the outbox. */
   db?: Db;
   storeDb?: (store: Exclude<StoreName, "identity">) => Db;
-  /** Audit redaction. Default: the synchronous audit store, which is the one the running application writes. */
+  /** Audit redaction. Default: the log the application is writing (the synchronous store until useAuditWriter switches it). */
   redactAudit?: (personId: string) => number | Promise<number>;
 }
+/** Redacts the log the application is writing now, so an erasure after the cutover does not miss the new log. */
+const redactCurrentAudit = (personId: string): number | Promise<number> => (auditWriter ? auditWriter.redactFor(personId) : redactAuditFor(personId));
 /** Rows being worked by this process, so a request and the retry job never run the same row at the same time. */
 const erasing = new Set<string>();
 /**
@@ -861,7 +867,7 @@ export async function drainErasureOutboxAsync(only?: string, opts: OutboxOptions
         await box.markErasureStoresDone(id);
       }
       if (!r.audit_done) {
-        out.auditRedacted += await (opts.redactAudit ?? redactAuditFor)(r.person_id);
+        out.auditRedacted += await (opts.redactAudit ?? redactCurrentAudit)(r.person_id);
         await box.markErasureAuditDone(id);
       }
       await box.finishErasure(id);
@@ -1001,16 +1007,14 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     const st = new CoreStore(t);
     if (!(await st.personLive(personId))) throw new Error("person not found");
     await st.grant(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
-    audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
+  await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
 }
 /** Revoke a role (all scopes of it). Same authority rule as grantRole. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
-  await (db ?? identityDb()).tx(async (t) => {
-    await new CoreStore(t).revoke(personId, role);
-    audit(revokedBy, "role.revoke", "person:" + personId, { role });
-  });
+  await (db ?? identityDb()).tx(async (t) => { await new CoreStore(t).revoke(personId, role); });
+  await auditAsync(revokedBy, "role.revoke", "person:" + personId, { role });
 }
 const hasRoleOn = (db: Db | undefined, personId: string, role: RoleName): Promise<boolean> => new CoreStore(db ?? identityDb()).holds(personId, role);
 
