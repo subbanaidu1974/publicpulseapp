@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story wave tracker</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; }
+  h1 { font-size: 18px; margin: 0; } h2 { font-size: 15px; margin: 20px 0 8px; }
+  .muted { opacity: .65; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .card ul { margin: 6px 0 0; padding-left: 16px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .working, .building, .testing { background: #2563eb33; }
+  .done { background: #16a34a40; }
+  .partial, .waiting { background: #d9770640; }
+  .blocked, .failed { background: #dc262640; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; padding: 5px 8px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; display: flex; margin: 8px 0 4px; }
+  .bar i { display: block; height: 100%; }
+</style>
+</head>
+<body>
+<h1>Story wave tracker</h1>
+<div class="muted" id="checked">Loading…</div>
+<div class="bar" id="bar"></div>
+<div id="summary"></div>
+<h2>Agents</h2>
+<div class="grid" id="agents"></div>
+<h2>Stories</h2>
+<table>
+  <thead><tr><th>Story</th><th>Owner</th><th>Status</th><th>Work in this wave</th><th>Stays open</th></tr></thead>
+  <tbody id="stories"></tbody>
+</table>
+<script>
+const $ = (id) => document.getElementById(id);
+// textContent only: titles and notes are agent-written text
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const ago = (at, now) => { if (!at) return "no report yet"; const s = Math.max(0, Math.round((new Date(now) - new Date(at)) / 1000)); return s < 90 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; };
+
+async function refresh() {
+  let data;
+  try { data = await (await fetch("/api/state")).json(); }
+  catch { $("checked").textContent = "Tracker server not answering"; return; }
+  $("checked").textContent = `Checked ${new Date(data.now).toLocaleTimeString()} · refreshes every 5 s · story status is what each agent reported`;
+
+  const total = data.stories.length;
+  const count = {};
+  for (const s of data.stories) count[s.status] = (count[s.status] || 0) + 1;
+  $("summary").textContent = data.planned
+    ? `${total} stories: ` + Object.entries(count).map(([k, v]) => `${v} ${k}`).join(", ")
+    : "Waiting for the tech lead's plan";
+  $("bar").replaceChildren(...[["done", "#16a34a"], ["partial", "#d97706"], ["testing", "#2563eb"], ["building", "#60a5fa"], ["blocked", "#dc2626"]]
+    .map(([k, c]) => { const i = el("i"); i.style.width = `${total ? (100 * (count[k] || 0)) / total : 0}%`; i.style.background = c; return i; }));
+
+  $("agents").replaceChildren(...data.agents.map((a) => {
+    const card = el("div", "", "card");
+    const head = el("div"); head.append(el("strong", `${a.id} `), el("span", a.state, `pill ${a.state}`));
+    card.append(head, el("div", a.lane || a.role || "", "muted"), el("div", a.note));
+    const facts = a.git ? ` · ${a.git.commits} commits, ${a.git.uncommitted} files uncommitted` : "";
+    card.append(el("div", ago(a.lastAt, data.now) + facts, "muted"));
+    const log = el("ul", "", "muted");
+    for (const e of a.log) log.append(el("li", [e.story, e.status || e.state, e.note].filter(Boolean).join(" · ")));
+    card.append(log);
+    return card;
+  }));
+
+  $("stories").replaceChildren(...data.stories.map((s) => {
+    const tr = el("tr");
+    const title = el("td"); title.append(el("strong", `${s.id} `), el("span", s.title), el("div", s.note, "muted"));
+    const status = el("td"); status.append(el("span", s.status, `pill ${s.status}`));
+    tr.append(title, el("td", s.owner || "–"), status, el("td", s.work), el("td", s.left));
+    return tr;
+  }));
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
