@@ -18,7 +18,7 @@ import type { Request, Response } from "express";
 import type { CandidateResult } from "../src/lib/elections";
 import { isElectionType, isStateCode } from "../src/lib/states";
 import type { ElectionType, StateCode } from "../src/lib/states";
-import { audit, getKeys, registerMigration, requireRole } from "./civic/core";
+import { auditAsync, getKeys, registerMigration, requireRole } from "./civic/core";
 import { identityDb } from "./civic/core/asyncBridge";
 import { asyncRoute } from "./data/http";
 import { PeopleRequests } from "./data/repos/peopleRequests";
@@ -203,7 +203,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
       await r.hidePendingReview(targetKey, id, now.toISOString());
       hiddenNow = true;
     }
-    audit("anon", "people.request.create", `people_request:${id}`, { kind, targetKind: targetKind ?? null, hiddenNow });
+    await auditAsync("anon", "people.request.create", `people_request:${id}`, { kind, targetKind: targetKind ?? null, hiddenNow });
     res.status(201).json({ ok: true, id, slaDays: SLA_DAYS, dueBy: due.toISOString(), hiddenPendingReview: hiddenNow });
   }));
 
@@ -235,7 +235,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
       if (b.hide) await r.confirmForRequest(row.target_kind, row.target_key, row.id, now);
       else await r.lift(row.target_kind, row.target_key, now);
     }
-    audit(req.person?.id ?? "unknown", "people.request.resolve", `people_request:${row.id}`, { status, hide: typeof b.hide === "boolean" ? b.hide : null });
+    await auditAsync(req.person?.id ?? "unknown", "people.request.resolve", `people_request:${row.id}`, { status, hide: typeof b.hide === "boolean" ? b.hide : null });
     res.json({ ok: true });
   }));
 
@@ -247,7 +247,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
     const active = b.active !== false;
     const now = new Date().toISOString();
     await repo().setTakedown(kind, key, active, now);
-    audit(req.person?.id ?? "unknown", "people.takedown.set", `people_takedown:${kind}:${key}`, { active });
+    await auditAsync(req.person?.id ?? "unknown", "people.takedown.set", `people_takedown:${kind}:${key}`, { active });
     res.json({ ok: true });
   }));
 

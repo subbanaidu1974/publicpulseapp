@@ -6,7 +6,10 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { getStore, migrate, resetDbForTests, useAuditWriter } from "../../server/civic/core";
+import { SqliteDb, migrate as migrateData } from "../../server/data";
+import { auditMigrations } from "../../server/data/schema/audit";
+import { registerLibraryVideo, takedownLibraryVideo } from "../../server/media/admin";
 import { mediaRouter } from "../../server/civic/mediahub";
 import { videocastRouter } from "../../server/civic/videocast";
 import { contentDb, setContentDb } from "../../server/media/db";
@@ -274,6 +277,24 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
       expect(mediaProductionProblems().join(" ")).not.toMatch(/transcod|fake/i);
       expect(() => createMediaStoreRouter()).toThrow(/refuses to start/); // the local store is refused in production anyway
     } finally { process.env = keep; }
+  });
+});
+
+describe("media audit entries after the audit cutover (S-253) @E2E-441", () => {
+  it("upload, registration, processing, takedown and purge all write through the new audit store", async () => {
+    const a = mkAdmin(), b = mkAdmin();
+    const db = SqliteDb.open(":memory:");
+    await migrateData(db, auditMigrations());
+    useAuditWriter(db); // from here the synchronous audit() throws, so a caller left on it fails this test
+    try {
+      const m = await uploadVideo(a);
+      const v = (await registerLibraryVideo(a.id, { media_id: m, ...TEXT })).video_id;
+      expect((await call("POST", `${V}/admin/${v}/approve`, b)).status).toBe(200);
+      expect(await runTranscodeQueue(NOW(), { transcoder: new FakeTranscoder() })).toMatchObject({ done: 1, failed: 0, retried: 0 });
+      expect(await takedownLibraryVideo({ id: a.id, isAdmin: true, isReviewer: true }, v, { purge_now: true })).toMatchObject({ purged: true });
+      const actions = (await db.all<{ action: string }>("SELECT action FROM audit_log ORDER BY seq")).map((r) => r.action);
+      expect(actions).toEqual(expect.arrayContaining(["media.upload_start", "media.ready", "media.library.register", "media.transcode", "media.delete", "media.purged", "media.library.takedown"]));
+    } finally { useAuditWriter(null); await db.close(); }
   });
 });
 
