@@ -5,7 +5,7 @@ import path from "node:path";
 import { STORE_NAMES, audit, createSession, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
 import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeo } from "../../server/civic/geo/service";
-import { createPerson, deleteAccount, deleteAccountAsync } from "../../server/civic/identity/service";
+import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, grantRole, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
@@ -48,7 +48,7 @@ const tablesWith = (needle: string, stores?: StoreName[]) => new Set(scanAll(nee
 const tablesWithAny = (needles: string[], stores?: StoreName[]) => new Set(needles.flatMap((n) => [...tablesWith(n, stores)]));
 
 describe("erasure completeness (S-143)", () => {
-  for (const mode of ["sync", "async"] as const) it(`@E2E-158 dump-all-tables: after account deletion (${mode} erasure) no table or column holds the person id or phone hash`, async () => {
+  it("@E2E-158 dump-all-tables: after account deletion (async erasure) no table or column holds the person id or phone hash", async () => {
     const victim = createPerson({ phone: PHONE, pin: "4821", consentVersion: "v1" });
     const id = victim.id;
     const phoneHash = (getDb().prepare("SELECT phone_hash FROM persons WHERE id=?").get(id) as { phone_hash: string }).phone_hash;
@@ -124,7 +124,7 @@ describe("erasure completeness (S-143)", () => {
     expect(mediaFiles).toHaveLength(1);
 
     // -- delete the account --
-    const out = mode === "sync" ? deleteAccount(id) : await deleteAccountAsync(id);
+    const out = await deleteAccountAsync(id);
     for (const h of ["issue_media", "issues.reporter", "issues.me_too", "issues.samples", "issues.appeals", "issues.officer", "issues.moderation", "issues.rep_reply", "channels.ivr_call", "assisted.pseudonyms"]) expect(out.hooks).toContain(h);
 
     // -- dump every table and column --
@@ -163,7 +163,7 @@ describe("erasure completeness (S-143)", () => {
     const ia = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
     const ib = await reportIssue(b.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
     await meToo(ib.id, a.id, T0);
-    deleteAccount(a.id);
+    await deleteAccountAsync(a.id);
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ib.id)).toMatchObject({ reporter_id: reporterPseudonym(ib.id, b.id) });
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ia.id)).toMatchObject({ reporter_id: "erased" });
     expect(tablesWithAny(pseudonymsOf(b.id), ["issues"])).toContain("issue");

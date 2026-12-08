@@ -9,7 +9,7 @@ import { checkEligibility, minAccountDays } from "../../../server/civic/surveys/
 import { credentialClock, idemWindowMs, purgeCredentialIdem } from "../../../server/civic/surveys/credential";
 import { flushResponses, pendingResponses } from "../../../server/civic/surveys/responses";
 import { setSurveySource } from "../../../server/civic/surveys/source";
-import { deleteAccount } from "../../../server/civic/identity/service";
+import { deleteAccountAsync } from "../../../server/civic/identity/service";
 import * as client from "../../../src/lib/blind";
 import { GOOD_ANSWERS, GOOD_STRATA, T0, call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
 
@@ -91,9 +91,9 @@ describe("eligibility is decided on the server (S-29)", () => {
     expect(checkEligibility(who.id, null).ok).toBe(false);
   });
 
-  it("@E2E-38 a deleted person is not eligible", () => {
+  it("@E2E-38 a deleted person is not eligible", async () => {
     const s = mkSurvey(); const who = mkPerson();
-    deleteAccount(who.id);
+    await deleteAccountAsync(who.id);
     expect((checkEligibility(who.id, s, T0) as any).code).toBe("person_not_found");
   });
 });
@@ -198,7 +198,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
     const who = mkPerson();
     expect((await getCredential(base, who, s.id)).req.status).toBe(200);
     expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(1);
-    deleteAccount(who.id);
+    await deleteAccountAsync(who.id);
     expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(0);
   }, 60_000);
 });

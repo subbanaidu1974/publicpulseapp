@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSession, getDb, grantRole, migrate, resetDbForTests, recordConsent } from "../../server/civic/core";
-import { checkPin, createPerson, deleteAccount, deleteAccountAsync } from "../../server/civic/identity/service";
+import { checkPin, createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
 
-/** E2E-270: account erasure with its identity-store stage in one async transaction leaves exactly what the synchronous erasure leaves. */
+/** E2E-270: account erasure with its identity-store stage in one async transaction leaves nothing but the emptied person row. */
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 /** Rows of every identity table that still mention the person (any text column equal to the id), per table. */
@@ -29,19 +29,21 @@ async function makePerson(phone: string): Promise<string> {
 }
 
 describe("account erasure on the async data layer @E2E-270", () => {
-  it("leaves the same traces as the synchronous erasure: nothing but the emptied person row", async () => {
+  it("leaves nothing but the emptied person row, and leaves another person alone", async () => {
     const a = await makePerson("+919876511111");
     const b = await makePerson("+919876522222");
     const before = footprint(b);
     expect(before.roles).toBe(2);
     expect(before.sessions).toBe(1);
     expect(before.consents).toBe(2);
-    const sync = deleteAccount(a);
-    const asyncR = await deleteAccountAsync(b);
-    expect(asyncR.hooks).toEqual(sync.hooks);
-    expect(asyncR.pending_cross_store).toBe(false);
-    expect(footprint(b)).toEqual(footprint(a));
+    expect(before.pin_failures).toBeGreaterThan(0);
+    const other = footprint(a);
+    const out = await deleteAccountAsync(b);
+    // every identity hook that the modules loaded here register
+    expect(out.hooks).toEqual(["core.roles", "identity.has_responded", "identity.pin_failures", "identity.attestations"]);
+    expect(out.pending_cross_store).toBe(false);
     expect(footprint(b)).toEqual({ persons: 1 });
+    expect(footprint(a)).toEqual(other);
     const row = getDb().prepare("SELECT phone_hash, phone_enc, pin_hash, label, flags, tier, role, deleted_at FROM persons WHERE id = ?").get(b) as Record<string, unknown>;
     expect(row).toMatchObject({ phone_hash: null, phone_enc: null, pin_hash: null, label: null, flags: "[]", tier: "T0", role: "resident" });
     expect(row.deleted_at).toBeTruthy();
