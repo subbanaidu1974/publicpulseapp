@@ -54,6 +54,8 @@
     "lint:copy": "tsx scripts/lint-copy.ts",
     "scan:secrets": "tsx scripts/check-secrets.ts",
     "release:image": "node scripts/release-image.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:tracker": "node tools/deploy-tracker/server.mjs",
     "scan:pii": "tsx scripts/scan-pii.ts",
     "test:tooling": "vitest run tests/tooling",
     "test:ops": "vitest run tests/ops tests/tracker",

@@ -1,0 +1,265 @@
+{
+  "schema": 1,
+  "app": "people-pulse",
+  "domain": "teluguvoter.com",
+  "updated": "2026-12-07",
+  "phases": [
+    {
+      "id": "S",
+      "title": "Server bootstrap",
+      "tasks": [
+        {
+          "id": "S1",
+          "title": "Generic setup script and app deploy changes, tested in a container",
+          "owner": "agent",
+          "status": "done"
+        },
+        {
+          "id": "S2",
+          "title": "Verify the new SSH host key and the authorized key for root",
+          "owner": "owner",
+          "status": "done",
+          "note": "Host key confirmed; key login for root works (2026-12-07). Ubuntu 26.04, Docker already installed."
+        },
+        {
+          "id": "S3",
+          "title": "IONOS firewall allows 22, 80, 443; take a snapshot",
+          "owner": "owner",
+          "status": "todo",
+          "note": "Ports 80 and 443 answer. IONOS snapshot not confirmed."
+        },
+        {
+          "id": "S4",
+          "title": "Server check and plan",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "server-plan",
+            "stage": "server-setup"
+          }
+        },
+        {
+          "id": "S5",
+          "title": "Server apply",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "server-apply",
+            "stage": "server-setup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P",
+      "title": "Pipeline",
+      "tasks": [
+        {
+          "id": "P1",
+          "title": "Local pipeline script and tests",
+          "owner": "agent",
+          "status": "done"
+        },
+        {
+          "id": "P2",
+          "title": "Roadmap tracker page and local server",
+          "owner": "agent",
+          "status": "done"
+        },
+        {
+          "id": "P3",
+          "title": "Build and smoke test main",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "smoke"
+          }
+        },
+        {
+          "id": "P4",
+          "title": "Check GitHub CI for the commit",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "ci"
+          }
+        }
+      ]
+    },
+    {
+      "id": "F",
+      "title": "First deploy",
+      "tasks": [
+        {
+          "id": "F1",
+          "title": "Approve the first real deploy",
+          "owner": "owner",
+          "status": "done",
+          "note": "Approved in chat on 2026-12-07."
+        },
+        {
+          "id": "F2",
+          "title": "Send the image and release files",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "upload"
+          }
+        },
+        {
+          "id": "F3",
+          "title": "Start the app on the server",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "server-deploy"
+          }
+        },
+        {
+          "id": "F4",
+          "title": "Copy CIVIC_BACKUP_KEY to a password manager",
+          "owner": "owner",
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "H",
+      "title": "HTTPS and domain",
+      "tasks": [
+        {
+          "id": "H1",
+          "title": "A records for teluguvoter.com and www",
+          "owner": "owner",
+          "status": "done",
+          "note": "Both resolved to 74.208.113.137 on 2026-12-07."
+        },
+        {
+          "id": "H2",
+          "title": "Agree to the Let's Encrypt terms",
+          "owner": "owner",
+          "status": "done",
+          "note": "Approved in chat on 2026-12-07; no email address."
+        },
+        {
+          "id": "H3",
+          "title": "nginx site and certificate",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "server-deploy"
+          }
+        }
+      ]
+    },
+    {
+      "id": "V",
+      "title": "Verification",
+      "tasks": [
+        {
+          "id": "V1",
+          "title": "HTTPS, redirects and blocked paths",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "deploy",
+            "stage": "verify"
+          }
+        },
+        {
+          "id": "V2",
+          "title": "Browser check: home, map, language switch, Media tab",
+          "owner": "agent",
+          "status": "done",
+          "note": "Home, map, Media tab and Telugu checked on teluguvoter.com on 2026-12-07."
+        },
+        {
+          "id": "V3",
+          "title": "Accept the staging site",
+          "owner": "owner",
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "O",
+      "title": "Operations",
+      "tasks": [
+        {
+          "id": "O1",
+          "title": "Update after a merge to main",
+          "owner": "pipeline",
+          "status": "todo"
+        },
+        {
+          "id": "O2",
+          "title": "Rollback drill after the second release",
+          "owner": "pipeline",
+          "status": "todo",
+          "link": {
+            "command": "rollback",
+            "stage": "server-rollback"
+          }
+        },
+        {
+          "id": "O3",
+          "title": "Backup and restore drill, off-server copy",
+          "owner": "owner",
+          "status": "todo"
+        },
+        {
+          "id": "O4",
+          "title": "Monthly reboot, disk and memory check",
+          "owner": "owner",
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "A",
+      "title": "Adding another app",
+      "tasks": [
+        {
+          "id": "A1",
+          "title": "New settings file and reserved port",
+          "owner": "agent",
+          "status": "todo"
+        },
+        {
+          "id": "A2",
+          "title": "Point the new domain at the server",
+          "owner": "owner",
+          "status": "todo"
+        },
+        {
+          "id": "A3",
+          "title": "Deploy the new app",
+          "owner": "pipeline",
+          "status": "todo"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "id": "C1",
+      "title": "Server location (counsel)",
+      "text": "The design wants India-region storage; cross-border backup copies need review (DPDP Act [VERIFY]). Not decided."
+    },
+    {
+      "id": "C2",
+      "title": "Embedded YouTube privacy wording (counsel)",
+      "text": "Not decided."
+    },
+    {
+      "id": "C3",
+      "title": "Staging only",
+      "text": "Demo data and dev stand-ins. No real resident data."
+    }
+  ]
+}

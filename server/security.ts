@@ -109,6 +109,8 @@ export function compression(minBytes = 1024): RequestHandler {
       res.vary("Accept-Encoding");
       gz.on("data", (c: Buffer) => origWrite(c));
       gz.on("end", () => origEnd());
+      // res.write() below reports gzip's back-pressure, so gzip's "drain" must reach whoever is piping into res
+      gz.on("drain", () => res.emit("drain"));
     };
     // Static-file servers (sirv/send) set status and headers in one writeHead() call before any write: move those headers onto the
     // response first so the decision can see them and so setting Content-Encoding afterwards does not hit "headers already sent".

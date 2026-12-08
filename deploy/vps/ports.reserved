@@ -1,0 +1,5 @@
+# Loopback ports taken on the server, one "<port> <app-name>" per line. app-deploy.sh refuses a port that is
+# reserved for another app. Add a line here for every new app.
+3190 deals4americans
+4195 deals4americans
+3200 people-pulse

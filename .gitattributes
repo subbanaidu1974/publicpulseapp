@@ -1,3 +1,4 @@
-
 # shell scripts run on Linux servers: always LF
 *.sh text eol=lf
+# everything under deploy/ ends up on a Linux server (scripts, settings, compose files): always LF
+deploy/** text eol=lf

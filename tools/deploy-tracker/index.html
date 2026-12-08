@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy tracker</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --card: #ffffff; --text: #1a1d21; --muted: #5a626c; --line: #d6dae0;
+    --good: #17642f; --busy: #0b559f; --bad: #a3171b; --warn: #805300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121417; --card: #1b1e23; --text: #e8eaed; --muted: #a2abb6; --line: #333941;
+      --good: #6fd08c; --busy: #7cbcff; --bad: #ff8f8f; --warn: #e9bd5b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-wrap: anywhere;
+  }
+  main, header { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  h3 { font-size: 1rem; margin: 0 0 6px; }
+  p { margin: 4px 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 8px 0; border-top: 1px solid var(--line); }
+  section.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+  .row > * { min-width: 0; }
+  .badge {
+    display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px;
+    font-size: .78rem; font-weight: 600; white-space: nowrap; color: var(--muted);
+  }
+  .badge.done, .badge.ok, .badge.green { color: var(--good); }
+  .badge.doing, .badge.running { color: var(--busy); }
+  .badge.blocked, .badge.failed, .badge.red { color: var(--bad); }
+  .badge.warn, .badge.pending-ci, .badge.dry { color: var(--warn); }
+  progress { width: 100%; height: 8px; accent-color: var(--good); }
+  .alert { border-color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deploy tracker</h1>
+  <p id="about" class="muted"></p>
+  <p id="state" class="muted" role="status">Loading...</p>
+</header>
+<main id="main"></main>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script>
+'use strict';
+// Everything read from the files goes into the page through textContent only.
+const POLL_MS = 3000;
+const TASK_STATUSES = ['todo', 'doing', 'done', 'blocked'];
+const KNOWN = new Set(['todo', 'doing', 'done', 'blocked', 'pending', 'running', 'ok', 'warn', 'failed', 'skipped', 'green', 'red']);
+let shown = null;
+
+const list = (v) => (Array.isArray(v) ? v : []);
+const obj = (v) => (v !== null && typeof v === 'object' ? v : {});
+const str = (v) => (v === undefined || v === null ? '' : String(v));
+
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  for (const child of children) {
+    if (child === null || child === undefined || child === '') continue;
+    if (child instanceof Node) node.appendChild(child);
+    else node.appendChild(document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+// The status is always written out; the color only repeats it.
+function badge(status, label) {
+  const value = str(status) || 'unknown';
+  return el('span', 'badge' + (KNOWN.has(value) ? ' ' + value : ''), label || value);
+}
+
+function when(iso) {
+  const date = new Date(str(iso));
+  return Number.isNaN(date.getTime()) ? str(iso) : date.toLocaleString();
+}
+
+function duration(from, to) {
+  const ms = Date.parse(str(to)) - Date.parse(str(from));
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const s = Math.round(ms / 1000);
+  return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}
+
+function counts(tasks) {
+  const n = { todo: 0, doing: 0, done: 0, blocked: 0 };
+  for (const task of tasks) if (TASK_STATUSES.includes(obj(task).status)) n[task.status] += 1;
+  return n;
+}
+
+function countText(tasks) {
+  const n = counts(tasks);
+  return n.done + ' of ' + tasks.length + ' done, ' + n.doing + ' doing, ' + n.blocked + ' blocked, ' + n.todo + ' to do';
+}
+
+function progress(tasks) {
+  const bar = el('progress');
+  bar.max = Math.max(tasks.length, 1);
+  bar.value = counts(tasks).done;
+  bar.setAttribute('aria-label', countText(tasks));
+  return bar;
+}
+
+function roadmapView(roadmap) {
+  const phases = list(roadmap.phases).map(obj);
+  const all = phases.flatMap((p) => list(p.tasks));
+  const out = [el('h2', '', 'Roadmap'), el('section', 'card', el('p', '', countText(all)), progress(all))];
+  for (const phase of phases) {
+    const tasks = list(phase.tasks).map(obj);
+    const items = tasks.map((task) =>
+      el('li', '',
+        el('div', 'row', badge(task.status), el('strong', '', str(task.id)), el('span', '', str(task.title))),
+        el('div', 'muted', 'Owner: ' + (str(task.owner) || 'unknown')),
+        task.note ? el('div', 'muted', str(task.note)) : null));
+    out.push(el('section', 'card',
+      el('h3', '', (str(phase.id) + ' ' + str(phase.title)).trim()),
+      el('p', 'muted', countText(tasks)),
+      el('ul', '', ...items)));
+  }
+  return out;
+}
+
+function ciBadge(ci) {
+  if (!ci) return el('span', 'muted', 'CI: not checked');
+  const node = badge(ci, 'CI: ' + str(ci));
+  if (ci === 'pending') node.className = 'badge pending-ci';
+  return node;
+}
+
+const short = (sha) => str(sha).slice(0, 12);
+const dryMarker = (run) => (run.dryRun ? el('span', 'badge dry', 'DRY RUN') : null);
+
+function latestRun(run) {
+  const facts = [
+    ['Ref', str(run.ref)],
+    ['Commit', short(run.revision)],
+    ['Image', str(run.image)],
+    ['Previous image', str(run.previousImage)],
+    ['Server tooling', run.toolsRevision ? short(run.toolsRevision) + (run.toolsDirty ? ' (with uncommitted changes)' : '') : ''],
+    ['Started', when(run.startedAt)],
+    ['Finished', run.finishedAt ? when(run.finishedAt) + ' (' + duration(run.startedAt, run.finishedAt) + ')' : ''],
+  ].filter(([, value]) => value);
+  const stages = list(run.stages).map(obj).map((stage) =>
+    el('li', '',
+      el('div', 'row', badge(stage.status), el('strong', '', str(stage.id)),
+        el('span', 'muted', duration(stage.startedAt, stage.finishedAt))),
+      stage.detail ? el('div', 'muted', str(stage.detail)) : null));
+  return [
+    el('div', 'row', badge(run.status), el('strong', '', str(run.command)), dryMarker(run), ciBadge(run.ci)),
+    ...facts.map(([name, value]) => el('div', 'muted', name + ': ' + value)),
+    el('ul', '', ...stages),
+  ];
+}
+
+function runsView(runs) {
+  const out = [el('h2', '', 'Pipeline runs')];
+  const names = Object.keys(runs).sort();
+  for (const name of names) {
+    const file = obj(runs[name]);
+    const [latest, ...earlier] = list(file.runs).map(obj);
+    const title = name === '_server.json' ? 'Server' : str(file.app) || name;
+    const card = el('section', 'card', el('h3', '', title));
+    if (!latest) card.appendChild(el('p', 'muted', 'No runs recorded.'));
+    else card.append(...latestRun(latest));
+    if (earlier.length) {
+      card.appendChild(el('p', '', el('strong', '', 'Earlier runs')));
+      card.appendChild(el('ul', '', ...earlier.slice(0, 5).map((run) =>
+        el('li', 'row', badge(run.status), el('span', '', str(run.command)), dryMarker(run),
+          el('span', 'muted', [when(run.startedAt), short(run.revision)].filter(Boolean).join(', '))))));
+      if (earlier.length > 5) card.appendChild(el('p', 'muted', (earlier.length - 5) + ' older runs not shown.'));
+    }
+    out.push(card);
+  }
+  if (!names.length) out.push(el('p', 'muted', 'No pipeline runs yet.'));
+  return out;
+}
+
+function flagsView(flags) {
+  if (!flags.length) return [];
+  const items = flags.map(obj).map((flag) =>
+    el('li', '', el('div', 'row', el('strong', '', str(flag.id)), el('span', '', str(flag.title))), el('div', 'muted', str(flag.text))));
+  return [el('h2', '', 'Counsel flags'), el('section', 'card', el('ul', '', ...items))];
+}
+
+function render(data) {
+  const roadmap = data.roadmap ? obj(data.roadmap) : null;
+  document.getElementById('about').textContent = roadmap
+    ? [str(roadmap.app), str(roadmap.domain), roadmap.updated ? 'roadmap updated ' + str(roadmap.updated) : ''].filter(Boolean).join(' | ')
+    : '';
+  const out = [];
+  if (list(data.errors).length) {
+    out.push(el('section', 'card alert', el('h3', '', 'Problems reading files'),
+      el('ul', '', ...data.errors.map((error) => el('li', '', str(error))))));
+  }
+  if (roadmap) out.push(...roadmapView(roadmap));
+  out.push(...runsView(obj(data.runs)));
+  if (roadmap) out.push(...flagsView(list(roadmap.flags)));
+  document.getElementById('main').replaceChildren(...out);
+}
+
+async function poll() {
+  const state = document.getElementById('state');
+  try {
+    const response = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    // Redraw only on change, so scrolling and text selection are left alone.
+    const key = JSON.stringify([data.roadmap, data.runs, data.errors]);
+    if (key !== shown) {
+      render(data);
+      shown = key;
+    }
+    state.textContent = 'Checked ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    state.textContent = 'Cannot read the status (' + e.message + '). Anything below may be out of date.';
+  }
+  setTimeout(poll, POLL_MS);
+}
+
+poll();
+</script>
+</body>
+</html>
