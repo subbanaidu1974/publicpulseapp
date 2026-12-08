@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "people-pulse",
   "domain": "teluguvoter.com",
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "phases": [
     {
       "id": "S",
@@ -194,7 +194,8 @@
           "id": "O1",
           "title": "Update after a merge to main",
           "owner": "pipeline",
-          "status": "todo"
+          "status": "done",
+          "note": "Second release e3109047913e deployed from main on 2026-12-07."
         },
         {
           "id": "O2",
