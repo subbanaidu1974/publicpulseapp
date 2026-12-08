@@ -3,6 +3,7 @@ import express from "express";
 import { gunzipSync } from "node:zlib";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import { compression } from "../../server/security";
 
 const BIG = "console.log('x');\n".repeat(400);
@@ -34,6 +35,21 @@ describe("UT-compression", () => {
     expect(r.headers["content-encoding"]).toBe("gzip");
     expect(r.headers["content-length"]).toBeUndefined();
     expect(gunzipSync(r.body).toString()).toBe(BIG);
+  });
+
+  it("@E2E-69 finishes a large piped file: a full gzip buffer must resume the source", async () => {
+    const app = express();
+    app.use(compression());
+    // very compressible, like real scripts: the socket never fills, so nothing else wakes the source up
+    const large = BIG.repeat(200);
+    app.get("/large.js", (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/javascript" });
+      const chunks = Array.from({ length: Math.ceil(large.length / 65536) }, (_v, i) => large.slice(i * 65536, (i + 1) * 65536));
+      Readable.from(chunks).pipe(res);
+    });
+    const r = await get(app, "/large.js");
+    expect(r.headers["content-encoding"]).toBe("gzip");
+    expect(gunzipSync(r.body).toString()).toBe(large);
   });
 
   it("@E2E-69 gzips streamed writes and leaves small or non-text bodies alone", async () => {

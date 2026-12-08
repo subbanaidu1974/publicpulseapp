@@ -1,8 +1,11 @@
-# Deploy to the shared IONOS VPS (teluguvoter.com, and any other app)
+# Deploy to the IONOS VPS (teluguvoter.com, and any other app)
 
-This server (IPv4 `74.208.113.137`) already serves deals4americans.us. Its nginx owns ports 80 and 443 and handles HTTPS with Let's Encrypt (certbot). Every app therefore runs as Docker Compose on a **loopback port** and nginx forwards its domain to it.
+The server (IPv4 `74.208.113.137`) was reset. Its nginx owns ports 80 and 443 and handles HTTPS with Let's Encrypt (certbot). Every app runs as Docker Compose on a **loopback port**, and nginx forwards its domain to it. The tasks and who does them are in `docs/DEPLOY_ROADMAP.md`.
 
-One script, `deploy/vps/app-deploy.sh`, deploys **any** such app from a small settings file in `deploy/vps/apps/`. People Pulse is `apps/people-pulse.conf`; `apps/example.conf` is the template for the next app.
+The image is **built on the owner's computer** from GitHub `main`, sent over SSH and only run on the server. Nothing is built or cloned there.
+
+- App code (image, compose file, env example) comes from GitHub `origin/main`, never from the local working folder.
+- Server tooling (`vps-setup.sh`, `app-deploy.sh`, `ports.reserved`, `apps/*.conf`) comes from the local checkout that runs the pipeline.
 
 ## What People Pulse is here, and is not
 
@@ -11,86 +14,111 @@ One script, `deploy/vps/app-deploy.sh`, deploys **any** such app from a small se
 - **No real resident data on it.**
 - **Counsel items, not decided here:** the server's location (the design wants India-region storage; a cross-border copy of backups needs counsel review, DPDP Act **[VERIFY]**) and the privacy wording for embedded YouTube videos.
 
-## Safety on a shared server
+## Once: before the first connection (owner)
 
-The script only ever writes its own app's files: `/etc/nginx/sites-available/<APP_NAME>`, the compose project `<APP_NAME>` (its own containers and data volume), its own folder and settings file. It refuses to run if another nginx site already uses the same domain, if the port is taken by something else, if an nginx file of that name was not made by the script, if `nginx -t` fails before it starts, or if free memory is under `MIN_FREE_MB`. nginx is reloaded only after `nginx -t` passes, and the previous file is put back if it refuses. After deploying it checks that the other sites listed in `OTHER_SITES` still answer.
+1. The reset changed the server's SSH host key. In the IONOS Cloud Panel console run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, compare it with the fingerprint your computer is shown, and only then replace the old `known_hosts` entry. The pipeline never edits `known_hosts`.
+2. Confirm the public key of `~/.ssh/dfa_ionos` is authorized for `root`. Server address, user, port and key path are in `deploy/vps/server.conf`.
+3. Confirm the IONOS panel firewall allows 22, 80 and 443, and take a snapshot.
 
-Ports in use: 3190 and 4195 (deals4americans), 3200 (people-pulse). Never run `docker compose down -v` or `docker volume prune` on this server without reading what they list.
+## Once: prepare the server
 
-## Running it (first time)
-
-Build and publish the image first (next section), then deploy. SSH to this server runs through a session gate (`/usr/local/sbin/ssh-session-gate`) that blocks remote commands, so run the script **in the IONOS Cloud Panel console** as root. Do not remove the gate.
-
-Get the files onto the server once (Docker, nginx, certbot and git must already be installed; deals4americans needed them too):
-
-```bash
-git clone https://github.com/subbanaidu1974/publicpulseapp.git /opt/people-pulse
-cd /opt/people-pulse/deploy/vps
-bash app-deploy.sh apps/people-pulse.conf check     # reports what is ready; changes nothing
-bash app-deploy.sh apps/people-pulse.conf plan      # shows what it would do; changes nothing
-bash app-deploy.sh apps/people-pulse.conf up        # deploys
+```powershell
+npm run deploy -- server-check    # what is in place; changes nothing
+npm run deploy -- server-plan     # what apply would do; changes nothing
+npm run deploy -- server-apply    # does it; safe to run again
 ```
 
-`up` generates `CIVIC_DEV_MASTER_KEY` and `CIVIC_BACKUP_KEY` in `/opt/people-pulse/deploy/staging.env` (mode 600, never printed, never replaced once set). **Copy `CIVIC_BACKUP_KEY` to a password manager**: without it the encrypted backups cannot be restored (`docs/RUNBOOK.md`).
+These run `deploy/vps/vps-setup.sh`. It needs Ubuntu 24.04 or newer on x86_64. `server-apply` does, in order:
 
-DNS: `teluguvoter.com` and `www.teluguvoter.com` need A records for `74.208.113.137` at atom.com before `up` (the certificate request fails otherwise; `check` tells you if they do not resolve).
+1. Installs nginx, certbot, openssl, curl, ufw, unattended-upgrades and ca-certificates with apt. A Docker whose `docker compose` already works (for example `docker-ce` from Docker's repository) is **kept**; Ubuntu's `docker.io` and `docker-compose-v2` are installed only when there is no Docker.
+2. Firewall: allows the SSH port(s) **first**, then 80 and 443, denies other incoming traffic, enables ufw. Existing rules are not reset.
+3. A 2 GB `/swapfile` if no swap is active and there is disk space; `vm.swappiness=10`.
+4. Docker log rotation in `/etc/docker/daemon.json` (Docker is restarted only when that file is written).
+5. Automatic security updates, with no automatic reboot.
+6. An nginx default site that refuses requests for names no app serves.
+7. Certificate renewal reloads nginx.
+8. Creates `/opt/apps`, installs the tooling in `/opt/vps`, enables Docker and nginx.
 
-## Releasing: GitHub builds the image, the server only pulls
+It creates no users and does not change the SSH server. It stops **before changing anything** if SSH forces a command for root (a `ForceCommand` or session gate, or `command=` in `authorized_keys`), if the SSH port cannot be determined, if `/etc/docker/daemon.json` has other content, or if there is a Docker without a working `docker compose`. Do not work around a gate: decide about it yourself, in the console.
 
-The server has too little memory to build on (about 220 MB free, and the build needs over 1 GB), so the image is built elsewhere and the server runs it. People Pulse needs about 90-130 MB to run. `apps/people-pulse.conf` therefore sets `BUILD=0` and `IMAGE=ghcr.io/subbanaidu1974/people-pulse:staging`.
+## Deploy
 
-**On GitHub, automatically.** `.github/workflows/release-image.yml` runs after CI passes on main (or by hand: Actions tab, "Release image", Run workflow). It builds the image for linux/amd64, starts it with a 384 MB limit, requires `/healthz`, the home page and an API route to answer and memory to stay under 300 MB, and only then publishes `:<commit>` and `:staging` to the GitHub container registry. It uses the workflow's own token (no personal token). It is free for a public repository. Set the repository variable `RELEASE_IMAGE` to `off` to switch it off.
+DNS first: `teluguvoter.com` and `www.teluguvoter.com` need A records for `74.208.113.137` (the certificate request fails otherwise). The first deploy requests a Let's Encrypt certificate **without an email address** and accepts Let's Encrypt's terms, so agree to them before you run it.
 
-**One-time, after the first publish:** the package is private by default. Either make it public (GitHub profile, Packages, `people-pulse`, Package settings, Change visibility; the image holds only the already-public demo app, no secrets) so the server pulls without a login, or keep it private and log in on the server with a classic token that has only `read:packages`.
-
-**On the server, once, in the IONOS console as root:**
-
-```bash
-# only if the package is private:
-docker login ghcr.io -u <your GitHub user>
-cd /opt/people-pulse && git pull
-cd deploy/vps
-bash app-deploy.sh apps/people-pulse.conf up   # first deploy: pulls the image, nginx, certificate
+```powershell
+npm run deploy -- deploy --app people-pulse --dry-run   # fetch, CI result, build, smoke test; no server contact
+npm run deploy -- deploy --app people-pulse             # the same, then send, deploy and verify
+npm run deploy:tracker                                  # local page with the roadmap and the runs
 ```
 
-**Automatic releases on the server (optional, nothing is installed until you do it):** a timer pulls the image every 5 minutes and runs `up` only when it changed, so a release reaches the server without anyone logging in over SSH. The session gate on SSH is not involved.
+The pipeline sends the image and the two release files, then runs on the server:
 
 ```bash
-cp /opt/people-pulse/deploy/vps/systemd/pull-and-deploy@.* /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now pull-and-deploy@people-pulse.timer
-journalctl -u pull-and-deploy@people-pulse.service -n 30     # what it did
+bash /opt/vps/app-deploy.sh /opt/vps/apps/people-pulse.conf up --from /opt/apps/people-pulse/releases/<commit12> --image people-pulse:<commit12>
 ```
 
-Stop it with `systemctl disable --now pull-and-deploy@people-pulse.timer`. A failed deploy is left as it is; read the journal.
+On the first deploy, `up` generates `CIVIC_DEV_MASTER_KEY` and `CIVIC_BACKUP_KEY` in `/opt/apps/people-pulse/deploy/staging.env` (mode 600, never uploaded, never printed, never replaced once set). **Copy `CIVIC_BACKUP_KEY` to a password manager** from your own console: without it the encrypted backups cannot be restored (`docs/RUNBOOK.md`).
 
-**Building on your own computer instead (optional):** `npm run release:image -- --no-push` fetches origin/main, builds in a clean copy and runs the same smoke test as a rehearsal. A real push from a computer needs a classic personal access token with `write:packages` (`docker login ghcr.io`), and the image name must match an account you can write to.
+## What is on the server
+
+```
+/opt/vps/                   vps-setup.sh, app-deploy.sh, ports.reserved, apps/<app>.conf
+/opt/apps/people-pulse/
+  releases/<commit12>/      compose file, env example, REVISION (the current and previous release are kept)
+  deploy/                   the installed compose file and env example, and staging.env (secrets)
+  release.env               current and previous image and commit (no secrets)
+```
 
 ## Check it works
 
+`npm run deploy -- verify --app people-pulse`, or by hand:
+
 ```bash
 curl -I https://teluguvoter.com/healthz        # 200
-curl -I https://teluguvoter.com/metrics        # 404: the metrics page is not public
+curl -I http://teluguvoter.com                 # 301 to https
 curl -I https://www.teluguvoter.com            # 308 to https://teluguvoter.com
-curl -I https://deals4americans.us             # unchanged
+curl -I https://teluguvoter.com/metrics        # 404: the metrics page is not public
 ```
 
 In a browser check the home page, the map, the language switch and the Media tab.
 
-## Updates, stop and rollback
+## Updates, rollback and stop
+
+Update: merge to `main`, then `deploy` again.
+
+Rollback: `npm run deploy -- rollback --app people-pulse` starts the previous image with its compose file. It does **not** roll back the database. Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7); if the newer release ran one, follow `docs/RUNBOOK.md`. Never edit an applied migration. Snapshot the VPS in the IONOS panel before any upgrade.
+
+If a new release does not become healthy, `up` puts the current one back by itself, warns that migrations may have run, and fails.
+
+In the IONOS console, as root:
 
 ```bash
-cd /opt/people-pulse/deploy/vps && bash app-deploy.sh apps/people-pulse.conf up    # pulls main, rebuilds, restarts
-bash app-deploy.sh apps/people-pulse.conf down                                     # stops it; data and nginx site stay
+cd /opt/vps
+bash app-deploy.sh apps/people-pulse.conf check      # reports what is ready; changes nothing
+bash app-deploy.sh apps/people-pulse.conf release    # which release runs
+bash app-deploy.sh apps/people-pulse.conf up         # restarts the current release
+bash app-deploy.sh apps/people-pulse.conf rollback
+bash app-deploy.sh apps/people-pulse.conf down       # stops it; data and nginx site stay
 ```
 
-Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7). To roll back, `git -C /opt/people-pulse checkout <earlier commit>` and run `docker compose -p people-pulse -f deploy/docker-compose.staging.yml up -d --build` from `/opt/people-pulse` (the script's `up` pulls `main` again, so do not use it to stay on an old commit). Never edit an applied migration. Snapshot the VPS in the IONOS panel before any upgrade.
+## Safety on a shared server
+
+`app-deploy.sh` only writes its own app's files: `/etc/nginx/sites-available/<APP_NAME>`, the compose project `<APP_NAME>` (its own containers and data volume), its own folder and settings file, and it removes only old releases and images of that app. It refuses to run if another nginx site or app settings file uses the same domain, if the port is taken, reserved for another app in `ports.reserved` or used by another settings file, if an nginx file of that name was not made by the script, if `nginx -t` fails before it starts, or if free memory is under `MIN_FREE_MB`. nginx is reloaded only after `nginx -t` passes, and the previous file is put back if it refuses. Only one deploy or rollback runs at a time.
+
+Reserved ports: 3190 and 4195 (deals4americans.us, deployed from its own repository; until it is, this server refuses HTTPS requests for that domain) and 3200 (people-pulse). Never run `docker compose down -v` or `docker volume prune` on this server without reading what they list.
 
 ## Adding another app
 
-1. Copy `apps/example.conf` to `apps/<name>.conf` and fill it in (a free loopback port, the repository, the compose file, the domain).
-2. The app's compose file must publish only `127.0.0.1:<PORT>:<container port>`, never `0.0.0.0`.
-3. Point the domain's A records at `74.208.113.137`, then `check`, `plan`, `up`.
+1. Copy `apps/example.conf` to `apps/<name>.conf` and fill it in. The file name must equal `APP_NAME`.
+2. Pick a free loopback port and record it in `ports.reserved`.
+3. The app's compose file must publish only `127.0.0.1:<PORT>:<container port>`, take its image from `${APP_IMAGE}`, and need nothing from the repository besides itself and the env example.
+4. Point the domain's A records at `74.208.113.137`, then `npm run deploy -- deploy --app <name>`.
+
+`SOURCE=git` (the default when the line is missing) still works for an app the server should clone and update itself; it has no `rollback`.
+
+## Not used: the pull timer
+
+`deploy/vps/pull-and-deploy.sh` and `deploy/vps/systemd/` are **not used or installed** in this design, and do not fit an app with `SOURCE=upload`. Do not enable the timer. The GitHub workflow `release-image.yml` may still publish an image to the GitHub registry; this server does not pull it.
 
 ## Backups
 
@@ -100,11 +128,22 @@ All People Pulse state lives in the `people-pulse_pulse-data` Docker volume (dat
 
 Do not turn this box into production by editing settings. Production needs the real adapters and data (`docs/DEPLOYMENT.md` sections 1 and 6, `docs/RELEASE_GATE.md`) and a hosting location counsel has cleared. Then use `NODE_ENV=production` with the root `docker-compose.yml` and a new settings file.
 
+## Testing the server scripts
+
+No server needed (Docker Desktop; apt downloads packages into a throw-away container):
+
+```powershell
+docker run --rm -v "${PWD}/deploy:/src:ro" ubuntu:24.04 bash /src/vps/test/container-test.sh
+```
+
 ## Files
 
-- `deploy/vps/app-deploy.sh`: the generic deploy script.
+- `deploy/vps/vps-setup.sh`: prepares the server.
+- `deploy/vps/app-deploy.sh`: deploys, rolls back and stops one app.
+- `deploy/vps/server.conf`: which server the pipeline talks to.
+- `deploy/vps/ports.reserved`: taken loopback ports.
 - `deploy/vps/apps/people-pulse.conf`, `deploy/vps/apps/example.conf`: per-app settings.
-- `deploy/vps/pull-and-deploy.sh` and `deploy/vps/systemd/`: the optional timer that pulls a new image.
-- `.github/workflows/release-image.yml`: builds, smoke tests and publishes the image on GitHub. `scripts/release-image.mjs` (`npm run release:image`) does the same on a computer.
+- `deploy/vps/test/container-test.sh`: the test of the two scripts.
+- `scripts/deploy.mjs` (`npm run deploy`): the local pipeline.
 - `deploy/docker-compose.staging.yml`: People Pulse, published on `127.0.0.1:3200` only.
 - `deploy/staging.env.example`: the settings the app reads.

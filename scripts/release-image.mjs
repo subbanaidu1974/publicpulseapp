@@ -18,6 +18,7 @@
 // It never reads or stores a password or token. Log in to the registry yourself, once: docker login ghcr.io
 /* global console, process, fetch, AbortSignal, setTimeout */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -87,32 +88,50 @@ async function get(url) {
   }
 }
 
+// What People Pulse needs to start; scripts/deploy.mjs passes each app's own values from its settings file.
+const SMOKE_DEFAULTS = {
+  containerPort: '3000',
+  memory: '384m',
+  maxMb: 300,
+  healthPath: '/healthz',
+  paths: ['/', '/api/v1/degraded'],
+  env: [['NODE_ENV', 'staging'], ['PORT', '3000'], ['SERVE_BUILT', '1'], ['CIVIC_ALLOW_DEMO', '1'], ['TRUST_PROXY', '1'], ['APP_URL', 'https://teluguvoter.com']],
+  secrets: ['CIVIC_DEV_MASTER_KEY', 'CIVIC_BACKUP_KEY'],
+};
+
+/** The `docker run` arguments of the smoke test. Each secret name gets a random throwaway value. */
+export function smokeRunArgs(name, hostPort, image, options = {}) {
+  const o = { ...SMOKE_DEFAULTS, ...options };
+  const env = [...o.env, ...o.secrets.map((n) => [n, randomBytes(32).toString('hex')])];
+  return ['run', '-d', '--name', name, '-m', o.memory, '-p', `127.0.0.1:${hostPort}:${o.containerPort}`,
+    ...env.flatMap(([k, v]) => ['-e', `${k}=${v}`]), image];
+}
+
 /** The smoke test: the built image must start, answer, and stay small. Returns the memory in MiB. */
-export async function smokeTest(image) {
+export async function smokeTest(image, options = {}) {
+  const o = { ...SMOKE_DEFAULTS, ...options };
   const name = `pp-release-smoke-${process.pid}`;
   const port = await freePort();
-  const hex = () => spawnSync('node', ['-e', "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))"], { encoding: 'utf8' }).stdout;
   try {
-    must('docker', ['run', '-d', '--name', name, '-m', '384m', '-p', `127.0.0.1:${port}:3000`,
-      '-e', 'NODE_ENV=staging', '-e', 'PORT=3000', '-e', 'SERVE_BUILT=1', '-e', 'CIVIC_ALLOW_DEMO=1', '-e', 'TRUST_PROXY=1',
-      '-e', 'APP_URL=https://teluguvoter.com', '-e', `CIVIC_DEV_MASTER_KEY=${hex()}`, '-e', `CIVIC_BACKUP_KEY=${hex()}`, image], { quiet: true });
+    must('docker', smokeRunArgs(name, port, image, o), { quiet: true });
     let healthy = false;
     for (let i = 0; i < 40 && !healthy; i++) {
-      healthy = (await get(`http://127.0.0.1:${port}/healthz`)) === 200;
+      healthy = (await get(`http://127.0.0.1:${port}${o.healthPath}`)) === 200;
       if (!healthy) await sleep(2000);
     }
     if (!healthy) {
       const logs = run('docker', ['logs', '--tail', '15', name], { quiet: true });
       throw new Error(`the image did not become healthy in 80 seconds:\n${logs.stdout}${logs.stderr}`);
     }
-    for (const p of ['/', '/api/v1/degraded']) {
+    for (const p of o.paths) {
       const status = await get(`http://127.0.0.1:${port}${p}`);
       if (status !== 200) throw new Error(`GET ${p} answered ${status}, expected 200`);
     }
-    for (let i = 0; i < 40; i++) await get(`http://127.0.0.1:${port}/`);
+    const burst = o.paths.includes('/') ? '/' : o.healthPath;
+    for (let i = 0; i < 40; i++) await get(`http://127.0.0.1:${port}${burst}`);
     const stats = must('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}', name], { quiet: true }).stdout.trim();
     const mib = Number.parseFloat(stats.split('/')[0]) * (/GiB/.test(stats.split('/')[0]) ? 1024 : 1);
-    if (!(mib < 300)) throw new Error(`memory after a burst of requests is ${stats}, over the 300 MiB limit`);
+    if (!(mib < o.maxMb)) throw new Error(`memory after a burst of requests is ${stats}, over the ${o.maxMb} MiB limit`);
     return mib;
   } finally {
     run('docker', ['rm', '-f', name], { quiet: true });
@@ -136,17 +155,37 @@ function pushRegistry(tags) {
   }
 }
 
-function pushSsh(image, { ssh, sshKey }) {
-  const sshArgs = ['-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', ...(sshKey ? ['-i', sshKey, '-o', 'IdentitiesOnly=yes'] : []), ssh, 'gunzip | docker load'];
+/** `docker save | gzip | ssh <sshArgs>`. Resolves with both exit codes; "save" is null when it had to be stopped. */
+export function streamImage(image, sshArgs, spawnFn = spawn) {
   return new Promise((resolve, reject) => {
-    const save = spawn('docker', ['save', image], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const remote = spawn('ssh', sshArgs, { stdio: ['pipe', 'inherit', 'inherit'] });
+    const save = spawnFn('docker', ['save', image], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const remote = spawnFn('ssh', sshArgs, { stdio: ['pipe', 'inherit', 'inherit'] });
+    const codes = {};
+    const done = () => {
+      if ('save' in codes && 'remote' in codes) resolve(codes);
+    };
     // gzip in Node, so it works the same on every machine
     save.stdout.pipe(createGzip()).pipe(remote.stdin);
-    remote.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ssh exited ${code}. A server that gates SSH sessions will refuse this: use --transport registry`))));
+    remote.stdin.on('error', () => {}); // ssh went away: its exit code says why
+    save.on('close', (code) => {
+      codes.save = code;
+      done();
+    });
+    remote.on('close', (code) => {
+      codes.remote = code;
+      if (code !== 0 && !('save' in codes)) save.kill(); // nobody is reading any more
+      done();
+    });
     save.on('error', reject);
     remote.on('error', reject);
   });
+}
+
+async function pushSsh(image, { ssh, sshKey }) {
+  const sshArgs = ['-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', ...(sshKey ? ['-i', sshKey, '-o', 'IdentitiesOnly=yes'] : []), ssh, 'gunzip | docker load'];
+  const codes = await streamImage(image, sshArgs);
+  if (codes.save !== 0 && codes.save !== null) throw new Error(`docker save exited ${codes.save}`);
+  if (codes.remote !== 0) throw new Error(`ssh exited ${codes.remote}. A server that gates SSH sessions will refuse this: use --transport registry`);
 }
 
 export async function main(argv) {
@@ -175,7 +214,7 @@ export async function main(argv) {
     if (opts.transport === 'registry') pushRegistry(tags);
     else await pushSsh(tags[1], opts);
     log('5 on the server');
-    console.log(`The server pulls ${tags[1]} by itself (the timer in deploy/vps/systemd), or run this in the IONOS console:\n  cd /opt/people-pulse/deploy/vps && bash app-deploy.sh apps/people-pulse.conf up`);
+    console.log(`Published ${tags[1]}. To put a release on the server use the deploy pipeline:\n  npm run deploy -- deploy --app people-pulse`);
   } finally {
     run('git', ['-C', top, 'worktree', 'remove', '--force', dir], { quiet: true });
     fs.rmSync(dir, { recursive: true, force: true });

@@ -48,3 +48,6 @@ data/photo-submissions/
 
 # staging server secrets (deploy/staging.env.example is the template)
 deploy/staging.env
+
+# local deploy pipeline: its own clones and run records (npm run deploy)
+.deploy/
