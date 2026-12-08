@@ -25,7 +25,7 @@ import { identityDb, issuesDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
-import { auditAsync, auditPrivilegedRead, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, claimMediaAsync, getMediaAsync, readMediaFile } from "../issues/media";
@@ -273,7 +273,7 @@ officersRouter.get("/admin/queue", requireRole("admin"), wrap(async (req) => {
   const status = clean(req.query.status, 32) || "submitted";
   for (const r of await repo().awaiting()) await sync(r); // so the status filter is accurate
   const rows = await repo().byStatus(status);
-  auditPrivilegedRead(req.person!.id, "officer_applications", "admin lists the officer verification queue");
+  await auditPrivilegedReadAsync(req.person!.id, "officer_applications", "admin lists the officer verification queue");
   return { applications: rows.map(adminView) };
 }));
 
@@ -282,7 +282,7 @@ officersRouter.get("/admin/applications/:id/letter", requireRole("admin"), async
   const m = r ? await getMediaAsync(r.letter_ref.replace(/^media:/, "")) : null;
   const buf = m ? readMediaFile(m) : null;
   if (!r || !m || !buf) return void res.status(404).json({ error: "letter not found" });
-  auditPrivilegedRead(req.person!.id, "officer_letter:" + r.id, "admin views an officer application letter");
+  await auditPrivilegedReadAsync(req.person!.id, "officer_letter:" + r.id, "admin views an officer application letter");
   res.set({ "Content-Type": m.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'" });
   res.send(buf);
 }));
