@@ -95,7 +95,7 @@ jobs:
         run: E2E_BUILT=1 npx playwright test e2e/lite.spec.ts --project=chromium -g "offline|first usable"
         env:
           CI: 'true'
-      - name: Story tracker gate (tagged tests exist, ran, passed, not skipped; STORY_TRACKER.md current)
+      - name: Story tracker gate (every tagged test passed in some report and failed in none; STORY_TRACKER.md current)
         run: npm run tracker -- --check --report vitest.json --report playwright.json
       - name: Upload reports
         if: always()
