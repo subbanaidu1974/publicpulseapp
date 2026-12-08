@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { actorPseudonym, linkPerson, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
@@ -250,7 +250,7 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
   }, { retries: 1 }).catch((e) => { if (taken) throw new HttpError(400, `invalid ${taken} reference`); throw e; });
   linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
-  audit(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
+  await auditAsync(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
   return { id, merged: false as const, held, status: "Reported" };
 }
 
@@ -267,7 +267,7 @@ async function meTooCore(issueId: string, personId: string, now: Date, viaDedupe
   // two taps at once count once: the second hits the primary key
   if (!(await c.addMeToo(issueId, me, iso(now), 0))) return { counted: false, support: await c.support(issueId) };
   linkPerson(personId, "issue", issueId, null, now);
-  audit(personId, "issue.me_too", `issue:${issueId}`);
+  await auditAsync(personId, "issue.me_too", `issue:${issueId}`);
   return { counted: true, support: await c.support(issueId) };
 }
 
@@ -343,7 +343,7 @@ export async function transition(issueId: string, actor: string, b: TransitionIn
     return { ok: { res: { id: i.id, status: to, confirm_deadline: (extra.confirm_deadline as string | undefined) ?? null }, audit: ["issue.transition", { from: i.status, to }] } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  await auditAsync(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
   return done.res;
 }
 
@@ -366,7 +366,7 @@ export async function confirm(issueId: string, personId: string, vote: string, n
     return { ok: { res: { status: "Resolved", recorded: true }, basis: "neighbour" } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(personId, "issue.confirmation", `issue:${issueId}`, { vote, basis: done.basis });
+  await auditAsync(personId, "issue.confirmation", `issue:${issueId}`, { vote, basis: done.basis });
   return done.res;
 }
 
@@ -379,7 +379,7 @@ export async function sweep(now = clock.now()) {
   for (const i of await steps.dueConfirmations(t)) {
     const done = await steps.closeConfirmation(i.id, t, nextDue(i));
     if (!done) continue;
-    audit("system", "issue.confirmation_closed", `issue:${i.id}`, { result: done.result, basis: done.basis });
+    await auditAsync("system", "issue.confirmation_closed", `issue:${i.id}`, { result: done.result, basis: done.basis });
     (done.result === "Reopened" ? out.reopened : out.confirmed).push(i.id);
   }
   for (const i of await steps.overdue(t)) {
@@ -387,7 +387,7 @@ export async function sweep(now = clock.now()) {
     const level = Math.min(i.esc_level + 1, chain.length - 1);
     const moved = await steps.escalate(i.id, t, { fromLevel: i.esc_level, level, jurisdiction: chain[level]?.lgd ?? i.village_lgd, slaDue: nextDue(i) });
     if (!moved || level === i.esc_level) continue; // already at the top: only the timer was re-armed
-    audit("system", "issue.escalate", `issue:${i.id}`, { to_level: chain[level].level, unit: chain[level].lgd });
+    await auditAsync("system", "issue.escalate", `issue:${i.id}`, { to_level: chain[level].level, unit: chain[level].lgd });
     out.escalated.push(i.id);
   }
   out.mediaPurged = await purgeExpiredMediaAsync(now);
@@ -427,7 +427,7 @@ export async function appeal(issueId: string, personId: string, reason: string |
   if (await c.pendingAppeal(issueId)) throw new HttpError(409, "appeal already pending");
   const id = randomUUID();
   await c.insertAppeal({ id, issue_id: issueId, person_id: me, reason: (reason ?? "").slice(0, 1000), at: iso(now) });
-  audit(personId, "issue.appeal", `issue:${issueId}`, { appeal: id });
+  await auditAsync(personId, "issue.appeal", `issue:${issueId}`, { appeal: id });
   return { appeal_id: id, status: "pending" };
 }
 
@@ -473,7 +473,7 @@ export async function moderate(issueId: string, actor: string, rawDecision: stri
     return { ok: { res: { id: i.id, decision }, audit: log } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  await auditAsync(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
   return done.res;
 }
 
@@ -487,7 +487,7 @@ export async function rebuttal(issueId: string, actor: string, text: string, now
   if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new HttpError(400, "text required (max 2000 chars)");
   const id = randomUUID();
   await c.insertRebuttal({ id, issue_id: i.id, officer_tag: i.assigned_officer ?? r.label, text: text.trim(), at: iso(now), author_id: actorPseudonym(actor) });
-  audit(actor, "issue.rebuttal", `issue:${i.id}`, { id });
+  await auditAsync(actor, "issue.rebuttal", `issue:${i.id}`, { id });
   return { id };
 }
 

@@ -19,7 +19,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { audit, getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -297,7 +297,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   try { verdict = await sc.scan(data, { kind: s.kind, mime: s.mime }); }
   catch { throw new MediaError(503, "scanner unavailable, try again later", { code: "scanner_unavailable" }); }
   if (!verdict.ok) {
-    audit(ownerId, "issue.media_rejected", "issue_media", { scanner: sc.name, reason: verdict.reason });
+    await auditAsync(ownerId, "issue.media_rejected", "issue_media", { scanner: sc.name, reason: verdict.reason });
     throw new MediaError(422, "file rejected by the safety scan", { code: "scan_rejected" });
   }
 
@@ -313,7 +313,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   await media().insert({ id, owner_id: mediaOwnerPseudonym(id, ownerId), kind: s.kind, mime: s.mime, bytes: clean.length, file, created_at: now.toISOString(), retain_until: retain });
   (await rateAllowAsync("media:" + ownerId, Number.MAX_SAFE_INTEGER, dayWindowMs, now.getTime())); // record the upload against the daily quota
   linkPerson(ownerId, "media", id, null, now);
-  audit(ownerId, "issue.media_upload", `media:${id}`, { kind: s.kind, bytes: clean.length, scanner: sc.name });
+  await auditAsync(ownerId, "issue.media_upload", `media:${id}`, { kind: s.kind, bytes: clean.length, scanner: sc.name });
   return { id, ref: `media:${id}`, kind: s.kind, mime: s.mime, bytes: clean.length, retain_until: retain };
 }
 
@@ -371,7 +371,7 @@ async function removeRowsAsync(rows: { id: string; file: string }[]): Promise<nu
 /** The same purge on the async data layer (the hourly job). */
 export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> {
   const rows = await media().expired(now.toISOString(), new Date(now.getTime() - retentionPolicy().unattached_media_hours * 3600_000).toISOString());
-  if (rows.length) audit("system", "issue.media_purge", "issue_media", { count: rows.length });
+  if (rows.length) await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length });
   return removeRowsAsync(rows);
 }
 registerStoreErasureHook("issues", "issue_media", (subjects) => {

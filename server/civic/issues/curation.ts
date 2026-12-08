@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { audit, auditPrivilegedRead } from "../core";
+import { auditPrivilegedReadAsync, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { actorPseudonym } from "../core/pseudonyms";
 import { LexiconChanges, type ChangeRow } from "../../data/repos/lexiconChanges";
@@ -44,7 +44,7 @@ export async function heldQueue(actor: string, q: { status?: string; limit?: num
   const rows = await new IssueReads(issuesDb()).heldPage(status, parts?.[0] ? { created: parts[0], id: parts[1] ?? "" } : null, limit + 1);
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
-  auditPrivilegedRead(actor, "moderation_queue", `list ${status}`);
+  await auditPrivilegedReadAsync(actor, "moderation_queue", `list ${status}`);
   const last = page[page.length - 1];
   const m = await computeMetrics({});
   return {
@@ -129,7 +129,7 @@ export async function proposeChange(actor: string, b: { op?: string; list?: stri
     if (e instanceof DbError && e.kind === "unique") throw new HttpError(409, "an identical proposal is already pending", { id });
     throw e;
   }
-  audit(actor, "lexicon.propose", `lexicon:${id}`, { op: b.op, list: b.list });
+  await auditAsync(actor, "lexicon.propose", `lexicon:${id}`, { op: b.op, list: b.list });
   return { id, status: "pending", approvals_needed: b.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded() };
 }
 
@@ -137,7 +137,7 @@ export async function proposeChange(actor: string, b: { op?: string; list?: stri
 export async function reviewChange(actor: string, id: string, decision: string, now = clock.now()) {
   await needModerator(actor);
   if (decision !== "approve" && decision !== "reject") throw new HttpError(400, "decision must be approve or reject");
-  return issuesDb().tx(async (tx) => {
+  const out = await issuesDb().tx(async (tx) => {
     const store = new LexiconChanges(tx);
     const r = await store.get(id, true);
     if (!r) throw new HttpError(404, "proposal not found");
@@ -146,8 +146,7 @@ export async function reviewChange(actor: string, id: string, decision: string, 
     if (r.proposer_id === me) throw new HttpError(403, "the proposer cannot review their own change", { hint: "independent_review_required" });
     if (decision === "reject") {
       await store.reject(id, me, iso(now));
-      audit(actor, "lexicon.reject", `lexicon:${id}`, { op: r.op, list: r.list });
-      return { id, status: "rejected" };
+      return { res: { id, status: "rejected" }, log: ["lexicon.reject", { op: r.op, list: r.list }] as const };
     }
     const approvals = JSON.parse(r.approvals) as string[];
     if (approvals.includes(me)) throw new HttpError(409, "you already approved this change");
@@ -155,14 +154,14 @@ export async function reviewChange(actor: string, id: string, decision: string, 
     const need = r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded();
     if (approvals.length < need) {
       await store.setApprovals(id, approvals);
-      audit(actor, "lexicon.approve", `lexicon:${id}`, { op: r.op, list: r.list, have: approvals.length, need });
-      return { id, status: "pending", approvals: approvals.length, approvals_needed: need };
+      return { res: { id, status: "pending", approvals: approvals.length, approvals_needed: need }, log: ["lexicon.approve", { op: r.op, list: r.list, have: approvals.length, need }] as const };
     }
     const version = applyChange(r, approvals.length, now);
     await store.markApplied(id, approvals, iso(now), version);
-    audit(actor, "lexicon.apply", `lexicon:${id}`, { op: r.op, list: r.list, version });
-    return { id, status: "applied", version };
+    return { res: { id, status: "applied", version }, log: ["lexicon.apply", { op: r.op, list: r.list, version }] as const };
   }, { retries: 1 });
+  await auditAsync(actor, out.log[0], `lexicon:${id}`, out.log[1]); // after the commit: a rolled-back decision leaves no entry
+  return out.res;
 }
 
 /** Write the lexicon file (temp file then rename), bump the version, append a changelog entry. Returns the new version. */
