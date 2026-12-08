@@ -14,11 +14,26 @@ describe("CI workflow", () => {
     for (const line of git("check-attr", "eol", "--", ...files).split("\n").filter(Boolean)) expect(line).toMatch(/: eol: lf$/);
   });
 
-  it("@E2E-421 the json report name is set on the step that runs the json reporter, and the gate reads that file", () => {
-    const steps = ci.split(/\n(?= {6}- )/);
-    const writers = steps.filter((s) => s.includes("PLAYWRIGHT_JSON_OUTPUT_NAME: playwright.json"));
-    expect(writers).toHaveLength(1);
-    expect(writers[0]).toContain("--reporter=list,html,json");
-    expect(steps.find((s) => s.includes("npm run tracker -- --check"))).toContain("--report playwright.json");
+  const steps = ci.split(/\n(?= {6}- )/);
+
+  it("@E2E-421 every report the gate reads is written by exactly one step with a json reporter, and uploaded", () => {
+    const gate = steps.find((s) => s.includes("npm run tracker -- --check"))!;
+    const reports = [...gate.matchAll(/--report (\S+)/g)].map((m) => m[1]);
+    expect(reports).toEqual(["vitest.json", "vitest-mysql.json", "playwright.json", "playwright-built.json"]);
+    const upload = steps.find((s) => s.includes("upload-artifact"))!;
+    for (const file of reports) {
+      const writers = steps.filter((s) => s.includes(`--outputFile.json=${file}`) || s.includes(`PLAYWRIGHT_JSON_OUTPUT_NAME: ${file}`));
+      expect(writers, file).toHaveLength(1);
+      expect(writers[0], file).toMatch(/--reporter=([a-z]+,)*([a-z]+,)?json\b/);
+      expect(upload.split("\n").map((l) => l.trim()), file).toContain(file);
+    }
+  });
+
+  it("@E2E-424 the MySQL job runs every both-engine suite and fails on a left-over database; the gate job has its own MySQL", () => {
+    const job = (name: string) => ci.split(/\n(?= {2}[a-z]+:\n)/).find((s) => s.startsWith(`  ${name}:\n`))!;
+    expect(job("mysql")).toContain("run: npm run test:mysql\n");
+    expect(job("mysql")).toContain("MYSQL_TEST_STRICT_LEAKS: '1'");
+    expect(job("checks")).toContain("image: mysql:8.4");
+    expect(job("checks")).toContain("run: npm run test:mysql -- ");
   });
 });
