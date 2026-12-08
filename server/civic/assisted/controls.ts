@@ -4,7 +4,7 @@
  * (see ./store.ts, ./switch.ts); `target` names the pair, record or area.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { audit, auditPrivilegedRead } from "../core";
+import { auditAsync, auditPrivilegedReadAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { AssistedStore, type PairRow } from "../../data/repos/assisted";
 import { DbError, type Db } from "../../data/types";
@@ -63,7 +63,7 @@ export async function reinstatePair(actor: string, pairId: string, reasonIn: unk
   if (pair.suspended_by === "auto") throw err(409, "an automatic suspension needs two admins to lift (dual control)", "auto_suspended_needs_dual_control");
   if (erasedMember(pair)) throw memberErased();
   await store().reinstatePair(pair.id, iso(now));
-  audit(actor, "assisted.pair.reinstate", `pair:${pair.id}`, { reason, manual: true });
+  await auditAsync(actor, "assisted.pair.reinstate", `pair:${pair.id}`, { reason, manual: true });
   return { id: pair.id, status: "active" };
 }
 
@@ -77,7 +77,7 @@ export async function requestPairReinstate(admin: string, pairId: string, reason
   await store().expireRequests(iso(now));
   const filed = await fileRequest({ action: "pair_reinstate", target: pair.id, reason, requested_by: actorPseudonym(admin) }, now);
   if (!filed) throw err(409, "an identical request is already waiting for approval", "duplicate");
-  audit(admin, "assisted.pair.reinstate_request", `pair:${pair.id}`, { request: filed.id });
+  await auditAsync(admin, "assisted.pair.reinstate_request", `pair:${pair.id}`, { request: filed.id });
   return { id: filed.id, status: "pending", pair_id: pair.id };
 }
 /** Effect of an approved pair_reinstate request, inside the deciding transaction. Returns a refusal instead of throwing (nothing is written then). */
@@ -112,7 +112,7 @@ export async function setAreaHold(actor: string, unitLgd: string, hold: boolean,
     const t = await decisionTime(tx, HOLD_ACTIONS, unit.lgd, now);
     await store(tx).insertRequest({ id: randomUUID(), action: hold ? "village_suspend" : "village_resume", reason, requested_by: me, status: "approved", created_at: t, expires_at: t, decided_by: me, decided_at: t, target: unit.lgd });
   });
-  audit(actor, hold ? "assisted.village.suspend" : "assisted.village.resume", `unit:${unit.lgd}`, { reason });
+  await auditAsync(actor, hold ? "assisted.village.suspend" : "assisted.village.resume", `unit:${unit.lgd}`, { reason });
   return { unit: unit.lgd, held: hold };
 }
 export async function listAreaHolds(actor: string) {
@@ -128,7 +128,7 @@ export async function pairRecords(actor: string, pairId: string) {
   const pair = await pairById(pairId);
   if (!pair) throw err(404, "pair not found", "not_found");
   if (!(await coordinatorOrAdmin(actor, pair.village_lgd))) throw err(403, "not allowed for this pair", "outside_scope");
-  auditPrivilegedRead(actor, `assisted:pair_records:${pairId}`, "coordinator identifies a record for a lost-receipt deletion");
+  await auditPrivilegedReadAsync(actor, `assisted:pair_records:${pairId}`, "coordinator identifies a record for a lost-receipt deletion");
   const rows = await store().recordsOfPair(pairId);
   return { records: rows.map((r) => ({ record_id: r.issue_id, created_at: r.created_at, deleted: !!r.deleted_at, category: r.category, snippet: sanitizeDescription(r.desc_en ?? r.desc_te, 80) })) };
 }
@@ -145,7 +145,7 @@ export async function requestDeletion(actor: string, recordId: unknown, reasonIn
   await store().expireRequests(iso(now));
   const filed = await fileRequest({ action: "record_delete", target: rec.issue_id, reason, requested_by: actorPseudonym(actor) }, now);
   if (!filed) throw err(409, "a request for this record is already waiting", "duplicate");
-  audit(actor, "assisted.delete_request", `issue:${rec.issue_id}`, { request: filed.id, pair: rec.pair_id });
+  await auditAsync(actor, "assisted.delete_request", `issue:${rec.issue_id}`, { request: filed.id, pair: rec.pair_id });
   return { id: filed.id, status: "pending", record_id: rec.issue_id };
 }
 export async function listDeletionRequests(actor: string, now = clock.now()) {
@@ -169,14 +169,14 @@ export async function decideDeletion(actor: string, id: string, approve: boolean
   if (!(await staffInScope(actor, rec.village_lgd))) throw err(403, "not allowed for this village", "outside_scope");
   const pair = await pairById(rec.pair_id);
   if (pair && isMember(pair, actor)) throw err(403, "a pair member cannot decide on their own record", "own_record");
-  if (approve && r.requested_by === actorPseudonym(actor)) { audit(actor, "assisted.delete_request.self_approval_refused", `request:${id}`, {}); throw err(403, "a different person must approve this request", "dual_control"); }
+  if (approve && r.requested_by === actorPseudonym(actor)) { await auditAsync(actor, "assisted.delete_request.self_approval_refused", `request:${id}`, {}); throw err(403, "a different person must approve this request", "dual_control"); }
   const done = await issuesDb().tx(async (tx) => {
     if (!(await store(tx).decideRequest(id, approve ? "approved" : "rejected", actorPseudonym(actor), iso(now)))) return null;
     return { erased: approve && (await eraseRecord(tx, rec.issue_id, now)) };
   });
   if (!done) throw err(409, "request already decided", "already_decided");
-  if (done.erased) auditErase(actor, rec.issue_id, rec.pair_id, "approved_request");
-  audit(actor, approve ? "assisted.delete_request.approve" : "assisted.delete_request.reject", `issue:${rec.issue_id}`, { request: id });
+  if (done.erased) await auditErase(actor, rec.issue_id, rec.pair_id, "approved_request");
+  await auditAsync(actor, approve ? "assisted.delete_request.approve" : "assisted.delete_request.reject", `issue:${rec.issue_id}`, { request: id });
   return { id, status: approve ? "approved" : "rejected", deleted: approve };
 }
 
