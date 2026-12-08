@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { mediaRouter } from "../../server/civic/mediahub";
 import { videocastRouter } from "../../server/civic/videocast";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { runMediaPurge } from "../../server/media/purge";
@@ -91,6 +92,7 @@ const saved = { ...process.env };
 beforeAll(async () => {
   process.env.MEDIA_UPLOADS_ENABLED = "1";
   const app = express();
+  app.use("/api/v1/civic/media", mediaRouter); // the hub first, as in server/civic
   app.use("/api/v1/civic/media", createMediaStoreRouter());
   app.use("/api/v1/civic/videocast", videocastRouter);
   app.use((_req, res) => { res.status(404).json({ error: "fell through" }); });
@@ -272,6 +274,38 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
       expect(mediaProductionProblems().join(" ")).not.toMatch(/transcod|fake/i);
       expect(() => createMediaStoreRouter()).toThrow(/refuses to start/); // the local store is refused in production anyway
     } finally { process.env = keep; }
+  });
+});
+
+describe("the v2 video list and processed files (S-270) @E2E-440", () => {
+  const list = async (token: string, tag?: string) => {
+    const r = await fetch(origin + M + "/videos", { headers: { authorization: "Bearer " + token, ...(tag ? { "if-none-match": tag } : {}) } });
+    const text = await r.text();
+    return { status: r.status, etag: r.headers.get("etag")!, text, items: text ? (JSON.parse(text).items as Record<string, unknown>[]) : [] };
+  };
+
+  it("hands out no rendition or poster link that nothing serves: the answer is the same before and after processing, and a takedown changes it", async () => {
+    const a = mkAdmin(), b = mkAdmin();
+    const { v, m } = await video(a, 1, b);
+    const before = await list(b.token);
+    expect(before.items).toHaveLength(1);
+
+    expect(await runTranscodeQueue(NOW(), { transcoder: new FakeTranscoder() })).toMatchObject({ done: 1 });
+    const after = await list(b.token);
+    expect(after.items[0]).toMatchObject({ id: v, kind: "link", media_url: `${M}/${m}/content`, poster_url: null, manifest_url: null, renditions: [], duration_ms: null });
+    expect(after.text).toBe(before.text);
+    expect(after.etag).toBe(before.etag);
+    expect((await list(b.token, before.etag)).status).toBe(304);
+    // The one link in the answer is served to a signed-in reader and to nobody anonymous; the processed files are not served at all.
+    expect((await fetch(origin + (after.items[0].media_url as string), { headers: { authorization: "Bearer " + b.token } })).status).toBe(200);
+    expect((await fetch(origin + (after.items[0].media_url as string))).status).toBe(401);
+    expect((await call("GET", `${M}/${m}.hls/poster.jpg`, b)).status).toBe(404);
+
+    expect((await call("POST", `${M}/admin/library-videos/${v}/takedown`, a, {}, true)).status).toBe(200);
+    const gone = await list(b.token, before.etag);
+    expect(gone.status).toBe(200);
+    expect(gone.items).toEqual([]);
+    expect(gone.etag).not.toBe(before.etag);
   });
 });
 

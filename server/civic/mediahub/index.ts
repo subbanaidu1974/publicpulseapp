@@ -24,8 +24,9 @@
  * ?limit= or ?cursor= (and answer exactly as before when not asked).
  *
  * S-270 (v2 reads):
- *   GET  /videos?limit&cursor&lang  signed-in: the video library, a page at a time, with an ETag. Renditions, poster and duration are empty until
- *                                   we host and process video ourselves (S-258, S-260).
+ *   GET  /videos?limit&cursor&lang  signed-in: the video library, a page at a time, with an ETag. Renditions, poster, manifest and duration are
+ *                                   always empty: the processed files of an uploaded video are private and no route serves them (S-260), and
+ *                                   no duration is stored.
  *   GET  /news?limit&cursor         the news list a page at a time (every kept item, in time order), with an ETag; without them, the v1 answer.
  */
 import { runExclusive } from "../../shared/lease";
@@ -472,7 +473,11 @@ export async function newsPage(state: string | undefined, page: Page, now: Date 
   return { items: cut.rows.map(newsItem), digest, sources: await newsSources(now), label: "publisher", next_cursor: cut.next_cursor };
 }
 
-/** The video library as the v2 list gives it (S-270). Today every item is a link to a file on an approved host: `kind` "link", and nothing processed by us. */
+/**
+ * The video library as the v2 list gives it (S-270). Every item is `kind` "link": a file on an approved host, or (uploads on) the authorised content
+ * route of an uploaded original. The renditions and poster a transcoder makes are deliberately not listed: nothing serves them yet, and this list
+ * hands out no link that cannot be fetched.
+ */
 export async function libraryVideos(page: Page, now: Date = new Date()) {
   const cut = pageOf(await st().libraryAfter(now.toISOString(), page.after as [string, string] | null, page.limit + 1), page, "mhub-videos", (r) => [r.live_at!, r.id]);
   return {
