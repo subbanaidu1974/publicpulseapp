@@ -3,7 +3,7 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import { isLocalHost, isProductionEnv } from "../guards";
 import {
-  auditAsync, auditPrivilegedRead, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
+  auditAsync, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
   DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount, deleteAccountAsync,
@@ -251,7 +251,7 @@ identityRouter.post("/residence", requireAuth, wrap(async (req, res) => {
 identityRouter.get("/attest/requests", requireAuth, wrap(async (req, res) => {
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers can see attestation requests");
-  auditPrivilegedRead(me.id, "attest_requests", "volunteer attestation queue");
+  await auditPrivilegedReadAsync(me.id, "attest_requests", "volunteer attestation queue");
   res.json({ requests: await listAttestRequests(me.id) });
 }));
 
@@ -282,7 +282,7 @@ identityRouter.post("/volunteer/enrol", requireAuth, wrap(async (req, res) => {
 identityRouter.get("/volunteer/enrolments", requireAuth, wrap(async (req, res) => {
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
-  auditPrivilegedRead(me.id, "enrolments", "volunteer lists own enrolments");
+  await auditPrivilegedReadAsync(me.id, "enrolments", "volunteer lists own enrolments");
   res.json({ enrolments: await listEnrolmentsOf(me.id) });
 }));
 identityRouter.post("/volunteer/enrolments/:id/cancel", requireAuth, wrap(async (req, res) => {
@@ -296,7 +296,7 @@ registerJob({ name: "enrolmentRecheck", intervalMs: 6 * 3_600_000, run: (now) =>
 identityRouter.get("/volunteer/rechecks", requireAuth, wrap(async (req, res) => {
   const me = (await getPersonAsync(req.person!.id));
   if (!me || me.role !== "volunteer") return fail(res, 403, "only enrolled volunteers");
-  auditPrivilegedRead(me.id, "enrolment_rechecks", "volunteer lists re-check tasks");
+  await auditPrivilegedReadAsync(me.id, "enrolment_rechecks", "volunteer lists re-check tasks");
   res.json({ rechecks: await listRecheckTasks(me.id) });
 }));
 identityRouter.post("/volunteer/rechecks/:id/result", requireAuth, wrap(async (req, res) => {
