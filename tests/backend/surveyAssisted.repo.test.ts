@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, resetDbForTests } from "../../server/civic/core";
 import { loadDemoGeo } from "../../server/civic/geo/service";
 import { createPerson } from "../../server/civic/identity/service";
-import { AssistedRefused, ivrSurveyStep, ivrSurveyStepAsync, listAssistedSurveys, listAssistedSurveysAsync, submitAssistedAsync } from "../../server/civic/surveys/assisted";
-import { checkEligibility, checkEligibilityAsync, mandalInScope, mandalInScopeAsync, stateCodeOfUnit, stateCodeOfUnitAsync, villageInScope, villageInScopeAsync } from "../../server/civic/surveys/eligibility";
+import { AssistedRefused, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync } from "../../server/civic/surveys/assisted";
+import { checkEligibilityAsync, isIneligible, mandalInScopeAsync, stateCodeOfUnitAsync, villageInScopeAsync } from "../../server/civic/surveys/eligibility";
 import { setSurveyDb } from "../../server/civic/surveys/db";
 import { flushResponsesAsync, setBatching, stopResponseTimer } from "../../server/civic/surveys/responses";
 import { setOpenSurveyList, setSurveySource } from "../../server/civic/surveys/source";
@@ -14,7 +14,7 @@ import { mkSurvey } from "../civic/surveys/helpers";
 /**
  * Eligibility, the survey source and the assisted (phone) channel on the data layer (S-252). The answers go to the survey store (SQLite
  * or MySQL); who is eligible and the has_responded mark stay on the identity store, reached through its async functions. The asynchronous
- * checks must agree with the synchronous ones for every case the synchronous tests cover.
+ * checks give the answers the former synchronous ones gave, which are written out below.
  */
 const T0 = new Date("2026-06-01T10:00:00Z");
 const OPEN = { opens_at: "2020-01-01T00:00:00.000Z", closes_at: "2099-01-01T00:00:00.000Z" };
@@ -43,21 +43,39 @@ function suite(label: string, make: () => Promise<Handle>): void {
     afterEach(async () => { setSurveyDb(null); stopResponseTimer(); setBatching(null); setSurveySource(null); setOpenSurveyList(null); await h.done(); });
     const use = (...list: ReturnType<typeof phoneSurvey>[]) => { setSurveySource((id) => list.find((s) => s.id === id) ?? null); setOpenSurveyList(() => list.filter((s) => s.status === "open")); };
 
-    it("the async scope checks agree with the synchronous ones", async () => {
-      const scopes = [{ state: "AP", units: {} }, { state: "TG", units: {} }, { state: "AP", units: { district: ["D-GNT"] } }, { state: "AP", units: { ac_no: ["999"] } }, { state: "AP", units: { village: ["DEMO-V-BPL"] } }, { state: "AP", units: { constituency: ["DEMO-C-TNL"] } }, { state: "AP", units: { constituency: ["DEMO-C-WGE"] } }];
-      for (const sc of scopes) {
-        for (const v of ["DEMO-V-KLR", "DEMO-V-HNK", "DEMO-V-BPL", "nope"]) expect(await villageInScopeAsync(v, sc), `${v} ${JSON.stringify(sc)}`).toBe(villageInScope(v, sc));
-        for (const m of ["DEMO-M-KLP", "DEMO-D-GNT", "zzz"]) expect(await mandalInScopeAsync(m, sc), `${m} ${JSON.stringify(sc)}`).toBe(mandalInScope(m, sc));
-      }
-      for (const u of ["DEMO-V-KLR", "DEMO-V-HNK", "nope"]) expect(await stateCodeOfUnitAsync(u)).toBe(stateCodeOfUnit(u));
+    it("the scope checks give the expected answers", async () => {
+      const scope = (state: string, units = {}) => ({ state, units });
+      const village = (v: string, sc: ReturnType<typeof scope>) => villageInScopeAsync(v, sc);
+      expect(await village("DEMO-V-KLR", scope("AP"))).toBe(true);
+      expect(await village("DEMO-V-KLR", scope("TG"))).toBe(false);
+      expect(await village("DEMO-V-HNK", scope("TG"))).toBe(true);
+      expect(await village("DEMO-V-KLR", scope("AP", { district: ["D-GNT"] }))).toBe(true);
+      expect(await village("DEMO-V-KLR", scope("AP", { ac_no: ["999"] }))).toBe(false);
+      expect(await village("DEMO-V-BPL", scope("AP", { village: ["DEMO-V-BPL"] }))).toBe(true);
+      expect(await village("nope", scope("AP"))).toBe(false);
+      expect(await mandalInScopeAsync("DEMO-M-KLP", scope("AP"))).toBe(true);
+      expect(await mandalInScopeAsync("DEMO-M-KLP", scope("TG"))).toBe(false);
+      expect(await mandalInScopeAsync("DEMO-M-KLP", scope("AP", { village: ["DEMO-V-BPL"] }))).toBe(true);
+      expect(await mandalInScopeAsync("DEMO-M-KLP", scope("AP", { constituency: ["DEMO-C-TNL"] }))).toBe(true);
+      expect(await mandalInScopeAsync("DEMO-M-KLP", scope("AP", { constituency: ["DEMO-C-WGE"] }))).toBe(false);
+      expect(await mandalInScopeAsync("DEMO-D-GNT", scope("AP"))).toBe(false); // not a mandal
+      expect(await mandalInScopeAsync("zzz", scope("AP"))).toBe(false);
+      expect([await stateCodeOfUnitAsync("DEMO-V-KLR"), await stateCodeOfUnitAsync("DEMO-V-HNK"), await stateCodeOfUnitAsync("nope")]).toEqual(["AP", "TG", null]);
     });
 
-    it("the async eligibility gives the same verdict, with the same words, as the synchronous one", async () => {
+    it("the eligibility verdict, with its words, for every kind of person", async () => {
       const s = phoneSurvey();
-      const people = [mk(), mk(["voip"]), mk(["recently_reissued"]), mk([], null), mk([], "DEMO-V-HNK"), mk([], "DEMO-V-KLR", "T0"), mk([], "DEMO-V-KLR", "T1", T0.toISOString())];
-      for (const id of [...people, "nobody"]) expect(await checkEligibilityAsync(id, s, T0)).toEqual(checkEligibility(id, s, T0));
-      expect(await checkEligibilityAsync(people[0], null, T0)).toEqual(checkEligibility(people[0], null, T0));
-      expect(await checkEligibilityAsync(people[0], phoneSurvey({ status: "closed" }), T0)).toEqual(checkEligibility(people[0], phoneSurvey({ status: "closed" }), T0));
+      const verdict = async (id: string, survey: ReturnType<typeof phoneSurvey> | null = s) => { const e = await checkEligibilityAsync(id, survey, T0); return isIneligible(e) ? { ok: false, code: e.code, status: e.status } : { ok: true, tier: e.tier, quality: e.quality, mandal: e.mandal }; };
+      expect(await verdict(mk())).toEqual({ ok: true, tier: "T1", quality: "normal", mandal: "DEMO-M-KLP" });
+      expect(await verdict(mk(["voip"]))).toEqual({ ok: true, tier: "T1", quality: "low", mandal: "DEMO-M-KLP" });
+      expect(await verdict(mk(["recently_reissued"]))).toEqual({ ok: false, code: "number_recycled", status: 403 });
+      expect(await verdict(mk([], null))).toEqual({ ok: false, code: "residence_missing", status: 403 });
+      expect(await verdict(mk([], "DEMO-V-HNK"))).toEqual({ ok: false, code: "outside_scope", status: 403 });
+      expect(await verdict(mk([], "DEMO-V-KLR", "T0"))).toEqual({ ok: false, code: "tier_too_low", status: 403 });
+      expect(await verdict(mk([], "DEMO-V-KLR", "T1", T0.toISOString()))).toEqual({ ok: false, code: "account_too_new", status: 403 });
+      expect(await verdict("nobody")).toEqual({ ok: false, code: "person_not_found", status: 401 });
+      expect(await verdict(mk(), null)).toEqual({ ok: false, code: "survey_not_found", status: 404 });
+      expect(await verdict(mk(), phoneSurvey({ status: "closed" }))).toEqual({ ok: false, code: "survey_not_open", status: 409 });
     });
 
     it("a person answers an assisted survey once, also when the call is repeated at the same moment", async () => {
@@ -90,12 +108,13 @@ function suite(label: string, make: () => Promise<Handle>): void {
       await expect(submitAssistedAsync(mk(), "no-such", {}, T0)).rejects.toMatchObject({ code: "survey_not_found", status: 404 });
     });
 
-    it("the phone driver walks the same turns as the synchronous driver", async () => {
+    it("the phone driver walks the turns of a call", async () => {
       const s = phoneSurvey(); use(s);
       const a = mk(), b = mk();
-      expect((await listAssistedSurveysAsync(a, T0)).map((x) => x.id)).toEqual(listAssistedSurveys(a, T0).map((x) => x.id));
+      expect((await listAssistedSurveysAsync(a, T0)).map((x) => x.id)).toEqual([s.id]);
       const first = await ivrSurveyStepAsync(a, "svy", undefined, T0);
-      expect(first).toEqual(ivrSurveyStep(b, "svy", undefined, T0));
+      expect(first).toMatchObject({ kind: "ask", state: `svy:${s.id}:`, notice: true, question: { index: 1, of: 2, text_en: "Is water supply reliable?" } });
+      expect(await ivrSurveyStepAsync(b, "svy", undefined, T0)).toEqual(first); // the same first turn for another eligible caller
       const st = (first as { state: string }).state;
       const second = await ivrSurveyStepAsync(a, st, "1", T0);
       expect(second).toMatchObject({ kind: "ask" });

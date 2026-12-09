@@ -14,8 +14,6 @@
     "server/civic/issues/public.ts",
     "server/civic/issues/service.ts",
     "server/civic/officers/index.ts",
-    "server/civic/surveys/assisted.ts",
-    "server/civic/surveys/eligibility.ts",
     "server/civic/surveys/registry.ts",
     "server/civic/surveys/responses.ts",
     "server/civic/surveys/source.ts",
