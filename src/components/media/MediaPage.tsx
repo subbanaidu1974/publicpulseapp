@@ -9,25 +9,36 @@ import { mediaApi } from "../../api/mediahub";
 import LiveList from "./LiveList";
 import { useVideos } from "./useVideos";
 import { mediaText as mt, type MediaKey } from "./mediaText";
+import { MEDIA_SECTIONS, mediaHash, parseMediaHash, type MediaSection } from "./playerLogic";
 
-const SECTIONS = ["news", "watch", "live", "ours"] as const;
-type Section = (typeof SECTIONS)[number];
+const SECTIONS = MEDIA_SECTIONS;
+type Section = MediaSection;
 const KEY = "pp-media-tab";
 const read = (): Section => { try { const v = sessionStorage.getItem(KEY); return SECTIONS.find((x) => x === v) ?? "news"; } catch { return "news"; } };
+const fromAddress = (): Section | null => { try { return parseMediaHash(window.location.hash); } catch { return null; } };
+const save = (s: Section) => { try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
 
 /** Media tab shell (S-224). News, Live and From us are honest empty states until their stories land (S-226, S-228, S-229); Watch holds the free player (S-227). */
 export default function MediaPage() {
   const { lang } = useT();
   const t = (k: MediaKey) => mt(lang, k);
-  const [sec, setSec] = useState<Section>(read);
+  const [sec, setSec] = useState<Section>(() => fromAddress() ?? read());
   const vids = useVideos();
-  // Something new from us opens that section first, once, and never after the reader has chosen a section themselves.
-  const [jumped, setJumped] = useState(false);
+  // Something new from us opens that section first, once, and never after the reader has chosen a section or opened the address of one.
+  const [jumped, setJumped] = useState(() => fromAddress() !== null);
   const [preview, setPreview] = useState(false);
   const [chose, setChose] = useState(false); // true once the reader has chosen a tab in this page view (a tab restored after a reload does not start anything)
   useEffect(() => { let on = true; mediaApi.preview().then((r) => { if (on) setPreview(!!r.preview); }).catch(() => undefined); return () => { on = false; }; }, []);
   useEffect(() => { if (!jumped && vids.unseen.length) { setJumped(true); setSec("ours"); } }, [jumped, vids.unseen.length]);
-  const pick = (s: Section) => { setChose(true); setJumped(true); setSec(s); try { sessionStorage.setItem(KEY, s); } catch { /* ignore */ } };
+  const pick = (s: Section) => { setChose(true); setJumped(true); setSec(s); save(s); };
+  // The address follows the section (S-296), without adding history entries.
+  useEffect(() => { if (fromAddress() !== sec) window.history.replaceState(null, "", window.location.pathname + window.location.search + mediaHash(sec)); }, [sec]);
+  // A section opened by its address starts no player, as after a reload.
+  useEffect(() => {
+    const on = () => { const s = fromAddress(); if (!s) return; setChose(false); setJumped(true); setSec(s); save(s); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const onKey = (e: KeyboardEvent) => {
     const i = SECTIONS.indexOf(sec);
     const n = e.key === "ArrowRight" ? SECTIONS[(i + 1) % SECTIONS.length] : e.key === "ArrowLeft" ? SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length] : e.key === "Home" ? SECTIONS[0] : e.key === "End" ? SECTIONS[SECTIONS.length - 1] : null;
