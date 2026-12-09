@@ -200,6 +200,10 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   await ask(`POST ${C}/media/admin/sources/:id/enable`, as(second.token, {}, { params: { id: sid } }));
   const video = await ask(`POST ${C}/media/admin/videos`, as(admin.token, { link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Contract test video", channel_name: "Contract Test Channel", state: "AP", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@daily.example.net" }));
   if (video.json.id) await ask(`POST ${C}/media/admin/sources/:id/enable`, as(second.token, {}, { params: { id: String(video.json.id) } }));
+  const channel = await ask(`POST ${C}/media/admin/sources`, as(admin.token, { kind: "live", name_en: "Contract Test Live", name_te: "పరీక్ష ఛానల్", lang: "te", site_url: "https://live.example.net/", stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@live.example.net" }));
+  if (channel.json.id) await ask(`POST ${C}/media/admin/sources/:id/enable`, as(second.token, {}, { params: { id: String(channel.json.id) } }));
+  await ask(`GET ${C}/media/live`);
+  await ask(`GET ${C}/media/watch`);
   const news = await ask(`GET ${C}/media/news`);
   const item = news.json.items?.[0]?.id ?? news.json.news?.[0]?.id;
   if (item) {
