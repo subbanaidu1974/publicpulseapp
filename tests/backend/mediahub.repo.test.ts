@@ -9,7 +9,7 @@ import { identityMysqlMigrations } from "../../server/data/schema/identity";
 /** Seventh identity module on the data layer (S-250): the media hub. Runs on SQLite and, when MYSQL_TEST_URL is set, MySQL 8.4. */
 const at = (n: number): string => `2026-11-28T10:00:${String(n).padStart(2, "0")}.000Z`;
 const src = (id: string, o: Record<string, string | number | null> = {}) => ({ id, kind: "news", name_en: "Outlet " + id, name_te: "అవుట్‌లెట్ 🙂", site_url: "https://x.example/", feed_url: "https://x.example/feed", allow: "headline", state: "BOTH", created_by: "a1", created_at: at(1), ...o });
-const news = (n: number, source: string, o: { link?: string; published?: string } = {}) => ({ id: "n" + n, source_id: source, title: "Headline " + n, link: o.link ?? `https://x.example/story-${n}`, snippet: null, published_at: o.published ?? at(n), fetched_at: at(n) });
+const news = (n: number, source: string, o: { link?: string; published?: string; video?: boolean } = {}) => ({ id: "n" + n, source_id: source, title: "Headline " + n, link: o.link ?? `https://x.example/story-${n}`, snippet: null, published_at: o.published ?? at(n), fetched_at: at(n), is_video: o.video ? 1 : 0 });
 
 function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<void> }>): void {
   describe(`media hub repository on ${label} @E2E-258`, { timeout: 60_000 }, () => {
@@ -54,10 +54,13 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.reportsAfter([0, at(3), "r3"], 10)).toEqual([]);
 
         await s.insertNews(news(1, "s1", { published: at(7) })); await s.insertNews(news(2, "s2", { published: at(7) })); await s.insertNews(news(3, "s1", { published: at(8) })); await s.insertNews(news(4, "s3", { published: at(9) }));
-        expect((await s.newsAfter(at(0), null, null, 10)).map((x) => x.id)).toEqual(["n3", "n2", "n1"]);
-        expect((await s.newsAfter(at(0), null, [at(7), "n2"], 10)).map((x) => x.id)).toEqual(["n1"]);
-        expect((await s.newsAfter(at(0), "AP", null, 10)).map((x) => x.id)).toEqual(["n3", "n1"]);
-        expect((await s.newsAfter(at(8), null, null, 1)).map((x) => x.id)).toEqual(["n3"]);
+        expect((await s.newsAfter(at(0), at(0), null, null, 10)).map((x) => x.id)).toEqual(["n3", "n2", "n1"]);
+        expect((await s.newsAfter(at(0), at(0), null, [at(7), "n2"], 10)).map((x) => x.id)).toEqual(["n1"]);
+        expect((await s.newsAfter(at(0), at(0), "AP", null, 10)).map((x) => x.id)).toEqual(["n3", "n1"]);
+        expect((await s.newsAfter(at(8), at(8), null, null, 1)).map((x) => x.id)).toEqual(["n3"]);
+        await s.insertNews(news(8, "s1", { published: at(6), video: true }));
+        expect((await s.newsAfter(at(0), at(6), null, null, 10)).map((x) => x.id)).toEqual(["n3", "n2", "n1", "n8"]);
+        expect((await s.newsAfter(at(0), at(7), null, null, 10)).map((x) => x.id)).toEqual(["n3", "n2", "n1"]); // a video has its own window
 
         const clip = (id: string, liveAt: string, library: number, status = "live") => db.run("INSERT INTO vcast_videos (id,title_en,media_url,kind,credit,status,created_by,created_at,live_at,library) VALUES (?,?,?,?,?,?,?,?,?,?)", [id, "T " + id, "https://m.example/a.mp4", "video", "c", status, "a1", at(1), liveAt, library]);
         await clip("v1", at(5), 1); await clip("v2", at(5), 1); await clip("v3", at(6), 0); await clip("v4", at(30), 1); await clip("v5", at(4), 1, "recalled");
@@ -72,21 +75,31 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
       try {
         const s = new MediaHubStore(db);
         await s.insertSource(src("s1", { enabled: 1 })); await s.insertSource(src("s2", { enabled: 1, feed_url: null })); await s.insertSource(src("s3"));
-        expect(await s.dueIds(at(30))).toEqual(["s1"]);
+        expect(await s.dueIds(at(30), at(30))).toEqual(["s1"]);
         await s.markFetch("s1", at(40));
-        expect(await s.dueIds(at(30))).toEqual([]);
-        expect(await s.dueIds(at(50))).toEqual(["s1"]);
-        await s.markError("s1", "the source answered 500");
-        expect(await s.source("s1")).toMatchObject({ last_error: "the source answered 500", last_fetch_at: at(40) });
+        expect(await s.dueIds(at(30), at(30))).toEqual([]);
+        expect(await s.dueIds(at(50), at(50))).toEqual(["s1"]);
+        await s.markError("s1", "the source answered 500", at(55));
+        await s.markError("s1", "the source answered 500", at(58));
+        const failed = (await s.source("s1"))!;
+        expect(failed).toMatchObject({ last_error: "the source answered 500", last_fetch_at: at(40), fail_count: 2, next_fetch_at: at(58) });
+        expect(typeof failed.fail_count).toBe("number");
+        expect(await s.dueIds(at(50), at(57))).toEqual([]); // backing off
+        expect(await s.dueIds(at(50), at(58))).toEqual(["s1"]);
+        await s.setValidators("s1", '"abc"', "Sat, 28 Nov 2026 10:00:00 GMT");
         await s.markOk("s1", at(41));
-        expect(await s.source("s1")).toMatchObject({ last_error: null, last_ok_at: at(41) });
+        expect(await s.source("s1")).toMatchObject({ last_error: null, last_ok_at: at(41), fail_count: 0, next_fetch_at: null, etag: '"abc"', last_modified: "Sat, 28 Nov 2026 10:00:00 GMT" });
         expect(await s.addNewsIfNew(news(1, "s1"))).toBe(true);
         expect(await s.addNewsIfNew({ ...news(2, "s1"), link: news(1, "s1").link })).toBe(false);
         expect(await s.addNewsIfNew(news(3, "s2"))).toBe(true);
         await s.insertNews(news(4, "s1", { published: "2026-11-01T00:00:00.000Z" }));
-        await s.deleteNewsBefore("2026-11-20T00:00:00.000Z");
-        expect(await s.newsExists("n4")).toBe(false);
-        expect(await s.newsExists("n1")).toBe(true);
+        await s.insertNews(news(5, "s1", { published: "2026-11-27T00:00:00.000Z", video: true }));
+        await s.insertNews(news(6, "s1", { published: "2026-11-27T00:00:00.000Z" }));
+        await s.bump("news", "n4", "2026-11-01"); await s.bump("news", "n5", "2026-11-27"); await s.bump("news", "n1", "2026-11-01"); await s.bump("live", "gone", "2026-11-01");
+        expect(await s.prune("2026-11-27T22:00:00.000Z", "2026-11-20T00:00:00.000Z", "2026-11-20")).toEqual({ videos: 1, headlines: 1, counts: 1 });
+        expect([await s.newsExists("n4"), await s.newsExists("n5"), await s.newsExists("n6"), await s.newsExists("n1")]).toEqual([false, false, true, true]);
+        // gone: the old count of a deleted item. kept: a recent one, one whose item is still here, and a live channel's
+        expect((await s.counts()).map((c) => c.item_id).sort()).toEqual(["gone", "n1", "n5"]);
         await s.refreshNews({ ...news(9, "s1"), link: news(1, "s1").link, title: "Updated", published_at: at(55) });
         expect(await s.newsTitle("n1")).toBe("Updated");
         await s.clearFeed("s1", at(56));
@@ -97,17 +110,21 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
       const { db, done } = await make();
       try {
         const s = new MediaHubStore(db);
-        await s.insertSource(src("ap", { enabled: 1, state: "AP" })); await s.insertSource(src("tg", { enabled: 1, state: "TG" })); await s.insertSource(src("off", { enabled: 0 })); await s.insertSource(src("both", { enabled: 1 }));
+        await s.insertSource(src("ap", { enabled: 1, state: "AP", lang: "te" })); await s.insertSource(src("tg", { enabled: 1, state: "TG" })); await s.insertSource(src("off", { enabled: 0 })); await s.insertSource(src("both", { enabled: 1 }));
         const yt = "https://www.youtube.com/watch?v=abcdefghijk";
         await s.insertNews(news(1, "ap")); await s.insertNews(news(2, "tg")); await s.insertNews(news(3, "off")); await s.insertNews(news(4, "both"));
-        await s.insertNews(news(5, "ap", { link: yt })); await s.insertNews(news(6, "ap", { published: "2026-11-01T00:00:00.000Z" }));
+        await s.insertNews(news(5, "ap", { link: yt, video: true })); await s.insertNews(news(6, "ap", { published: "2026-11-01T00:00:00.000Z" }));
         const since = "2026-11-21T00:00:00.000Z";
         expect((await s.newsRows(since, null, false, 100)).map((r) => r.id)).toEqual(["n4", "n2", "n1"]);
         expect((await s.newsRows(since, "AP", false, 100)).map((r) => r.id)).toEqual(["n4", "n1"]);
         expect((await s.newsRows(since, "TG", false, 100)).map((r) => r.id)).toEqual(["n4", "n2"]);
         expect((await s.newsRows(since, null, true, 100)).map((r) => r.id)).toEqual(["n5"]);
         expect((await s.newsRows(since, null, false, 1)).length).toBe(1);
-        expect((await s.newsRows(since, null, false, 100))[2]).toMatchObject({ sid: "ap", name_en: "Outlet ap", name_te: "అవుట్‌లెట్ 🙂" });
+        expect((await s.newsRows(since, null, false, 100))[2]).toMatchObject({ sid: "ap", name_en: "Outlet ap", name_te: "అవుట్‌లెట్ 🙂", lang: "te" });
+        // a video is told apart by its own column, whatever its address looks like (a Shorts link is a video)
+        await s.insertNews(news(7, "tg", { link: "https://www.youtube.com/shorts/abcdefghijk", video: true }));
+        expect((await s.newsRows(since, null, true, 100)).map((r) => r.id)).toEqual(["n7", "n5"]);
+        expect((await s.newsRows(since, null, false, 100)).map((r) => r.id)).toEqual(["n4", "n2", "n1"]);
         await s.hideNews("n4");
         expect((await s.newsRows(since, null, false, 100)).map((r) => r.id)).toEqual(["n2", "n1"]);
         expect(await s.newsClickable("n1")).toBe(true);

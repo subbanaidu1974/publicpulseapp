@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 398 routes in 22 groups.
+Total: 399 routes in 22 groups.
 
 ## Admin and audit (22)
 
@@ -303,7 +303,7 @@ Total: 398 routes in 22 groups.
 | GET | `/moderation/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 | GET | `/officer/queue` | `/api/v1/civic/issues` | `server/civic/issues/routes.ts` |
 
-## Media hub (news, live, reports) (18)
+## Media hub (news, live, reports) (19)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -325,6 +325,7 @@ Total: 398 routes in 22 groups.
 | GET | `/preview` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | POST | `/report` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 | GET | `/videos` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
+| GET | `/watch` | `/api/v1/civic/media` | `server/civic/mediahub/index.ts` |
 
 ## Officer onboarding (10)
 

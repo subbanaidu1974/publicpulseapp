@@ -2,7 +2,7 @@
 
 Generated from the contract by `npm run backend:reference` (scripts/api-reference.ts). Do not edit by hand. It is a repository file, not a published site.
 
-392 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
+393 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
 
 ## Admin and audit
 
@@ -333,9 +333,10 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | POST | `/civic/media/admin/videos` | admin | 201, 4XX |
 | POST | `/civic/media/click` | public | 200, 4XX |
 | GET | `/civic/media/live` | public | 200, 4XX |
-| GET | `/civic/media/news` ?state | public | 200, 304, 400, 4XX |
+| GET | `/civic/media/news` ?state&videos | public | 200, 304, 400, 4XX |
 | GET | `/civic/media/preview` | public | 200, 4XX |
 | POST | `/civic/media/report` | member | 201, 409, 422, 4XX |
+| GET | `/civic/media/watch` ?state&limit | public | 200, 400, 4XX |
 
 ## Officer onboarding
 

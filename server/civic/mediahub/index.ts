@@ -6,7 +6,9 @@
  * News is headline, outlet, time and a link to the publisher; a snippet only where the source allows it; never the article. Live channels are
  * a link to the channel's own site, plus its own official stream when it gave one. We fetch nothing from a source that is switched off.
  *
- *   GET  /news?state=AP|TG        public: recent items from enabled news sources, a top-today digest, and which sources look stale
+ *   GET  /news?state=AP|TG        public: recent items from enabled news sources, a top-today digest, and which sources look stale;
+ *                                 &videos=0 leaves the videos out
+ *   GET  /watch?state&limit       public: videos of the last WATCH_HOURS hours, newest first
  *   GET  /live                    public: enabled live channels with their last health check
  *   POST /click                   public: {kind: "news"|"live", id} one counter per item per day, no person
  *   POST /report                  signed-in: {kind: "video"|"news"|"live", id, reason, note?}
@@ -28,13 +30,19 @@
  *                                   always empty: the processed files of an uploaded video are private and no route serves them (S-260), and
  *                                   no duration is stored.
  *   GET  /news?limit&cursor         the news list a page at a time (every kept item, in time order), with an ETag; without them, the v1 answer.
+ *
+ * S-288, S-292: the "mediaRefresh" job reads the due feeds (one pass at a time, FEED_CONCURRENCY at once, backing off a failing one) and deletes
+ * videos older than WATCH_HOURS and headlines older than NEWS_KEEP_DAYS. Only title, link, time and (where allowed) a snippet are stored.
  */
 import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import { auditAsync, getKeys, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
-import { MediaHubStore, type NewsRow, type SourceRow } from "../../data/repos/mediahub";
+import { MediaHubStore, type Lang, type NewsRow, type SourceRow } from "../../data/repos/mediahub";
+import { registerJob } from "../jobs";
+import { parseFeed } from "./feedParser";
+import { safeFetch, type Fetcher } from "./safeFetch";
 import { isProductionEnv } from "../guards";
 import { mediaVideoHosts } from "../../security";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
@@ -252,9 +260,30 @@ UPDATE mhub_sources SET stream_url = 'https://www.youtube.com/watch?v=HoYsWagMFf
  WHERE id = 'cand-live-abn' AND stream_url = 'https://www.youtube.com/channel/UC_2irx_BQR7RsBKmUV9fePQ/live' AND (permission_note IS NULL OR enabled_by = 'preview-setting');
 `);
 
+// Scheduled reading, the 12 hour video window and the language of each source (S-291). The PIB feed carries no dates, so its stored items were stamped
+// with the time they were read; they are removed. The languages are those of the loaded candidates; a source an admin added keeps none.
+registerMigration("mhub_013_feeds", `
+ALTER TABLE mhub_news ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_mhub_news_video ON mhub_news(is_video, published_at);
+ALTER TABLE mhub_sources ADD COLUMN lang TEXT;
+ALTER TABLE mhub_sources ADD COLUMN etag TEXT;
+ALTER TABLE mhub_sources ADD COLUMN last_modified TEXT;
+ALTER TABLE mhub_sources ADD COLUMN fail_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE mhub_sources ADD COLUMN next_fetch_at TEXT;
+UPDATE mhub_news SET is_video = 1, snippet = NULL WHERE link LIKE 'https://www.youtube.com/watch%' OR link LIKE 'https://www.youtube.com/shorts/%' OR link LIKE 'https://www.youtube.com/live/%' OR link LIKE 'https://youtube.com/watch%' OR link LIKE 'https://youtube.com/shorts/%' OR link LIKE 'https://youtube.com/live/%' OR link LIKE 'https://m.youtube.com/watch%' OR link LIKE 'https://m.youtube.com/shorts/%' OR link LIKE 'https://m.youtube.com/live/%' OR link LIKE 'https://youtu.be/%';
+DELETE FROM mhub_news WHERE source_id = 'cand-feed-pib' AND published_at = fetched_at;
+UPDATE mhub_sources SET lang = 'en' WHERE id LIKE 'cand-%';
+UPDATE mhub_sources SET lang = 'hi' WHERE id IN ('cand-feed-pib','cand-ytv-ddnews','cand-ytv-sansad','cand-ytv-akashvani','cand-live-ddnews','cand-live-sansad','cand-live-akashvani');
+UPDATE mhub_sources SET lang = 'te' WHERE id IN ('cand-ntv','cand-tv9','cand-10tv','cand-sakshi','cand-gnews-ap-te','cand-gnews-tg-te','cand-feed-bbc-te','cand-feed-oneindia-te','cand-feed-visalaandhra','cand-feed-prabha','cand-feed-andhrajyothy','cand-feed-namasthe','cand-feed-news18-ap','cand-feed-news18-tg','cand-feed-asianet-te','cand-feed-abp-te','cand-feed-vaartha','cand-yt-ntv','cand-yt-tv9','cand-yt-10tv','cand-yt-sakshi','cand-yt-abn','cand-yt-tv5','cand-yt-v6','cand-yt-tnews','cand-yt-mahaa','cand-yt-etv','cand-ytv-bbc-te','cand-ytv-prime9','cand-ytv-etv-tg','cand-ytv-cvr','cand-ytv-studion','cand-ytv-ddsaptagiri','cand-live-ntv','cand-live-tv9','cand-live-sakshi','cand-live-10tv','cand-live-tv5','cand-live-abn','cand-live-v6','cand-live-tnews','cand-live-mahaa','cand-live-etv','cand-live-etv-tg','cand-live-prime9','cand-live-cvr','cand-live-ddsaptagiri');
+`);
+
 export const MIN_COUNT_SHOWN = 10;
-export const NEWS_KEEP_DAYS = 7, STALE_HOURS = 6, REFRESH_MINUTES = 15;
-const MAX_ITEMS_PER_FETCH = 50, MAX_FEED_BYTES = 1_000_000, FETCH_TIMEOUT_MS = 8000;
+export const NEWS_KEEP_DAYS = 7, WATCH_HOURS = 12, STALE_HOURS = 6, REFRESH_MINUTES = 15;
+export const FEED_CONCURRENCY = 4, MAX_BACKOFF_HOURS = 6;
+const MAX_ITEMS_PER_FETCH = 50, FETCH_TIMEOUT_MS = 8000;
+/** The headlines answer: at most HEADLINES_MAX, PER_SOURCE_MAX of one outlet, chosen from the newest HEADLINE_POOL rows. */
+const HEADLINE_POOL = 1500, HEADLINES_MAX = 150, PER_SOURCE_MAX = 10, DIGEST_MAX = 5;
+const WATCH_DEFAULT = 120, WATCH_MAX = 200;
 const REASONS = ["wrong", "partisan", "offensive", "broken", "other"] as const;
 
 class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
@@ -313,8 +342,10 @@ export async function addSource(adminId: string, body: Record<string, unknown>, 
   const stream_url = kind === "live" && str(body.stream_url) ? (youtubeId(str(body.stream_url)) || isYoutubeLiveChannel(str(body.stream_url)) ? checkUrl("stream address", str(body.stream_url)) : checkUrl("stream address", str(body.stream_url), { allowedHostsOnly: true })) : null;
   const allow = body.allow === "snippet" ? "snippet" : "headline";
   const state = body.state === "AP" || body.state === "TG" ? body.state : "BOTH";
+  const lang = str(body.lang);
+  if (lang && lang !== "te" && lang !== "en" && lang !== "hi") throw new Bad("bad_lang", "lang must be te, en or hi");
   const id = crypto.randomUUID();
-  await st().insertSource({ id, kind, name_en, name_te, site_url, feed_url, stream_url, allow, state, created_by: adminId, created_at: now.toISOString(), permission_note: text("permission_note", body.permission_note, 10, 500, false), permission_date: str(body.permission_date) || null, contact: text("contact", body.contact, 5, 160, false) });
+  await st().insertSource({ id, kind, name_en, name_te, site_url, feed_url, stream_url, allow, state, lang: lang || null, created_by: adminId, created_at: now.toISOString(), permission_note: text("permission_note", body.permission_note, 10, 500, false), permission_date: str(body.permission_date) || null, contact: text("contact", body.contact, 5, 160, false) });
   await auditAsync(adminId, "media.source.add", "mhub-source:" + id, { kind });
   return await getSource(id);
 }
@@ -322,7 +353,7 @@ export async function addSource(adminId: string, body: Record<string, unknown>, 
 /**
  * Paste-a-link (S-239): one YouTube video from a channel that gave us permission. It is stored as its own news source with no feed, so it needs the same
  * permission record and a different admin to switch it on, and it can be switched off or taken down like any source. The title is typed by the admin
- * (we do not fetch the page); the video is shown for 7 days like other news. Nothing is downloaded.
+ * (we do not fetch the page); like every outside video it is shown for WATCH_HOURS (12) hours and then deleted. Nothing is downloaded.
  */
 export async function addVideoLink(adminId: string, body: Record<string, unknown>, now: Date = new Date()): Promise<Src> {
   const link = str(body.link);
@@ -330,9 +361,9 @@ export async function addVideoLink(adminId: string, body: Record<string, unknown
   if (!vid) throw new Bad("bad_youtube", "paste a YouTube video link (youtube.com/watch?v=..., youtu.be/... or youtube.com/shorts/...)");
   const title = text("title", body.title, 3, 200, true)!;
   const watch = `https://www.youtube.com/watch?v=${vid}`;
-  const s = await addSource(adminId, { kind: "news", name_en: body.channel_name, name_te: body.channel_name_te, site_url: watch, feed_url: watch, allow: "headline", state: body.state, permission_note: body.permission_note, permission_date: body.permission_date, contact: body.contact }, now);
+  const s = await addSource(adminId, { kind: "news", name_en: body.channel_name, name_te: body.channel_name_te, site_url: watch, feed_url: watch, allow: "headline", state: body.state, lang: body.lang, permission_note: body.permission_note, permission_date: body.permission_date, contact: body.contact }, now);
   await st().clearFeed(s.id, now.toISOString());
-  await st().insertNews({ id: crypto.randomUUID(), source_id: s.id, title, link: watch, snippet: null, published_at: now.toISOString(), fetched_at: now.toISOString() });
+  await st().insertNews({ id: crypto.randomUUID(), source_id: s.id, title, link: watch, snippet: null, published_at: now.toISOString(), fetched_at: now.toISOString(), is_video: 1 });
   await auditAsync(adminId, "media.video-link.add", "mhub-source:" + s.id, { video: vid });
   return await getSource(s.id);
 }
@@ -397,67 +428,85 @@ export async function disableSource(adminId: string, id: string): Promise<Src> {
 
 /* ---------------- feeds ---------------- */
 
-const ENT: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&nbsp;": " " };
-const decode = (s: string): string => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (m) => ENT[m] ?? m).replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)));
-const plain = (s: string): string => decode(s).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-const tag = (block: string, name: string): string | null => { const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i").exec(block); return m ? m[1] : null; };
+export { parseFeed, type FeedItem } from "./feedParser";
+export type { Fetcher } from "./safeFetch";
 
-export interface FeedItem { title: string; link: string; published: string; snippet: string | null }
-/** A small RSS 2.0 / Atom reader. Items without a title, a usable link or a date are skipped; the article body is never kept. */
-export function parseFeed(xml: string, now: Date = new Date()): FeedItem[] {
-  const out: FeedItem[] = [];
-  const blocks = [...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)].map((m) => m[2]);
-  for (const b of blocks.slice(0, 200)) {
-    const title = plain(tag(b, "title") ?? "").slice(0, 200);
-    let link = plain(tag(b, "link") ?? "");
-    if (!link) { const m = /<link[^>]*\shref=["']([^"']+)["']/i.exec(b); link = m ? decode(m[1]) : ""; }
-    const when = plain(tag(b, "pubDate") ?? tag(b, "published") ?? tag(b, "updated") ?? tag(b, "dc:date") ?? "");
-    const d = new Date(when);
-    const snippet = plain(tag(b, "description") ?? tag(b, "summary") ?? "").slice(0, 240) || null;
-    if (title.length < 3 || !link) continue;
-    try { const u = new URL(link); if (u.protocol !== "https:" && !(u.protocol === "http:" && isLocal(u.hostname) && !isProductionEnv())) continue; link = u.toString(); } catch { continue; }
-    const published = Number.isNaN(d.getTime()) ? now : d;
-    if (published.getTime() > now.getTime() + 86_400_000) continue; // a date far in the future is a broken feed, not news
-    out.push({ title, link, published: published.toISOString(), snippet });
-  }
-  return out;
+/** Retry-After as milliseconds from now (seconds or an HTTP date); 0 when absent or unreadable. */
+function retryAfterMs(value: string | null | undefined, now: Date): number {
+  const v = value?.trim();
+  if (!v) return 0;
+  const ms = /^\d+$/.test(v) ? Number(v) * 1000 : Date.parse(v) - now.getTime();
+  return ms > 0 ? ms : 0;
 }
+/** When a feed that has now failed `fails` times in a row may be read again: 15 minutes doubling, or the longer wait a 429 asked for; never over MAX_BACKOFF_HOURS. */
+const nextTry = (fails: number, askedMs: number, now: Date): string =>
+  new Date(now.getTime() + Math.min(Math.max(REFRESH_MINUTES * 60_000 * 2 ** Math.min(fails - 1, 10), askedMs), MAX_BACKOFF_HOURS * 3_600_000)).toISOString();
+const validator = (v: string | null | undefined): string | null => (v && v.length <= 300 ? v : null);
 
-export type Fetcher = (url: string, init: { method?: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
-const realFetch: Fetcher = (url, init) => fetch(url, init) as unknown as ReturnType<Fetcher>;
+const videoSince = (now: Date): string => new Date(now.getTime() - WATCH_HOURS * 3_600_000).toISOString();
+const headlineSince = (now: Date): string => new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
 
-export async function refreshSource(id: string, fetcher: Fetcher = realFetch, now: Date = new Date()): Promise<{ added: number }> {
+/** Reads one feed now, whatever its backoff. An item already outside its window is not stored, so a deleted one does not come back. */
+export async function refreshSource(id: string, fetcher: Fetcher = safeFetch, now: Date = new Date()): Promise<{ added: number }> {
   const s = await getSource(id);
   if (s.kind !== "news" || !s.feed_url) throw new Bad("not_news", "this source has no news feed");
   if (!s.enabled) throw new Bad("not_enabled", "this source is switched off, so nothing is fetched from it");
   await st().markFetch(id, now.toISOString());
+  let askedMs = 0;
   try {
-    const r = await fetcher(s.feed_url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!r.ok) throw new Error(`the source answered ${r.status}`);
-    const body = await r.text();
-    if (body.length > MAX_FEED_BYTES) throw new Error("the feed is larger than 1 MB");
-    const items = parseFeed(body, now).slice(0, MAX_ITEMS_PER_FETCH);
+    const headers: Record<string, string> = {};
+    if (s.etag) headers["if-none-match"] = s.etag;
+    if (s.last_modified) headers["if-modified-since"] = s.last_modified;
+    const r = await fetcher(s.feed_url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers });
+    if (r.status === 304) { await st().markOk(id, now.toISOString()); return { added: 0 }; }
+    if (!r.ok) {
+      if (r.status === 429) askedMs = retryAfterMs(r.headers?.get("retry-after"), now);
+      throw new Error(`the source answered ${r.status}`);
+    }
+    const oldestVideo = videoSince(now), oldestHeadline = headlineSince(now);
+    const items = parseFeed(await r.text(), now)
+      .map((it) => ({ ...it, video: youtubeId(it.link) !== null }))
+      .filter((it) => it.published >= (it.video ? oldestVideo : oldestHeadline))
+      .slice(0, MAX_ITEMS_PER_FETCH);
     let added = 0;
     for (const it of items) {
-      if (await st().addNewsIfNew({ id: crypto.randomUUID(), source_id: id, title: it.title, link: it.link, snippet: s.allow === "snippet" ? it.snippet : null, published_at: it.published, fetched_at: now.toISOString() })) added++;
+      if (await st().addNewsIfNew({ id: crypto.randomUUID(), source_id: id, title: it.title, link: it.link, snippet: !it.video && s.allow === "snippet" ? it.snippet : null, published_at: it.published, fetched_at: now.toISOString(), is_video: it.video ? 1 : 0 })) added++;
     }
+    await st().setValidators(id, validator(r.headers?.get("etag")), validator(r.headers?.get("last-modified")));
     await st().markOk(id, now.toISOString());
-    await st().deleteNewsBefore(new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString());
     return { added };
   } catch (e) {
-    await st().markError(id, String((e as Error).message).slice(0, 200));
+    await st().markError(id, String((e as Error).message).slice(0, 200), nextTry(s.fail_count + 1, askedMs, now));
     throw new Bad("fetch_failed", `could not read the feed: ${(e as Error).message}`);
   }
 }
 
-/** Refreshes every enabled news source not fetched in the last REFRESH_MINUTES. Used by the news route (without waiting) and by tests. */
-export async function refreshDue(fetcher: Fetcher = realFetch, now: Date = new Date()): Promise<void> {
-  const due = await st().dueIds(new Date(now.getTime() - REFRESH_MINUTES * 60_000).toISOString());
-  // with several servers each source is read by one of them, once per window (S-266)
-  for (const d of due) await runExclusive("feed:" + d, { intervalMs: REFRESH_MINUTES * 60_000, now: () => now.getTime() }, () => refreshSource(d, fetcher, now)).catch(() => undefined);
+let refreshing: Promise<void> | null = null;
+async function readDue(fetcher: Fetcher, now: Date): Promise<void> {
+  const due = await st().dueIds(new Date(now.getTime() - REFRESH_MINUTES * 60_000).toISOString(), now.toISOString());
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < due.length) {
+      const d = due[next++];
+      // with several servers each source is read by one of them, once per window (S-266)
+      await runExclusive("feed:" + d, { intervalMs: REFRESH_MINUTES * 60_000, now: () => now.getTime() }, () => refreshSource(d, fetcher, now)).catch(() => undefined);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FEED_CONCURRENCY, due.length) }, worker));
+}
+/** Reads every due feed. One pass at a time: a call made while one is running gets that pass, so visitors never start a second one. */
+export function refreshDue(fetcher: Fetcher = safeFetch, now: Date = new Date()): Promise<void> {
+  refreshing ??= readDue(fetcher, now).finally(() => { refreshing = null; });
+  return refreshing;
 }
 
-const newsItem = (r: NewsRow) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link) });
+/** Deletes videos older than WATCH_HOURS, headlines older than NEWS_KEEP_DAYS and old click counts of deleted items. Does not depend on any feed answering. */
+export function pruneNews(now: Date = new Date()) {
+  return st().prune(videoSince(now), headlineSince(now), headlineSince(now).slice(0, 10));
+}
+
+const newsItem = (r: NewsRow) => ({ id: r.id, title: r.title, link: r.link, snippet: r.snippet, published_at: r.published_at, outlet_en: r.name_en, outlet_te: r.name_te, source_id: r.sid, youtube: youtubeId(r.link), lang: r.lang });
+const stateOf = (state: string | undefined): "AP" | "TG" | null => (state === "AP" || state === "TG" ? state : null);
 const newsSources = async (now: Date) => {
   const staleBefore = new Date(now.getTime() - STALE_HOURS * 3_600_000).toISOString();
   return (await st().enabledNewsSources()).map((s) => ({ ...srcPublic(s), stale: !!s.feed_url && (!s.last_ok_at || s.last_ok_at < staleBefore) }));
@@ -465,11 +514,10 @@ const newsSources = async (now: Date) => {
 
 /** One page of the same news (S-270): every kept item, headlines and videos together in time order, without the caps of the single answer. */
 export async function newsPage(state: string | undefined, page: Page, now: Date = new Date()) {
-  const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
-  const stt = state === "AP" || state === "TG" ? state : null;
-  const cut = pageOf(await st().newsAfter(since, stt, page.after as [string, string] | null, page.limit + 1), page, "mhub-news", (r) => [r.published_at, r.id]);
+  const stt = stateOf(state), videos = videoSince(now);
+  const cut = pageOf(await st().newsAfter(headlineSince(now), videos, stt, page.after as [string, string] | null, page.limit + 1), page, "mhub-news", (r) => [r.published_at, r.id]);
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
-  const digest = (await st().newsAfter(dayAgo, stt, null, 5)).map(newsItem);
+  const digest = (await st().newsAfter(dayAgo, videos, stt, null, DIGEST_MAX)).map(newsItem);
   return { items: cut.rows.map(newsItem), digest, sources: await newsSources(now), label: "publisher", next_cursor: cut.next_cursor };
 }
 
@@ -490,22 +538,50 @@ export async function libraryVideos(page: Page, now: Date = new Date()) {
   };
 }
 
-export async function newsFor(state: string | undefined, now: Date = new Date()) {
-  const since = new Date(now.getTime() - NEWS_KEEP_DAYS * 86_400_000).toISOString();
-  const stt = state === "AP" || state === "TG" ? state : null;
-  // Headlines and YouTube videos are read separately: with many channels switched on, the newest 100 rows would otherwise be all videos (or all headlines).
-  const heads = await st().newsRows(since, stt, false, 150);
-  const vids = await st().newsRows(since, stt, true, 400);
-  const rows = [...heads, ...vids].sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : 0));
-  const items = rows.map(newsItem);
+/** The first (newest) row of each link and of each title: the same story from two feeds is listed once. */
+function distinctStories(rows: NewsRow[]): NewsRow[] {
+  const links = new Set<string>(), titles = new Set<string>();
+  return rows.filter((r) => {
+    const title = r.title.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+    const repeat = links.has(r.link) || titles.has(title);
+    links.add(r.link); titles.add(title);
+    return !repeat;
+  });
+}
+function atMostPerSource(rows: NewsRow[], max: number): NewsRow[] {
+  const seen = new Map<string, number>();
+  return rows.filter((r) => { const n = (seen.get(r.sid) ?? 0) + 1; seen.set(r.sid, n); return n <= max; });
+}
+
+export async function newsFor(state: string | undefined, now: Date = new Date(), opts: { videos?: boolean } = {}) {
+  const stt = stateOf(state);
+  // Headlines and videos are read separately: with many channels switched on, the newest rows would otherwise be all videos (or all headlines).
+  const pool = distinctStories(await st().newsRows(headlineSince(now), stt, false, HEADLINE_POOL));
+  const heads = atMostPerSource(pool, PER_SOURCE_MAX).slice(0, HEADLINES_MAX);
+  const vids = opts.videos === false ? [] : await st().newsRows(videoSince(now), stt, true, 400);
+  const items = [...heads, ...vids].sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : 0)).map(newsItem);
+  // Top today: headlines of the last day, one per outlet, Telugu first, then newest (the sort keeps the time order within each group).
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
-  const digest = items.filter((i) => i.published_at >= dayAgo).slice(0, 5);
+  const digest = atMostPerSource(pool.filter((r) => r.published_at >= dayAgo), 1)
+    .sort((a, b) => Number(b.lang === "te") - Number(a.lang === "te")).slice(0, DIGEST_MAX).map(newsItem);
   return { items, digest, sources: await newsSources(now), label: "publisher" };
+}
+
+/** The Watch tab (S-293): videos of the last WATCH_HOURS hours, newest first, and how far the first read of the feeds has got. */
+export async function watchFor(state: string | undefined, limit: number = WATCH_DEFAULT, now: Date = new Date()) {
+  const stt = stateOf(state);
+  const seen = new Set<string>();
+  const items = (await st().newsRows(videoSince(now), stt, true, 600)).map(newsItem)
+    .filter((i) => { if (!i.youtube || seen.has(i.youtube)) return false; seen.add(i.youtube); return true; }).slice(0, limit);
+  const feeds = (await st().enabledNewsSources()).filter((s) => s.feed_url && (!stt || s.state === stt || s.state === "BOTH"));
+  const updated_at = feeds.reduce<string | null>((max, s) => (s.last_ok_at && (!max || s.last_ok_at > max) ? s.last_ok_at : max), null);
+  // pending: no read has finished yet, neither well nor badly
+  return { items, window_hours: WATCH_HOURS, updated_at, sources_pending: feeds.filter((s) => !s.last_ok_at && !s.last_error).length };
 }
 
 /* ---------------- live channels ---------------- */
 
-export async function checkStream(id: string, fetcher: Fetcher = realFetch, now: Date = new Date()): Promise<boolean> {
+export async function checkStream(id: string, fetcher: Fetcher = safeFetch, now: Date = new Date()): Promise<boolean> {
   const s = await getSource(id);
   if (s.kind !== "live" || !s.stream_url) throw new Bad("no_stream", "this channel has no stream address to check");
   if (youtubeId(s.stream_url) || isYoutubeLiveChannel(s.stream_url)) throw new Bad("youtube_unchecked", "a YouTube stream plays in YouTube's own player; we cannot check it from here");
@@ -515,7 +591,7 @@ export async function checkStream(id: string, fetcher: Fetcher = realFetch, now:
   return ok;
 }
 export const liveChannels = async () => (await st().enabledLive())
-  .map((s) => ({ ...srcPublic(s), stream_url: s.stream_url, health_ok: s.health_ok === null ? null : s.health_ok === 1, health_at: s.health_at }));
+  .map((s) => ({ ...srcPublic(s), lang: s.lang as Lang | null, stream_url: s.stream_url, health_ok: s.health_ok === null ? null : s.health_ok === 1, health_at: s.health_at }));
 
 /* ---------------- counts, reports ---------------- */
 
@@ -575,9 +651,15 @@ export async function numbers() {
 export const previewSourcesEnabled = (): boolean => !isProductionEnv() && process.env.CIVIC_PREVIEW_SOURCES === "1";
 export const PREVIEW_NOTE = "PREVIEW ONLY (development setting): no permission has been recorded for this source";
 export async function applyPreviewSources(now: Date = new Date()): Promise<void> {
-  const d = st();
-  if (previewSourcesEnabled()) await d.previewOn(now.toISOString(), PREVIEW_NOTE, now.toISOString().slice(0, 10));
+  const db = identityDb(), on = previewSourcesEnabled(), d = new MediaHubStore(db);
+  if (on) await d.previewOn(now.toISOString(), PREVIEW_NOTE, now.toISOString().slice(0, 10));
   else await d.previewOff();
+  previewApplied = { db, on };
+}
+let previewApplied: { db: unknown; on: boolean } | null = null;
+/** For the public reads: writes only when the setting or the database differs from what was last applied (the job re-applies it every run). */
+async function ensurePreviewSources(): Promise<void> {
+  if (previewApplied?.db !== identityDb() || previewApplied.on !== previewSourcesEnabled()) await applyPreviewSources();
 }
 
 export const demoNewsEnabled = (): boolean => !isProductionEnv() && process.env.CIVIC_DEMO_NEWS === "1";
@@ -602,9 +684,21 @@ export async function ensureDemoNews(now: Date = new Date()): Promise<void> {
   // Fresh times on every call so the samples never age out of the 7-day window.
   await d.markOk(DEMO_ID, iso);
   for (const [i, t] of DEMO_ITEMS.entries()) {
-    await d.refreshNews({ id: crypto.randomUUID(), source_id: DEMO_ID, title: t, link: `https://example.com/demo-story-${i + 1}`, snippet: null, published_at: new Date(now.getTime() - (20 + i * 45) * 60_000).toISOString(), fetched_at: iso });
+    await d.refreshNews({ id: crypto.randomUUID(), source_id: DEMO_ID, title: t, link: `https://example.com/demo-story-${i + 1}`, snippet: null, published_at: new Date(now.getTime() - (20 + i * 45) * 60_000).toISOString(), fetched_at: iso, is_video: 0 });
   }
 }
+
+/* ---------------- the schedule (S-288) ---------------- */
+
+registerJob({
+  name: "mediaRefresh", intervalMs: 5 * 60_000, runAtStartMs: 5000,
+  run: async (now) => {
+    await applyPreviewSources(now);
+    const deleted = await pruneNews(now);
+    await refreshDue(safeFetch, now);
+    return { deleted };
+  },
+});
 
 /* ---------------- routes ---------------- */
 
@@ -622,11 +716,20 @@ const adminOnly = [requireAuth, requireRole("admin")];
 mediaRouter.get("/news", wrap(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const page = parsePage(req.query, "mhub-news", ["string", "string"]);
-  await ensureDemoNews(); await applyPreviewSources();
+  await ensureDemoNews(); await ensurePreviewSources();
   void refreshDue().catch(() => undefined); // never makes the reader wait
   const state = typeof req.query.state === "string" ? req.query.state : undefined;
   if (page) return sendWithEtag(req, res, await newsPage(state, page));
-  res.json(await newsFor(state));
+  res.json(await newsFor(state, new Date(), { videos: req.query.videos !== "0" }));
+}));
+mediaRouter.get("/watch", wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const raw = req.query.limit;
+  const limit = raw === undefined ? WATCH_DEFAULT : typeof raw === "string" && /^\d{1,3}$/.test(raw) ? Number(raw) : 0;
+  if (limit < 1 || limit > WATCH_MAX) return fail(res, 400, "bad_limit", `limit must be 1 to ${WATCH_MAX}`);
+  await ensureDemoNews(); await ensurePreviewSources();
+  void refreshDue().catch(() => undefined);
+  res.json(await watchFor(typeof req.query.state === "string" ? req.query.state : undefined, limit));
 }));
 mediaRouter.get("/videos", requireAuth, wrap(async (req, res) => {
   res.set("Cache-Control", "no-store"); // signed-in only: no shared or disk cache; a client that keeps its own copy revalidates it with If-None-Match
@@ -636,7 +739,7 @@ mediaRouter.get("/videos", requireAuth, wrap(async (req, res) => {
   sendWithEtag(req, res, await libraryVideos(page));
 }));
 mediaRouter.get("/preview", wrap((_req, res) => { res.set("Cache-Control", "no-store"); res.json({ preview: previewSourcesEnabled() }); }));
-mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await applyPreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));
+mediaRouter.get("/live", wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); await ensureDemoNews(); await ensurePreviewSources(); res.json({ channels: await liveChannels(), preview: previewSourcesEnabled() }); }));
 mediaRouter.post("/click", wrap(async (req, res) => { await countClick(str(req.body?.kind), str(req.body?.id)); res.json({ ok: true }); }));
 mediaRouter.post("/report", requireAuth, idempotent(), wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
 
@@ -644,7 +747,7 @@ mediaRouter.get("/admin/sources", ...adminOnly, wrap(async (req, res) => {
   const page = parsePage(req.query, "mhub-sources", ["string", "string"]);
   const cut = page && pageOf(await st().sourcesAfter(page.after as [string, string] | null, page.limit + 1), page, "mhub-sources", (s) => [s.created_at, s.id]);
   const rows = cut ? cut.rows : await st().allSources();
-  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
+  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined, etag: undefined, last_modified: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 mediaRouter.post("/admin/videos", ...adminOnly, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
 mediaRouter.post("/admin/sources", ...adminOnly, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
