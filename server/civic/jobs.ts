@@ -8,9 +8,9 @@
  * interval; if the lease store cannot be reached the job is not run and is recorded as failed. Jobs in PER_PROCESS report on the process
  * itself and run everywhere. Without a shared store nothing changes. tests/civic/jobs.lease.test.ts lists every timer in server/.
  */
-import { anchorAuditHead, audit, drainErasureOutboxAsync, pendingErasureCountAsync, verifyAuditChain } from "./core";
+import { anchorAuditHead, auditAsync, drainErasureOutboxAsync, pendingErasureCountAsync, verifyAuditChain } from "./core";
 import { purgeExpiredAsync } from "./identity/service";
-import { expirePendingEnrolments } from "./identity/enrolment";
+import { expirePendingEnrolmentsAsync } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
 import { purgeExpiredMediaAsync } from "./issues/media";
 import { isIssueSweeperRunning, sweep } from "./issues/service";
@@ -65,7 +65,7 @@ function baseJobs(): JobDef[] {
   return [
     { name: "purgeExpired", intervalMs: 6 * HOUR, run: (now) => purgeExpiredAsync(now) },
     { name: "eraseDependentsAt18", intervalMs: DAY, run: async (now) => ({ erased: await eraseDependentsAt18(now) }) },
-    { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: expirePendingEnrolments(now) }; } },
+    { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: await expirePendingEnrolmentsAsync(now) }; } },
     // S-74: the second step of account erasure (issue-store unlinking, audit redaction) is retried until it succeeds.
     { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: async (now) => { if (sharedConfigured()) return drainClaimed(now); const r = await drainErasureOutboxAsync(); return { done: r.done, failed: r.failed, pending: await pendingErasureCountAsync() }; } },
     { name: "anchorAuditHead", intervalMs: HOUR, run: () => { const a = anchorAuditHead(); return a ? { seq: a.seq } : { seq: null }; } },
@@ -75,7 +75,7 @@ function baseJobs(): JobDef[] {
         if (!v.ok) {
           const detail = short(`${v.reason ?? "chain verification failed"} at seq ${v.brokenAt ?? v.anchorMismatch ?? "?"}`);
           alarm = { kind: "audit_chain_broken", at: now.toISOString(), detail };
-          audit("system", "alarm.audit_chain_broken", "audit_log", { detail });
+          void auditAsync("system", "alarm.audit_chain_broken", "audit_log", { detail }).catch(() => { /* the alarm stays in the status */ });
           throw new Error(detail);
         }
         alarm = null;
@@ -113,7 +113,8 @@ export function runJob(name: string, now: Date = clockFn()): boolean {
     if (ok) { s.lastOk = true; s.lastError = null; s.lastResult = result ?? null; }
     else { s.lastOk = false; s.lastError = short((error as Error)?.message ?? String(error)); s.failures++; }
     s.running = false; s.runs++; s.lastRunAt = now.toISOString();
-    try { audit("system", "job.run", "job:" + name, { ok: s.lastOk, error: s.lastError, ms: Date.now() - t0 }); } catch { /* audit must not break a job */ }
+    // Not awaited: runJob is synchronous. Until the audit cutover the entry is written before auditAsync returns.
+    void auditAsync("system", "job.run", "job:" + name, { ok: s.lastOk, error: s.lastError, ms: Date.now() - t0 }).catch(() => { /* audit must not break a job */ });
   };
   const body = (settled: () => void): void => {
     const end = (ok: boolean, result: unknown, error: unknown): void => { done(ok, result, error); settled(); };

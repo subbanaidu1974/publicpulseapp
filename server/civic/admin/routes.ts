@@ -29,7 +29,7 @@ import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import {
-  ROLE_NAMES, anchorStatusAsync, audit, auditAsync, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPrivilegedRead, auditPublicEntriesAsync, getAnchorSink, getKeys, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
+  ROLE_NAMES, anchorStatusAsync, auditAsync, auditActionCountsAsync, auditHashAtAsync, auditHeadAsync, auditPrivilegedReadAsync, auditPublicEntriesAsync, getAnchorSink, getKeys, grantRoleAsync, hasRoleAsync, listRolesAsync, listRolesDetailedAsync,
   requireRole, requireAuth, revokeRoleAsync,
 } from "../core";
 import type { RoleName } from "../core";
@@ -138,7 +138,7 @@ export async function insertRoleRequest(me: string, a: { action: "grant" | "revo
 
 adminRouter.get("/roles", requireRole("admin"), wrap(async (req, res) => {
   const rows = (await store().roleHolders(str(req.query.person_id), str(req.query.role))) as Record<string, string>[];
-  auditPrivilegedRead(req.person!.id, "roles", "admin lists role holders");
+  await auditPrivilegedReadAsync(req.person!.id, "roles", "admin lists role holders");
   res.json({ roles: rows.map((r) => ({ ...r, jurisdiction: r.jurisdiction || null, department: r.department || null })) });
 }));
 
@@ -156,7 +156,7 @@ adminRouter.get(["/roles/requests", "/role-requests"], requireRole("admin"), wra
   try { page = parsePage(req.query, "role-requests", ["string", "string"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.message, { code: e.code }); throw e; }
   const cut = page && pageOf((await store().requestsAfter(status, page.after as [string, string] | null, page.limit + 1)) as Record<string, string>[], page, "role-requests", (r) => [r.created_at, r.id]);
   const rows = cut ? cut.rows : ((await store().requests(status)) as Record<string, unknown>[]);
-  auditPrivilegedRead(req.person!.id, "role_requests", "admin lists dual-control queue");
+  await auditPrivilegedReadAsync(req.person!.id, "role_requests", "admin lists dual-control queue");
   res.json({ requests: rows.map(publicRequest), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 
@@ -214,10 +214,10 @@ adminRouter.post(["/roles/requests/:id/reject", "/role-requests/:id/reject"], re
 const noBreakGlass = (res: Response) => fail(res, 501, "break-glass is not available with this key provider", { code: "break_glass_unavailable" });
 const bgFail = (res: Response, e: unknown) => { const x = breakGlassError(e); fail(res, x.status, x.error, { code: x.code }); };
 
-adminRouter.get("/breakglass/requests", requireRole("admin"), wrap((req, res) => {
+adminRouter.get("/breakglass/requests", requireRole("admin"), wrap(async (req, res) => {
   const bg = getBreakGlass();
   if (!bg) return noBreakGlass(res);
-  auditPrivilegedRead(req.person!.id, "breakglass_requests", "admin lists break-glass requests");
+  await auditPrivilegedReadAsync(req.person!.id, "breakglass_requests", "admin lists break-glass requests");
   res.json({ requests: bg.list().map(publicBreakGlass) });
 }));
 
@@ -233,13 +233,13 @@ adminRouter.post("/breakglass/requests", requireRole("admin"), requireMfa, wrap(
   try { res.status(201).json(publicBreakGlass(bg.request(req.person!.id, { purpose, version, reason: str(req.body?.reason) }))); } catch (e) { bgFail(res, e); }
 }));
 
-adminRouter.post("/breakglass/requests/:id/approve", requireRole("admin"), requireMfa, wrap((req, res) => {
+adminRouter.post("/breakglass/requests/:id/approve", requireRole("admin"), requireMfa, wrap(async (req, res) => {
   const bg = getBreakGlass();
   if (!bg) return noBreakGlass(res);
   const me = req.person!.id, id = str(req.params.id);
   try { const r = bg.approve(id, me); res.json({ ok: true, ...r }); }
   catch (e) {
-    if (/own break-glass/.test((e as Error).message)) audit(me, "keys.breakglass.self_approval_refused", id, {});
+    if (/own break-glass/.test((e as Error).message)) await auditAsync(me, "keys.breakglass.self_approval_refused", id, {});
     bgFail(res, e);
   }
 }));

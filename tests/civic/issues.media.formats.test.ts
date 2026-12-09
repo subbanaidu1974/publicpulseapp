@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, runErasureHooks, getStore } from "../../server/civic/core";
+import { getDb, migrate, resetDbForTests, runErasureHooksAsync, getStore } from "../../server/civic/core";
 import { loadDemoGeo } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
@@ -191,7 +191,7 @@ describe("media hardening (S-147)", () => {
   it("@E2E-162 account erasure deletes the person's media files", async () => {
     const r = await up("gone", jpeg(), { "content-type": "image/jpeg" });
     const keep = await up("stays", jpeg(), { "content-type": "image/jpeg" });
-    runErasureHooks("gone");
+    await runErasureHooksAsync("gone");
     expect(await getMediaAsync(r.body.id)).toBeNull();
     expect(fs.existsSync(path.join(dir, `${r.body.id}.jpg`))).toBe(false);
     expect(await getMediaAsync(keep.body.id)).not.toBeNull();

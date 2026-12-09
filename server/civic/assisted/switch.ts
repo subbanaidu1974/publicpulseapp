@@ -3,7 +3,7 @@
  * request to disable (or to lift a disable); a DIFFERENT admin with their own TOTP code approves it; requests lapse after 72 hours; every step is
  * audited. The latest approved request decides the state (see ./config.ts killSwitchEngaged).
  */
-import { audit } from "../core";
+import { auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { AssistedStore, type RequestRow as Row } from "../../data/repos/assisted";
 import { actorPseudonym } from "../core/pseudonyms";
@@ -38,7 +38,7 @@ export async function requestSwitch(admin: string, actionIn: unknown, reasonIn: 
   if (action === "enable" && !killed) throw err(409, "the kill switch is not engaged", "already_in_state");
   const filed = await fileRequest({ action, target: null, reason, requested_by: actorPseudonym(admin) }, now);
   if (!filed) throw err(409, "an identical request is already waiting for approval", "duplicate");
-  audit(admin, "assisted.switch.request", `request:${filed.id}`, { action });
+  await auditAsync(admin, "assisted.switch.request", `request:${filed.id}`, { action });
   return { id: filed.id, status: "pending", action, expires_at: filed.expires_at };
 }
 
@@ -49,7 +49,7 @@ export async function decideSwitch(admin: string, id: string, approve: boolean, 
   if (r.status === "expired") throw err(410, "request expired", "request_expired");
   if (r.status !== "pending") throw err(409, `request already ${r.status}`, "already_decided");
   if (approve && r.requested_by === actorPseudonym(admin)) {
-    audit(admin, "assisted.switch.self_approval_refused", `request:${id}`, {});
+    await auditAsync(admin, "assisted.switch.self_approval_refused", `request:${id}`, {});
     throw err(403, "a different admin must approve this request", "dual_control");
   }
   const refused = await issuesDb().tx(async (tx): Promise<HttpError | null> => {
@@ -61,6 +61,6 @@ export async function decideSwitch(admin: string, id: string, approve: boolean, 
     return null;
   });
   if (refused) throw refused;
-  audit(admin, approve ? "assisted.switch.approve" : "assisted.switch.reject", `request:${id}`, { action: r.action, ...(r.target ? { target: r.target } : {}) });
+  await auditAsync(admin, approve ? "assisted.switch.approve" : "assisted.switch.reject", `request:${id}`, { action: r.action, ...(r.target ? { target: r.target } : {}) });
   return { id, status: approve ? "approved" : "rejected", enabled: (await assistedState(now)).on };
 }

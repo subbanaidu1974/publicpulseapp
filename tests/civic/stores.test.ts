@@ -10,8 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
-  STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHook,
-  registerStoreErasureHook, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
+  STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHookAsync,
+  registerStoreErasureHookAsync, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
 } from "../../server/civic/core";
 import { myIssueIds, pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import "../../server/civic/identity/service";
@@ -21,7 +21,7 @@ import "../../server/civic/geo/service";
 import "../../server/civic/channels/callstore";
 import "../../server/people-api";
 import { loadDemoGeo } from "../../server/civic/geo/service";
-import { createPerson, deleteAccount } from "../../server/civic/identity/service";
+import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
 import { clock, meToo, reportIssue } from "../../server/civic/issues/service";
 import { defaultJobs } from "../../server/civic/jobs";
 
@@ -196,9 +196,9 @@ describe("cross-store account erasure", () => {
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), a.id);
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
     let fail = true;
-    registerStoreErasureHook("issues", "test.second_step", () => { if (fail) throw new Error("issues store unavailable"); });
+    registerStoreErasureHookAsync("issues", "test.second_step", async () => { if (fail) throw new Error("issues store unavailable"); });
     try {
-      const out = deleteAccount(a.id);
+      const out = await deleteAccountAsync(a.id);
       expect(out.pending_cross_store).toBe(true);
       // identity side is already erased and committed
       expect(getDb().prepare("SELECT phone_hash, deleted_at FROM persons WHERE id=?").get(a.id)).toMatchObject({ phone_hash: null, deleted_at: expect.any(String) });
@@ -215,17 +215,17 @@ describe("cross-store account erasure", () => {
       expect(await job.run(new Date())).toMatchObject({ done: 0, failed: 0, pending: 0 }); // idempotent
       expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE redacted=1").get()).toMatchObject({ c: expect.any(Number) });
       expect(verifyAuditChain().ok).toBe(true);
-    } finally { registerStoreErasureHook("issues", "test.second_step", () => { /* healthy */ }); }
+    } finally { registerStoreErasureHookAsync("issues", "test.second_step", async () => { /* healthy */ }); }
   });
 
-  it("@E2E-89 a failure in the identity stage rolls identity back and queues nothing", () => {
+  it("@E2E-89 a failure in the identity stage rolls identity back and queues nothing", async () => {
     const a = createPerson({ phone: "+919876522222", pin: "4821", consentVersion: "v1" });
-    registerErasureHook("test.zz_identity_fail", () => { throw new Error("boom"); });
+    registerErasureHookAsync("test.zz_identity_fail", async () => { throw new Error("boom"); });
     try {
-      expect(() => deleteAccount(a.id)).toThrow("boom");
+      await expect(deleteAccountAsync(a.id)).rejects.toThrow("boom");
       expect(getDb().prepare("SELECT deleted_at FROM persons WHERE id=?").get(a.id)).toMatchObject({ deleted_at: null });
       expect(getDb().prepare("SELECT COUNT(*) c FROM erasure_outbox").get()).toMatchObject({ c: 0 });
-    } finally { registerErasureHook("test.zz_identity_fail", () => { /* healthy */ }); }
+    } finally { registerErasureHookAsync("test.zz_identity_fail", async () => { /* healthy */ }); }
   });
 });
 
@@ -270,7 +270,7 @@ describe("one-time import of the pre-split single database", () => {
   }
   const fileHash = (f: string) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 
-  it("@E2E-89 copies each table into its store, pseudonymises the issue rows, keeps the old file read-only, and is idempotent", () => {
+  it("@E2E-89 copies each table into its store, pseudonymises the issue rows, keeps the old file read-only, and is idempotent", async () => {
     const legacy = path.join(dir, "civic.db");
     process.env.CIVIC_DB = legacy;
     migrate(); // registers nothing new; used only to know the migration SQL for the fixture
@@ -313,7 +313,7 @@ describe("one-time import of the pre-split single database", () => {
     resetDbForTests(); migrate(); migrate();
     expect(counts()).toBe(snap);
     // the imported data works: the reporter can still be erased through the pseudonym
-    deleteAccount("p-old-1");
+    await deleteAccountAsync("p-old-1");
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id='i-old-1'").get()).toEqual({ reporter_id: "erased" });
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM ivr_call").get()).toMatchObject({ c: 0 });
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media").get()).toMatchObject({ c: 0 });

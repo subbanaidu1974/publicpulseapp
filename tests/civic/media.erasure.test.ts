@@ -5,9 +5,11 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { drainErasureOutbox, drainErasureOutboxAsync, getStore, migrate, pendingErasureCount, resetDbForTests } from "../../server/civic/core";
-import { deleteAccount, deleteAccountAsync } from "../../server/civic/identity/service";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { drainErasureOutboxAsync, getStore, migrate, pendingErasureCountAsync, resetDbForTests, useAuditWriter } from "../../server/civic/core";
+import { SqliteDb, migrate as migrateData } from "../../server/data";
+import { auditMigrations } from "../../server/data/schema/audit";
+import { deleteAccountAsync } from "../../server/civic/identity/service";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { eraseOwners, purgeErased } from "../../server/media/erasure";
 import { runMediaPurge } from "../../server/media/purge";
@@ -115,24 +117,42 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
     expect(filesIn()).toEqual([]);
   });
 
-  it("the synchronous drain refuses while a content database is in use, and the asynchronous drain (the retry job) finishes the same row", async () => {
+  it("keeps the row while the content database cannot be reached, and the retry job finishes the same row", async () => {
     const gone = mkPerson();
-    const m = await photo(gone, "sync");
-    const out = deleteAccount(gone.id);
+    const m = await photo(gone, "down");
+    const down = vi.spyOn(MediaRepo.prototype, "eraseOwners").mockRejectedValue(new Error("content database unavailable"));
+    const out = await deleteAccountAsync(gone.id);
     expect(out.pending_cross_store).toBe(true); // nothing was reported done while media was skipped
-    expect(pendingErasureCount()).toBe(1);
-    const sync = drainErasureOutbox();
-    expect(sync).toMatchObject({ done: 0, failed: 1 });
+    expect(await pendingErasureCountAsync()).toBe(1);
+    expect(await drainErasureOutboxAsync()).toMatchObject({ done: 0, failed: 1 });
     const err = (getStore("identity").prepare("SELECT last_error FROM erasure_outbox").get() as { last_error: string }).last_error;
-    expect(err).toMatch(/asynchronous erasure drain/);
+    expect(err).toMatch(/content database unavailable/);
     const repo = new MediaRepo(await contentDb());
     expect((await repo.get(m))!.owner_id).not.toBe("erased");
+    down.mockRestore();
 
     const job = defaultJobs().find((j) => j.name === "retryErasureOutbox")!;
     await job.run(new Date());
-    expect(pendingErasureCount()).toBe(0);
+    expect(await pendingErasureCountAsync()).toBe(0);
     expect(await repo.get(m)).toMatchObject({ owner_id: "erased", state: "deleted" });
     expect((await drainErasureOutboxAsync()).done).toBe(0);
+  });
+
+  it("@E2E-414 media erasure and purge write to the log in use when the audit writer is switched", async () => {
+    const gone = mkPerson();
+    await photo(gone, "cutover");
+    const log = SqliteDb.open(":memory:");
+    await migrateData(log, auditMigrations());
+    const owners = getStore("identity").prepare("SELECT COUNT(*) AS c FROM issue_links WHERE person_id = ?").get(gone.id) as { c: number };
+    expect(owners.c).toBeGreaterThan(0);
+    try {
+      // the upload itself belongs to the media store (not moved yet), so the switch comes after it
+      useAuditWriter(log);
+      await deleteAccountAsync(gone.id);
+      expect(await purgeErased()).toEqual({ purged: 1, failed: 0 });
+      const got = (await log.all<{ action: string }>("SELECT action FROM audit_log")).map((r) => r.action);
+      expect(got).toEqual(expect.arrayContaining(["media.erased", "media.purge", "account.delete"]));
+    } finally { useAuditWriter(null); await log.close(); }
   });
 
   it("the purge job is registered and runs", async () => {

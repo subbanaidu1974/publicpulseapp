@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getStore, migrate, resetDbForTests, runErasureHooks } from "../../server/civic/core";
+import { getStore, migrate, resetDbForTests, runErasureHooksAsync } from "../../server/civic/core";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
 import { clock, sweep } from "../../server/civic/issues/service";
 
@@ -87,7 +87,7 @@ describe("profile photo", () => {
     expect((await sweep(new Date(T0.getTime() + 2 * 86400_000))).mediaPurged).toBe(0); // not purged as an unattached upload
     expect((await sweep(new Date(T0.getTime() + 400 * 86400_000))).mediaPurged).toBe(0); // nor when issue photos expire
     expect((await get("p1")).status).toBe(200);
-    runErasureHooks("p1");
+    await runErasureHooksAsync("p1");
     expect(files()).toEqual([]);
     expect((await get("p1")).status).toBe(404);
   });

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { audit, getStore, registerMigration } from "../core";
+import { getStore, registerMigration, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { GeoStore, type GeoRows, type UnitRow } from "../../data/repos/geo";
 import type { Db } from "../../data/types";
@@ -190,6 +190,6 @@ export async function reviewHamlet(id: string, reviewerId: string, decision: "ap
   const next = decision === "approve" ? 1 : -1;
   const cur = await store().review(id, next);
   if (!cur) return null;
-  audit(reviewerId, decision === "approve" ? "geo.hamlet.approve" : "geo.hamlet.reject", "hamlet:" + id, { village: cur.village_lgd, from: statusOf(cur.reviewed), ...(note ? { note: note.slice(0, 200) } : {}) });
+  await auditAsync(reviewerId, decision === "approve" ? "geo.hamlet.approve" : "geo.hamlet.reject", "hamlet:" + id, { village: cur.village_lgd, from: statusOf(cur.reviewed), ...(note ? { note: note.slice(0, 200) } : {}) });
   return hamletView(cur, statusOf(next));
 }

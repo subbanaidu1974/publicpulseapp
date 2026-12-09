@@ -21,8 +21,7 @@ const AREAS: Area[] = [
   { area: "broadcast polls", code: "server/civic/broadcast", repo: "server/data/repos/broadcast.ts", schema: () => surveyMysqlDdl().replace(/`/g, ""), prefix: "bpoll_" },
   { area: "videocast", code: "server/civic/videocast", repo: "server/data/repos/videocast.ts", schema: () => identity().replace(/`/g, ""), prefix: "vcast_" },
   { area: "media hub", code: "server/civic/mediahub", repo: "server/data/repos/mediahub.ts", schema: () => identity().replace(/`/g, ""), prefix: "mhub_" },
-  // the erasure hook in notify/schema.ts stays synchronous until the async erasure framework is adopted (second wave)
-  { area: "notifications", code: "server/civic/notify", repo: "server/data/repos/notify.ts", schema: () => identity().replace(/`/g, ""), prefix: "notify_", syncLeft: ["server/civic/notify/schema.ts"] },
+  { area: "notifications", code: "server/civic/notify", repo: "server/data/repos/notify.ts", schema: () => identity().replace(/`/g, ""), prefix: "notify_" },
   { area: "history", code: "server/history", repo: "server/data/repos/history.ts", schema: history },
   { area: "count day", code: "server/countday", repo: null },
   { area: "jobs", code: "server/civic/jobs.ts", repo: null },

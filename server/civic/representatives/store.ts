@@ -5,7 +5,7 @@
  * never shown publicly (the author and moderators can read them).
  * This file imports nothing from ../issues so the public issue page can use it without an import cycle.
  */
-import { getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { registerMigration, registerStoreErasureHookAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type ReplyRow } from "../../data/repos/representatives";
@@ -44,18 +44,8 @@ CREATE TABLE IF NOT EXISTS grievance_link (
 `, "issues");
 
 export type { ReplyRow, ReplyStatus } from "../../data/repos/representatives";
-const db = () => getStore("issues");
-const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
 
 // Account erasure: the reply stays (it is an official public record) but loses the pseudonymous author link; decisions lose the moderator link.
-registerStoreErasureHook("issues", "issues.rep_reply", (subjects) => {
-  for (let i = 0; i < subjects.length; i += 500) {
-    const c = subjects.slice(i, i + 500);
-    db().prepare(`UPDATE rep_reply SET author_id = NULL WHERE author_id IN (${inList(c.length)})`).run(...c);
-    db().prepare(`UPDATE rep_reply SET decided_by = NULL WHERE decided_by IN (${inList(c.length)})`).run(...c);
-    db().prepare(`UPDATE grievance_link SET requested_by = NULL WHERE requested_by IN (${inList(c.length)})`).run(...c);
-  }
-});
 registerStoreErasureHookAsync("issues", "issues.rep_reply", (subjects, tdb) => new IssueErasure(tdb).repReply(subjects));
 
 export interface OfficialReplyView {

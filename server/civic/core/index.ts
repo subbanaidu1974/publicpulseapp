@@ -32,7 +32,7 @@ import path from "node:path";
 import type { NextFunction, Request, Response } from "express";
 import {
   STORE_NAMES, STORE_TABLES, assertStorePlacement, backupStoreTo, closeStores, getStore, legacyDbFile, migrateStore, misplacedTables, registerMigration,
-  registeredMigrations, runInStore, runJoined, storeFile, storeMigrationStatus, tablesOf, writeAtCommit, type StoreMigrationStatus, type StoreName,
+  registeredMigrations, runInStore, storeFile, storeMigrationStatus, tablesOf, writeAtCommit, type StoreMigrationStatus, type StoreName,
 } from "./stores";
 import { importLegacyDatabase } from "./legacy";
 import { CoreStore, type SessionInfo } from "../../data/repos/core";
@@ -445,6 +445,10 @@ function writeAudit(actor: string, action: string, object: string, metaJson: str
 export function auditPrivilegedRead(actor: string, object: string, purpose: string): void {
   audit(actor, "read.sensitive", object, { purpose });
 }
+/** (S-253) The async form of auditPrivilegedRead. */
+export function auditPrivilegedReadAsync(actor: string, object: string, purpose: string): Promise<void> {
+  return auditAsync(actor, "read.sensitive", object, { purpose });
+}
 
 /** (addition) Redact every audit row whose actor or object refers to `subjectId` (bare id or "kind:<id>"). Chain still verifies. */
 export function redactAuditFor(subjectId: string): number {
@@ -675,136 +679,69 @@ export function recordConsent(personId: string, purpose: string, version: string
 export async function recordConsentAsync(personId: string, purpose: string, version: string, db?: Db): Promise<string> {
   const id = crypto.randomUUID();
   await new CoreStore(db ?? identityDb()).addConsent(id, personId, purpose, version, new Date().toISOString());
-  audit(personId, "consent.record", "consent:" + id, { purpose, version });
+  await auditAsync(personId, "consent.record", "consent:" + id, { purpose, version });
   return id;
 }
 
 /**
- * (addition) Erasure hooks. DELETE /me (identity deleteAccount) must leave no trace of the person in any store, but a transaction never
+ * (addition) Erasure hooks. DELETE /me (identity deleteAccountAsync) must leave no trace of the person in any store, but a transaction never
  * spans two stores, so erasure is staged:
- *   1. registerErasureHook(name, fn(personId))        runs against the IDENTITY store, inside the caller's identity transaction.
- *   2. registerErasureSubjects(name, fn(personId))     returns the keyed pseudonyms the person has in OTHER stores (read BEFORE step 1
- *                                                      deletes the identity-side links).
- *   3. registerStoreErasureHook(store, name, fn(subjects))  unlinks those pseudonyms in another store. Idempotent. Run after the identity
- *                                                      transaction commits, driven by the erasure outbox (identity store) and retried
- *                                                      by the `retryErasureOutbox` job until it succeeds.
- * runErasureHooks(personId) is the all-in-one form (identity hooks, then the other stores) used by tests and scripts.
+ *   1. registerErasureHookAsync(name, fn(personId, db))        runs against the IDENTITY store, inside the caller's identity transaction.
+ *   2. registerErasureSubjectsAsync(name, fn(personId, db))     returns the keyed pseudonyms the person has in OTHER stores (read BEFORE
+ *                                                               step 1 deletes the identity-side links).
+ *   3. registerStoreErasureHookAsync(store, name, fn(subjects, db))  unlinks those pseudonyms in another store. Idempotent. Run after the
+ *                                                               identity transaction commits, driven by the erasure outbox (identity
+ *                                                               store) and retried by the `retryErasureOutbox` job until it succeeds.
+ * runErasureHooksAsync(personId) is the all-in-one form (identity hooks, then the other stores) used by tests and scripts.
  *
- * Every registration has an async twin on the data layer (`registerErasureHookAsync`, `registerErasureSubjectsAsync`,
- * `registerStoreErasureHookAsync`), used by the `...Async` runners and `drainErasureOutboxAsync`. A twin gets the transaction handle and
- * must use only that handle (calling the bridge again inside it would wait for itself). A hook without a twin runs synchronously inside the
- * same transaction on SQLite; on MySQL the async runner refuses it, so an erasure is never reported done while a store was skipped.
+ * A hook gets the transaction handle of its store and must use only that handle (calling the bridge again inside it would wait for itself).
+ * Registering a name again replaces the hook and keeps its place in the run order.
  */
-export type ErasureHook = (personId: string) => void;
-export type StoreErasureHook = (subjects: string[]) => void;
-/** The same hook on the async data layer: it gets the person id and the transaction handle of the erasure. */
 export type ErasureHookAsync = (personId: string, db: Db) => Promise<void>;
-/** The async twin of a store hook: the pseudonyms and the transaction handle of THAT store. Idempotent, like the synchronous one. */
+/** A store hook: the pseudonyms and the transaction handle of THAT store. Idempotent. */
 export type StoreErasureHookAsync = (subjects: string[], db: Db) => Promise<void>;
 export type ErasureSubjectsAsync = (personId: string, db: Db) => Promise<string[]>;
-const erasureHooks: { name: string; fn: ErasureHook; asyncFn?: ErasureHookAsync }[] = [];
-const storeErasureHooks: { store: StoreName; name: string; fn: StoreErasureHook; asyncFn?: StoreErasureHookAsync }[] = [];
-const subjectProviders: { name: string; fn: (personId: string) => string[]; asyncFn?: ErasureSubjectsAsync }[] = [];
-export function registerErasureHook(name: string, fn: ErasureHook): void {
-  const i = erasureHooks.findIndex((h) => h.name === name);
-  if (i >= 0) erasureHooks[i] = { name, fn, asyncFn: erasureHooks[i].asyncFn }; else erasureHooks.push({ name, fn });
+const erasureHooks: { name: string; fn: ErasureHookAsync }[] = [];
+const storeErasureHooks: { store: StoreName; name: string; fn: StoreErasureHookAsync }[] = [];
+const subjectProviders: { name: string; fn: ErasureSubjectsAsync }[] = [];
+function register<T extends { name: string }>(list: T[], entry: T): void {
+  const i = list.findIndex((h) => h.name === entry.name);
+  if (i >= 0) list[i] = entry; else list.push(entry);
 }
-/** Gives an already registered hook its async twin (used by deleteAccountAsync; the synchronous hook keeps serving deleteAccount and the scripts). */
-export function registerErasureHookAsync(name: string, fn: ErasureHookAsync): void {
-  const h = erasureHooks.find((x) => x.name === name);
-  if (!h) throw new Error("register the synchronous erasure hook first: " + name);
-  h.asyncFn = fn;
-}
-export function registerStoreErasureHook(store: StoreName, name: string, fn: StoreErasureHook): void {
-  if (store === "identity") throw new Error("identity-store erasure hooks use registerErasureHook (they receive the person id)");
-  const i = storeErasureHooks.findIndex((h) => h.name === name);
-  if (i >= 0) storeErasureHooks[i] = { store, name, fn, asyncFn: storeErasureHooks[i].asyncFn }; else storeErasureHooks.push({ store, name, fn });
-}
-/** Gives an already registered store hook its async twin. */
+export function registerErasureHookAsync(name: string, fn: ErasureHookAsync): void { register(erasureHooks, { name, fn }); }
 export function registerStoreErasureHookAsync(store: StoreName, name: string, fn: StoreErasureHookAsync): void {
-  const h = storeErasureHooks.find((x) => x.name === name && x.store === store);
-  if (!h) throw new Error(`register the synchronous ${store} store erasure hook first: ${name}`);
-  h.asyncFn = fn;
+  if (store === "identity") throw new Error("identity-store erasure hooks use registerErasureHookAsync (they receive the person id)");
+  register(storeErasureHooks, { store, name, fn });
 }
-export function registerErasureSubjects(name: string, fn: (personId: string) => string[]): void {
-  const i = subjectProviders.findIndex((h) => h.name === name);
-  if (i >= 0) subjectProviders[i] = { name, fn, asyncFn: subjectProviders[i].asyncFn }; else subjectProviders.push({ name, fn });
-}
-/** Gives an already registered subject provider its async twin (it reads the identity store through the given handle). */
-export function registerErasureSubjectsAsync(name: string, fn: ErasureSubjectsAsync): void {
-  const p = subjectProviders.find((x) => x.name === name);
-  if (!p) throw new Error("register the synchronous erasure subject provider first: " + name);
-  p.asyncFn = fn;
-}
-/** Same as collectErasureSubjects inside an async identity transaction. */
+export function registerErasureSubjectsAsync(name: string, fn: ErasureSubjectsAsync): void { register(subjectProviders, { name, fn }); }
+/** Pseudonyms of `personId` in the other stores, read inside the identity transaction (before the identity hooks delete the links). */
 export async function collectErasureSubjectsAsync(personId: string, db: Db): Promise<string[]> {
   const out: string[] = [];
-  for (const p of subjectProviders) out.push(...(p.asyncFn ? await p.asyncFn(personId, db) : joined("identity", p.name, db, () => p.fn(personId))));
+  for (const p of subjectProviders) out.push(...await p.fn(personId, db));
   return [...new Set(out)];
 }
-/** Runs a synchronous registration inside an async transaction; that only works when the transaction is on the same SQLite handle. */
-function joined<T>(store: StoreName, name: string, db: Db, fn: () => T, held?: (() => void)[]): T {
-  if (db.engine !== "sqlite") throw new Error(`erasure hook "${name}" (${store} store) has no async twin, so it cannot run on ${db.engine}`);
-  const r = runJoined(store, fn);
-  if (held) held.push(...r.held); else for (const write of r.held) write();
-  return r.value;
-}
-/** Pseudonyms of `personId` in the other stores (call before the identity hooks delete the links). */
-export function collectErasureSubjects(personId: string): string[] {
-  return [...new Set(subjectProviders.flatMap((p) => p.fn(personId)))];
-}
-/** Registered identity-store hooks, in run order, and whether each has an async twin (ported modules must). */
-export const identityErasureHookTwins = (): { name: string; hasAsync: boolean }[] => erasureHooks.map((h) => ({ name: h.name, hasAsync: !!h.asyncFn }));
+/** Registered identity-store hooks, in run order. */
+export const identityErasureHookNames = (): string[] => erasureHooks.map((h) => h.name);
 /** Identity-store hooks only (run inside the caller's identity transaction). Returns the hook names. */
-export function runIdentityErasureHooks(personId: string): string[] {
-  const ran: string[] = [];
-  for (const h of erasureHooks) { h.fn(personId); ran.push(h.name); }
-  return ran;
-}
-/** Same as runIdentityErasureHooks inside an async transaction: a hook with an async twin uses it, the others run synchronously on the same connection. */
 export async function runIdentityErasureHooksAsync(personId: string, db: Db): Promise<string[]> {
   const ran: string[] = [];
-  const held: (() => void)[] = [];
-  for (const h of erasureHooks) { if (h.asyncFn) await h.asyncFn(personId, db); else joined("identity", h.name, db, () => h.fn(personId), held); ran.push(h.name); }
-  for (const write of held) write(); // audit entries of the synchronous hooks, before the caller commits
-  return ran;
-}
-/** Other-store hooks for the given pseudonyms. All hooks of one store run in ONE transaction of that store (a failure rolls that store back and throws; nothing is skipped silently). */
-export function runStoreErasureHooks(subjects: string[]): string[] {
-  const ran: string[] = [];
-  for (const store of new Set(storeErasureHooks.map((h) => h.store))) {
-    const mine = storeErasureHooks.filter((h) => h.store === store);
-    runInStore(store, () => { for (const h of mine) h.fn(subjects); });
-    ran.push(...mine.map((h) => h.name));
-  }
+  for (const h of erasureHooks) { await h.fn(personId, db); ran.push(h.name); }
   return ran;
 }
 /**
- * Same as runStoreErasureHooks with the async twins. All hooks of one store run in ONE transaction of that store. A store none of whose
- * hooks has a twin runs exactly as before. `storeDb` gives the handle of a store (default: the bridge over the SQLite store).
+ * Other-store hooks for the given pseudonyms. All hooks of one store run in ONE transaction of that store (a failure rolls that store back
+ * and throws; nothing is skipped silently). `storeDb` gives the handle of a store (default: the bridge over the SQLite store).
  */
 export async function runStoreErasureHooksAsync(subjects: string[], storeDb: (store: Exclude<StoreName, "identity">) => Db = otherStoreDb): Promise<string[]> {
   const ran: string[] = [];
   for (const store of new Set(storeErasureHooks.map((h) => h.store))) {
     const mine = storeErasureHooks.filter((h) => h.store === store);
-    const db = storeDb(store as Exclude<StoreName, "identity">);
-    if (db.engine === "sqlite" && mine.every((h) => !h.asyncFn)) runInStore(store, () => { for (const h of mine) h.fn(subjects); });
-    else await db.tx(async (t) => {
-      const held: (() => void)[] = [];
-      for (const h of mine) { if (h.asyncFn) await h.asyncFn(subjects, t); else joined(store, h.name, t, () => h.fn(subjects), held); }
-      for (const write of held) write();
-    });
+    await storeDb(store as Exclude<StoreName, "identity">).tx(async (t) => { for (const h of mine) await h.fn(subjects, t); });
     ran.push(...mine.map((h) => h.name));
   }
   return ran;
 }
-/** Every hook for one person, in order: subjects, identity hooks, other stores. Not atomic across stores (see above). */
-export function runErasureHooks(personId: string): string[] {
-  const subjects = collectErasureSubjects(personId);
-  return [...runIdentityErasureHooks(personId), ...runStoreErasureHooks(subjects)];
-}
-
-/** Same as runErasureHooks with the async twins: subjects and identity hooks in one identity transaction, then the other stores. */
+/** Every hook for one person, in order: subjects and identity hooks in one identity transaction, then the other stores. Not atomic across stores (see above). */
 export async function runErasureHooksAsync(personId: string): Promise<string[]> {
   let subjects: string[] = [];
   let ran: string[] = [];
@@ -812,20 +749,11 @@ export async function runErasureHooksAsync(personId: string): Promise<string[]> 
   return [...ran, ...await runStoreErasureHooksAsync(subjects)];
 }
 
-/** Queue the cross-store part of an erasure in the identity store (call inside the identity transaction that erases the person). */
-export function enqueueStoreErasure(personId: string, subjects: string[]): string {
-  const id = crypto.randomUUID();
-  getDb().prepare("INSERT INTO erasure_outbox (id, person_id, subjects, created_at) VALUES (?,?,?,?)").run(id, personId, JSON.stringify(subjects), new Date().toISOString());
-  return id;
-}
-/** Same as enqueueStoreErasure on the async data layer (inside the erasure transaction). */
+/** Queue the cross-store part of an erasure in the identity store (inside the identity transaction that erases the person). */
 export async function enqueueStoreErasureAsync(personId: string, subjects: string[], db: Db): Promise<string> {
   const id = crypto.randomUUID();
   await new CoreStore(db).enqueueErasure(id, personId, JSON.stringify(subjects), new Date().toISOString());
   return id;
-}
-export function pendingErasureCount(): number {
-  return (getDb().prepare("SELECT COUNT(*) AS c FROM erasure_outbox").get() as { c: number }).c;
 }
 export interface OutboxResult { done: number; failed: number; storeHooks: string[]; auditRedacted: number }
 export function pendingErasureCountAsync(db: Db = identityDb()): Promise<number> { return new CoreStore(db).erasureCount(); }
@@ -833,14 +761,17 @@ export interface OutboxOptions {
   /** The identity store holding the outbox. */
   db?: Db;
   storeDb?: (store: Exclude<StoreName, "identity">) => Db;
-  /** Audit redaction. Default: the synchronous audit store, which is the one the running application writes. */
+  /** Audit redaction. Default: the log the application is writing (the synchronous store until useAuditWriter switches it). */
   redactAudit?: (personId: string) => number | Promise<number>;
 }
+/** Redacts the log the application is writing now, so an erasure after the cutover does not miss the new log. */
+const redactCurrentAudit = (personId: string): number | Promise<number> => (auditWriter ? auditWriter.redactFor(personId) : redactAuditFor(personId));
 /** Rows being worked by this process, so a request and the retry job never run the same row at the same time. */
 const erasing = new Set<string>();
 /**
- * Same as drainErasureOutbox on the async data layer. Same order and the same promise: idempotent, a failing step keeps the row for the next
- * run, never throws. It does not claim rows between servers; the job runner does that (one server holds the job).
+ * Work the erasure outbox: for each pending row unlink the pseudonyms in the other stores, then redact the person's audit rows, then drop
+ * the row. Idempotent; a failing step keeps the row (attempts, last_error) for the next run. Never throws. `only` limits it to one row. It
+ * does not claim rows between servers; the job runner does that (one server holds the job).
  */
 export async function drainErasureOutboxAsync(only?: string, opts: OutboxOptions = {}): Promise<OutboxResult> {
   const out: OutboxResult = { done: 0, failed: 0, storeHooks: [], auditRedacted: 0 };
@@ -861,7 +792,7 @@ export async function drainErasureOutboxAsync(only?: string, opts: OutboxOptions
         await box.markErasureStoresDone(id);
       }
       if (!r.audit_done) {
-        out.auditRedacted += await (opts.redactAudit ?? redactAuditFor)(r.person_id);
+        out.auditRedacted += await (opts.redactAudit ?? redactCurrentAudit)(r.person_id);
         await box.markErasureAuditDone(id);
       }
       await box.finishErasure(id);
@@ -870,37 +801,6 @@ export async function drainErasureOutboxAsync(only?: string, opts: OutboxOptions
       out.failed++;
       try { await box.failErasure(id, String((e as Error).message ?? e)); } catch { /* store closed */ }
     } finally { erasing.delete(id); }
-  }
-  return out;
-}
-/**
- * Work the erasure outbox: for each pending row unlink the pseudonyms in the other stores, then redact the person's audit rows, then drop
- * the row. Idempotent; a failing step keeps the row (attempts, last_error) for the next run. Never throws. `only` limits it to one row.
- */
-export function drainErasureOutbox(only?: string): OutboxResult {
-  const out: OutboxResult = { done: 0, failed: 0, storeHooks: [], auditRedacted: 0 };
-  let rows: { id: string; person_id: string; subjects: string; stores_done: number; audit_done: number }[] = [];
-  try {
-    rows = (only
-      ? getDb().prepare("SELECT id, person_id, subjects, stores_done, audit_done FROM erasure_outbox WHERE id = ?").all(only)
-      : getDb().prepare("SELECT id, person_id, subjects, stores_done, audit_done FROM erasure_outbox ORDER BY created_at LIMIT 200").all()) as typeof rows;
-  } catch { return out; } // identity store not migrated / closed
-  for (const r of rows) {
-    try {
-      if (!r.stores_done) {
-        out.storeHooks.push(...runStoreErasureHooks(JSON.parse(r.subjects) as string[]));
-        getDb().prepare("UPDATE erasure_outbox SET stores_done = 1 WHERE id = ?").run(r.id);
-      }
-      if (!r.audit_done) {
-        out.auditRedacted += redactAuditFor(r.person_id);
-        getDb().prepare("UPDATE erasure_outbox SET audit_done = 1 WHERE id = ?").run(r.id);
-      }
-      getDb().prepare("DELETE FROM erasure_outbox WHERE id = ?").run(r.id);
-      out.done++;
-    } catch (e) {
-      out.failed++;
-      try { getDb().prepare("UPDATE erasure_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?").run(String((e as Error).message ?? e).slice(0, 200), r.id); } catch { /* store closed */ }
-    }
   }
   return out;
 }
@@ -935,7 +835,6 @@ ALTER TABLE persons ADD COLUMN email_enc TEXT;
 CREATE UNIQUE INDEX idx_persons_email_hash ON persons(email_hash) WHERE email_hash IS NOT NULL;
 `);
 // Erasing a person removes the roles they hold.
-registerErasureHook("core.roles", (personId) => { getDb().prepare("DELETE FROM roles WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("core.roles", (personId, db) => new CoreStore(db).eraseRoles(personId));
 
 /**
@@ -1001,16 +900,14 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     const st = new CoreStore(t);
     if (!(await st.personLive(personId))) throw new Error("person not found");
     await st.grant(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
-    audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
+  await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
 }
 /** Revoke a role (all scopes of it). Same authority rule as grantRole. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
-  await (db ?? identityDb()).tx(async (t) => {
-    await new CoreStore(t).revoke(personId, role);
-    audit(revokedBy, "role.revoke", "person:" + personId, { role });
-  });
+  await (db ?? identityDb()).tx(async (t) => { await new CoreStore(t).revoke(personId, role); });
+  await auditAsync(revokedBy, "role.revoke", "person:" + personId, { role });
 }
 const hasRoleOn = (db: Db | undefined, personId: string, role: RoleName): Promise<boolean> => new CoreStore(db ?? identityDb()).holds(personId, role);
 

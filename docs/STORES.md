@@ -85,13 +85,13 @@ The way back is `identity.issue_links(person_id, link_key, kind, ref_enc, villag
 - issues: `sweep` job and `purgeExpiredMedia` (media retention, exact GPS expiry, IVR call state). Public issue text is a public record until taken down.
 - audit: never deleted; erasure redacts the clear actor/object/meta of rows naming the person (the chain still verifies).
 
-**Account deletion across stores** (`deleteAccount`):
+**Account deletion across stores** (`deleteAccountAsync`, the only erasure path):
 
 1. One identity transaction (all or nothing): read the person's pseudonyms from `issue_links`, run every identity hook, wipe the person row, delete the links, and write an `erasure_outbox` row holding the pseudonyms.
 2. After commit: the issues-store hooks unlink those pseudonyms (reporter set to `erased`, exact GPS dropped, me-too rows pseudonymised, samples deleted, appeals blanked, moderation and lexicon actors erased, media files deleted, IVR rows deleted) in ONE issues transaction, then the audit rows naming the person are redacted, then the outbox row is deleted.
 3. Every step is idempotent. If step 2 fails (issues file locked, disk full) the response says `pending_cross_store: true`, the outbox row keeps `attempts` and `last_error`, and the `retryErasureOutbox` job (every 5 minutes) finishes it. The identity data is already gone, and what is left in the issues store is a keyed pseudonym that nothing in identity can resolve any more (the link was deleted in step 1).
 
-Hook kinds (`server/civic/core`): `registerErasureHook` (identity, receives the person id), `registerErasureSubjects` (returns the person's pseudonyms, read before the identity hooks run), `registerStoreErasureHook(store, name, fn(subjects))`.
+Hook kinds (`server/civic/core`): `registerErasureHookAsync` (identity, receives the person id and the transaction), `registerErasureSubjectsAsync` (returns the person's pseudonyms, read before the identity hooks run), `registerStoreErasureHookAsync(store, name, fn(subjects, db))`. A hook uses only the handle it is given.
 
 ## Backup and restore
 

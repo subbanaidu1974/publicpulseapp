@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createSession, getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
-import { createPerson, grantVolunteer, runRecheckSampler, deleteAccount } from "../../../server/civic/identity/routes";
+import { createPerson, grantVolunteer, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
 import { defaultJobs, resetJobsForTests, runJob, startJobs, stopJobs } from "../../../server/civic/jobs";
 import { caller, serveIdentity, signupVia } from "./helpers";
 
@@ -109,7 +109,7 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     const second = activated(enrolling, "Sita");
     await runRecheckSampler({ fraction: 1, rng: () => 0 });
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 1 });
-    deleteAccount(second.adult.id);
+    await deleteAccountAsync(second.adult.id);
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 0 });
   });
 });
