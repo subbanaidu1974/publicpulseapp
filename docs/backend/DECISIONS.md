@@ -44,3 +44,12 @@ Owner's answers, 2026-12-08. Choices only; no account, bucket or key is created 
 * Whether **consultation audio** and **candidate or people photo submissions** go in the same private bucket. The answer covers "users' photos" only; they stay on the local folder until decided.
 * The budget ceiling, and current Google prices (not checked).
 * Retention periods for files and how long backups may keep erased files (counsel, S-262).
+
+# Video pipeline (S-260)
+
+Parked by the owner, 2026-12-08. Nothing is built, run or deployed because of this record.
+
+* **Why:** video upload in the first release was deferred (S-246) and object storage is for users' photos only, with no media files (S-257). Video stays as links to approved hosts.
+* **What exists:** the queue, the off-by-default transcoder switch and the ffmpeg command lines (`MEDIA_STORAGE.md` section 16). They have never run on a real encoder, and renditions are not served to members.
+* **What stays untouched:** no ffmpeg is downloaded, no duration limits or serving routes are added.
+* **To restart:** the owner decides that video upload is wanted, chooses managed or own transcoding, and sets a cost cap. Then S-257 needs a public bucket and CDN, and an approved ffmpeg path is needed for a real encode test.
