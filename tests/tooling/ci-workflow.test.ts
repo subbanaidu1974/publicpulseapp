@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { emptyPmtiles } from "./basemap-fixture";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
 const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
@@ -29,7 +30,17 @@ describe("CI workflow", () => {
     }
   });
 
-  it("@E2E-424 the MySQL job runs every both-engine suite and fails on a left-over database; the gate job has its own MySQL", () => {
+  it("@E2E-425 the stand-in map background is a PMTiles v3 archive and is what the E2E step serves", () => {
+    const b = emptyPmtiles();
+    expect([b.toString("ascii", 0, 7), b[7]]).toEqual(["PMTiles", 3]);
+    const at = (i: number) => Number(b.readBigUInt64LE(8 + i * 8));
+    expect(at(0) + at(1)).toBe(at(2)); // metadata follows the root directory
+    expect(at(6) + at(7)).toBe(b.length); // tile data ends the file
+    expect(steps.find((s) => s.includes("--reporter=list,html,json"))).toContain("BASEMAP_FILE: ${{ runner.temp }}/ap-tg.pmtiles");
+    expect(ci).toContain('tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"');
+  });
+
+  it("@E2E-424the MySQL job runs every both-engine suite and fails on a left-over database; the gate job has its own MySQL", () => {
     const job = (name: string) => ci.split(/\n(?= {2}[a-z]+:\n)/).find((s) => s.startsWith(`  ${name}:\n`))!;
     expect(job("mysql")).toContain("run: npm run test:mysql\n");
     expect(job("mysql")).toContain("MYSQL_TEST_STRICT_LEAKS: '1'");

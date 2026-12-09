@@ -103,9 +103,13 @@ jobs:
         run: npm run build
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
+      # the real tile archive is not in git (docs/BASEMAP.md): without a stand-in the @E2E-111 background tests are always skipped
+      - name: Stand-in map background (no map data)
+        run: npx tsx tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"
       - name: E2E (includes the production-build smoke test, e2e/ops.spec.ts)
         run: npx playwright test --reporter=list,html,json
         env:
+          BASEMAP_FILE: ${{ runner.temp }}/ap-tg.pmtiles
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright.json
       - name: Offline shell and 2G e2e against the production build
         # its own report and output folder, and no html reporter: the full E2E report above stays as it is
