@@ -307,13 +307,13 @@ describe("paste-a-link: one YouTube video (S-239) @E2E-229", () => {
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
     await expect((async () => await enableSource(a.id, s.id, NOW))()).rejects.toThrow(/different admin/);
     await enableSource(b.id, s.id, NOW);
-    const later = new Date(NOW.getTime() + 20 * 3_600_000);
+    const later = new Date(NOW.getTime() + 11 * 3_600_000);
     await refreshDue(async () => { throw new Error("must not fetch"); }, later);
     const n = await newsFor(undefined, later);
     expect(n.items[0].youtube).toBe("dQw4w9WgXcQ");
     expect(n.items[0].title).toBe("Flood relief update");
     expect(n.sources[0].stale).toBe(false);
-    expect((await newsFor(undefined, new Date(NOW.getTime() + 8 * 86_400_000))).items).toHaveLength(0);
+    expect((await newsFor(undefined, new Date(NOW.getTime() + 13 * 3_600_000))).items).toHaveLength(0); // outside videos last 12 hours
   });
   it("is admin-only", async () => {
     const u = mkPerson();

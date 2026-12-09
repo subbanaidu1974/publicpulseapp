@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS `mhub_news` (
   `published_at` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `fetched_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `hidden` BIGINT NOT NULL DEFAULT 0,
+  `is_video` BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY (`source_id`, `link`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
@@ -212,6 +213,11 @@ CREATE TABLE IF NOT EXISTS `mhub_sources` (
   `health_ok` BIGINT,
   `health_at` MEDIUMTEXT COLLATE utf8mb4_bin,
   `permission_by` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `lang` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `etag` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `last_modified` MEDIUMTEXT COLLATE utf8mb4_bin,
+  `fail_count` BIGINT NOT NULL DEFAULT 0,
+  `next_fetch_at` MEDIUMTEXT COLLATE utf8mb4_bin,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
@@ -654,6 +660,8 @@ CREATE INDEX `idx_hh_transfer_household` ON `hh_transfer` (`household_id`, `stat
 CREATE INDEX `idx_issue_links_village` ON `issue_links` (`kind`, `village_lgd`);
 
 CREATE INDEX `idx_mhub_news_pub` ON `mhub_news` (`published_at`);
+
+CREATE INDEX `idx_mhub_news_video` ON `mhub_news` (`is_video`, `published_at`);
 
 CREATE INDEX `idx_notify_credentials_person` ON `notify_credentials` (`person_id`);
 

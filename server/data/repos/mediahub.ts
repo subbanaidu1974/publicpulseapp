@@ -2,7 +2,7 @@ import type { Db, Param } from "../types";
 import type { VideoRow } from "./videocast";
 
 /**
- * Media hub (S-225 to S-245) on the data layer: permitted sources, the news kept from them for a week, the live channel directory, member reports and
+ * Media hub (S-225 to S-245) on the data layer: permitted sources, the news kept from them (headlines a week, videos 12 hours), the live channel directory, member reports and
  * the per-day click counters. Same SQL on SQLite and MySQL. A report keeps only a keyed hash of who made it; a counter holds no person.
  * MySQL can return BIGINT as a string, so numbers are coerced here. The media hub also counts and checks video items; those two reads of
  * `vcast_videos` are here too (the video module owns every write to that table).
@@ -11,12 +11,14 @@ export interface SourceRow {
   permission_by: string | null; id: string; kind: "news" | "live"; name_en: string; name_te: string | null; site_url: string; feed_url: string | null; stream_url: string | null;
   allow: "headline" | "snippet"; state: "AP" | "TG" | "BOTH"; permission_note: string | null; permission_date: string | null; contact: string | null; enabled: number;
   created_by: string; created_at: string; enabled_by: string | null; enabled_at: string | null; last_fetch_at: string | null; last_ok_at: string | null; last_error: string | null;
-  health_ok: number | null; health_at: string | null;
+  health_ok: number | null; health_at: string | null; lang: Lang | null; etag: string | null; last_modified: string | null; fail_count: number; next_fetch_at: string | null;
 }
-export interface NewsRow { id: string; title: string; link: string; snippet: string | null; published_at: string; sid: string; name_en: string; name_te: string | null; state: string }
-export interface NewNews { id: string; source_id: string; title: string; link: string; snippet: string | null; published_at: string; fetched_at: string }
+export type Lang = "te" | "en" | "hi";
+export interface NewsRow { id: string; title: string; link: string; snippet: string | null; published_at: string; sid: string; name_en: string; name_te: string | null; state: string; lang: Lang | null }
+export interface NewNews { id: string; source_id: string; title: string; link: string; snippet: string | null; published_at: string; fetched_at: string; is_video: number }
 
-const norm = (r: SourceRow | undefined): SourceRow | undefined => r && { ...r, enabled: Number(r.enabled), health_ok: r.health_ok == null ? null : Number(r.health_ok) };
+const norm = (r: SourceRow | undefined): SourceRow | undefined => r && { ...r, enabled: Number(r.enabled), health_ok: r.health_ok == null ? null : Number(r.health_ok), fail_count: Number(r.fail_count) };
+const NEWS_COLS = "n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state, s.lang";
 const COLS = /^[a-z_]+$/;
 
 export class MediaHubStore {
@@ -45,37 +47,48 @@ export class MediaHubStore {
   }
   async enabledNewsSources(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'news' AND enabled = 1")).map((r) => norm(r)!); }
   async enabledLive(): Promise<SourceRow[]> { return (await this.db.all<SourceRow>("SELECT * FROM mhub_sources WHERE kind = 'live' AND enabled = 1 ORDER BY name_en")).map((r) => norm(r)!); }
-  async dueIds(beforeIso: string): Promise<string[]> { return (await this.db.all<{ id: string }>("SELECT id FROM mhub_sources WHERE kind = 'news' AND feed_url IS NOT NULL AND enabled = 1 AND (last_fetch_at IS NULL OR last_fetch_at < ?)", [beforeIso])).map((r) => r.id); }
+  /** Enabled feeds not read since `beforeIso` and not backing off at `nowIso`; the longest unread first. */
+  async dueIds(beforeIso: string, nowIso: string): Promise<string[]> { return (await this.db.all<{ id: string }>("SELECT id FROM mhub_sources WHERE kind = 'news' AND feed_url IS NOT NULL AND enabled = 1 AND (last_fetch_at IS NULL OR last_fetch_at < ?) AND (next_fetch_at IS NULL OR next_fetch_at <= ?) ORDER BY last_fetch_at, id", [beforeIso, nowIso])).map((r) => r.id); }
   async setPermission(id: string, note: string, date: string, contact: string, by: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET permission_note = ?, permission_date = ?, contact = ?, permission_by = ? WHERE id = ?", [note, date, contact, by, id]); }
   async setStream(id: string, url: string, by: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET stream_url = ?, enabled = 0, enabled_by = ?, health_ok = NULL, health_at = NULL WHERE id = ?", [url, by, id]); }
   async enable(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 1, enabled_by = ?, enabled_at = ? WHERE id = ?", [by, at, id]); }
   async disable(id: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET enabled = 0 WHERE id = ?", [id]); }
   async clearFeed(id: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET feed_url = NULL, last_ok_at = ? WHERE id = ?", [at, id]); }
   async markFetch(id: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET last_fetch_at = ? WHERE id = ?", [at, id]); }
-  async markOk(id: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET last_ok_at = ?, last_error = NULL WHERE id = ?", [at, id]); }
-  async markError(id: string, message: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET last_error = ? WHERE id = ?", [message, id]); }
+  async markOk(id: string, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET last_ok_at = ?, last_error = NULL, fail_count = 0, next_fetch_at = NULL WHERE id = ?", [at, id]); }
+  /** One more failure in a row; the feed is not due again before `nextAt`. */
+  async markError(id: string, message: string, nextAt: string | null): Promise<void> { await this.db.run("UPDATE mhub_sources SET last_error = ?, fail_count = fail_count + 1, next_fetch_at = ? WHERE id = ?", [message, nextAt, id]); }
+  /** What the publisher sent, for a conditional request next time. */
+  async setValidators(id: string, etag: string | null, lastModified: string | null): Promise<void> { await this.db.run("UPDATE mhub_sources SET etag = ?, last_modified = ? WHERE id = ?", [etag, lastModified, id]); }
   async setHealth(id: string, ok: boolean, at: string): Promise<void> { await this.db.run("UPDATE mhub_sources SET health_ok = ?, health_at = ? WHERE id = ?", [ok ? 1 : 0, at, id]); }
 
   // ---- news ----
-  async insertNews(n: NewNews): Promise<void> { await this.db.run("INSERT INTO mhub_news (id,source_id,title,link,snippet,published_at,fetched_at) VALUES (?,?,?,?,?,?,?)", [n.id, n.source_id, n.title, n.link, n.snippet, n.published_at, n.fetched_at]); }
+  async insertNews(n: NewNews): Promise<void> { await this.db.run("INSERT INTO mhub_news (id,source_id,title,link,snippet,published_at,fetched_at,is_video) VALUES (?,?,?,?,?,?,?,?)", [n.id, n.source_id, n.title, n.link, n.snippet, n.published_at, n.fetched_at, n.is_video]); }
   /** True when the item was new (a repeat of the same link from the same source is ignored). */
   async addNewsIfNew(n: NewNews): Promise<boolean> { return this.insertIfNew("mhub_news", { ...n }); }
   /** The same story again: its time and title are refreshed (the demo items keep fresh times). */
   async refreshNews(n: NewNews): Promise<void> { await this.db.upsert("mhub_news", { ...n }, ["source_id", "link"], ["published_at", "title"]); }
-  async deleteNewsBefore(iso: string): Promise<void> { await this.db.run("DELETE FROM mhub_news WHERE published_at < ?", [iso]); }
+  /** Retention (S-292): old videos, old headlines, then old click counts of news items that are gone. */
+  async prune(videoBefore: string, headlineBefore: string, countDayBefore: string): Promise<{ videos: number; headlines: number; counts: number }> {
+    return {
+      videos: await this.changes("DELETE FROM mhub_news WHERE is_video = 1 AND published_at < ?", [videoBefore]),
+      headlines: await this.changes("DELETE FROM mhub_news WHERE is_video = 0 AND published_at < ?", [headlineBefore]),
+      counts: await this.changes("DELETE FROM mhub_counts WHERE kind = 'news' AND day < ? AND NOT EXISTS (SELECT 1 FROM mhub_news n WHERE n.id = mhub_counts.item_id)", [countDayBefore]),
+    };
+  }
   async newsRows(sinceIso: string, state: "AP" | "TG" | null, videos: boolean, limit: number): Promise<NewsRow[]> {
     const lim = Math.max(1, Math.floor(limit));
-    return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
-      WHERE s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ? ${state ? "AND (s.state = ? OR s.state = 'BOTH')" : ""} AND n.link ${videos ? "LIKE" : "NOT LIKE"} 'https://www.youtube.com/watch%'
-      ORDER BY n.published_at DESC LIMIT ${lim}`, state ? [sinceIso, state] : [sinceIso]);
+    return this.db.all<NewsRow>(`SELECT ${NEWS_COLS} FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
+      WHERE s.enabled = 1 AND n.hidden = 0 AND n.is_video = ${videos ? 1 : 0} AND n.published_at >= ? ${state ? "AND (s.state = ? OR s.state = 'BOTH')" : ""}
+      ORDER BY n.published_at DESC, n.id DESC LIMIT ${lim}`, state ? [sinceIso, state] : [sinceIso]);
   }
-  /** Every kept item of the enabled sources, newest first: `limit` rows after the sort key (published_at, id) of the last row already seen (S-270 paging). */
-  newsAfter(sinceIso: string, state: "AP" | "TG" | null, after: [string, string] | null, limit: number): Promise<NewsRow[]> {
-    const params: Param[] = [sinceIso];
-    let where = "s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ?";
+  /** Every kept item of the enabled sources, newest first: `limit` rows after the sort key (published_at, id) of the last row already seen (S-270 paging). Videos have their own, shorter window. */
+  newsAfter(sinceIso: string, videoSinceIso: string, state: "AP" | "TG" | null, after: [string, string] | null, limit: number): Promise<NewsRow[]> {
+    const params: Param[] = [sinceIso, videoSinceIso];
+    let where = "s.enabled = 1 AND n.hidden = 0 AND n.published_at >= ? AND (n.is_video = 0 OR n.published_at >= ?)";
     if (state) { where += " AND (s.state = ? OR s.state = 'BOTH')"; params.push(state); }
     if (after) { where += " AND (n.published_at < ? OR (n.published_at = ? AND n.id < ?))"; params.push(after[0], after[0], after[1]); }
-    return this.db.all<NewsRow>(`SELECT n.id, n.title, n.link, n.snippet, n.published_at, s.id AS sid, s.name_en, s.name_te, s.state FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
+    return this.db.all<NewsRow>(`SELECT ${NEWS_COLS} FROM mhub_news n JOIN mhub_sources s ON s.id = n.source_id
       WHERE ${where} ORDER BY n.published_at DESC, n.id DESC LIMIT ${Math.max(1, Math.floor(limit))}`, params);
   }
   /** Library videos a member may see now (approved, started, not withdrawn), newest first, after the sort key (live_at, id) of the last one seen (S-270). */

@@ -22,7 +22,11 @@ import { runExclusive } from "../shared/lease";
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 
-export interface JobDef { name: string; intervalMs: number; run: (now: Date) => unknown }
+export interface JobDef {
+  name: string; intervalMs: number; run: (now: Date) => unknown;
+  /** Run once this long after the scheduler starts, and every interval from then on. */
+  runAtStartMs?: number;
+}
 export interface JobStatus {
   name: string; intervalMs: number; running: boolean; runs: number; failures: number;
   lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; lastResult: unknown;
@@ -144,9 +148,11 @@ export function startJobs(opts: { jobs?: JobDef[]; now?: () => Date; force?: boo
   clockFn = opts.now ?? (() => new Date());
   for (const d of defs) {
     ensure(d);
-    const t = setInterval(() => runJob(d.name), Math.max(10, d.intervalMs));
-    t.unref();
-    timers.push(t);
+    const at = timers.length;
+    const every = (ms: number, run: () => void) => { const t = setInterval(run, Math.max(10, ms)); t.unref(); return t; };
+    const usual = () => every(d.intervalMs, () => runJob(d.name));
+    // one timer per job: a job with a first run starts on a short timer, which the usual interval replaces when it fires
+    timers.push(d.runAtStartMs === undefined ? usual() : every(d.runAtStartMs, () => { clearInterval(timers[at]); timers[at] = usual(); runJob(d.name); }));
   }
   started = true;
   return true;
