@@ -66,6 +66,10 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const iso = (d: Date): string => d.toISOString();
 
 export const fail = (res: Response, status: number, code: string, extra: Record<string, unknown> = {}): void => { res.status(status).json({ error: code, code, ...extra }); };
+/** A refused change, handed out of a transaction so that the route can answer after it ended. */
+export interface Refusal { refused: true; status: number; code: string; extra?: Record<string, unknown> }
+export const refusal = (status: number, code: string, extra?: Record<string, unknown>): Refusal => ({ refused: true, status, code, extra });
+export const isRefusal = (x: unknown): x is Refusal => !!x && typeof x === "object" && (x as Refusal).refused === true;
 export const wrap = (fn: (req: Request, res: Response) => Promise<void> | void) => async (req: Request, res: Response): Promise<void> => {
   try { await fn(req, res); } catch (e) { if (!res.headersSent) fail(res, 500, "internal_error"); void e; }
 };

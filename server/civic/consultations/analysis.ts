@@ -7,12 +7,14 @@
  * suppression, minority merge, rounding, no live figures: ../surveys/publish).
  */
 import crypto from "node:crypto";
-import { getUnit } from "../geo/service";
+import type { Db } from "../../data";
+import type { CommentRow } from "../../data/repos/consultations";
+import { getUnitAsync } from "../geo/service";
+import { surveyTx } from "../surveys/db";
 import { accumulate, publishGate, publishTree, policyFromEnv, roundTo } from "../surveys/publish";
 import type { AnswerRecord, PublishPolicy } from "../surveys/publish";
-import { cdb } from "./schema";
 import { clusterComments } from "./similarity";
-import { currentContent } from "./registry";
+import { consultations, currentContent } from "./registry";
 import { STANCES, cfg, consultationPolicy, sha256 } from "./types";
 import type { ConsultationRow } from "./types";
 import { getCommentReviewer } from "./reviewer";
@@ -30,18 +32,23 @@ export function figuresGate(c: ConsultationRow, now: Date) {
   return publishGate({ status: closed ? "closed" : c.status, closeAt: c.closed_at && Date.parse(c.closed_at) < Date.parse(c.closes_at) ? c.closed_at : c.closes_at, topic: "bill", state: c.scope_state, now });
 }
 
-const unitLabel = (lgd: string | null) => {
-  if (!lgd) return { en: "Unassigned", te: null as string | null };
-  const u = getUnit(lgd) as unknown as { name_en?: string; name_te?: string } | undefined;
-  return { en: u?.name_en ?? lgd, te: u?.name_te ?? null };
-};
+/** Names of mandals, each looked up once per figure run. */
+function unitLabels() {
+  const seen = new Map<string, { en: string; te: string | null }>();
+  return async (lgd: string | null): Promise<{ en: string; te: string | null }> => {
+    if (!lgd) return { en: "Unassigned", te: null };
+    let l = seen.get(lgd);
+    if (!l) { const u = await getUnitAsync(lgd); seen.set(lgd, l = { en: u?.name_en ?? lgd, te: u?.name_te ?? null }); }
+    return l;
+  };
+}
 
-function clauseFigures(c: ConsultationRow, n: number, pol: PublishPolicy) {
-  const rows = cdb().prepare("SELECT stance, mandal FROM consultation_feedback WHERE consultation_id = ? AND clause_n = ?").all(c.id, n) as unknown as { stance: string; mandal: string | null }[];
-  const recs: AnswerRecord[] = rows.map((r) => {
-    const l = unitLabel(r.mandal);
-    return { path: [{ id: c.scope_state, level: "state" }, { id: r.mandal ?? "unassigned", level: "mandal", label_en: l.en, label_te: l.te }], options: [r.stance], w: 1 };
-  });
+async function clauseFigures(c: ConsultationRow, n: number, pol: PublishPolicy, unitLabel: ReturnType<typeof unitLabels>, db?: Db) {
+  const recs: AnswerRecord[] = [];
+  for (const r of await consultations(db).stanceRows(c.id, n)) {
+    const l = await unitLabel(r.mandal);
+    recs.push({ path: [{ id: c.scope_state, level: "state" }, { id: r.mandal ?? "unassigned", level: "mandal", label_en: l.en, label_te: l.te }], options: [r.stance], w: 1 });
+  }
   const tree = publishTree(accumulate(recs), STANCE_IDS, pol);
   const root = tree.cells.find((x) => x.parent === null);
   return {
@@ -56,15 +63,18 @@ function clauseFigures(c: ConsultationRow, n: number, pol: PublishPolicy) {
 }
 
 /** Participation and per-clause stance figures with k-suppression and rounding. `null` when the gate is shut. */
-export function buildFigures(c: ConsultationRow, now: Date, env: NodeJS.ProcessEnv = process.env) {
+export async function buildFigures(c: ConsultationRow, now: Date, env: NodeJS.ProcessEnv = process.env, db?: Db) {
   const gate = figuresGate(c, now);
   if (gate.ok === false) return { published: false as const, reason: gate.reason, due_at: gate.dueAt ?? null };
   const pol = policyFromEnv(env);
-  const people = (cdb().prepare("SELECT COUNT(DISTINCT person_key) AS c FROM consultation_feedback WHERE consultation_id = ?").get(c.id) as { c: number }).c;
-  const tiers = cdb().prepare("SELECT tier, COUNT(DISTINCT person_key) AS c FROM consultation_feedback WHERE consultation_id = ? GROUP BY tier").all(c.id) as unknown as { tier: string; c: number }[];
+  const people = await consultations(db).participants(c.id);
+  const tiers = await consultations(db).participantsByTier(c.id);
   const showParticipants = people >= pol.k;
   const tierOk = showParticipants && tiers.length > 0 && tiers.every((t) => t.c >= pol.k);
-  const content = currentContent(c);
+  const content = await currentContent(c, db);
+  const unitLabel = unitLabels();
+  const clauses: Awaited<ReturnType<typeof clauseFigures>>[] = [];
+  for (const cl of content.clauses) clauses.push(await clauseFigures(c, cl.n, pol, unitLabel, db));
   return {
     published: true as const,
     consultation_id: c.id, version: c.version, content_hash: c.content_hash,
@@ -75,7 +85,7 @@ export function buildFigures(c: ConsultationRow, now: Date, env: NodeJS.ProcessE
       by_tier_suppressed: tierOk ? null : "a_tier_cell_is_below_k",
       min_cell: pol.k, rounded_to: pol.roundTo,
     },
-    clauses: content.clauses.map((cl) => clauseFigures(c, cl.n, pol)),
+    clauses,
     weighted: { applied: false, reason: "no verified reference figures exist for consultation participants (no age or gender is collected); figures are unweighted" },
     counting_rule: "One feedback row per person and clause; near-duplicate comments never add to a count.",
     method_note: `Counts are rounded to a multiple of ${pol.roundTo}; cells with fewer than ${pol.k} participants are hidden and rolled up. Feedback is attributable to the platform account but published only in aggregate. A consultation is a signal, not a referendum.`,
@@ -86,15 +96,10 @@ export function buildFigures(c: ConsultationRow, now: Date, env: NodeJS.ProcessE
 // Anti-astroturf
 // ---------------------------------------------------------------------------------------------
 
-const commentRows = (id: string, includeHeld = true) =>
-  cdb().prepare(`SELECT id, clause_n, comment, mod_verdict, updated_at FROM consultation_feedback WHERE consultation_id = ? AND comment IS NOT NULL AND comment <> '' ${includeHeld ? "" : "AND mod_verdict <> 'hold'"} ORDER BY clause_n, updated_at, id`).all(id) as unknown as
-    { id: string; clause_n: number; comment: string; mod_verdict: string; updated_at: string }[];
-
 export interface ClusterInfo { clause: number; size: number; flagged: boolean; first_at: string; last_at: string; span_seconds: number; representative_id: string; ids: string[] }
-export function commentClusters(c: ConsultationRow): ClusterInfo[] {
-  const rows = commentRows(c.id);
+function clustersOf(rows: CommentRow[]): ClusterInfo[] {
   const out: ClusterInfo[] = [];
-  const byClause = new Map<number, typeof rows>();
+  const byClause = new Map<number, CommentRow[]>();
   for (const r of rows) (byClause.get(r.clause_n) ?? byClause.set(r.clause_n, []).get(r.clause_n)!).push(r);
   for (const [clause, list] of byClause) {
     const at = new Map(list.map((r) => [r.id, r.updated_at]));
@@ -106,11 +111,14 @@ export function commentClusters(c: ConsultationRow): ClusterInfo[] {
   return out.sort((a, b) => b.size - a.size);
 }
 
-export function antiAstroturf(c: ConsultationRow) {
-  const clusters = commentClusters(c);
-  const bursts = cdb().prepare("SELECT minute, n, limited FROM consultation_burst WHERE consultation_id = ? AND (n >= ? OR limited > 0) ORDER BY minute").all(c.id, cfg.burstPerMin()) as unknown as { minute: string; n: number; limited: number }[];
-  const limited = (cdb().prepare("SELECT COALESCE(SUM(limited),0) AS s FROM consultation_burst WHERE consultation_id = ?").get(c.id) as { s: number }).s;
-  const peak = (cdb().prepare("SELECT COALESCE(MAX(n),0) AS m FROM consultation_burst WHERE consultation_id = ?").get(c.id) as { m: number }).m;
+export async function commentClusters(c: ConsultationRow, db?: Db): Promise<ClusterInfo[]> {
+  return clustersOf(await consultations(db).commentRows(c.id, true));
+}
+
+export async function antiAstroturf(c: ConsultationRow, db?: Db) {
+  const clusters = await commentClusters(c, db);
+  const bursts = await consultations(db).burstMinutes(c.id, cfg.burstPerMin());
+  const { limited, peak } = await consultations(db).burstTotals(c.id);
   return {
     clusters: clusters.map((x) => ({ clause: x.clause, size: x.size, flagged: x.flagged, first_at: x.first_at, last_at: x.last_at, span_seconds: x.span_seconds })),
     flagged_clusters: clusters.filter((x) => x.flagged).length,
@@ -126,12 +134,8 @@ export function antiAstroturf(c: ConsultationRow) {
 // Review coverage
 // ---------------------------------------------------------------------------------------------
 
-export function reviewCoverage(c: ConsultationRow) {
-  const n = (cdb().prepare("SELECT COUNT(*) AS c FROM consultation_feedback WHERE consultation_id = ? AND comment IS NOT NULL AND comment <> ''").get(c.id) as { c: number }).c;
-  const human = (cdb().prepare("SELECT COUNT(*) AS c FROM consultation_comment_reviews r JOIN consultation_feedback f ON f.id = r.feedback_id WHERE r.consultation_id = ?").get(c.id) as { c: number }).c;
-  const machine = (cdb().prepare("SELECT COUNT(*) AS c FROM consultation_machine_items m JOIN consultation_feedback f ON f.id = m.feedback_id WHERE m.consultation_id = ?").get(c.id) as { c: number }).c;
-  const roles = (cdb().prepare("SELECT reviewer_role AS r, COUNT(*) AS c FROM consultation_comment_reviews WHERE consultation_id = ? GROUP BY reviewer_role ORDER BY r").all(c.id) as unknown as { r: string; c: number }[]);
-  const machines = (cdb().prepare("SELECT reviewer_name AS r, COUNT(*) AS c FROM consultation_machine_items WHERE consultation_id = ? GROUP BY reviewer_name ORDER BY r").all(c.id) as unknown as { r: string; c: number }[]);
+export async function reviewCoverage(c: ConsultationRow, db?: Db) {
+  const { comments: n, human, machine, roles, machines } = await consultations(db).coverage(c.id);
   const method = [
     `Comments are NOT all read by a person. ${human} of ${n} comments were read by a human reviewer (a sample: one representative per near-duplicate cluster plus a seeded random pick).`,
     machine > 0 ? `${machine} comments were summarised by machine-assisted tooling (${machines.map((m) => m.r).join(", ")}); a machine summary is a triage aid and was not a substitute for human reading.` : "No machine summarisation was used.",
@@ -145,9 +149,9 @@ export function reviewCoverage(c: ConsultationRow) {
 }
 
 /** Suggested human sample: one representative per cluster plus a seeded pick of the rest (the sample is a suggestion, only recorded reads count). */
-export function suggestSample(c: ConsultationRow) {
-  const rows = commentRows(c.id, false);
-  const clusters = commentClusters(c);
+export async function suggestSample(c: ConsultationRow) {
+  const rows = await consultations().commentRows(c.id, false);
+  const clusters = await commentClusters(c);
   const inCluster = new Set(clusters.flatMap((x) => x.ids));
   const reps = clusters.map((x) => x.representative_id);
   const rest = rows.filter((r) => !inCluster.has(r.id)).map((r) => ({ id: r.id, k: sha256(c.id + r.id) })).sort((a, b) => (a.k < b.k ? -1 : 1));
@@ -157,38 +161,36 @@ export function suggestSample(c: ConsultationRow) {
 
 export async function runReviewer(c: ConsultationRow, now: Date): Promise<{ reviewer: string; kind: string; summarised: number; themes: number }> {
   const rv = getCommentReviewer();
-  const items = commentRows(c.id, false).map((r) => ({ id: r.id, clause: r.clause_n, text: r.comment }));
+  const items = (await consultations().commentRows(c.id, false)).map((r) => ({ id: r.id, clause: r.clause_n, text: r.comment }));
   const out = await rv.review(items);
   const ids = new Set(items.map((i) => i.id));
-  let s = 0, t = 0;
-  if (rv.kind === "machine") {
-    for (const id of out.summarised_ids ?? []) if (ids.has(id)) s += Number(cdb().prepare("INSERT OR IGNORE INTO consultation_machine_items (consultation_id, feedback_id, reviewer_name, at) VALUES (?,?,?,?)").run(c.id, id, rv.name, now.toISOString()).changes);
+  const stored = rv.kind !== "machine" ? { s: 0, t: 0 } : await surveyTx(async (tx) => {
+    let s = 0, t = 0;
+    for (const id of out.summarised_ids ?? []) if (ids.has(id) && await consultations(tx).addMachineItem({ consultation_id: c.id, feedback_id: id, reviewer_name: rv.name, at: now.toISOString() })) s++;
     for (const th of out.themes ?? []) {
       if (!th.label_en || String(th.label_en).length > 200) continue;
-      cdb().prepare("INSERT INTO consultation_themes (id, consultation_id, clause_n, label_en, label_te, source, author_role, at) VALUES (?,?,?,?,?, 'reviewer', ?, ?)")
-        .run(crypto.randomUUID(), c.id, th.clause ?? null, String(th.label_en).slice(0, 200), th.label_te ? String(th.label_te).slice(0, 200) : null, "machine:" + rv.name, now.toISOString());
+      await consultations(tx).addTheme(c.id, { id: crypto.randomUUID(), clause_n: th.clause ?? null, label_en: String(th.label_en).slice(0, 200), label_te: th.label_te ? String(th.label_te).slice(0, 200) : null, source: "reviewer", author_role: "machine:" + rv.name, at: now.toISOString() });
       t++;
     }
-  }
-  return { reviewer: rv.name, kind: rv.kind, summarised: s, themes: t };
+    return { s, t };
+  });
+  return { reviewer: rv.name, kind: rv.kind, summarised: stored.s, themes: stored.t };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Closing report
 // ---------------------------------------------------------------------------------------------
 
-export const themesOf = (id: string) => (cdb().prepare("SELECT id, clause_n, label_en, label_te, source, author_role FROM consultation_themes WHERE consultation_id = ? ORDER BY at, rowid").all(id) as unknown as
-  { id: string; clause_n: number | null; label_en: string; label_te: string | null; source: "human" | "reviewer"; author_role: string }[]);
-export const responsesOf = (id: string) => cdb().prepare("SELECT clause_n, kind, text_en, text_te, at FROM consultation_responses WHERE consultation_id = ? ORDER BY clause_n").all(id) as unknown as
-  { clause_n: number; kind: "response" | "no_change"; text_en: string; text_te: string | null; at: string }[];
+export const themesOf = (id: string, db?: Db) => consultations(db).themes(id);
+export const responsesOf = (id: string, db?: Db) => consultations(db).responses(id);
 
 /** Everything the closing report must contain, built fresh. `missing` lists what still blocks publication. */
-export function buildReport(c: ConsultationRow, now: Date, env: NodeJS.ProcessEnv = process.env) {
-  const content = currentContent(c);
-  const fig = buildFigures(c, now, env);
-  const responses = responsesOf(c.id);
-  const themes = themesOf(c.id);
-  const coverage = reviewCoverage(c);
+export async function buildReport(c: ConsultationRow, now: Date, env: NodeJS.ProcessEnv = process.env, db?: Db) {
+  const content = await currentContent(c, db);
+  const fig = await buildFigures(c, now, env, db);
+  const responses = await responsesOf(c.id, db);
+  const themes = await themesOf(c.id, db);
+  const coverage = await reviewCoverage(c, db);
   const missing: { code: string; clauses?: number[] }[] = [];
   if (fig.published === false) missing.push({ code: "figures_not_yet_publishable:" + fig.reason });
   const noResp = content.clauses.filter((cl) => !responses.some((r) => r.clause_n === cl.n)).map((cl) => cl.n);
@@ -205,7 +207,7 @@ export function buildReport(c: ConsultationRow, now: Date, env: NodeJS.ProcessEn
       department_response: responses.find((r) => r.clause_n === cl.n) ? (({ kind, text_en, text_te, at }) => ({ kind, text_en, text_te, at }))(responses.find((r) => r.clause_n === cl.n)!) : null,
     })),
     themes: themes.filter((t) => t.clause_n === null).map((t) => ({ label_en: t.label_en, label_te: t.label_te, source: t.source, by: t.author_role })),
-    anti_astroturf: antiAstroturf(c),
+    anti_astroturf: await antiAstroturf(c, db),
     review_coverage: coverage,
     method_note: fig.published ? fig.method_note : null,
     signal_not_referendum: true,
