@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     # work branches too: the auto-merge workflow acts on a branch only after CI passed on its pushed commit
-    branches: [main, 'claude/**', 'stories/**', 'worktree-*']
+    branches: [main, dev, 'claude/**', 'stories/**', 'worktree-*']
   pull_request:
 
 jobs:

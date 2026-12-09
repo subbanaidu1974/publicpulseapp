@@ -2,9 +2,9 @@
 
 The server (IPv4 `74.208.113.137`) was reset. Its nginx owns ports 80 and 443 and handles HTTPS with Let's Encrypt (certbot). Every app runs as Docker Compose on a **loopback port**, and nginx forwards its domain to it. The tasks and who does them are in `docs/DEPLOY_ROADMAP.md`.
 
-The image is **built on the owner's computer** from GitHub `main`, sent over SSH and only run on the server. Nothing is built or cloned there.
+The image is **built on the owner's computer** from GitHub `dev`, sent over SSH and only run on the server. Nothing is built or cloned there.
 
-- App code (image, compose file, env example) comes from GitHub `origin/main`, never from the local working folder.
+- App code (image, compose file, env example) comes from GitHub `origin/dev` (the `BRANCH` in `deploy/vps/apps/people-pulse.conf`), never from the local working folder.
 - Server tooling (`vps-setup.sh`, `app-deploy.sh`, `ports.reserved`, `apps/*.conf`) comes from the local checkout that runs the pipeline.
 
 ## What People Pulse is here, and is not
