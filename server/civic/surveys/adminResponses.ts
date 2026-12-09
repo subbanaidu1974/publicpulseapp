@@ -11,7 +11,7 @@
  * The query lives in server/data/repos/surveyResponseCounts.ts (async data layer); the tables come from registry.ts and responses.ts.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { audit, requireRole } from "../core";
+import { auditAsync, requireRole } from "../core";
 import { surveyDb } from "../core/asyncBridge";
 import { SurveyResponseCounts } from "../../data/repos/surveyResponseCounts";
 import "./registry"; // registers the surveys table this reads
@@ -23,7 +23,7 @@ export function createSurveyAdminRouter(gate: (req: Request, res: Response, next
   r.get("/responses", async (req, res, next) => {
     try {
       const surveys = await new SurveyResponseCounts(surveyDb()).list();
-      audit(req.person!.id, "survey.admin.responses.view", "survey:*", { surveys: surveys.length });
+      await auditAsync(req.person!.id, "survey.admin.responses.view", "survey:*", { surveys: surveys.length });
       res.setHeader("Cache-Control", "no-store");
       res.json({ surveys, note: "Counts only. Answers and breakdowns are published as figures after a survey closes." });
     } catch (e) { next(e); }

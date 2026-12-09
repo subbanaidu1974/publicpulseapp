@@ -14,13 +14,13 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { audit, requireAuth, runInStore } from "../core";
-import { rateAllow } from "../identity/service";
+import { requireAuth } from "../core";
+import { rateAllowAsync } from "../identity/service";
+import { surveyTx } from "../surveys/db";
 import { registryNow } from "../surveys/types";
-import { currentContent, getConsultation, isOwner, logEvent, staffRole, visible } from "./registry";
-import { cdb } from "./schema";
-import { consultActor, fail, iso, lim, str, trim, wrap } from "./types";
-import type { ClauseContent, ConsultationContent, ConsultationRow } from "./types";
+import { consultations, currentContent, getConsultation, isOwner, logEvent, staffRole, visible } from "./registry";
+import { consultActor, fail, isRefusal, iso, lim, refusal, str, trim, wrap } from "./types";
+import type { ClauseContent, ConsultationContent } from "./types";
 
 export const staffRouter = Router();
 
@@ -44,34 +44,31 @@ export function diffContent(before: ConsultationContent, after: ConsultationCont
   return out;
 }
 
-staffRouter.get("/:id/corrections", requireAuth, wrap((req, res) => {
-  const c = getConsultation(req.params.id);
+staffRouter.get("/:id/corrections", requireAuth, wrap(async (req, res) => {
+  const c = await getConsultation(req.params.id);
   if (!c || !visible(c)) return fail(res, 404, "not_found");
-  const me = req.person!.id, role = staffRole(me, c);
-  if (!(role === "admin" || role === "officer" || role === "panel" || isOwner(me, c))) return fail(res, 403, "staff_only");
-  const status = str(req.query.status);
-  const rows = cdb().prepare(`SELECT id, from_version, to_version, content_json, content_hash, reason_en, reason_te, status, created_at, decided_at FROM consultation_corrections
-    WHERE consultation_id = ? ${status ? "AND status = ?" : ""} ORDER BY created_at, rowid`).all(...(status ? [c.id, status] : [c.id])) as unknown as
-    { id: string; from_version: number; to_version: number; content_json: string; content_hash: string; reason_en: string; reason_te: string | null; status: string; created_at: string; decided_at: string | null }[];
-  const versionContent = (v: number): ConsultationContent | null => {
+  const me = req.person!.id, role = await staffRole(me, c);
+  if (!(role === "admin" || role === "officer" || role === "panel" || await isOwner(me, c))) return fail(res, 403, "staff_only");
+  const rows = await consultations().corrections(c.id, str(req.query.status) || undefined);
+  const stored = await consultations().versionContents([c.id]);
+  const versionContent = async (v: number): Promise<ConsultationContent | null> => {
     if (v === c.version) return currentContent(c);
-    const r = cdb().prepare("SELECT content_json FROM consultation_versions WHERE consultation_id = ? AND version = ?").get(c.id, v) as { content_json: string } | undefined;
-    return r ? (JSON.parse(r.content_json) as ConsultationContent) : null;
+    const json = stored.get(`${c.id}|${v}`);
+    return json ? (JSON.parse(json) as ConsultationContent) : null;
   };
-  const approvals = cdb().prepare("SELECT content_hash, SUM(decision = 'approve') AS a, SUM(decision = 'reject') AS r FROM consultation_panel_reviews WHERE consultation_id = ? GROUP BY content_hash").all(c.id) as unknown as { content_hash: string; a: number; r: number }[];
+  const reviews = await consultations().panelReviews(c.id);
+  const decided = (hash: string, decision: "approve" | "reject") => reviews.filter((x) => x.content_hash === hash && x.decision === decision).length;
+  const corrections: Record<string, unknown>[] = [];
+  for (const r of rows) {
+    const to = JSON.parse(r.content_json) as ConsultationContent;
+    const from = await versionContent(r.from_version);
+    corrections.push({
+      id: r.id, from_version: r.from_version, to_version: r.to_version, content_hash: r.content_hash, status: r.status, reason_en: r.reason_en, reason_te: r.reason_te,
+      created_at: r.created_at, decided_at: r.decided_at, approvals: decided(r.content_hash, "approve"), rejections: decided(r.content_hash, "reject"), diff: from ? diffContent(from, to) : [],
+    });
+  }
   res.setHeader("Cache-Control", "private, no-store");
-  res.json({
-    consultation_id: c.id, current_version: c.version,
-    corrections: rows.map((r) => {
-      const to = JSON.parse(r.content_json) as ConsultationContent;
-      const from = versionContent(r.from_version);
-      const ap = approvals.find((x) => x.content_hash === r.content_hash);
-      return {
-        id: r.id, from_version: r.from_version, to_version: r.to_version, content_hash: r.content_hash, status: r.status, reason_en: r.reason_en, reason_te: r.reason_te,
-        created_at: r.created_at, decided_at: r.decided_at, approvals: ap?.a ?? 0, rejections: ap?.r ?? 0, diff: from ? diffContent(from, to) : [],
-      };
-    }),
-  });
+  res.json({ consultation_id: c.id, current_version: c.version, corrections });
 }));
 
 // ---------------------------------------------------------------------------------------------
@@ -104,22 +101,20 @@ const rawAudio = (req: Request, res: Response, next: NextFunction): void => {
   });
 };
 
-interface AudioFileRow { id: string; consultation_id: string; clause_n: number; group_key: string; file_id: string; mime: string; bytes: number; sha256: string; path: string; uploaded_at: string }
-const fileRow = (cid: string, fileId: string) => cdb().prepare("SELECT * FROM consultation_audio_files WHERE consultation_id = ? AND file_id = ?").get(cid, fileId) as unknown as AudioFileRow | undefined;
-const isReviewed = (cid: string, n: number, group: string, fileId: string): boolean =>
-  !!cdb().prepare("SELECT 1 AS x FROM consultation_audio_reviews WHERE consultation_id = ? AND clause_n = ? AND group_key = ? AND file_id = ?").get(cid, n, group, fileId);
+const reviewedAlready = () => refusal(409, "audio_already_reviewed", { hint: "a reviewed recording cannot be replaced; propose a correction with a new file id" });
+const unlinkStored = (rel: string): void => { try { fs.unlinkSync(path.join(audioDir(), rel)); } catch { /* already gone */ } };
 
-staffRouter.post("/:id/audio/upload", requireAuth, rawAudio, wrap((req, res) => {
+staffRouter.post("/:id/audio/upload", requireAuth, rawAudio, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = getConsultation(req.params.id) as ConsultationRow | undefined;
+  const c = await getConsultation(req.params.id);
   if (!c) return fail(res, 404, "not_found");
-  if (!isOwner(me, c)) return fail(res, c.status === "draft" ? 404 : 403, c.status === "draft" ? "not_found" : "owner_only");
-  if (!rateAllow(`consult:audio:${me}`, 20, 60_000)) return fail(res, 429, "too_many_requests");
+  if (!(await isOwner(me, c))) return fail(res, c.status === "draft" ? 404 : 403, c.status === "draft" ? "not_found" : "owner_only");
+  if (!(await rateAllowAsync(`consult:audio:${me}`, 20, 60_000))) return fail(res, 429, "too_many_requests");
   const n = Number(req.query.clause), group = trim(req.query.group, lim("max_group_chars"));
-  const a = currentContent(c).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
+  const a = (await currentContent(c)).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
   if (!a) return fail(res, 404, "audio_not_found", { hint: "add the recording (group, file_id, duration) to the clause first" });
   if (!a.file_id) return fail(res, 409, "audio_file_id_missing");
-  if (isReviewed(c.id, n, group, a.file_id)) return fail(res, 409, "audio_already_reviewed", { hint: "a reviewed recording cannot be replaced; propose a correction with a new file id" });
+  if (await consultations().isAudioReviewed(c.id, n, group, a.file_id)) { const r = reviewedAlready(); return fail(res, r.status, r.code, r.extra); }
   const declared = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
   if (declared && !declared.startsWith("audio/") && declared !== "application/octet-stream") return fail(res, 415, "audio_type_unsupported", { declared });
   const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
@@ -131,15 +126,17 @@ staffRouter.post("/:id/audio/upload", requireAuth, rawAudio, wrap((req, res) => 
   const abs = path.join(audioDir(), rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, body, { mode: 0o640 });
-  const old = fileRow(c.id, a.file_id);
-  runInStore("survey", () => {
-    cdb().prepare("DELETE FROM consultation_audio_files WHERE consultation_id = ? AND file_id = ?").run(c.id, a.file_id);
-    cdb().prepare("INSERT INTO consultation_audio_files (id, consultation_id, clause_n, group_key, file_id, mime, bytes, sha256, path, uploader_pseudonym, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .run(crypto.randomUUID(), c.id, n, group, a.file_id, kind.mime, body.length, sha, rel, consultActor(me), iso(now));
-    if (c.registered_at) logEvent(c.id, "audio_uploaded", { clause: n, group, file_id: a.file_id, sha256: sha, bytes: body.length }, now);
-    audit(me, "consultation.audio.upload", "consultation:" + c.id, { clause: n, group, bytes: body.length });
+  const out = await surveyTx(async (tx, log) => {
+    const row = (await consultations(tx).lock(c.id))!;
+    if (await consultations(tx).isAudioReviewed(c.id, n, group, a.file_id!)) return reviewedAlready(); // reviewed while the file was written
+    const old = await consultations(tx).audioFile(c.id, a.file_id!);
+    await consultations(tx).replaceAudioFile({ id: crypto.randomUUID(), consultation_id: c.id, clause_n: n, group_key: group, file_id: a.file_id!, mime: kind.mime, bytes: body.length, sha256: sha, path: rel, uploader_pseudonym: consultActor(me), uploaded_at: iso(now) });
+    if (row.registered_at) await logEvent(tx, c.id, "audio_uploaded", { clause: n, group, file_id: a.file_id, sha256: sha, bytes: body.length }, now);
+    log(me, "consultation.audio.upload", "consultation:" + c.id, { clause: n, group, bytes: body.length });
+    return { replaced: old?.path };
   });
-  if (old) { try { fs.unlinkSync(path.join(audioDir(), old.path)); } catch { /* already gone */ } }
+  if (isRefusal(out)) { unlinkStored(rel); return fail(res, out.status, out.code, out.extra); }
+  if (out.replaced) unlinkStored(out.replaced);
   res.status(201).json({ ok: true, clause: n, group, file_id: a.file_id, mime: kind.mime, bytes: body.length, sha256: sha, status: a.status, reviewed: false, hint: "playable only after a panel reviewer marks it reviewed" });
 }));
 
@@ -155,17 +152,17 @@ export function parseRange(h: string | undefined, size: number): [number, number
   return [start, end];
 }
 
-staffRouter.get("/:id/clauses/:n/audio/:group", wrap((req, res) => {
+staffRouter.get("/:id/clauses/:n/audio/:group", wrap(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   const miss = (status: number, code: string, extra: Record<string, unknown> = {}) => { res.setHeader("Cache-Control", "no-store"); fail(res, status, code, extra); };
-  if (!rateAllow(`consultpub:audio:${req.ip || "?"}`, 240, 60_000)) return miss(429, "too_many_requests");
-  const c = getConsultation(req.params.id);
+  if (!(await rateAllowAsync(`consultpub:audio:${req.ip || "?"}`, 240, 60_000))) return miss(429, "too_many_requests");
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return miss(404, "not_found");
   const n = Number(req.params.n), group = req.params.group;
-  const a = currentContent(c).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
+  const a = (await currentContent(c)).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
   if (!a || !a.file_id) return miss(404, "audio_not_found");
-  if (a.status !== "recorded" || !isReviewed(c.id, n, group, a.file_id)) return miss(409, "audio_not_reviewed", { status: a.status === "recorded" ? "recorded" : "placeholder" });
-  const f = fileRow(c.id, a.file_id);
+  if (a.status !== "recorded" || !(await consultations().isAudioReviewed(c.id, n, group, a.file_id))) return miss(409, "audio_not_reviewed", { status: a.status === "recorded" ? "recorded" : "placeholder" });
+  const f = await consultations().audioFile(c.id, a.file_id);
   const abs = f ? path.join(audioDir(), f.path) : "";
   if (!f || !abs.startsWith(audioDir() + path.sep) || !fs.existsSync(abs)) return miss(404, "audio_file_missing");
   // Content that may still be replaced by a correction (in review) is never cached; settled content may be.

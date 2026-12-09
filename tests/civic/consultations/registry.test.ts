@@ -124,10 +124,10 @@ describe("bill consultation registry (S-35)", () => {
 
   it("@E2E-44 the job closes a consultation at closes_at", async () => {
     const { id } = await openConsultation();
-    expect(runConsultationJobs(clock.now).closed).toBe(0);
+    expect((await runConsultationJobs(clock.now)).closed).toBe(0);
     tick(21 * DAY);
-    expect(runConsultationJobs(clock.now).closed).toBe(1);
-    expect(runConsultationJobs(clock.now).closed).toBe(0);
+    expect((await runConsultationJobs(clock.now)).closed).toBe(1);
+    expect((await runConsultationJobs(clock.now)).closed).toBe(0);
     const d = (await call(null, "GET", `/${id}`)).body;
     expect(d.status).toBe("closed");
     expect(d.closing_report.status).toBe("pending");

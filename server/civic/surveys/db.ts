@@ -1,8 +1,8 @@
 /**
- * The survey store on the async data layer (S-252): the handle, a transaction helper that keeps "the action and its audit row stand or fall
- * together", and the one new table the port needs (a lock row, so counted limits cannot be passed by two servers at once).
+ * The survey store on the async data layer (S-252): the handle, a transaction helper that writes the audit entries of an action once the action
+ * has committed, and the one new table the port needs (a lock row, so counted limits cannot be passed by two servers at once).
  */
-import { audit, registerMigration } from "../core";
+import { auditAsync, registerMigration, type audit } from "../core";
 import { surveyDb } from "../core/asyncBridge";
 import { DbError, type Db } from "../../data";
 
@@ -16,18 +16,20 @@ export const sdb = (): Db => override ?? surveyDb();
 
 export type AuditFn = typeof audit;
 /**
- * One survey-store transaction. Audit entries handed to `log` are written after the last statement and before the commit, so a refused or
- * failed action leaves no audit row, and an audit write that fails rolls the action back (the same rule runInStore gives synchronous code).
+ * One survey-store transaction. Audit entries handed to `log` are written with auditAsync AFTER the commit (the audit log is another store,
+ * so it cannot be part of the transaction): a refused, failed or rolled back action leaves no audit row. An audit write that fails reaches
+ * the caller as an error, and the committed action stays.
  * An error thrown by `fn` reaches the caller unchanged on both engines. The callback must use `tx` only, never sdb() (the SQLite queue
  * would wait for itself), and must not await network, disk or timers.
  */
 export async function surveyTx<T>(fn: (tx: Db, log: AuditFn) => Promise<T>, db: Db = sdb()): Promise<T> {
-  return txKeepingErrors(db, async (tx) => {
-    const held: Parameters<AuditFn>[] = [];
-    const out = await fn(tx, (...entry) => { held.push(entry); });
-    for (const entry of held) audit(...entry);
-    return out;
+  let held: Parameters<AuditFn>[] = [];
+  const out = await txKeepingErrors(db, (tx) => {
+    held = []; // a transaction that is run again (deadlock) hands over only the entries of the run that committed
+    return fn(tx, (...entry) => { held.push(entry); });
   });
+  for (const entry of held) await auditAsync(...entry);
+  return out;
 }
 
 /**
