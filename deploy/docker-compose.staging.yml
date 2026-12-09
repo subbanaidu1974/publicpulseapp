@@ -18,6 +18,11 @@ services:
       SERVE_BUILT: "1"
       CIVIC_ALLOW_DEMO: "1"
       TRUST_PROXY: "1"            # exactly one proxy (the host's nginx) in front
+      # Owner's decision of 2026-12-08: this staging site shows the loaded candidate news, video and live sources in preview mode, with a banner
+      # saying they have NOT given permission (docs/MEDIA_HUB.md). Production ignores the setting (NODE_ENV=production never reads it).
+      # To switch it off set "0" and start the app again (docs/DEPLOY_IONOS.md).
+      CIVIC_PREVIEW_SOURCES: "1"
+      NODE_OPTIONS: "--max-old-space-size=256"   # heap limit under the 384 MB container limit
     ports:
       - "127.0.0.1:3200:3000"     # loopback only: never reachable from the internet except through nginx
     volumes:
