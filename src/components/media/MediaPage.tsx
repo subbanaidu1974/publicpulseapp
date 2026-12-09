@@ -42,12 +42,11 @@ export default function MediaPage() {
     </div>
   );
   return (
-    <div data-testid="media-home" lang={lang} className={`${sec === "watch" || sec === "news" ? "max-w-6xl" : "max-w-3xl"} mx-auto w-full space-y-6 overflow-x-hidden`}>
-      <header className="space-y-2">
-        <h2 className="text-2xl font-serif italic">{t("m.title")}</h2>
-        <p className="text-sm">{t("m.intro")}</p>
-        <TranslationNote status="machine-draft" />
-        {preview && <p role="note" data-testid="media-preview-banner" className="border border-black p-2 text-sm font-bold">{t("m.preview")}</p>}
+    <div data-testid="media-home" lang={lang} className={`${sec === "watch" || sec === "news" ? "max-w-6xl" : "max-w-3xl"} mx-auto w-full space-y-2 sm:space-y-6 overflow-x-hidden`}>
+      <header className="space-y-1 sm:space-y-2">
+        <h2 className="text-lg sm:text-2xl font-serif italic">{t("m.title")}</h2>
+        <p className="hidden sm:block text-sm">{t("m.intro")}</p>
+        {preview && <p role="note" data-testid="media-preview-banner" className="border border-black px-2 py-1 text-xs font-bold sm:p-2 sm:text-sm">{t("m.preview")}</p>}
       </header>
       <div role="tablist" aria-label={t("m.tabs")} data-testid="media-tabs" className="flex gap-1 border-b border-black overflow-x-auto whitespace-nowrap" onKeyDown={onKey}>
         {SECTIONS.map((s) => (
@@ -61,7 +60,7 @@ export default function MediaPage() {
       {vids.signedIn && (
         <div className="text-sm">
           <label className="inline-flex items-center gap-2 min-h-[44px]"><input data-testid="media-mute" type="checkbox" checked={vids.muted} onChange={(e) => vids.setMuted(e.target.checked)} />{t("m.mute")}</label>
-          <p className="text-xs">{t("m.mute.note")}</p>
+          <p className="hidden sm:block text-xs">{t("m.mute.note")}</p>
         </div>
       )}
       <section role="tabpanel" id="media-panel-news" aria-labelledby="media-tab-news" data-testid="media-panel-news" hidden={sec !== "news"}>{sec === "news" && <NewsList />}</section>
@@ -85,6 +84,7 @@ export default function MediaPage() {
           : (vids.items.length || vids.corrections.length) ? <div className="space-y-3"><h3 className="text-lg font-bold">{t("m.ours.h")}</h3>{sec === "ours" && <VideoCards items={vids.items} corrections={vids.corrections} />}</div>
           : empty("m.ours.h", "m.ours.none", "ours")}
       </section>
+      <TranslationNote status="machine-draft" />
     </div>
   );
 }
