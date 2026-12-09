@@ -133,12 +133,17 @@ export async function proposeChange(actor: string, b: { op?: string; list?: stri
   return { id, status: "pending", approvals_needed: b.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded() };
 }
 
-/** One transaction holds the proposal row, so two reviewers at once cannot both read the same approvals and lose one; applying (the file write) is never retried. */
+/**
+ * One transaction holds the proposal row, so two reviewers at once cannot both read the same approvals and lose one; applying (the file write) is
+ * never retried. The audit entry is written inside it, so a failed audit write leaves the proposal as it was; the lexicon file cannot be rolled
+ * back, so it is written only after the entry.
+ */
 export async function reviewChange(actor: string, id: string, decision: string, now = clock.now()) {
   await needModerator(actor);
   if (decision !== "approve" && decision !== "reject") throw new HttpError(400, "decision must be approve or reject");
-  const out = await issuesDb().tx(async (tx) => {
+  return issuesDb().tx(async (tx) => {
     const store = new LexiconChanges(tx);
+    const log = (action: string, meta: Record<string, unknown>) => auditAsync(actor, action, `lexicon:${id}`, meta);
     const r = await store.get(id, true);
     if (!r) throw new HttpError(404, "proposal not found");
     if (r.status !== "pending") throw new HttpError(409, `proposal already ${r.status}`);
@@ -146,7 +151,8 @@ export async function reviewChange(actor: string, id: string, decision: string, 
     if (r.proposer_id === me) throw new HttpError(403, "the proposer cannot review their own change", { hint: "independent_review_required" });
     if (decision === "reject") {
       await store.reject(id, me, iso(now));
-      return { res: { id, status: "rejected" }, log: ["lexicon.reject", { op: r.op, list: r.list }] as const };
+      await log("lexicon.reject", { op: r.op, list: r.list });
+      return { id, status: "rejected" };
     }
     const approvals = JSON.parse(r.approvals) as string[];
     if (approvals.includes(me)) throw new HttpError(409, "you already approved this change");
@@ -154,18 +160,19 @@ export async function reviewChange(actor: string, id: string, decision: string, 
     const need = r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded();
     if (approvals.length < need) {
       await store.setApprovals(id, approvals);
-      return { res: { id, status: "pending", approvals: approvals.length, approvals_needed: need }, log: ["lexicon.approve", { op: r.op, list: r.list, have: approvals.length, need }] as const };
+      await log("lexicon.approve", { op: r.op, list: r.list, have: approvals.length, need });
+      return { id, status: "pending", approvals: approvals.length, approvals_needed: need };
     }
-    const version = applyChange(r, approvals.length, now);
+    const { version, publish } = prepareChange(r, approvals.length, now);
     await store.markApplied(id, approvals, iso(now), version);
-    return { res: { id, status: "applied", version }, log: ["lexicon.apply", { op: r.op, list: r.list, version }] as const };
+    await log("lexicon.apply", { op: r.op, list: r.list, version });
+    publish();
+    return { id, status: "applied", version };
   }, { retries: 1 });
-  await auditAsync(actor, out.log[0], `lexicon:${id}`, out.log[1]); // after the commit: a rolled-back decision leaves no entry
-  return out.res;
 }
 
-/** Write the lexicon file (temp file then rename), bump the version, append a changelog entry. Returns the new version. */
-function applyChange(r: ChangeRow, approvals: number, now: Date): number {
+/** Build the next lexicon (version bumped, changelog entry appended). Nothing is written until publish() (temp file then rename). */
+function prepareChange(r: ChangeRow, approvals: number, now: Date): { version: number; publish: () => void } {
   const file = lexiconPath();
   const lx = loadLexicon(file);
   const list = getList(lx, r.list, true)!;
@@ -174,11 +181,13 @@ function applyChange(r: ChangeRow, approvals: number, now: Date): number {
   const version = (lx.version ?? 0) + 1;
   lx.version = version;
   lx.changelog = [...(lx.changelog ?? []), { version, date: iso(now).slice(0, 10), op: r.op, list: r.list, term: r.term, change_id: r.id, approvals }];
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(lx, null, 2) + "\n");
-  fs.renameSync(tmp, file);
-  resetLexiconCache();
-  return version;
+  const publish = () => {
+    const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(lx, null, 2) + "\n");
+    fs.renameSync(tmp, file);
+    resetLexiconCache();
+  };
+  return { version, publish };
 }
 
 // ---------- metrics ----------

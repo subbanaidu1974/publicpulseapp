@@ -416,8 +416,12 @@ export function audit(actor: string, action: string, object: string, meta?: Reco
  * Until the audit store is cut over, this writes through the synchronous writer (one statement group on the shared SQLite handle, no awaited
  * I/O between reading the head and inserting, so it can never interleave with another writer). After the cutover, `useAuditWriter(db)` points
  * it at the data layer: the entry is appended by AuditStore under the locked `audit_head` row (gap-free across servers), and the synchronous
- * audit() refuses to run so that no entry can go to the old store by mistake. Call it AFTER the transaction it belongs to has committed: an entry
- * written inside an async transaction would stay if that transaction rolled back.
+ * audit() refuses to run so that no entry can go to the old store by mistake.
+ *
+ * For a change that must not happen unrecorded, await it INSIDE the action's transaction as the last step: a failed write then rolls the action
+ * back. An entry written there stays if the commit itself fails, which is the allowed gap (a spurious row, never a missing one). The audit
+ * writer must therefore have its own handle and pool, never one that also runs action transactions (SQLite would wait for itself, a MySQL pool
+ * could run out), and after the cutover the action stores must be off the SQLite bridge, because an append then awaits real I/O.
  */
 export async function auditAsync(actor: string, action: string, object: string, meta?: Record<string, unknown>): Promise<void> {
   if (auditWriter) { await auditWriter.append(actor, action, object, meta); return; }
@@ -892,7 +896,7 @@ export async function listRolesAsync(personId: string): Promise<{ role: RoleName
 export async function listRolesDetailedAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[]> {
   return (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }
-/** Same as grantRole on the async data layer; pass a transaction handle to grant together with other writes. The audit entry is written after the grant. */
+/** Same as grantRole on the async data layer; pass a transaction handle to grant together with other writes. A failed audit write rolls the grant back. */
 export async function grantRoleAsync(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null, db?: Db): Promise<void> {
   if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
   if (grantedBy !== "system" && !(await hasRoleOn(db, grantedBy, "admin"))) throw new Error("only an admin can grant roles");
@@ -900,14 +904,16 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     const st = new CoreStore(t);
     if (!(await st.personLive(personId))) throw new Error("person not found");
     await st.grant(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
+    await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
-  await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
 }
 /** Revoke a role (all scopes of it). Same authority rule as grantRole. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
-  await (db ?? identityDb()).tx(async (t) => { await new CoreStore(t).revoke(personId, role); });
-  await auditAsync(revokedBy, "role.revoke", "person:" + personId, { role });
+  await (db ?? identityDb()).tx(async (t) => {
+    await new CoreStore(t).revoke(personId, role);
+    await auditAsync(revokedBy, "role.revoke", "person:" + personId, { role });
+  });
 }
 const hasRoleOn = (db: Db | undefined, personId: string, role: RoleName): Promise<boolean> => new CoreStore(db ?? identityDb()).holds(personId, role);
 

@@ -61,7 +61,7 @@ Derivation: `data/civic.db` becomes `data/civic.identity.db`, `data/civic.issues
 - `registerMigration(id, sql, store = "identity")`: migrations are registered per store; each store has its own `migrations` table with checksum/drift detection (`CIVIC_ALLOW_DRIFT=1` overrides) and its own pre-migrate copy (`backups/pre-migrate-<store>-<ts>.db`).
 - `migrate()` migrates all four, runs the placement check (`assertStorePlacement()`), then the one-time legacy import. `migrationStatus()` sums the stores and adds `stores: {identity, issues, survey, audit}`.
 - `runInTransaction(fn)` is an **identity** transaction; `runInStore(store, fn)` is a transaction of one store. A transaction never spans two stores.
-- `audit()` called inside a transaction is **held** and written to the audit store just before the outermost transaction commits: a rollback discards it, and an action never commits without its audit row (a failing audit write rolls the action back). The only gap the split leaves is a crash between the audit commit and the action commit: a spurious audit row, never a missing one.
+- `audit()` called inside a transaction is **held** and written to the audit store just before the outermost transaction commits: a rollback discards it, and an action never commits without its audit row (a failing audit write rolls the action back). The only gap the split leaves is a crash between the audit commit and the action commit: a spurious audit row, never a missing one. Code on the async data layer keeps the same rule by awaiting `auditAsync` inside the action's transaction as its last step (`surveyTx` does this for its `log` entries).
 - `pingStores()` for readiness.
 
 ## Pseudonymous reporter link

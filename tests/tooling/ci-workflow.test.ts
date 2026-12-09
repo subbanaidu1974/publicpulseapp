@@ -40,7 +40,7 @@ describe("CI workflow", () => {
     expect(ci).toContain('tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"');
   });
 
-  it("@E2E-424the MySQL job runs every both-engine suite and fails on a left-over database; the gate job has its own MySQL", () => {
+  it("@E2E-424 the MySQL job runs every both-engine suite and fails on a left-over database; the gate job has its own MySQL", () => {
     const job = (name: string) => ci.split(/\n(?= {2}[a-z]+:\n)/).find((s) => s.startsWith(`  ${name}:\n`))!;
     expect(job("mysql")).toContain("run: npm run test:mysql\n");
     expect(job("mysql")).toContain("MYSQL_TEST_STRICT_LEAKS: '1'");
