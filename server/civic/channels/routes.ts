@@ -22,6 +22,8 @@ import { callStore, type Call, type CallStore, type IvrState } from "./callstore
 import { createWebhookAuth, webhookAuthConfigured } from "./webhook";
 import { ivrSurveyStep, isSurveyIntent, type IvrSurveyStep } from "../surveys/assisted";
 import { checkPin, getPersonAsync, personsOnPhoneAsync, rateAllowAsync, type PinResult } from "../identity/service";
+import { sharedLimit } from "../../security";
+import type { SharedTake } from "../../shared/rate";
 
 export type { IvrState };
 export type IvrExpect = "digit" | "recording" | "none";
@@ -206,6 +208,9 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
   const drop = (id: string) => { dead.add(id); const p = store.delete(id).catch(() => { /* the row expires on its own */ }).finally(() => ending.delete(p)); ending.add(p); };
   const perPhone = new Map<string, number[]>();
   const budget: number[] = [];
+  // The same two limits across several servers (S-264), made on first use: undefined (per server only) without a shared store. Numbers are
+  // stored only as keyed hashes.
+  let sharedPhone: SharedTake | undefined, sharedBudget: SharedTake | undefined;
   let seq = 0;
 
   const prune = () => { void store.prune(deps.now()).catch(() => { /* best effort; get() also enforces the TTL */ }); };
@@ -239,11 +244,18 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
   r.post("/missed-call", webhookAuth, async (req: Request, res: Response) => {
     const phone = normPhone(req.body?.from);
     if (!phone) return void res.status(400).json({ error: "invalid_number" });
-    if (within(budget, 3_600_000).length >= MISSED_CALL_BUDGET_PER_HOUR) return void res.status(429).json({ error: "callback_budget_exhausted", degraded: true });
+    const overBudget = () => void res.status(429).json({ error: "callback_budget_exhausted", degraded: true });
+    const tooMany = () => void res.status(429).json({ error: "too_many_requests" });
+    if (within(budget, 3_600_000).length >= MISSED_CALL_BUDGET_PER_HOUR) return overBudget();
     const mine = within(perPhone.get(phone) ?? [], 3_600_000);
     perPhone.set(phone, mine);
-    if (mine.length >= MISSED_CALL_PER_PHONE_PER_HOUR) return void res.status(429).json({ error: "too_many_requests" });
+    if (mine.length >= MISSED_CALL_PER_PHONE_PER_HOUR) return tooMany();
     mine.push(deps.now()); budget.push(deps.now());
+    // asked after this server's own limits admit the call; the number first, so a refused number does not use up the common budget
+    sharedPhone ??= sharedLimit("ivr-missed-phone", MISSED_CALL_PER_PHONE_PER_HOUR, MISSED_CALL_PER_PHONE_PER_HOUR / 3600);
+    if ((await sharedPhone?.(phone, deps.now()))?.ok === false) return tooMany();
+    if (MISSED_CALL_BUDGET_PER_HOUR > 0) sharedBudget ??= sharedLimit("ivr-missed-budget", MISSED_CALL_BUDGET_PER_HOUR, MISSED_CALL_BUDGET_PER_HOUR / 3600);
+    if ((await sharedBudget?.("all", deps.now()))?.ok === false) return overBudget();
     prune();
     // Bind the call to the authenticated aggregator's own call id: an authenticated aggregator must supply one, and it cannot be reused.
     const agg = req.body?.aggregatorCallId;

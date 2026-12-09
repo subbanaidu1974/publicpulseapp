@@ -259,7 +259,7 @@ scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => n
 // journalist bulk export: the SAME bytes as the public export
 // ---------------------------------------------------------------------------------------------
 scopeRouter.get("/export", requireScope("journalist", () => null), asyncRoute(async (req, res) => {
-  const gate = pub.exportRateAllow("scope:" + req.person!.id);
+  const gate = await pub.exportRateAllowAsync("scope:" + req.person!.id);
   if (!gate.ok) { res.set("Retry-After", String(gate.retryAfterSec)); return deny(res, 429, "export rate limit reached", { retry_after_seconds: gate.retryAfterSec }); }
   const csv = String(req.query.format ?? "ndjson") === "csv";
   const { rows, next_cursor } = await pub.exportRowsAsync(req.query);

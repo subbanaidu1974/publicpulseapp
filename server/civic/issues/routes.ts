@@ -45,8 +45,8 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
 
   // Bulk export: identical for every caller, no personal fields, rate limited per address. ?format=ndjson (default) | csv, same filters
   // as the list, ?cursor= continues; the next cursor is in the X-Next-Cursor header.
-  r.get("/export", (req, res, next) => {
-    const gate = pub.exportRateAllow(req.ip ?? "-");
+  r.get("/export", async (req, res, next) => {
+    const gate = await pub.exportRateAllowAsync(req.ip ?? "-"); // never rejects: a store failure leaves this server's own limit
     if (!gate.ok) { res.set("Retry-After", String(gate.retryAfterSec)); return void res.status(429).json({ error: "export rate limit reached", retry_after_seconds: gate.retryAfterSec }); }
     wrap(async (_rq, rs) => {
       const csv = String(req.query.format ?? "ndjson") === "csv";
