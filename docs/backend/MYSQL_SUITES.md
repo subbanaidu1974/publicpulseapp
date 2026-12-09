@@ -21,16 +21,14 @@ NOT proved, and not claimed:
 
 ## CI
 
-`.github/workflows/ci.yml` already has a `mysql` job (MySQL 8.4 service, `MYSQL_TEST_URL` set) that runs `npx vitest run tests/backend --no-file-parallelism`. That file belongs to the CI owner and has not been edited here. Proposed change, to replace the last step of that job:
+`.github/workflows/ci.yml` runs these suites twice, each time against its own MySQL 8.4 service:
 
-```yaml
-      - name: Every both-engine suite on MySQL 8.4
-        run: npm run test:mysql
-        env:
-          MYSQL_TEST_STRICT_LEAKS: '1'
-```
+- job `mysql` (`data layer on MySQL 8.4`): `npm run test:mysql` with `MYSQL_TEST_STRICT_LEAKS=1`, so a left-over database fails the build.
+- job `checks`: `npm run test:mysql` again, writing `vitest-mysql.json`. The story tracker gate reads it next to `vitest.json` (made without MySQL), so a tagged MySQL test of a `done` story has to have passed here.
 
-It adds `tests/civic/jobs.lease.test.ts` and the leak check. Nothing was pushed from this work, so this CI step has never run; it was only exercised locally with the same container image.
+The earlier `mysql` job (`tests/backend` only) has run and passed on GitHub. The `npm run test:mysql` form and the second run in `checks` have not run on GitHub yet.
+
+Not run anywhere in CI: the dump and restore tests that also need `MYSQL_TEST_CONTAINER` (`tests/backend/mysqlBackup.repo.test.ts` and the MySQL part of `tests/civic/media.backup.test.ts`).
 
 ## Load on the civic read paths (proposed, not agreed)
 

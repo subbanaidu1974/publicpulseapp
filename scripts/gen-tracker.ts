@@ -74,17 +74,18 @@ export function violations(rows: Row[]): Row[] {
 }
 
 export type Outcome = 'passed' | 'failed' | 'skipped';
-export interface Report { runner: Runner; results: { title: string; status: Outcome }[] }
+/** `file` is set for Vitest, whose test titles do not include it; Playwright titles start with the spec file. */
+export interface Report { runner: Runner; results: { title: string; status: Outcome; file?: string }[] }
 
 /** Parse a Playwright (`--reporter=json`) or Vitest (`--reporter=json`) report. Throws on an unrecognised shape. */
 export function parseReport(json: unknown): Report {
   const j = json as { suites?: unknown[]; testResults?: unknown[] };
   if (Array.isArray(j?.testResults)) {
     const results: Report['results'] = [];
-    for (const f of j.testResults as { assertionResults?: { fullName?: string; title?: string; status?: string }[] }[]) {
+    for (const f of j.testResults as { name?: string; assertionResults?: { fullName?: string; title?: string; status?: string }[] }[]) {
       for (const a of f.assertionResults ?? []) {
         const status: Outcome = a.status === 'passed' ? 'passed' : a.status === 'failed' ? 'failed' : 'skipped'; // pending/todo/skipped
-        results.push({ title: a.fullName ?? a.title ?? '', status });
+        results.push({ title: a.fullName ?? a.title ?? '', status, file: f.name });
       }
     }
     return { runner: 'vitest', results };
@@ -114,7 +115,9 @@ export function parseReport(json: unknown): Report {
 const tagInTitle = (title: string, tag: string) => new RegExp(`(^|[^A-Za-z0-9-])@?${tag}(?![A-Za-z0-9-])`).test(title);
 
 /**
- * For every 'done' story: each tagged test must have actually run in the provided report(s) and passed, with no skip.
+ * For every 'done' story: each tagged test must have passed in at least one of the provided report(s) of its runner, and failed in none.
+ * A skip is accepted only when the same test (same file and title) passed elsewhere: another Playwright project, or the Vitest run
+ * that has MYSQL_TEST_URL. A test that was only ever skipped is a violation, also when another test with the same tag passed.
  * A tag is judged against a report only when the tag's files belong to that report's runner (e2e/ = Playwright, tests/ = Vitest),
  * so passing only vitest.json does not demand Playwright results.
  */
@@ -131,7 +134,12 @@ export function reportViolations(rows: Row[], sources: Map<string, Set<Runner>>,
         const hits = reports.filter((x) => x.runner === runner).flatMap((x) => x.results.filter((t) => tagInTitle(t.title, tag)));
         if (hits.length === 0) msgs.push(`${r.id} is 'done' but ${tag} did not run in the ${runner} report`);
         else if (hits.some((h) => h.status === 'failed')) msgs.push(`${r.id} is 'done' but a ${tag} test failed in the ${runner} report`);
-        else if (hits.some((h) => h.status === 'skipped')) msgs.push(`${r.id} is 'done' but a ${tag} test was skipped in the ${runner} report`);
+        else {
+          const key = (h: Report['results'][number]) => JSON.stringify([h.file, h.title]);
+          const passed = new Set(hits.filter((h) => h.status === 'passed').map(key));
+          const never = hits.find((h) => !passed.has(key(h)));
+          if (never) msgs.push(`${r.id} is 'done' but a ${tag} test was skipped in every ${runner} report: ${never.title}`);
+        }
       }
     }
   }
