@@ -1,7 +1,8 @@
 /**
- * The cutover tool (S-256): SQLite stores to MySQL. Read docs/backend/CUTOVER.md first; nothing here touches the SQLite files except to read them.
+ * The cutover tool (S-256): SQLite stores to MySQL. Read docs/backend/CUTOVER.md first. The SQLite files are only read, with one exception:
+ * `prepare` adds the columns the legacy code creates lazily (ivr_call.dialect) to a file that does not have them yet.
  *
- *   npm run cutover -- prepare              create the tables in the four MySQL databases (migrations); safe to repeat
+ *   npm run cutover -- prepare              create the tables in the four MySQL databases (migrations) and add those columns; safe to repeat
  *   npm run cutover -- plan [--no-digest]   dry run: counts, digests and every reason the run would be refused. Exit 1 when refused.
  *   npm run cutover -- window on|off|status the read-only window (writes answer 503). `off` is also the rollback.
  *   npm run cutover -- run --yes            copy, verify and finish all four stores. Refuses unless the window is on and the plan is clean.
@@ -19,7 +20,7 @@ import { getKeys } from "../server/civic/core";
 import { storeFile } from "../server/civic/core/stores";
 import { MysqlDb, SqliteDb, migrate, mysqlConfigFromEnv, type Db } from "../server/data";
 import { AuditStore } from "../server/data/repos/audit";
-import { CUTOVER_STORES, CutoverRefused, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
+import { CUTOVER_STORES, CutoverRefused, addLazyColumns, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
 import { auditMigrations } from "../server/data/schema/audit";
 import { identityMysqlMigrations } from "../server/data/schema/identity";
 import { issuesMysqlMigrations } from "../server/data/schema/issues";
@@ -84,7 +85,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     const { plans, close } = openStores(env);
     try {
       if (cmd === "prepare") {
-        for (const p of plans) { const r = await migrate(p.target, MIGRATIONS[p.store](), { lockName: `pp_cutover_${p.store}` }); log(`[${p.store}] migrations applied: ${r.applied.length ? r.applied.join(", ") : "none (already up to date)"}`); }
+        for (const p of plans) {
+          const r = await migrate(p.target, MIGRATIONS[p.store](), { lockName: `pp_cutover_${p.store}` });
+          log(`[${p.store}] migrations applied: ${r.applied.length ? r.applied.join(", ") : "none (already up to date)"}`);
+          const writable = SqliteDb.open(storeFile(p.store)); // the only writable handle on a source, for this one step
+          try { for (const c of await addLazyColumns(p.store, writable)) log(`[${p.store}] added column ${c} to the SQLite source`); } finally { await writable.close(); }
+        }
         return 0;
       }
       if (cmd === "wipe") {
