@@ -18,7 +18,7 @@ import express, { Router } from "express";
 import type { Request, Response } from "express";
 import type { CandidateResult } from "../src/lib/elections";
 import { isStateCode } from "../src/lib/states";
-import { audit, getKeys, registerMigration, requireRole } from "./civic/core";
+import { auditAsync, getKeys, registerMigration, requireRole } from "./civic/core";
 import { identityDb } from "./civic/core/asyncBridge";
 import { PhotoSubmissions } from "./data/repos/photoSubmissions";
 import { asyncRoute } from "./data/http";
@@ -169,7 +169,7 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
       id, created_at: new Date().toISOString(), state, ac_no: acNo, year: winner.year, candidate: winner.names[0], claimed_name: claimedName, relationship, holder,
       contact_enc: getKeys().encrypt("photo_contact", contact), file, mime: kind.mime, bytes: clean.length, sha256: crypto.createHash("sha256").update(clean).digest("hex"),
     });
-    audit("anon", "photos.submission.create", `photo_submission:${id}`, { state, acNo });
+    await auditAsync("anon", "photos.submission.create", `photo_submission:${id}`, { state, acNo });
     res.status(201).json({ ok: true, id, status: "pending" });
   });
 
@@ -198,7 +198,7 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
     if (status !== "approved" && status !== "rejected") return err(res, 400, "status must be approved or rejected", "invalid_status");
     const found = await repo().decide(String(req.params.id), status, req.person?.id ?? "unknown", str(b.note, 500) ?? null, new Date().toISOString());
     if (!found) return err(res, 404, "No such submission", "not_found");
-    audit(req.person?.id ?? "unknown", "photos.submission.decide", `photo_submission:${String(req.params.id)}`, { status });
+    await auditAsync(req.person?.id ?? "unknown", "photos.submission.decide", `photo_submission:${String(req.params.id)}`, { status });
     res.json({ ok: true });
   }));
   return router;

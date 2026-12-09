@@ -160,8 +160,8 @@ paths:
       summary: Library videos for the Watch tab (v2)
       description: |
         Signed-in members, like the v1 video list. Videos an admin kept in the Watch library, approved by a second admin, started and not withdrawn,
-        newest first. Always paged. Nothing is hosted or processed by us yet: every item has kind "link" and a media_url, renditions is empty and
-        poster_url, manifest_url and duration_ms are null. lang is accepted; every item carries both titles, so it changes nothing today.
+        newest first. Always paged. Every item has kind "link" and a media_url; renditions is empty and poster_url, manifest_url and duration_ms are
+        null, also for an uploaded video that a transcoder has processed, because no route serves the processed files yet. lang is accepted; every item carries both titles, so it changes nothing today.
         Cache-Control is no-store; a client keeping its own copy revalidates it with If-None-Match.
       parameters:
         - $ref: "#/components/parameters/Limit"

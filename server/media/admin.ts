@@ -6,7 +6,7 @@
  * recall or silence window works as for any item. This module adds the file side: register a ready upload as an item, list, take down, replace,
  * and the processing state. Changes need a second factor (as other admin changes that cannot be undone quietly) and are audited.
  */
-import { audit } from "../civic/core";
+import { auditAsync } from "../civic/core";
 import { identityDb } from "../civic/core/asyncBridge";
 import { createVideo, recallVideo, rejectVideo, Bad } from "../civic/videocast";
 import { VideoStore, type VideoRow } from "../data/repos/videocast";
@@ -53,7 +53,7 @@ export async function registerLibraryVideo(adminId: string, body: Record<string,
     if ((e as { kind?: string }).kind === "unique") throw err(409, "already_registered", "this file is already a library video");
     throw e;
   }
-  audit(adminId, "media.library.register", "vcast:" + v.id, { media: file.id, bytes: file.stored_bytes ?? file.size_bytes, ...(replaces ? { replaces } : {}) });
+  await auditAsync(adminId, "media.library.register", "vcast:" + v.id, { media: file.id, bytes: file.stored_bytes ?? file.size_bytes, ...(replaces ? { replaces } : {}) });
   return { video_id: v.id, media_id: file.id, status: v.status };
 }
 
@@ -83,7 +83,7 @@ export async function takedownLibraryVideo(admin: Actor, videoId: string, body: 
   else if (v.status === "pending") await rejectVideo(admin.id, videoId, now);
   await deleteMedia(admin, link.media_id, now).catch((e) => { if (!(e instanceof MediaError && e.status === 404)) throw e; });
   const purged = body.purge_now === true ? await purgeMediaNow(link.media_id, admin.id) : false;
-  audit(admin.id, "media.library.takedown", "vcast:" + videoId, { media: link.media_id, purged });
+  await auditAsync(admin.id, "media.library.takedown", "vcast:" + videoId, { media: link.media_id, purged });
   return { video_id: videoId, media_id: link.media_id, purged };
 }
 
