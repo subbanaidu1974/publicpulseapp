@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { audit, closeStores, createSession, getDb, grantRole, migrate as migrateCivic } from "../../server/civic/core";
@@ -12,9 +13,9 @@ import "../../server/civic/issues/service";
 import "../../server/civic/channels/callstore";
 import { registryRouter } from "../../server/civic/surveys/registry";
 import { setRegistryClock } from "../../server/civic/surveys/types";
-import { MysqlDb, parseMysqlUrl } from "../../server/data";
+import { MysqlDb, SqliteDb, parseMysqlUrl } from "../../server/data";
 import { AuditStore } from "../../server/data/repos/audit";
-import { CUTOVER_STORES, copyStore, planStore, triggerNames, verifyStore } from "../../server/data/cutover";
+import { CUTOVER_STORES, addLazyColumns, copyStore, planStore, triggerNames, verifyStore } from "../../server/data/cutover";
 import { enterWindow, leaveWindow, readOnlyWindow, windowActive } from "../../server/data/readOnlyWindow";
 import { main, openStores } from "../../scripts/cutover";
 
@@ -53,6 +54,19 @@ describe("read-only window @E2E-349", () => {
   });
 });
 
+describe("lazily created source columns @E2E-433", () => {
+  it("adds ivr_call.dialect once, only for the issues store, and nothing where the table does not exist", async () => {
+    const db = SqliteDb.open(":memory:");
+    try {
+      expect(await addLazyColumns("issues", db)).toEqual([]);
+      await db.exec("CREATE TABLE ivr_call (call_id TEXT PRIMARY KEY)");
+      expect(await addLazyColumns("identity", db)).toEqual([]);
+      expect(await addLazyColumns("issues", db)).toEqual(["ivr_call.dialect"]);
+      expect(await addLazyColumns("issues", db)).toEqual([]);
+    } finally { await db.close(); }
+  });
+});
+
 describe.skipIf(!MYSQL_URL)("cutover of the four stores to MySQL 8.4 @E2E-350", { timeout: 300_000 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-cutover-"));
   const flag = path.join(dir, "read-only.flag");
@@ -78,8 +92,7 @@ describe.skipIf(!MYSQL_URL)("cutover of the four stores to MySQL 8.4 @E2E-350", 
     const ct = tok(creator), t1 = tok(a1), t2 = tok(a2);
     // audit chain
     for (let i = 0; i < 25; i++) audit("system", "cutover.seed", "obj-" + i, { n: i });
-    // the call store adds this column the first time the IVR code runs (callstore.ts); a long-running legacy file has it
-    getStore("issues").exec("ALTER TABLE ivr_call ADD COLUMN dialect TEXT");
+    // ivr_call.dialect is NOT added here: the call store adds it the first time the IVR code runs, and `prepare` must cope with a file without it
     // issues store: synthetic issue rows (no real reports)
     const t = NOW.toISOString();
     for (let i = 0; i < 40; i++) getStore("issues").prepare("INSERT INTO issue (id, category, village_lgd, department, status, reporter_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").run("seed-issue-" + i, "water", "SEED-V" + (i % 5), "SEED-DEPT", "open", "pseudonym-" + i, t, t);
@@ -133,6 +146,25 @@ describe.skipIf(!MYSQL_URL)("cutover of the four stores to MySQL 8.4 @E2E-350", 
     expect(lines.join("\n")).toMatch(/no tables/);
     expect(await main(["prepare"], process.env, log)).toBe(0);
     expect(await main(["plan"], process.env, log)).toBe(0);
+  });
+
+  it("@E2E-432 a source without ivr_call.dialect: plan and verify leave the file alone, prepare adds the column", async () => {
+    const withFile = (fn: (d: DatabaseSync) => void) => { const d = new DatabaseSync(storeFile("issues")); try { fn(d); } finally { d.close(); } };
+    const hasDialect = () => { let has = false; withFile((d) => { has = (d.prepare("PRAGMA table_info(ivr_call)").all() as { name: string }[]).some((c) => c.name === "dialect"); }); return has; };
+    expect(hasDialect()).toBe(true); // added by the prepare of the test before: the file was seeded without it
+    expect(lines.join("\n")).toMatch(/added column ivr_call\.dialect/);
+    withFile((d) => d.exec("ALTER TABLE ivr_call DROP COLUMN dialect"));
+    const at = lines.length;
+    expect(await main(["plan"], process.env, log)).toBe(1);
+    expect(lines.slice(at).join("\n")).toMatch(/ivr_call has different columns.*cutover -- prepare/);
+    await main(["verify"], process.env, log);
+    expect(hasDialect()).toBe(false);
+    expect(await main(["prepare"], process.env, log)).toBe(0);
+    expect(hasDialect()).toBe(true);
+    expect(await main(["plan"], process.env, log)).toBe(0);
+    const again = lines.length;
+    expect(await main(["prepare"], process.env, log)).toBe(0);
+    expect(lines.slice(again).join("\n")).not.toMatch(/added column/);
   });
 
   it("refuses to run without the read-only window, and without --yes", async () => {

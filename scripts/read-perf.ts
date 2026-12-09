@@ -1,36 +1,67 @@
 /**
  * Read performance of the issues store (S-268): finds the public and queue reads that scan a table, with and without the candidate indexes.
  *
- *   npx tsx scripts/read-perf.ts [rows]          default 200000 issues; CIVIC_DB is forced to :memory:
+ *   npx tsx scripts/read-perf.ts [rows]             default 200000 issues, SQLite in memory (CIVIC_DB is forced to :memory:)
+ *   npx tsx scripts/read-perf.ts --mysql [rows]     the same on the MySQL server of MYSQL_TEST_URL, in a new database that is dropped afterwards
  *
  * What it does, in this order:
- *  1. Fills an in-memory issues store (the real migrations, SQLite) with INVENTED rows: about three events, one appeal in twenty, and one
- *     rebuttal in fifty per issue, a few thousand villages. Nothing here is election or person data.
+ *  1. Fills an issues store (the real migrations; on MySQL the generated baseline) with INVENTED rows: about three events, one appeal in
+ *     twenty, and one rebuttal in fifty per issue, a few thousand villages. Nothing here is election or person data.
  *  2. Runs every hot read through `observeDb` (server/data/observe.ts, the slow query log of S-267) with a low threshold, so what it prints as
  *     "slow" is what the log would show: statement text with literals masked.
- *  3. Prints, per read, the SQLite query plan and the median of several runs.
- *  4. Creates the candidate indexes (server/civic/issues/readIndexes.ts) and prints the same again.
+ *  3. Prints, per read, the query plan of the statement the read sent and the median of several runs.
+ *  4. Creates the candidate indexes (server/civic/issues/readIndexes.ts) and prints the same again, before and after ANALYZE.
  *
- * It measures SQLite on this machine only. Numbers from a laptop are evidence for "this scans a table", not for production latency: MySQL
- * 8.4 plans differ, and no MySQL numbers are produced here (docs/backend/READ_PERFORMANCE.md says so).
+ * It measures this machine only. Numbers from a laptop are evidence for "this scans a table", not for production latency
+ * (docs/backend/READ_PERFORMANCE.md). The MySQL account needs the right to create and drop a database.
  */
 import { performance } from "node:perf_hooks";
 import crypto from "node:crypto";
+import type { Db, Param } from "../server/data/types";
 
 process.env.CIVIC_DB = ":memory:";
 process.env.CIVIC_SLOW_QUERY_MS ??= "0";
 
-const rows = Math.max(1000, Number(process.argv[2]) || 200_000);
+const args = process.argv.slice(2);
+const onMysql = args.includes("--mysql");
+const rows = Math.max(1000, Number(args.find((a) => /^\d+$/.test(a))) || 200_000);
 
-async function main(): Promise<void> {
-  const { resetDbForTests, migrate } = await import("../server/civic/core");
-  const { issuesDb } = await import("../server/civic/core/asyncBridge");
-  const { IssueReads, publicListSql } = await import("../server/data/repos/issueReads");
+/** The database to measure, and how to remove it again. */
+async function openStore(): Promise<{ raw: Db; label: string; drop: () => Promise<void> }> {
+  if (!onMysql) {
+    const { resetDbForTests, migrate } = await import("../server/civic/core");
+    const { issuesDb } = await import("../server/civic/core/asyncBridge");
+    await import("../server/civic/issues/service"); // registers the issues migrations
+    resetDbForTests(); migrate();
+    return { raw: issuesDb(), label: "SQLite in memory", drop: async () => undefined };
+  }
+  const url = process.env.MYSQL_TEST_URL;
+  if (!url) throw new Error("--mysql needs MYSQL_TEST_URL");
+  const { MysqlDb, migrate, parseMysqlUrl } = await import("../server/data");
+  const { issuesMysqlMigrations } = await import("../server/data/schema/issues");
+  const admin = new MysqlDb({ ...parseMysqlUrl(url, "mysql"), poolSize: 1 });
+  const name = "pp_w4_perf_" + crypto.randomBytes(5).toString("hex");
+  await admin.run(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
+  const raw = new MysqlDb({ ...parseMysqlUrl(url, name), poolSize: 2 });
+  const drop = async () => { await raw.close(); await admin.run(`DROP DATABASE ${name}`); await admin.close(); };
+  try {
+    await migrate(raw, issuesMysqlMigrations());
+    const v = (await raw.get<{ v: string }>("SELECT VERSION() AS v"))!.v;
+    return { raw, label: `MySQL ${v}, database ${name}`, drop };
+  } catch (e) { await drop(); throw e; }
+}
+
+async function insert(db: Db, table: string, cols: string[], values: Param[][]): Promise<void> {
+  for (let from = 0; from < values.length; from += 500) {
+    const part = values.slice(from, from + 500);
+    await db.run(`INSERT INTO ${table} (${cols.join(", ")}) VALUES ${part.map(() => `(${cols.map(() => "?").join(",")})`).join(", ")}`, part.flat());
+  }
+}
+
+async function measure(raw: Db, label: string): Promise<void> {
+  const { IssueReads } = await import("../server/data/repos/issueReads");
   const { observeDb } = await import("../server/data/observe");
   const { READ_INDEXES } = await import("../server/civic/issues/readIndexes");
-  await import("../server/civic/issues/service"); // registers the issues migrations
-  resetDbForTests(); migrate();
-  const raw = issuesDb();
 
   /* ---- invented volume ---- */
   const villages = Array.from({ length: 4000 }, (_, i) => "V-" + String(i).padStart(5, "0"));
@@ -41,70 +72,91 @@ async function main(): Promise<void> {
   const started = performance.now();
   const chunk = 5000;
   for (let from = 0; from < rows; from += chunk) {
+    const issues: Param[][] = [], events: Param[][] = [], appeals: Param[][] = [], rebuttals: Param[][] = [];
+    for (let n = from; n < Math.min(rows, from + chunk); n++) {
+      const issue = id(n, "i");
+      const moderation = n % 100 === 0 ? "held" : n % 333 === 0 ? "taken_down" : "ok";
+      const status = ["Reported", "Verified", "Assigned", "InProgress", "Resolved", "Reopened"][n % 6];
+      const village = villages[(n * 7) % villages.length], cat = cats[n % cats.length], dept = "Dept " + (n % 12);
+      issues.push([issue, cat, "invented report " + n, village, dept, status, moderation, "pseud-" + (n % 50_000), iso(n), iso(n), iso(n + 60 * 24 * 3), 0, n % 40 === 0 ? "assisted" : "app", 0]);
+      for (let e = 0; e < 3; e++) events.push([issue, e === 0 ? "reported" : "status", status, village, cat, dept, iso(n + e)]);
+      if (n % 20 === 0) appeals.push([id(n, "a"), issue, "pseud-" + n, "invented", n % 40 === 0 ? "pending" : "decided", iso(n + 5)]);
+      if (n % 50 === 0) rebuttals.push([id(n, "r"), issue, "officer-" + (n % 300), "invented answer", iso(n + 9)]);
+    }
     await raw.tx(async (tx) => {
-      for (let n = from; n < Math.min(rows, from + chunk); n++) {
-        const issue = id(n, "i");
-        const moderation = n % 100 === 0 ? "held" : n % 333 === 0 ? "taken_down" : "ok";
-        const status = ["Reported", "Verified", "Assigned", "InProgress", "Resolved", "Reopened"][n % 6];
-        await tx.run(`INSERT INTO issue (id, category, desc_en, village_lgd, department, status, moderation, reporter_id, created_at, updated_at, sla_due, esc_level, channel, mod_escalated)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,0)`, [issue, cats[n % cats.length], "invented report " + n, villages[(n * 7) % villages.length], "Dept " + (n % 12), status, moderation, "pseud-" + (n % 50_000), iso(n), iso(n), iso(n + 60 * 24 * 3), n % 40 === 0 ? "assisted" : "app"]);
-        for (let e = 0; e < 3; e++) await tx.run("INSERT INTO issue_event (issue_id, type, status, village_lgd, category, department, at) VALUES (?,?,?,?,?,?,?)", [issue, e === 0 ? "reported" : "status", status, villages[(n * 7) % villages.length], cats[n % cats.length], "Dept " + (n % 12), iso(n + e)]);
-        if (n % 20 === 0) await tx.run("INSERT INTO issue_appeal (id, issue_id, person_id, reason, status, at) VALUES (?,?,?,?,?,?)", [id(n, "a"), issue, "pseud-" + n, "invented", n % 40 === 0 ? "pending" : "decided", iso(n + 5)]);
-        if (n % 50 === 0) await tx.run("INSERT INTO officer_rebuttal (id, issue_id, officer_tag, text, at) VALUES (?,?,?,?,?)", [id(n, "r"), issue, "officer-" + (n % 300), "invented answer", iso(n + 9)]);
-      }
+      await insert(tx, "issue", ["id", "category", "desc_en", "village_lgd", "department", "status", "moderation", "reporter_id", "created_at", "updated_at", "sla_due", "esc_level", "channel", "mod_escalated"], issues);
+      await insert(tx, "issue_event", ["issue_id", "type", "status", "village_lgd", "category", "department", "at"], events);
+      await insert(tx, "issue_appeal", ["id", "issue_id", "person_id", "reason", "status", "at"], appeals);
+      await insert(tx, "officer_rebuttal", ["id", "issue_id", "officer_tag", "text", "at"], rebuttals);
     });
   }
-  console.log(`filled ${rows} issues in ${Math.round(performance.now() - started)} ms (SQLite in memory, invented rows)\n`);
+  console.log(`filled ${rows} issues in ${Math.round(performance.now() - started)} ms (${label}, invented rows)\n`);
 
-  /* ---- the reads, through the slow query log wrapper ---- */
+  /* ---- the reads, through the slow query log wrapper; `sent` keeps the statement a read sends, for its plan ---- */
+  const sent: { sql: string; params?: Param[] }[] = [];
+  const recording: Db = new Proxy(raw, {
+    get(target, prop) {
+      if (prop === "all") return (sql: string, params?: Param[]) => { sent.push({ sql, params }); return target.all(sql, params); };
+      const v = Reflect.get(target, prop) as unknown;
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
   const slow: string[] = [];
-  const db = observeDb(raw, { store: "issues", slowMs: 5, onSlow: (q) => slow.push(`${q.ms} ms  ${q.sql}`) });
-  const reads = new IssueReads(db);
+  const reads = new IssueReads(observeDb(recording, { store: "issues", slowMs: 5, onSlow: (q) => slow.push(q.sql) }));
   const mid = id(Math.floor(rows / 2), "i");
-  const lastCreated = iso(rows - 30), midVillage = villages[(Math.floor(rows / 2) * 7) % villages.length];
-  const list = publicListSql([], [], null), listVillage = publicListSql(["i.village_lgd = ?"], [midVillage], null), listAfter = publicListSql([], [], { created: iso(Math.floor(rows / 2)), id: "ffffffff" });
-  const OPEN = "('Reported','Verified','Assigned','InProgress','Reopened')";
-  interface Q { name: string; sql: string; params: (string | number)[]; run: () => Promise<unknown> }
-  const qs: Q[] = [
-    { name: "public list, newest first", sql: list.sql, params: list.params, run: () => reads.publicList([], [], null) },
-    { name: "public list, one village", sql: listVillage.sql, params: listVillage.params, run: () => reads.publicList(["i.village_lgd = ?"], [midVillage], null) },
-    { name: "public list, a later page", sql: listAfter.sql, params: listAfter.params, run: () => reads.publicList([], [], { created: iso(Math.floor(rows / 2)), id: "ffffffff" }) },
-    { name: "issue timeline (detail page)", sql: "SELECT type, status, at FROM issue_event WHERE issue_id = ? ORDER BY seq", params: [mid], run: () => reads.timeline(mid) },
-    { name: "officer rebuttals of one issue", sql: "SELECT officer_tag, text, at FROM officer_rebuttal WHERE issue_id = ? ORDER BY at, id", params: [mid], run: () => reads.rebuttalsOf(mid) },
-    { name: "appeals of one issue", sql: "SELECT status, at, decided_at FROM issue_appeal WHERE issue_id = ? ORDER BY at DESC, CASE WHEN status = 'pending' THEN 0 ELSE 1 END, id DESC", params: [mid], run: () => reads.appealsOf(mid) },
-    { name: "moderation queue (held)", sql: "held page", params: [], run: () => reads.heldPage("held", null, 50) },
-    { name: "open queue by due date", sql: `SELECT * FROM issue WHERE moderation = 'ok' AND status IN ${OPEN} ORDER BY sla_due, id LIMIT 50 OFFSET 0`, params: [], run: () => reads.openQueue(0, 50) },
-    { name: "public feed after the newest events", sql: "SELECT e.seq FROM issue_event e JOIN issue i ON i.id = e.issue_id WHERE e.seq > ? AND i.channel <> 'assisted' AND (i.moderation = 'ok' OR e.type = 'taken_down') ORDER BY e.seq LIMIT 200", params: [rows * 3 - 100], run: () => reads.feed(rows * 3 - 100, 200) },
+  const midVillage = villages[(Math.floor(rows / 2) * 7) % villages.length];
+  const lastSeq = Number((await raw.get<{ m: number }>("SELECT MAX(seq) AS m FROM issue_event"))!.m);
+  const qs: { name: string; run: () => Promise<unknown> }[] = [
+    { name: "public list, newest first", run: () => reads.publicList([], [], null) },
+    { name: "public list, one village", run: () => reads.publicList(["i.village_lgd = ?"], [midVillage], null) },
+    { name: "public list, a later page", run: () => reads.publicList([], [], { created: iso(Math.floor(rows / 2)), id: "ffffffff" }) },
+    { name: "issue timeline (detail page)", run: () => reads.timeline(mid) },
+    { name: "officer rebuttals of one issue", run: () => reads.rebuttalsOf(mid) },
+    { name: "appeals of one issue", run: () => reads.appealsOf(mid) },
+    { name: "moderation queue (held)", run: () => reads.heldPage("held", null, 50) },
+    { name: "open queue by due date", run: () => reads.openQueue(0, 50) },
+    { name: "public feed after the newest events", run: () => reads.feed(lastSeq - 100, 200) },
   ];
-  void lastCreated;
 
+  const explain = async (q: { sql: string; params?: Param[] }): Promise<string> => {
+    if (raw.engine === "sqlite") return (await raw.all<{ detail: string }>("EXPLAIN QUERY PLAN " + q.sql, q.params)).map((r) => r.detail).join(" | ");
+    const plan = await raw.all<{ table: string | null; type: string | null; key: string | null; rows: number | null; Extra: string | null }>("EXPLAIN FORMAT=TRADITIONAL " + q.sql, q.params);
+    return plan.map((r) => `${r.table}: ${r.type} key=${r.key ?? "none"} rows=${r.rows} ${r.Extra ?? ""}`.trim()).join(" | ");
+  };
   const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  async function pass(label: string): Promise<Map<string, number>> {
-    console.log(`=== ${label} ===`);
+  async function pass(title: string): Promise<Map<string, number>> {
+    console.log(`=== ${title} ===`);
     const out = new Map<string, number>();
     for (const q of qs) {
       const times: number[] = [];
-      for (let i = 0; i < 7; i++) { const t = performance.now(); await q.run(); times.push(performance.now() - t); }
+      for (let i = 0; i < 7; i++) { sent.length = 0; const t = performance.now(); await q.run(); times.push(performance.now() - t); }
       const m = median(times);
       out.set(q.name, m);
-      const plan = q.sql.startsWith("held page") ? [] : (await raw.all<{ detail: string }>("EXPLAIN QUERY PLAN " + q.sql, q.params)).map((r) => r.detail);
-      console.log(`${q.name.padEnd(38)} ${m.toFixed(2).padStart(9)} ms   ${plan.join(" | ") || "(plan not shown: several statements)"}`);
+      console.log(`${q.name.padEnd(38)} ${m.toFixed(2).padStart(9)} ms   ${await explain(sent[0])}`);
     }
     return out;
   }
+  const index = READ_INDEXES.map((sql) => { const m = /INDEX IF NOT EXISTS (\w+) ON (\w+)/.exec(sql)!; return { name: m[1], table: m[2], sql }; });
+  const analyze = async () => { await raw.all(raw.engine === "sqlite" ? "ANALYZE" : "ANALYZE TABLE issue, issue_event, issue_appeal, officer_rebuttal"); };
   // The migration already made the indexes: take them away so "before" is the store as it was.
-  for (const s of READ_INDEXES) await raw.exec(`DROP INDEX IF EXISTS ${/INDEX IF NOT EXISTS (\w+) ON/.exec(s)![1]}`);
+  for (const i of index) await raw.exec(raw.engine === "sqlite" ? `DROP INDEX IF EXISTS ${i.name}` : `DROP INDEX ${i.name} ON ${i.table}`);
+  if (raw.engine === "mysql") await analyze(); // MySQL keeps statistics of its own; refresh them so "before" is not judged on an empty table
   const before = await pass("before: no candidate index");
   console.log("\nslow query log at 5 ms (statement text, literals masked):");
-  for (const s of [...new Set(slow.map((x) => x.replace(/^\d+ ms {2}/, "")))].slice(0, 12)) console.log("  " + s.slice(0, 160) + (s.length > 160 ? " ..." : ""));
+  for (const s of [...new Set(slow)].slice(0, 12)) console.log("  " + s.slice(0, 160) + (s.length > 160 ? " ..." : ""));
   slow.length = 0;
 
-  for (const sql of READ_INDEXES) await raw.exec(sql);
+  for (const i of index) await raw.exec(raw.engine === "sqlite" ? i.sql : i.sql.replace("IF NOT EXISTS ", ""));
   const fresh = await pass("after: candidate indexes created, statistics not refreshed");
-  await raw.exec("ANALYZE");
+  await analyze();
   const after = await pass("after: candidate indexes created and ANALYZE run");
   console.log("\nbefore -> after -> after ANALYZE (median of 7 runs, ms):");
   for (const q of qs) console.log(`  ${q.name.padEnd(38)} ${before.get(q.name)!.toFixed(2).padStart(9)} -> ${fresh.get(q.name)!.toFixed(2).padStart(9)} -> ${after.get(q.name)!.toFixed(2).padStart(9)}`);
+}
+
+async function main(): Promise<void> {
+  const { raw, label, drop } = await openStore();
+  try { await measure(raw, label); } finally { await drop(); }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

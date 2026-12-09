@@ -63,6 +63,24 @@ export async function foreignKeyOrder(target: Db, tables: string[]): Promise<str
   return out;
 }
 
+/** Columns the legacy code adds the first time it runs (channels/callstore.ts), so a file the new code has never opened does not have them. */
+const LAZY_COLUMNS: { store: CutoverStore; table: string; column: string; type: string }[] = [{ store: "issues", table: "ivr_call", column: "dialect", type: "TEXT" }];
+
+/**
+ * The one write the tool ever makes to a source: add the columns above where they are missing, as the application itself would. `source` must be
+ * a writable handle. Only `prepare` calls this; `plan`, `run` and `verify` open the sources read-only. Safe to repeat. Returns what was added.
+ */
+export async function addLazyColumns(store: CutoverStore, source: Db): Promise<string[]> {
+  const added: string[] = [];
+  for (const l of LAZY_COLUMNS.filter((x) => x.store === store)) {
+    const have = await columns(source, l.table);
+    if (!have.length || have.includes(l.column)) continue; // no table: there are no rows to move either
+    await source.exec(`ALTER TABLE ${ident(l.table)} ADD COLUMN ${ident(l.column)} ${l.type}`);
+    added.push(`${l.table}.${l.column}`);
+  }
+  return added;
+}
+
 /** Dry run of one store: nothing is written to either side. */
 export async function planStore(p: StorePlan, opts: { digests?: boolean } = {}): Promise<StoreReport> {
   const refusals: string[] = [], warnings: string[] = [], tables: TableLine[] = [];
@@ -80,7 +98,7 @@ export async function planStore(p: StorePlan, opts: { digests?: boolean } = {}):
       const a = await columns(p.source, t), b = await columns(p.target, t);
       line.target_rows = await count(p.target, t);
       if (a.join() !== b.join()) {
-        const lazy = b.length > a.length && a.every((c, i) => b[i] === c) ? "; the legacy code adds some columns lazily (ivr_call.dialect), so start the application once on this file before the window, or add the column yourself" : "";
+        const lazy = b.length > a.length && a.every((c, i) => b[i] === c) ? "; the legacy code adds some columns lazily (ivr_call.dialect): `npm run cutover -- prepare` adds it to the source file" : "";
         refusals.push(`table ${t} has different columns in the target (target: ${b.join()}; source: ${a.join()})${lazy}`); line.note = "columns differ";
       }
       else if (line.target_rows > 0) { refusals.push(`target table ${t} already has ${line.target_rows} rows; it is not overwritten`); line.note = "target not empty"; }
