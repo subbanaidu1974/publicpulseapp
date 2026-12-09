@@ -174,12 +174,8 @@ describe("the service worker keeps same-origin static files only @E2E-475 ", () 
   });
 });
 
-// The prune function belongs to the feed work (S-292). It is found by name so this file runs before and after that work is merged.
-const pruneName = Object.keys(hub).find((k) => /^prune/i.test(k) && typeof (hub as Record<string, unknown>)[k] === "function");
-
 describe("a video older than 12 hours leaves the table @E2E-476 ", () => {
-  it.skipIf(!pruneName)(`prune deletes it and a later read does not bring it back${pruneName ? "" : " [SKIPPED: server/civic/mediahub exports no prune* function yet (S-292)]"}`, async () => {
-    const prune = (hub as unknown as Record<string, (now: Date) => unknown>)[pruneName!];
+  it("prune deletes it and a later read does not bring it back", async () => {
     const now = new Date(), hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
     const old = { id: "oldoldoldol", title: "Video from thirteen hours ago", at: hoursAgo(13) };
     const headline = { id: "", title: "Headline from thirteen hours ago", at: hoursAgo(13), link: "https://guard.example.org/story-1" };
@@ -188,7 +184,7 @@ describe("a video older than 12 hours leaves the table @E2E-476 ", () => {
     const id = await fixtureSource();
     await hub.refreshSource(id, feedOf([old, headline]), hoursAgo(13)); // read when both were new
     expect(titles()).toEqual([headline.title, old.title]);
-    await prune(now);
+    await hub.pruneNews(now);
     expect(titles()).toEqual([headline.title]);
     await hub.refreshSource(id, feedOf([old, headline, fresh]), now); // the publisher's feed still lists the old video
     expect(titles()).toEqual([headline.title, fresh.title]);

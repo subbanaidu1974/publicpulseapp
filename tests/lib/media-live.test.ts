@@ -4,7 +4,7 @@ import { liveText } from "../../src/components/media/liveText";
 
 const channelLive = "https://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live";
 const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
-const row = (id: string, lang: string | null = "te", extra: Partial<LiveRow> = {}): LiveRow => ({ id, name_en: id, name_te: null, site_url: "https://x.example/", stream_url: channelLive, health_ok: null, health_at: null, lang, ...extra });
+const row = (id: string, lang: LiveRow["lang"] = "te", extra: Partial<LiveRow> = {}): LiveRow => ({ id, name_en: id, name_te: null, site_url: "https://x.example/", stream_url: channelLive, health_ok: null, health_at: null, lang, ...extra });
 
 describe("Live channel order", () => {
   it("puts Telugu first, then Hindi and other Indian, then English, then the unrecorded", () => {

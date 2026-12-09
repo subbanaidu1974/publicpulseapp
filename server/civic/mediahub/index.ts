@@ -631,7 +631,7 @@ export async function resolveReport(adminId: string, id: string, action: unknown
 export async function numbers() {
   const rows = await st().counts();
   const names = new Map<string, string>();
-  for (const r of rows) names.set(r.kind + ":" + r.item_id, ((r.kind === "news" ? await st().newsTitle(r.item_id) : await st().sourceName(r.item_id)) ?? r.item_id));
+  for (const r of rows) names.set(r.kind + ":" + r.item_id, ((r.kind === "news" ? await st().newsTitle(r.item_id) : await st().sourceName(r.item_id)) ?? (r.kind === "news" ? "an item no longer kept" : r.item_id)));
   const name = (kind: string, id: string): string => names.get(kind + ":" + id) ?? id;
   const videos = await st().countedVideos();
   return {

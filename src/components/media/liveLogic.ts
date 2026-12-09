@@ -2,7 +2,7 @@
 import type { LiveChannel } from "../../api/mediahub";
 import { DEFAULT_LIVE_IDS, youtubeIdOf, youtubeLiveChannelOf } from "./playerLogic";
 
-export type LiveRow = LiveChannel & { lang?: string | null };
+export type LiveRow = LiveChannel;
 
 /** Channels seen to play in an embed come first, then the earlier defaults, then DD News. */
 export const LIVE_PRIORITY: readonly string[] = ["cand-live-abn", "cand-live-v6", ...DEFAULT_LIVE_IDS.filter((id) => id !== "cand-live-abn"), "cand-live-ddnews"];

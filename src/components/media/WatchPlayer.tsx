@@ -78,7 +78,10 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
     started.current = true;
     if (key === null) { setAuto(l.key); setKey(l.key); }
   }, [autoStart, newsDone, list, key]);
-  const choose = (e: WatchEntry | null) => { started.current = true; setAuto(null); setErr(false); setKey(e ? e.key : null); };
+  // A YouTube video the reader chooses is counted as one plain number for that item (S-236): no person, once per page view. Automatic starts are not counted.
+  const picked = useRef(new Set<string>());
+  const count = (e: WatchEntry | null) => { if (e?.kind !== "youtube" || !e.id || picked.current.has(e.id)) return; picked.current.add(e.id); mediaApi.click("news", e.id).catch(() => undefined); };
+  const choose = (e: WatchEntry | null) => { started.current = true; setAuto(null); setErr(false); setKey(e ? e.key : null); count(e); };
   const rows = shown.slice(0, rowsToDraw(shown, cur?.key ?? null, limit));
   // The list plays through: when the video in the stage finishes, the following row starts (never wrapping back to the top).
   advanceRef.current = () => {
