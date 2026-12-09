@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import ReportButton from "./ReportButton";
 import { mediaApi, type NewsItem } from "../../api/mediahub";
 import { videocastApi, type VideoItem } from "../../api/videocast";
 import { useT } from "../../i18n";
 import { useStateCtx } from "../../state/StateContext";
 import { mediaText as mt, type MediaKey } from "./mediaText";
-import { buildPlaylist, followingEntry, latestEntry, recentOnly, youtubeFinished, stepEntry, WATCH_RECENT_HOURS, type WatchEntry } from "./playerLogic";
+import { buildPlaylist, followingEntry, latestEntry, recentOnly, youtubeFinished, stepEntry, retrySoon, rowsToDraw, RETRY_EVERY_MS, WATCH_PAGE, WATCH_RECENT_HOURS, type WatchEntry } from "./playerLogic";
 
 type Filter = "all" | "own" | "youtube";
 const YT = "https://www.youtube-nocookie.com";
@@ -42,14 +43,30 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
   const frame = useRef<HTMLIFrameElement | null>(null);
   const advanceRef = useRef<() => void>(() => undefined);
   const counted = useRef<string | null>(null);
-  useEffect(() => { let live = true; mediaApi.news(state).then((d) => { if (live) setNews(d.items); }).catch(() => undefined).finally(() => { if (live) setNewsDone(true); }); return () => { live = false; }; }, [state]);
+  const [hours, setHours] = useState<number>(WATCH_RECENT_HOURS);
+  const [failed, setFailed] = useState(false);
+  const [waiting, setWaiting] = useState(false); // empty because the first read of the feeds is still running
+  const [attempt, setAttempt] = useState(0);
+  const [limit, setLimit] = useState(WATCH_PAGE);
+  useEffect(() => {
+    let live = true, soon = false, timer = 0;
+    const started = Date.now();
+    const next = () => { setWaiting(soon); if (soon) timer = window.setTimeout(load, RETRY_EVERY_MS); };
+    const load = () => mediaApi.watch(state).then((d) => {
+      if (!live) return;
+      setNews(d.items); setHours(d.window_hours || WATCH_RECENT_HOURS); setFailed(false); setNewsDone(true);
+      soon = retrySoon(!d.items.length, d.sources_pending > 0, Date.now() - started);
+      next();
+    }).catch(() => { if (!live) return; setFailed(true); setNewsDone(true); soon = soon && retrySoon(true, true, Date.now() - started); next(); });
+    load();
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [state, attempt]);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" });
   const list = useMemo(() => recentOnly(buildPlaylist(
     [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null, at: v.live_at }))],
-    news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
+    news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, id: n.id, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  )), [own, news, lang]);
-  const hours = WATCH_RECENT_HOURS;
+  ), Date.now(), hours), [own, news, lang, hours]);
   const shown = list.filter((e) => filter === "all" || e.kind === filter);
   // Our own first video is shown ready in the stage (it is from our own server and does not start by itself). A YouTube video waits until a row is chosen.
   const cur = list.find((e) => e.key === key) ?? (key === null && list[0]?.kind === "own" ? list[0] : null);
@@ -62,6 +79,7 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
     if (key === null) { setAuto(l.key); setKey(l.key); }
   }, [autoStart, newsDone, list, key]);
   const choose = (e: WatchEntry | null) => { started.current = true; setAuto(null); setErr(false); setKey(e ? e.key : null); };
+  const rows = shown.slice(0, rowsToDraw(shown, cur?.key ?? null, limit));
   // The list plays through: when the video in the stage finishes, the following row starts (never wrapping back to the top).
   advanceRef.current = () => {
     if (!playNext || !cur) return;
@@ -83,14 +101,25 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
     for (const e of ["onStateChange", "onError"]) w?.postMessage(JSON.stringify({ event: "command", func: "addEventListener", args: [e], id: "wp", channel: "widget" }), YT);
   };
   const chip = (f: Filter, label: string) => (
-    <button key={f} type="button" data-testid={`wp-chip-${f}`} aria-pressed={filter === f} onClick={() => setFilter(f)}
+    <button key={f} type="button" data-testid={`wp-chip-${f}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setLimit(WATCH_PAGE); }}
       className={`rounded-lg px-3 py-1.5 text-sm font-semibold min-h-[36px] ${filter === f ? "bg-black text-white" : "bg-black/10 text-black"}`}>{label}</button>
   );
   return (
     <section aria-labelledby="wp-h" data-testid="watch-player" className="space-y-3">
       <h3 id="wp-h" className="sr-only">{t("m.wp.h")}</h3>
       <p className="text-xs" data-testid="wp-recent">{t("m.wp.recent").replace("{h}", String(hours))}</p>
-      {!list.length ? <p className="text-sm" data-testid="wp-empty">{t("m.wp.none")}</p> : (
+      {failed && (
+        <div className="space-y-2">
+          <p role="alert" data-testid="wp-fail" className="text-sm font-bold">{t("m.wp.fail")}</p>
+          <button type="button" data-testid="wp-retry" onClick={() => { setFailed(false); setNewsDone(false); setAttempt(attempt + 1); }} className="border border-black px-4 min-h-[44px] font-bold text-sm">{t("m.retry")}</button>
+        </div>
+      )}
+      {!list.length ? (!newsDone ? <p role="status" className="text-sm" data-testid="wp-loading">{t("m.wp.loading")}</p> : !failed && (
+        <div className="space-y-2">
+          <p className="text-sm" data-testid="wp-empty">{t("m.wp.none")}</p>
+          {waiting && <p role="status" data-testid="wp-reading" className="text-sm font-bold">{t("m.reading")}</p>}
+        </div>
+      )) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="space-y-3 min-w-0" data-testid="wp-stage">
             {!cur && <div className="aspect-video w-full overflow-hidden rounded-xl bg-black text-white grid place-items-center p-4 text-center text-sm" data-testid="wp-placeholder">{t("m.wp.pick")}</div>}
@@ -117,6 +146,7 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
                   {cur.when && <p className="font-bold">{cur.when}</p>}
                   <p className="whitespace-pre-line break-words">{cur.note || t("m.wp.nodesc")}</p>
                 </div>
+                {cur.kind === "youtube" && cur.id && <Fragment key={cur.id}><ReportButton kind="news" id={cur.id} /></Fragment>}
               </div>
             )}
             {!cur && (<div className="flex gap-2"><button type="button" data-testid="wp-prev" onClick={() => choose(stepEntry(list, cur?.key ?? null, -1))} className="rounded-full bg-black/10 px-4 py-2 text-sm font-semibold min-h-[44px]">{t("m.wp.prev")}</button><button type="button" data-testid="wp-next" onClick={() => choose(stepEntry(list, cur?.key ?? null, 1))} className="rounded-full bg-black/10 px-4 py-2 text-sm font-semibold min-h-[44px]">{t("m.wp.next")}</button></div>)}
@@ -126,7 +156,7 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
             {shown.some((e) => e.kind === "youtube") && <p className="text-xs" data-testid="wp-thumbs-note">{t("m.wp.thumbs")}</p>}
             <h4 className="sr-only" id="wp-list-h">{t("m.wp.upnext")} ({shown.length})</h4>
             <ul aria-labelledby="wp-list-h" data-testid="wp-list" className="space-y-3 lg:max-h-[75vh] lg:overflow-y-auto">
-              {shown.map((e) => (
+              {rows.map((e) => (
                 <li key={e.key}>
                   <button type="button" data-testid="wp-item" data-kind={e.kind} aria-current={e.key === cur?.key ? "true" : undefined} onClick={() => choose(e)}
                     className={`flex w-full gap-3 rounded-xl p-1.5 text-left min-h-[44px] ${e.key === cur?.key ? "bg-black/10" : "hover:bg-black/5"}`}>
@@ -140,6 +170,7 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
                 </li>
               ))}
             </ul>
+            {shown.length > rows.length && <button type="button" data-testid="wp-more" onClick={() => setLimit(rows.length + WATCH_PAGE)} className="w-full rounded-full bg-black/10 px-4 py-2 text-sm font-semibold min-h-[44px]">{t("m.wp.more")} ({shown.length - rows.length})</button>}
           </div>
         </div>
       )}
