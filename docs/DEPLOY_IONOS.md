@@ -105,7 +105,7 @@ A line in `staging.env` has no effect: the value in the compose file wins.
 
 ## Updates, rollback and stop
 
-Update: merge to `main`, then `deploy` again.
+Update: get the change onto `dev` and push it to GitHub, then `deploy` again (the pipeline builds `origin/dev`, see `BRANCH` in `deploy/vps/apps/people-pulse.conf`; `main` is not used by this site).
 
 Rollback: `npm run deploy -- rollback --app people-pulse` starts the previous image with its compose file. It does **not** roll back the database. Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7); if the newer release ran one, follow `docs/RUNBOOK.md`. Never edit an applied migration. Snapshot the VPS in the IONOS panel before any upgrade.
 
