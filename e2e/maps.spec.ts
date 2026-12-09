@@ -165,7 +165,7 @@ test.describe("maps: choropleth (S-96)", () => {
   });
 
   test("@E2E-111 home map shows real district polygons and opens the full map", async ({ page }) => {
-      await page.goto("/?state=TG");
+      await page.goto("/?state=TG&home=1");
     await expect(page.locator("[data-testid=home-map] path.leaflet-interactive").first()).toBeVisible();
     expect(await page.locator("[data-testid=home-map] path.leaflet-interactive").count()).toBe(33);
     await page.getByTestId("home-map-open").click();
@@ -179,7 +179,7 @@ test.describe("maps: choropleth (S-96)", () => {
       const s = document.createElement("style"); s.id = "pp-hold"; s.textContent = "[data-testid=home-map]{display:none !important}";
       new MutationObserver((_, o) => { if (document.head) { document.head.appendChild(s); o.disconnect(); } }).observe(document, { childList: true, subtree: true });
     });
-    await page.goto("/?state=TG");
+    await page.goto("/?state=TG&home=1");
     const paths = page.locator("[data-testid=home-map] path.leaflet-interactive");
     await expect(paths).toHaveCount(33);
     await page.evaluate(() => document.getElementById("pp-hold")?.remove());

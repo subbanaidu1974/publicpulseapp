@@ -4117,6 +4117,20 @@
       ],
       "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
       "notes": "BUILT 2026-12-08."
+    },
+    {
+      "id": "S-301",
+      "epic": "UI",
+      "title": "A signed-out phone-sized screen opens on the sign-in screen; wide screens and ?home=1 open the home page",
+      "agent": "claude",
+      "status": "done",
+      "tests": [
+        "E2E-500"
+      ],
+      "priority": "P2",
+      "wave": "W10",
+      "source": "user request 2026-12-09",
+      "notes": "DONE 2026-12-09: src/App.tsx startsOnSignIn(): a screen up to 767px wide with nobody signed in opens the civic tab (sign-in); deep links, ?home=1 and wide screens are unchanged; every other screen is one tap away. Test helpers open the home page with home=1."
     }
   ]
 }
