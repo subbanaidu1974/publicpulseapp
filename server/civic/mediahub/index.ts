@@ -277,6 +277,19 @@ UPDATE mhub_sources SET lang = 'hi' WHERE id IN ('cand-feed-pib','cand-ytv-ddnew
 UPDATE mhub_sources SET lang = 'te' WHERE id IN ('cand-ntv','cand-tv9','cand-10tv','cand-sakshi','cand-gnews-ap-te','cand-gnews-tg-te','cand-feed-bbc-te','cand-feed-oneindia-te','cand-feed-visalaandhra','cand-feed-prabha','cand-feed-andhrajyothy','cand-feed-namasthe','cand-feed-news18-ap','cand-feed-news18-tg','cand-feed-asianet-te','cand-feed-abp-te','cand-feed-vaartha','cand-yt-ntv','cand-yt-tv9','cand-yt-10tv','cand-yt-sakshi','cand-yt-abn','cand-yt-tv5','cand-yt-v6','cand-yt-tnews','cand-yt-mahaa','cand-yt-etv','cand-ytv-bbc-te','cand-ytv-prime9','cand-ytv-etv-tg','cand-ytv-cvr','cand-ytv-studion','cand-ytv-ddsaptagiri','cand-live-ntv','cand-live-tv9','cand-live-sakshi','cand-live-10tv','cand-live-tv5','cand-live-abn','cand-live-v6','cand-live-tnews','cand-live-mahaa','cand-live-etv','cand-live-etv-tg','cand-live-prime9','cand-live-cvr','cand-live-ddsaptagiri');
 `);
 
+// YouTube refuses the "whatever this channel is broadcasting" embed (error 150) for many channels but plays the same stream by its video link, so each
+// gets the link of its all-day stream (each checked playing inside teluguvoter.com on 2026-12-09). NTV and Sakshi stream from their main channels.
+// A link goes stale when the channel restarts its stream; it is then renewed here or in Media admin. Same rule as above: addresses only.
+// Left on the channel address because their own links are refused or not live: ETV Andhra Pradesh, ETV Telangana, Times Now, DD Saptagiri.
+const LIVE_VIDEO_LINKS: [string, string][] = [
+  ["tv9", "II_m28Bm-iM"], ["ntv", "L0RktSIM980"], ["sakshi", "ocy5UgWokKQ"], ["10tv", "Dad7k52NoTw"], ["tv5", "sxFMdHyEvtI"],
+  ["v6", "28IZl9iM-EE"], ["tnews", "_jnDy56dehA"], ["mahaa", "mKwJIB4Pg80"], ["prime9", "4PpS_RGUzfQ"], ["cvr", "i2dM_yKZeHk"],
+  ["cnn18", "rfDx1HMvXbQ"], ["indiatoday", "sYZtOFzM78M"], ["ndtv", "itTXd5_yuVg"], ["sansad", "fXlNWqFc6q8"], ["sky", "53SxFKpbKDE"],
+];
+registerMigration("mhub_014_live_video_links", LIVE_VIDEO_LINKS.map(([key, video]) => `
+UPDATE mhub_sources SET stream_url = 'https://www.youtube.com/watch?v=${video}'
+ WHERE id = 'cand-live-${key}' AND stream_url LIKE 'https://www.youtube.com/channel/%/live' AND (permission_note IS NULL OR enabled_by = 'preview-setting');`).join(""));
+
 export const MIN_COUNT_SHOWN = 10;
 export const NEWS_KEEP_DAYS = 7, WATCH_HOURS = 12, STALE_HOURS = 6, REFRESH_MINUTES = 15;
 export const FEED_CONCURRENCY = 4, MAX_BACKOFF_HOURS = 6;
