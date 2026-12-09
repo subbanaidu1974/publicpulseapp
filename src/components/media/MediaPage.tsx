@@ -59,7 +59,7 @@ export default function MediaPage() {
         <p className="hidden sm:block text-sm">{t("m.intro")}</p>
         {preview && <p role="note" data-testid="media-preview-banner" className="border border-black px-2 py-1 text-xs font-bold sm:p-2 sm:text-sm">{t("m.preview")}</p>}
       </header>
-      <div role="tablist" aria-label={t("m.tabs")} data-testid="media-tabs" className="flex gap-1 border-b border-black overflow-x-auto whitespace-nowrap" onKeyDown={onKey}>
+      <div role="tablist" aria-label={t("m.tabs")} data-testid="media-tabs" className="flex gap-1 border-b border-black overflow-x-auto overflow-y-hidden whitespace-nowrap" onKeyDown={onKey}>
         {SECTIONS.map((s) => (
           <button key={s} type="button" role="tab" id={`media-tab-${s}`} aria-selected={sec === s} aria-controls={`media-panel-${s}`} tabIndex={sec === s ? 0 : -1}
             data-testid={`media-tab-${s}`} onClick={() => pick(s)}
