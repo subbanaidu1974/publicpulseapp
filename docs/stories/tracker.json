@@ -3466,7 +3466,7 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
+      "notes": "RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
     },
     {
       "id": "S-258",

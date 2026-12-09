@@ -86,7 +86,7 @@ Monthly cost is roughly `stored GB x storage price + requests x request price + 
 Read each encrypted local file, verify it decrypts, write it to the private bucket with a `media_object` row (copying its hash and retention), point the owning row at `media_id`, then verify counts and checksums before removing the local copy. Run twice (a dry run first); keep the local copy for a rollback window.
 
 ## 10. Not decided here
-Provider and region, whether video upload is in the first release, size caps, CDN vendor, the scanner (a managed scanning service or a self-run ClamAV worker), and cross-region replication. These are S-246, S-257, S-260 and S-261.
+Provider and region, whether video upload is in the first release, size caps, CDN vendor, the scanner (a managed scanning service or a self-run ClamAV worker), and cross-region replication. These are S-246, S-257, S-260 and S-261. Owner answers so far (provider Google Cloud Storage, users' photos only, local folder until launch) are in [DECISIONS.md](DECISIONS.md).
 
 ## 11. What is built (S-258, partly)
 `server/media/` implements sections 5 and 6 behind `MEDIA_UPLOADS_ENABLED=1` (off by default):
