@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, auditAsync } from "../core";
+import { getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
-import { actorPseudonym, linkPerson, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
+import { actorPseudonym, linkPerson, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { OfficerRoles } from "../../data/repos/officerRole";
@@ -572,53 +572,15 @@ export async function officerMetrics(actor: string, jurisdiction: string, now = 
 }
 
 // ---------- S-143 / S-74: erasure completeness ----------
-// Account deletion (identity deleteAccount) must leave no person id, phone hash or personal link in ANY store. The issues store holds only
+// Account deletion (identity deleteAccountAsync) must leave no person id, phone hash or personal link in ANY store. The issues store holds only
 // keyed pseudonyms, so its hooks receive the person's pseudonyms (collected from the identity link ledger BEFORE it is wiped) and run after
 // the identity transaction commits, from the erasure outbox (idempotent; retried by the retryErasureOutbox job). Issues are a public
 // record, so the issue row stays but loses its reporter link and the exact GPS point; support counts survive through pseudonymised rows.
 // issue_media registers its own hook in ./media. The IVR call-state hook lives in channels. officer_role (identity store) is erased by the
 // identity hook below.
-const erasedTag = () => "erased:" + randomUUID().replace(/-/g, "").slice(0, 16);
-const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
-/** Run `fn` over chunks of at most 500 pseudonyms (SQLite variable limit). */
-const chunks = (subjects: string[], fn: (c: string[]) => void) => { for (let i = 0; i < subjects.length; i += 500) fn(subjects.slice(i, i + 500)); };
 
-registerErasureSubjects("issues", (personId) => pseudonymsOf(personId));
-registerErasureHook("issues.links", (personId) => { getDb().prepare("DELETE FROM issue_links WHERE person_id=?").run(personId); }); // identity store: the encrypted way back
-registerStoreErasureHook("issues", "issues.reporter", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE issue SET reporter_id='erased', gps_enc=NULL, gps_exact_until=NULL WHERE reporter_id IN (${inList(c.length)})`).run(...c);
-}));
-registerStoreErasureHook("issues", "issues.me_too", (subjects) => {
-  const d = idb();
-  chunks(subjects, (c) => {
-    for (const r of d.prepare(`SELECT issue_id, person_id FROM issue_me_too WHERE person_id IN (${inList(c.length)})`).all(...c) as { issue_id: string; person_id: string }[])
-      d.prepare("UPDATE issue_me_too SET person_id=?, self=0 WHERE issue_id=? AND person_id=?").run(erasedTag(), r.issue_id, r.person_id);
-  });
-});
-registerStoreErasureHook("issues", "issues.samples", (subjects) => chunks(subjects, (c) => { idb().prepare(`DELETE FROM issue_sample WHERE person_id IN (${inList(c.length)})`).run(...c); }));
-registerStoreErasureHook("issues", "issues.appeals", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE issue_appeal SET person_id='erased', reason=NULL WHERE person_id IN (${inList(c.length)})`).run(...c);
-}));
-registerErasureHook("issues.officer", (personId) => { getDb().prepare("DELETE FROM officer_role WHERE person_id=?").run(personId); });
-registerStoreErasureHook("issues", "issues.officer_rebuttal", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE officer_rebuttal SET author_id=NULL WHERE author_id IN (${inList(c.length)})`).run(...c);
-}));
-registerStoreErasureHook("issues", "issues.moderation", (subjects) => {
-  const d = idb();
-  chunks(subjects, (c) => {
-    const ph = inList(c.length);
-    d.prepare(`UPDATE moderation_action SET actor_id='erased', note=NULL WHERE actor_id IN (${ph})`).run(...c);
-    d.prepare(`UPDATE lexicon_change SET proposer_id='erased' WHERE proposer_id IN (${ph})`).run(...c);
-    d.prepare(`UPDATE lexicon_change SET rejected_by='erased' WHERE rejected_by IN (${ph})`).run(...c);
-  });
-  for (const r of d.prepare("SELECT id, approvals FROM lexicon_change WHERE approvals <> '[]'").all() as { id: string; approvals: string }[]) {
-    const list = JSON.parse(r.approvals) as string[];
-    if (!list.some(x => subjects.includes(x))) continue;
-    d.prepare("UPDATE lexicon_change SET approvals=? WHERE id=?").run(JSON.stringify(list.map(x => (subjects.includes(x) ? "erased" : x))), r.id);
-  }
-});
 
-// The same hooks on the async data layer (S-251 stage two): they run on the handle of their store, inside the transaction of that store.
+// The hooks run on the handle of their store, inside the transaction of that store (the SQL is in data/repos/issueErasure.ts).
 registerErasureSubjectsAsync("issues", (personId, db) => pseudonymsOfAsync(personId, db));
 registerErasureHookAsync("issues.links", (personId, db) => new IdentityStore(db).eraseIssueLinks(personId));
 registerStoreErasureHookAsync("issues", "issues.reporter", (subjects, db) => new IssueErasure(db).reporter(subjects));

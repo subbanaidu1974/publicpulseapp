@@ -6,7 +6,7 @@ import {
   auditAsync, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, listRolesAsync, listSessions, requireAuth, revokeSessionById, revokeSessions,
 } from "../core";
 import {
-  DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccount, deleteAccountAsync,
+  DEGRADED_NOTICE, E164_IN, OTP_NET_WINDOW_MS, OTP_TTL_MS, PIN_RE, WEAK_PIN_MESSAGE, attest, checkPin, consumeOtp, createPersonAsync, deleteAccountAsync,
   discardOtp, getPersonAsync, hashPin, isElevatedRisk, isLockedAnywhere, isPendingActivation, lookupNumber, loginCeilingAllow, loginSourceAllow, loginSourceReset, networkKeys,
   numberFlags, numberRisk, otpNetworkLimit, otpRemainingMs, personsOnPhoneAsync, publicPerson, rateAllowAsync, resetPinAsync, riskCapFactor, sendSmsReport, simMembersAsync,
   smsBudgetAllow, smsHourlyBudget, storeOtp, touchActiveAsync, declareResidence, verifyPinAsync, weakPinReason,

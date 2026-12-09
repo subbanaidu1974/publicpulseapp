@@ -19,7 +19,7 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { audit, getKeys, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CredentialIdemStore, TurnoutMarks } from "../../data/repos/surveyTurnout";
 import type { Db } from "../../data";
@@ -44,7 +44,6 @@ const PURPOSE = "survey-credential";
 export const idemWindowMs = (): number => Math.max(1000, (Number(process.env.CIVIC_SURVEY_IDEM_MINUTES) || 10) * 60_000);
 export const credentialClock = { now: () => new Date() };
 
-registerErasureHook("identity.cred_idem", (personId) => { getDb().prepare("DELETE FROM cred_idem WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("identity.cred_idem", (personId, db) => new CredentialIdemStore(db).erasePerson(personId));
 /** Job: drop retry-window rows past their window (they are also dropped lazily on every issuance). */
 export async function purgeCredentialIdem(now: Date = credentialClock.now(), db: Db = identityDb()): Promise<number> {

@@ -25,7 +25,7 @@ import { identityDb, issuesDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
-import { auditAsync, auditPrivilegedReadAsync, getDb, getKeys, getStore, hasRoleAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, getKeys, getStore, hasRoleAsync, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, claimMediaAsync, getMediaAsync, readMediaFile } from "../issues/media";
@@ -74,7 +74,6 @@ ALTER TABLE officer_application ADD COLUMN email_confirmed_at TEXT;
 
 // A person's application (name, work e-mail, the letter reference) goes with the account. The letter file itself is erased by the media hook.
 // Still the synchronous handle on purpose: erasure hooks run inside the caller's synchronous identity transaction (moves with the core, last).
-registerErasureHook("officers.application", (personId) => { getDb().prepare("DELETE FROM officer_application WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("officers.application", (personId, db) => new OfficerApplications(db).erasePerson(personId));
 
 export type { ApplicationStatus };

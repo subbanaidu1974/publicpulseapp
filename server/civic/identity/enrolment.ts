@@ -7,7 +7,7 @@
  * deleted outright. The enrolment context (volunteer, kind, ref) stays on the row for the T2 independence check and the re-check sampler.
  */
 import crypto from "node:crypto";
-import { audit, auditAsync, createSessionAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, runInTransaction } from "../core";
+import { audit, auditAsync, createSessionAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration, runInTransaction } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { EnrolmentStore } from "../../data/repos/enrolment";
@@ -226,9 +226,6 @@ CREATE UNIQUE INDEX idx_rechecks_enrolment ON enrolment_rechecks(enrolment_id);
 CREATE INDEX idx_rechecks_status ON enrolment_rechecks(status, due_at);
 `);
 
-registerErasureHook("identity.enrolment_rechecks", (personId) => {
-  getDb().prepare("DELETE FROM enrolment_rechecks WHERE enrolment_id IN (SELECT id FROM enrolments WHERE person_id = ?)").run(personId);
-});
 registerErasureHookAsync("identity.enrolment_rechecks", (personId, db) => new EnrolmentStore(db).eraseRechecksOf(personId));
 
 export const recheckDueDays = () => Number(process.env.CIVIC_RECHECK_DUE_DAYS || 14);

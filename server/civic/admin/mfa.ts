@@ -4,7 +4,7 @@
  * and work once. A code is accepted at most once (the matched time-step counter must increase), which blocks replay of a sniffed code.
  */
 import crypto from "node:crypto";
-import { auditAsync, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
+import { auditAsync, getKeys, registerErasureHookAsync, registerMigration } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 
@@ -49,12 +49,6 @@ INSERT OR IGNORE INTO roles (person_id, role, jurisdiction, department, granted_
   SELECT o.person_id, o.role, COALESCE(o.jurisdiction_lgd, ''), COALESCE(o.department, ''), 'system:migration', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     FROM officer_role o WHERE o.role IN ('officer','moderator') AND o.person_id IN (SELECT id FROM persons WHERE deleted_at IS NULL);
 `);
-registerErasureHook("admin.mfa", (personId) => {
-  const d = getDb();
-  d.prepare("DELETE FROM admin_mfa WHERE person_id = ?").run(personId);
-  d.prepare("DELETE FROM admin_mfa_recovery WHERE person_id = ?").run(personId);
-  d.prepare("UPDATE role_requests SET status = 'expired' WHERE status = 'pending' AND (person_id = ? OR requested_by = ?)").run(personId, personId);
-});
 registerErasureHookAsync("admin.mfa", (personId, db) => new AdminStore(db).erasePerson(personId));
 
 // ---- RFC 4648 base32 (no padding) ----

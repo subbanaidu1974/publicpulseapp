@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, runErasureHooks, getStore } from "../../server/civic/core";
+import { getDb, migrate, resetDbForTests, runErasureHooksAsync, getStore } from "../../server/civic/core";
 import { loadDemoGeo } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
@@ -196,7 +196,7 @@ describe("photo and voice intake (S-24)", () => {
     expect(stored(orphan.body.id)).toEqual([]);
     expect(stored(a.body.id)).toHaveLength(1);
 
-    runErasureHooks("p9");
+    await runErasureHooksAsync("p9");
     expect(stored(mine.body.id)).toEqual([]);
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media WHERE owner_id='p9'").get()).toMatchObject({ c: 0 });
 

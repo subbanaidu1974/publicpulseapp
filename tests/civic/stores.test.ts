@@ -10,8 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
-  STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHook,
-  registerStoreErasureHook, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
+  STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHookAsync,
+  registerStoreErasureHookAsync, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
 } from "../../server/civic/core";
 import { myIssueIds, pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import "../../server/civic/identity/service";
@@ -196,7 +196,7 @@ describe("cross-store account erasure", () => {
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), a.id);
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
     let fail = true;
-    registerStoreErasureHook("issues", "test.second_step", () => { if (fail) throw new Error("issues store unavailable"); });
+    registerStoreErasureHookAsync("issues", "test.second_step", async () => { if (fail) throw new Error("issues store unavailable"); });
     try {
       const out = await deleteAccountAsync(a.id);
       expect(out.pending_cross_store).toBe(true);
@@ -215,17 +215,17 @@ describe("cross-store account erasure", () => {
       expect(await job.run(new Date())).toMatchObject({ done: 0, failed: 0, pending: 0 }); // idempotent
       expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE redacted=1").get()).toMatchObject({ c: expect.any(Number) });
       expect(verifyAuditChain().ok).toBe(true);
-    } finally { registerStoreErasureHook("issues", "test.second_step", () => { /* healthy */ }); }
+    } finally { registerStoreErasureHookAsync("issues", "test.second_step", async () => { /* healthy */ }); }
   });
 
   it("@E2E-89 a failure in the identity stage rolls identity back and queues nothing", async () => {
     const a = createPerson({ phone: "+919876522222", pin: "4821", consentVersion: "v1" });
-    registerErasureHook("test.zz_identity_fail", () => { throw new Error("boom"); });
+    registerErasureHookAsync("test.zz_identity_fail", async () => { throw new Error("boom"); });
     try {
       await expect(deleteAccountAsync(a.id)).rejects.toThrow("boom");
       expect(getDb().prepare("SELECT deleted_at FROM persons WHERE id=?").get(a.id)).toMatchObject({ deleted_at: null });
       expect(getDb().prepare("SELECT COUNT(*) c FROM erasure_outbox").get()).toMatchObject({ c: 0 });
-    } finally { registerErasureHook("test.zz_identity_fail", () => { /* healthy */ }); }
+    } finally { registerErasureHookAsync("test.zz_identity_fail", async () => { /* healthy */ }); }
   });
 });
 

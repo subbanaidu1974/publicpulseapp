@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHook, verifyAuditChain, getStore } from "../../server/civic/core";
+import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, verifyAuditChain, getStore } from "../../server/civic/core";
 import { identityRouter, grantVolunteer, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
 
 let server: Server;
@@ -270,7 +270,7 @@ describe("identity: trust tiers (S-20)", () => {
 describe("identity: erasure and retention (S-43)", () => {
   it("@E2E-52 account deletion removes the phone copy, redacts has_responded and audit entries, and the chain still verifies", async () => {
     const hookSeen: string[] = [];
-    registerErasureHook("test.hook", (id) => hookSeen.push(id));
+    registerErasureHookAsync("test.hook", async (id) => { hookSeen.push(id); });
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1"); await markRespondedAsync(a.id, "S2");
@@ -348,7 +348,7 @@ describe("identity: erasure and retention (S-43)", () => {
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1");
     audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
-    registerErasureHook("test.zz_fail", () => { throw new Error("boom"); });
+    registerErasureHookAsync("test.zz_fail", async () => { throw new Error("boom"); });
     try {
       const del = await call("DELETE", "/me", { pin: "4821" }, a.token);
       expect(del.status).toBe(500);
@@ -359,7 +359,7 @@ describe("identity: erasure and retention (S-43)", () => {
       expect((getDb().prepare("SELECT COUNT(*) AS c FROM consents WHERE person_id = ?").get(a.id) as { c: number }).c).toBe(1);
       expect((await call("GET", "/me", undefined, a.token)).status).toBe(200); // session survives
       expect(verifyAuditChain().ok).toBe(true);
-    } finally { registerErasureHook("test.zz_fail", () => {}); }
+    } finally { registerErasureHookAsync("test.zz_fail", async () => {}); }
     expect((await call("DELETE", "/me", { pin: "4821" }, a.token)).status).toBe(200); // works once the hook is healthy
   });
 });

@@ -4,8 +4,8 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, auditAsync, collectErasureSubjects, collectErasureSubjectsAsync, drainErasureOutbox, drainErasureOutboxAsync, enqueueStoreErasure, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration,
-  runIdentityErasureHooks, runIdentityErasureHooksAsync, runInTransaction,
+  audit, auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHookAsync, registerMigration,
+  runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
@@ -609,20 +609,8 @@ export function touchActiveAsync(personId: string, now: Date = new Date()): Prom
 
 const redactedRef = (): string => "redacted:" + crypto.randomBytes(8).toString("hex");
 // Redact has_responded references: keep the row (turnout counts stay right) but unlink it from the person.
-registerErasureHook("identity.has_responded", (personId) => {
-  const d = getDb();
-  const rows = d.prepare("SELECT survey_id FROM has_responded WHERE person_id = ?").all(personId) as { survey_id: string }[];
-  const upd = d.prepare("UPDATE has_responded SET person_id = ? WHERE person_id = ? AND survey_id = ?");
-  for (const r of rows) upd.run(redactedRef(), personId, r.survey_id);
-});
 registerErasureHookAsync("identity.has_responded", async (personId, db) => { await new IdentityStore(db).unlinkResponses(personId, redactedRef); });
-registerErasureHook("identity.pin_failures", (personId) => { getDb().prepare("DELETE FROM pin_failures WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("identity.pin_failures", (personId, db) => new PinFailureStore(db).clearPerson(personId));
-registerErasureHook("identity.attestations", (personId) => {
-  const d = getDb();
-  d.prepare("DELETE FROM attestations WHERE subject_id = ?").run(personId);
-  d.prepare("UPDATE attestations SET attestor_id = 'redacted' WHERE attestor_id = ?").run(personId);
-});
 registerErasureHookAsync("identity.attestations", (personId, db) => new IdentityStore(db).eraseAttestations(personId));
 
 /**
@@ -632,29 +620,6 @@ registerErasureHookAsync("identity.attestations", (personId, db) => new Identity
  * Stage 2, after commit: the issues store is unlinked and the audit log redacted from the outbox. Both steps are idempotent; if one fails
  * the outbox row stays and the `retryErasureOutbox` job finishes it (`pending_cross_store` is true until then).
  */
-export function deleteAccount(personId: string): { hooks: string[]; audit_rows_redacted: number; pending_cross_store: boolean } {
-  let outboxId = "";
-  let identityHooks: string[] = [];
-  runInTransaction(() => {
-    const d = getDb();
-    const subjects = collectErasureSubjects(personId); // before the hooks delete the identity-side links
-    identityHooks = runIdentityErasureHooks(personId);
-    d.prepare("DELETE FROM consents WHERE person_id = ?").run(personId);
-    d.prepare("DELETE FROM sessions WHERE person_id = ?").run(personId);
-    d.prepare(
-      `UPDATE persons SET phone_hash = NULL, phone_enc = NULL, email_hash = NULL, email_enc = NULL, pin_salt = NULL, pin_hash = NULL, label = NULL, residence_enc = NULL,
-         residence_unit = NULL, residence_declared_at = NULL, flags = '[]', tier = 'T0', role = 'resident', org = NULL, last_active_at = NULL, deleted_at = ? WHERE id = ?`)
-      .run(new Date().toISOString(), personId);
-    outboxId = enqueueStoreErasure(personId, subjects);
-  });
-  const r = drainErasureOutbox(outboxId);
-  const hooks = [...identityHooks, ...r.storeHooks];
-  const pending = r.done === 0;
-  audit("system", "account.delete", "person:deleted", { hooks, pending_cross_store: pending });
-  return { hooks, audit_rows_redacted: r.auditRedacted, pending_cross_store: pending };
-}
-
-/** Same as deleteAccount on the async data layer: stage 1 is one transaction, and both stages use a hook's async twin when it has one. Audit redaction is unchanged. */
 export async function deleteAccountAsync(personId: string): Promise<{ hooks: string[]; audit_rows_redacted: number; pending_cross_store: boolean }> {
   let outboxId = "";
   let identityHooks: string[] = [];

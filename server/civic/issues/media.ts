@@ -19,14 +19,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getKeys, getStore, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, auditAsync } from "../core";
+import { getKeys, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { rateAllowAsync, rateCountAsync } from "../identity/service";
 
 /** The issues store (S-74). issue_media.owner_id holds a per-upload keyed pseudonym, never a person id. */
-const idb = () => getStore("issues");
 const media = () => new IssueMedia(issuesDb());
 /** Is the media row owned by this person? (recomputes the pseudonym; the issues store cannot tell on its own) */
 export const ownsMedia = (row: { id: string; owner_id: string }, personId: string): boolean => row.owner_id === mediaOwnerPseudonym(row.id, personId);
@@ -352,14 +351,6 @@ export async function setProfilePhotoAsync(personId: string, mediaId: string): P
   await removeRowsAsync(old);
 }
 export async function removeProfilePhotoAsync(personId: string): Promise<boolean> { return (await removeRowsAsync(await media().markedBy(profileMarker(personId)))) > 0; }
-function removeRows(rows: { id: string; file: string }[]): number {
-  const del = idb().prepare("DELETE FROM issue_media WHERE id=?");
-  for (const r of rows) {
-    try { fs.unlinkSync(path.join(mediaDir(), path.basename(r.file))); } catch { /* already gone */ }
-    del.run(r.id);
-  }
-  return rows.length;
-}
 async function removeRowsAsync(rows: { id: string; file: string }[]): Promise<number> {
   const m = media();
   for (const r of rows) {
@@ -374,12 +365,6 @@ export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> 
   if (rows.length) await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length });
   return removeRowsAsync(rows);
 }
-registerStoreErasureHook("issues", "issue_media", (subjects) => {
-  for (let i = 0; i < subjects.length; i += 500) {
-    const c = subjects.slice(i, i + 500);
-    removeRows(idb().prepare(`SELECT id, file FROM issue_media WHERE owner_id IN (${c.map(() => "?").join(",")})`).all(...c) as { id: string; file: string }[]);
-  }
-});
 
 /** Stage two on the data layer: the person's uploads (rows and files) go; `db` is the issues-store transaction of the erasure. */
 registerStoreErasureHookAsync("issues", "issue_media", async (subjects, db) => {
