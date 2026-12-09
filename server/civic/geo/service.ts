@@ -95,29 +95,8 @@ export async function ensureGeoAsync(db?: Db): Promise<void> {
 export interface Unit { lgd: string; level: string; name_en: string; name_te: string | null; parent: string | null; valid_from: string; valid_to: string | null }
 const toUnit = (r: any): Unit => ({ lgd: r.lgd_code, level: r.level, name_en: r.name_en, name_te: r.name_te, parent: r.parent_lgd, valid_from: r.valid_from, valid_to: r.valid_to });
 
-export function getUnit(lgd: string, asOf?: string | Date): Unit | null {
-  const a = day(asOf);
-  const r = getDb().prepare(`SELECT * FROM admin_unit WHERE lgd_code=? AND ${VALID} ORDER BY valid_from DESC LIMIT 1`).get(lgd, a, a);
-  return r ? toUnit(r) : null;
-}
-
-/** Chain from the unit up to the state (unit first). */
-export function ancestors(lgd: string, asOf?: string | Date): Unit[] {
-  const out: Unit[] = [];
-  let cur = getUnit(lgd, asOf);
-  while (cur && out.length < 8) { out.push(cur); cur = cur.parent ? getUnit(cur.parent, asOf) : null; }
-  return out;
-}
-
-export function villageConstituencies(village: string, asOf?: string | Date): Unit[] {
-  const a = day(asOf);
-  const rows = getDb().prepare(`SELECT constituency_lgd FROM village_constituency WHERE village_lgd=? AND ${VALID}`).all(village, a, a) as { constituency_lgd: string }[];
-  return rows.map(r => getUnit(r.constituency_lgd, a)).filter((x): x is Unit => !!x);
-}
-
 /*
- * The same reads on the async data layer (S-251). The synchronous ones above stay for modules not yet moved (scope, surveys,
- * consultations, officers, security). Inside a transaction pass its handle as `db`.
+ * The reads on the async data layer (S-251). Inside a transaction pass its handle as `db`.
  */
 const store = (db?: Db) => new GeoStore(db ?? issuesDb());
 const rowUnit = (r: UnitRow): Unit => toUnit(r);

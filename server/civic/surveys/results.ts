@@ -14,7 +14,7 @@ import { SurveyRegistryStore, type StoredFiguresRow } from "../../data/repos/sur
 import { sdb } from "./db";
 import { surveysAllowed } from "../../window";
 import { registerJob } from "../jobs";
-import { ancestors } from "../geo/service";
+import { ancestorsAsync } from "../geo/service";
 import { consumeBudget } from "./budget";
 import { asyncRoute } from "../../data/http";
 import {
@@ -208,15 +208,18 @@ export function geoPathFor(r: FigureResponse, s: FigureSurvey, levels: Level[], 
 }
 
 const geoCache = new Map<string, Map<string, { id: string; name_en: string | null; name_te: string | null } | null>>();
-/** Default resolver: the unit of `level` that contains `unitId` (itself included), from the LGD geography. */
-export function lgdResolve(unitId: string, level: Level) {
-  let m = geoCache.get(unitId);
-  if (!m) {
-    m = new Map();
-    try { for (const u of ancestors(unitId)) m.set(u.level, { id: u.lgd, name_en: u.name_en, name_te: u.name_te }); } catch { /* geography not loaded */ }
+/** Loads the containing units of each named place into the cache that lgdResolve reads (one lookup per place). */
+export async function warmGeoCacheAsync(unitIds: Iterable<string>): Promise<void> {
+  for (const unitId of new Set(unitIds)) {
+    if (geoCache.has(unitId)) continue;
+    const m = new Map<string, { id: string; name_en: string | null; name_te: string | null } | null>();
+    try { for (const u of await ancestorsAsync(unitId)) m.set(u.level, { id: u.lgd, name_en: u.name_en, name_te: u.name_te }); } catch { /* geography not loaded */ }
     geoCache.set(unitId, m);
   }
-  return m.get(level) ?? null;
+}
+/** Default resolver: the unit of `level` that contains `unitId` (itself included), from the LGD geography. Reads the cache warmGeoCacheAsync fills. */
+export function lgdResolve(unitId: string, level: Level) {
+  return geoCache.get(unitId)?.get(level) ?? null;
 }
 export const clearGeoCache = (): void => geoCache.clear();
 
@@ -300,7 +303,9 @@ export async function buildPublishedSnapshot(surveyId: string, now: Date = regis
   const gate = publishGate({ status: survey.status, closeAt: survey.closed_at ?? survey.closes_at, topic: survey.election_choice ? "election_choice" : survey.topic_class, state: survey.state, now }, { policy, env: opts.env });
   if (!gate.ok) { const g = gate as { reason: string; dueAt?: string }; return { status: "blocked", reason: g.reason, dueAt: g.dueAt }; }
   const marginals = opts.marginals === undefined ? loadMarginals() : opts.marginals;
-  const { snapshot, method } = buildSnapshotData(survey, await src.responses(surveyId), { now, policy, marginals, geoPath: (r, s, levels) => geoPathFor(r, s, levels, lgdResolve) });
+  const responses = await src.responses(surveyId);
+  await warmGeoCacheAsync(responses.flatMap((r) => [r.strata.village, r.strata.mandal]).filter((x): x is string => !!x));
+  const { snapshot, method } = buildSnapshotData(survey, responses, { now, policy, marginals, geoPath: (r, s, levels) => geoPathFor(r, s, levels, lgdResolve) });
   const snap = stableStringify(snapshot), meth = stableStringify(method);
   const sha = sha256Hex(snap);
   // The row is written once: when another server stored it first, that one stays and this call reports it as already published.
