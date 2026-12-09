@@ -56,7 +56,7 @@ export function youtubeLiveChannelOf(raw: string): string | null {
 }
 
 /** One row of the Watch playlist: our own broadcast video (plays from its file) or a YouTube video (plays in YouTube's own embed). */
-export interface WatchEntry { key: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null; at?: string | null }
+export interface WatchEntry { key: string; id?: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null; at?: string | null }
 /** Own videos first (newest first as given), then YouTube news; the same YouTube video is listed once. No history, no recommendation: the order is fixed. */
 export function buildPlaylist(own: WatchEntry[], yt: WatchEntry[]): WatchEntry[] {
   const seen = new Set<string>();
@@ -108,3 +108,35 @@ export function youtubeFinished(data: unknown): boolean {
   if (m.event === "onStateChange") return m.info === 0;
   return m.event === "infoDelivery" && (m.info as { playerState?: unknown } | null)?.playerState === 0;
 }
+
+/** The sections of the Media tab, each with its own address: #/media (news), #/media/watch, #/media/live, #/media/ours (S-296). */
+export const MEDIA_SECTIONS = ["news", "watch", "live", "ours"] as const;
+export type MediaSection = (typeof MEDIA_SECTIONS)[number];
+/** The section an address names, else null (so "#/media-admin" and every other route are left alone). Pure. */
+export function parseMediaHash(hash: string): MediaSection | null {
+  const m = /^#\/media(?:\/([a-z]+))?\/?$/.exec(hash);
+  if (!m) return null;
+  return m[1] === undefined ? "news" : MEDIA_SECTIONS.find((s) => s === m[1]) ?? null;
+}
+export const mediaHash = (s: MediaSection): string => (s === "news" ? "#/media" : `#/media/${s}`);
+
+/** The language choice above the headlines (S-294). "all" also keeps items whose language is not known. */
+export const NEWS_LANGS = ["all", "te", "en"] as const;
+export type NewsLang = (typeof NEWS_LANGS)[number];
+export const filterByLang = <T extends { lang?: string | null }>(items: T[], choice: NewsLang): T[] => (choice === "all" ? items : items.filter((i) => i.lang === choice));
+/** The News tab shows headlines; videos belong to Watch. Pure. */
+export const headlinesOnly = <T extends { youtube: string | null }>(items: T[]): T[] => items.filter((i) => !i.youtube);
+
+/** Watch draws this many rows at a time (S-295). */
+export const WATCH_PAGE = 30;
+/** How many rows to draw: `limit`, stretched by whole pages so the row in the stage is always in the list. Pure. */
+export function rowsToDraw(list: { key: string }[], current: string | null, limit: number): number {
+  const i = current === null ? -1 : list.findIndex((e) => e.key === current);
+  const need = i < limit ? limit : Math.ceil((i + 1) / WATCH_PAGE) * WATCH_PAGE;
+  return Math.min(need, list.length);
+}
+
+/** While the first read of the feeds is running, an empty list is asked for again every 10 s, for 2 minutes. */
+export const RETRY_EVERY_MS = 10_000;
+export const RETRY_FOR_MS = 120_000;
+export const retrySoon = (empty: boolean, unread: boolean, elapsedMs: number): boolean => empty && unread && elapsedMs < RETRY_FOR_MS;

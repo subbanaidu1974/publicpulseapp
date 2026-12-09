@@ -10,7 +10,7 @@
  * the account. Whether to ever show it to others (for example next to a reply) is a separate decision that needs the privacy notice updated first.
  */
 import express, { Router } from "express";
-import { audit, auditAsync, requireAuth } from "../core";
+import { auditAsync, requireAuth } from "../core";
 import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoIdAsync, removeProfilePhotoAsync, setProfilePhotoAsync, storeMedia } from "../issues/media";
 
 export function createProfilePhotoRouter(auth: express.RequestHandler = requireAuth): Router {
@@ -38,7 +38,7 @@ export function createProfilePhotoRouter(auth: express.RequestHandler = requireA
   r.delete("/photo", auth, async (req, res, next) => {
     try {
       const had = await removeProfilePhotoAsync(req.person!.id);
-      if (had) audit(req.person!.id, "identity.photo.remove", "profile_photo", {});
+      if (had) await auditAsync(req.person!.id, "identity.photo.remove", "profile_photo", {});
       res.json({ ok: true, removed: had });
     } catch (e) { next(e); }
   });

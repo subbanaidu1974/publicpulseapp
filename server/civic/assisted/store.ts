@@ -3,7 +3,7 @@
  * phone or id here, and the only handle they hold is a paper receipt code of which only a keyed hash is stored.
  * Assistants, coordinators, reviewers and admins appear only as keyed actor pseudonyms (server/civic/core/pseudonyms.ts), like moderators.
  */
-import { registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync, getStore } from "../core";
+import { registerMigration, registerStoreErasureHookAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import "../issues/service"; // the `issue` table (and its channel column) must be migrated first
 
@@ -39,25 +39,7 @@ ALTER TABLE assisted_switch_request ADD COLUMN target TEXT;
 ALTER TABLE assist_pair ADD COLUMN reinstated_at TEXT;
 `, "issues");
 
-const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
-const chunks = (subjects: string[], fn: (c: string[]) => void) => { for (let i = 0; i < subjects.length; i += 500) fn(subjects.slice(i, i + 500)); };
 
 // Account erasure of an assistant, coordinator, reviewer or admin: their pseudonyms are blanked. A pair that loses a member is suspended
 // (it can no longer authenticate as that pair anyway). Records, re-check outcomes and receipts stay: they hold no person.
-registerStoreErasureHook("issues", "assisted.pseudonyms", (subjects) => {
-  const d = getStore("issues");
-  chunks(subjects, (c) => {
-    const ph = inList(c.length);
-    d.prepare(`UPDATE assist_pair SET status='suspended', suspended_reason=COALESCE(suspended_reason,'member erased'), suspended_at=COALESCE(suspended_at, ?) WHERE status='active' AND (member_a IN (${ph}) OR member_b IN (${ph}))`).run(new Date().toISOString(), ...c, ...c);
-    d.prepare(`UPDATE assist_pair SET member_a='erased' WHERE member_a IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assist_pair SET member_b='erased' WHERE member_b IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assist_pair SET formed_by='erased' WHERE formed_by IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assist_pair SET suspended_by='erased' WHERE suspended_by IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assisted_record SET consent_by_a='erased' WHERE consent_by_a IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assisted_record SET consent_by_b='erased' WHERE consent_by_b IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assist_recheck SET reviewer_id='erased', note=NULL WHERE reviewer_id IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assisted_switch_request SET requested_by='erased' WHERE requested_by IN (${ph})`).run(...c);
-    d.prepare(`UPDATE assisted_switch_request SET decided_by='erased' WHERE decided_by IN (${ph})`).run(...c);
-  });
-});
 registerStoreErasureHookAsync("issues", "assisted.pseudonyms", (subjects, db) => new IssueErasure(db).assistedPseudonyms(subjects));

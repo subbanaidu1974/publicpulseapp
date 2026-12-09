@@ -39,6 +39,8 @@ export default tseslint.config(
       "prefer-const": "warn",
     },
   },
+  // plain Node scripts: no TypeScript checks them, so no-undef needs to know the Node globals they use
+  { files: ["tools/story-wave-tracker/*.mjs"],languageOptions: { globals: { process: "readonly", console: "readonly" } } },
   {
     files: ["server/**/*.{ts,tsx,js,mjs}"],
     ignores: ["server/data/sqliteAdapter.ts", "server/civic/core/asyncBridge.ts", ...legacySync],

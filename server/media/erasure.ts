@@ -13,12 +13,8 @@
  * The hook is idempotent and throws when the content database cannot be reached, so the outbox row stays and is retried (nothing is reported done
  * while media was skipped). It is registered on the `issues` store because that is the keyspace the pseudonyms belong to; the content database is
  * a store of its own that the framework does not know, which is why the work is two-step rather than a transaction across both.
- *
- * The synchronous outbox drain cannot reach the (asynchronous) content database. While a content database is in use it therefore REFUSES, and the
- * outbox row stays pending until the asynchronous drain runs (the HTTP erasure and the `retryErasureOutbox` job use it). Without a content database
- * (uploads never enabled) the synchronous hook has nothing to do and passes.
  */
-import { audit, registerStoreErasureHook, registerStoreErasureHookAsync } from "../civic/core";
+import { registerStoreErasureHookAsync, auditAsync } from "../civic/core";
 import { registerJob } from "../civic/jobs";
 import { contentDb } from "./db";
 import { hasContent, remove } from "./purge";
@@ -32,7 +28,7 @@ const BATCH = 200;
 export async function eraseOwners(subjects: string[], now: Date = new Date()): Promise<number> {
   if (!subjects.length || !hasContent()) return 0;
   const n = await new MediaRepo(await contentDb()).eraseOwners(subjects, now.toISOString());
-  if (n) audit("system", "media.erased", "media_object", { count: n });
+  if (n) await auditAsync("system", "media.erased", "media_object", { count: n });
   return n;
 }
 
@@ -45,12 +41,9 @@ export async function purgeErased(now: Date = new Date(), deps: { repo?: MediaRe
   for (const row of await repo.erased(BATCH)) {
     try { await remove(repo, store, row); purged++; } catch { failed++; }
   }
-  if (purged) audit("system", "media.purge", "media_object", { reason: "erasure", purged, at: now.toISOString() });
+  if (purged) await auditAsync("system", "media.purge", "media_object", { reason: "erasure", purged, at: now.toISOString() });
   return { purged, failed };
 }
 
-registerStoreErasureHook("issues", HOOK, () => {
-  if (hasContent()) throw new Error("media files of an erased account need the asynchronous erasure drain; the row stays pending until it runs");
-});
 registerStoreErasureHookAsync("issues", HOOK, async (subjects) => { await eraseOwners(subjects); });
 registerJob({ name: "mediaErasedPurge", intervalMs: 5 * 60_000, run: async (now) => purgeErased(now) });

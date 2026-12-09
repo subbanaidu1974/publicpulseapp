@@ -182,7 +182,7 @@ describe("the news list, paged (S-270) @E2E-377", () => {
     const { a, ap, tg } = await filled();
     const insert = getDb().prepare("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)");
     for (let n = 0; n < 160; n++) insert.run("bulk-" + n, tg, "Bulk " + n, "https://o2.example.net/bulk-" + n, ago(600 + n).toISOString(), ago(1).toISOString());
-    expect((await get("/m/news")).json.items).toHaveLength(151);
+    expect((await get("/m/news")).json.items).toHaveLength(16); // 5 AP headlines, 10 of the outlet with many, and the video
     expect(await walk("/m/news", undefined, 200)).toHaveLength(167);
     await disableSource(a.id, ap);
     expect((await walk("/m/news", undefined, 200)).every((i) => i.source_id === tg)).toBe(true);

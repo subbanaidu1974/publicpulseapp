@@ -11,6 +11,7 @@ import FAQPage from "./components/FAQPage";
 import ElectionsPage from "./components/ElectionsPage";
 import CivicHome from "./components/civic/CivicHome";
 import MediaPage from "./components/media/MediaPage";
+import { parseMediaHash } from "./components/media/playerLogic";
 import PollGate from "./components/civic/PollGate";
 import PollsAdmin from "./components/civic/consoles/PollsAdmin";
 import VideosAdmin from "./components/civic/consoles/VideosAdmin";
@@ -51,6 +52,7 @@ function initialTab(): string {
   try { if (parseProfileHash(window.location.hash)) return "constituencies"; } catch { /* ignore */ }
   try { if (isPeopleHash(window.location.hash)) return "people"; } catch { /* ignore */ }
   try { if (isSurveysHash(window.location.hash)) return "survey"; } catch { /* ignore */ }
+  try { if (parseMediaHash(window.location.hash)) return "media"; } catch { /* ignore */ }
   try { const q = new URLSearchParams(window.location.search); if (q.get("invite") || q.get("activate")) return "civic"; } catch { /* ignore */ }
   return "home";
 }
@@ -117,6 +119,12 @@ function AppInner() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  // Media addresses (#/media, #/media/watch|live|ours, S-296) open the Media tab; the page itself picks the section.
+  useEffect(() => {
+    const on = () => { if (parseMediaHash(window.location.hash)) { closeProfile(); setCurrentTabRaw("media"); } };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   // Turnout / comparison / history pages (#/analytics/turnout|compare|history) replace the analytics overview while the hash is set.
   const [anRoute, setAnRoute] = useState(() => { try { return isAnalyticsHash(window.location.hash); } catch { return false; } });
   useEffect(() => {
@@ -132,6 +140,7 @@ function AppInner() {
     if (isCountDayHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setCdRoute(false); }
     if (tab !== "people" && isPeopleHash(window.location.hash)) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     if (tab !== "survey" && isSurveysHash(window.location.hash)) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (tab !== "media" && parseMediaHash(window.location.hash)) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setCurrentTabRaw(tab);
   };
   const { state: stateCode, config: stateCfg } = useStateCtx();
@@ -155,7 +164,7 @@ function AppInner() {
       <DegradedBanner />
       <Navbar currentTab={currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
-      <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <main className={`flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentTab === "media" ? "py-3 sm:py-10" : "py-10"}`}>
         {pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
           <ProfilePage route={profileRoute} onBack={() => { if (window.history.length > 1) window.history.back(); else closeProfile(); }} />
         ) : (<>

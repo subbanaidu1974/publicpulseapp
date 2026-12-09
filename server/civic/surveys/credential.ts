@@ -19,7 +19,7 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, getDb, getKeys, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { auditAsync, getKeys, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CredentialIdemStore, TurnoutMarks } from "../../data/repos/surveyTurnout";
 import type { Db } from "../../data";
@@ -44,7 +44,6 @@ const PURPOSE = "survey-credential";
 export const idemWindowMs = (): number => Math.max(1000, (Number(process.env.CIVIC_SURVEY_IDEM_MINUTES) || 10) * 60_000);
 export const credentialClock = { now: () => new Date() };
 
-registerErasureHook("identity.cred_idem", (personId) => { getDb().prepare("DELETE FROM cred_idem WHERE person_id = ?").run(personId); });
 registerErasureHookAsync("identity.cred_idem", (personId, db) => new CredentialIdemStore(db).erasePerson(personId));
 /** Job: drop retry-window rows past their window (they are also dropped lazily on every issuance). */
 export async function purgeCredentialIdem(now: Date = credentialClock.now(), db: Db = identityDb()): Promise<number> {
@@ -185,7 +184,7 @@ credentialRouter.post("/:id/credential/request", requireAuth, express.json({ lim
   if (!blinded) return err(res, 400, "invalid_blinded", "blinded must be the base64url of exactly the key length");
   try {
     const out = await issueCredential(personId, s.id, sk, blinded, nonce);
-    audit(personId, out.replayed ? "survey.credential_retry" : "survey.credential_issued", "survey:" + s.id, {}); // no answer, no token: only that one shot was used
+    await auditAsync(personId, out.replayed ? "survey.credential_retry" : "survey.credential_issued", "survey:" + s.id, {}); // no answer, no token: only that one shot was used
     res.json({ blind_signature: out.blindSignature, key_class: e.keyClass, replayed: out.replayed, note: "this is your one response: if you lose connection after receiving it you may not be able to answer" });
   } catch (x) {
     if (x instanceof AlreadyResponded) return err(res, 409, "already_responded", "one response per person; it is final and cannot be re-issued");

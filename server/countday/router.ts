@@ -12,7 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, auditPrivilegedRead, requireRole } from "../civic/core";
+import { auditAsync, requireRole } from "../civic/core";
+import { asyncRoute } from "../data/http";
 import { isStateCode } from "../../src/lib/states";
 import { APPROVALS_NEEDED, readJson, stateDir, writeAtomic } from "../../pipeline/countday/ingest";
 import type { Decisions, PendingItem } from "../../pipeline/countday/ingest";
@@ -118,15 +119,15 @@ export function createCountdayRouter(opts: { dir?: string; env?: NodeJS.ProcessE
 
   /* ---- two-person review gate (admin role + audit) ---- */
   const decisionsFile = (st: string) => path.join(stateDir(dir(), st), "review", "decisions.json");
-  r.get("/:state/review", requireRole("admin"), (req, res) => {
+  r.get("/:state/review", requireRole("admin"), asyncRoute(async (req, res) => {
     const st = stateOf(req, res); if (!st) return;
-    auditPrivilegedRead(req.person!.id, `countday:${st}:review`, "countday review queue");
+    await auditAsync(req.person!.id, "read.sensitive", `countday:${st}:review`, { purpose: "countday review queue" });
     const pending = readJson<Record<string, PendingItem>>(path.join(stateDir(dir(), st), "review", "pending.json")) ?? {};
     const decisions = readJson<Decisions>(decisionsFile(st)) ?? {};
     res.set("Cache-Control", "no-store");
     res.json({ approvalsNeeded: APPROVALS_NEEDED, items: Object.values(pending).map((p) => ({ ...p, approvals: (decisions[p.id]?.approvals ?? []).length, rejected: (decisions[p.id]?.rejections ?? []).length > 0 })) });
-  });
-  const decide = (kind: "approve" | "reject") => (req: Request, res: Response) => {
+  }));
+  const decide = (kind: "approve" | "reject") => asyncRoute(async (req: Request, res: Response) => {
     const st = stateOf(req, res); if (!st) return;
     const id = String(req.params.id);
     const pending = readJson<Record<string, PendingItem>>(path.join(stateDir(dir(), st), "review", "pending.json")) ?? {};
@@ -145,10 +146,10 @@ export function createCountdayRouter(opts: { dir?: string; env?: NodeJS.ProcessE
     } else if (!d.rejections.some((a) => a.person === person)) d.rejections.push(rec);
     decisions[id] = d;
     writeAtomic(decisionsFile(st), JSON.stringify(decisions, null, 2));
-    audit(person, `countday.review.${kind}`, `${st}:${id}`, { acNo: item.acNo, reasons: item.reasons, approvals: d.approvals.length });
+    await auditAsync(person, `countday.review.${kind}`, `${st}:${id}`, { acNo: item.acNo, reasons: item.reasons, approvals: d.approvals.length });
     const approved = new Set(d.approvals.map((a) => a.person)).size;
     res.json({ id, approvals: approved, approvalsNeeded: APPROVALS_NEEDED, rejected: d.rejections.length > 0, releasedOnNextSnapshot: approved >= APPROVALS_NEEDED && d.rejections.length === 0 });
-  };
+  });
   r.post("/:state/review/:id/approve", requireRole("admin"), decide("approve"));
   r.post("/:state/review/:id/reject", requireRole("admin"), decide("reject"));
   return r;

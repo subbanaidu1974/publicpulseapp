@@ -3,7 +3,7 @@
  * Prices, expected egress and budgets are INPUTS the owner supplies in the environment; none has a default, and anything that depends on a missing
  * input is shown as "not set" rather than guessed. 1 GB here is 1024^3 bytes.
  */
-import { audit } from "../civic/core";
+import { auditAsync } from "../civic/core";
 import { registerJob } from "../civic/jobs";
 import { contentDb } from "./db";
 import { capFor, PURPOSES, RULES } from "./purposes";
@@ -86,7 +86,7 @@ registerJob({
   run: async (now) => {
     if (!hasContent()) return { skipped: true };
     const u = await usageReport(now);
-    if (u.alerts.length) audit("system", "media.budget_alert", "media_object", { alerts: u.alerts.map((a) => `${a.kind}:${a.level}`), ready_bytes: u.totals.ready_bytes });
+    if (u.alerts.length) await auditAsync("system", "media.budget_alert", "media_object", { alerts: u.alerts.map((a) => `${a.kind}:${a.level}`), ready_bytes: u.totals.ready_bytes });
     return { alerts: u.alerts.length };
   },
 });

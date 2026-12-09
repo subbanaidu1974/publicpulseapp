@@ -1,7 +1,7 @@
 /** Router for /api/v1/civic/notify. Shapes are documented in docs/NOTIFICATIONS.md. */
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { auditAsync, auditPrivilegedRead, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { confirmMfaGuard } from "./mfa-guard";
 import { mccTemplates, isCleared, notifyPolicy } from "./content";
@@ -88,11 +88,11 @@ notifyRouter.post("/messages/:id/cancel", requireAuth, wrap(async (req, res) => 
 
 // ---- admin (admin role + TOTP; dual control where marked) ----
 const mfa = confirmMfaGuard;
-notifyRouter.get("/admin/orgs", requireRole("admin"), wrap(async (req, res) => { auditPrivilegedRead(pid(req), "notify_orgs", "admin lists sender organisations"); res.json({ orgs: await svc.listOrgs(str(req.query.status) || undefined) }); }));
+notifyRouter.get("/admin/orgs", requireRole("admin"), wrap(async (req, res) => { await auditPrivilegedReadAsync(pid(req), "notify_orgs", "admin lists sender organisations"); res.json({ orgs: await svc.listOrgs(str(req.query.status) || undefined) }); }));
 notifyRouter.get("/admin/people", requireRole("admin"), wrap(async (req, res) => {
   if (!(await rateAllowAsync("notifypeople:" + pid(req), 30, 60_000))) return void res.status(429).json({ error: "too many lookups; wait and retry", code: "rate_limited" });
   const out = await svc.lookupPeople(str(req.query.q));
-  auditPrivilegedRead(pid(req), "notify_people_lookup", "admin resolves a sender candidate (" + (out.people as unknown[]).length + " matches; no phone or name returned)");
+  await auditPrivilegedReadAsync(pid(req), "notify_people_lookup", "admin resolves a sender candidate (" + (out.people as unknown[]).length + " matches; no phone or name returned)");
   res.set("Cache-Control", "private, no-store");
   res.json(out);
 }));
@@ -100,14 +100,14 @@ notifyRouter.get("/admin/credentials", requireRole("admin"), wrap(async (req, re
   const sender = str(req.query.sender).slice(0, 64);
   if (!sender) return void res.status(400).json({ error: "sender is required", code: "sender_required" });
   const out = await svc.senderCredentials(sender);
-  auditPrivilegedRead(pid(req), "notify_credentials:" + (out.sender as { id: string }).id, "admin lists a sender's security keys");
+  await auditPrivilegedReadAsync(pid(req), "notify_credentials:" + (out.sender as { id: string }).id, "admin lists a sender's security keys");
   res.set("Cache-Control", "private, no-store");
   res.json(out);
 }));
 notifyRouter.post("/admin/orgs", requireRole("admin"), mfa, wrap(async (req, res) => { res.status(201).json(await svc.requestOrg(pid(req), req.body ?? {})); }));
 notifyRouter.post("/admin/orgs/:id/verify", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.decideOrg(pid(req), str(req.params.id), true)); }));
 notifyRouter.post("/admin/orgs/:id/reject", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.decideOrg(pid(req), str(req.params.id), false)); }));
-notifyRouter.get("/admin/senders", requireRole("admin"), wrap(async (req, res) => { auditPrivilegedRead(pid(req), "notify_senders", "admin lists senders"); res.json({ senders: await svc.listSenders(str(req.query.status) || undefined) }); }));
+notifyRouter.get("/admin/senders", requireRole("admin"), wrap(async (req, res) => { await auditPrivilegedReadAsync(pid(req), "notify_senders", "admin lists senders"); res.json({ senders: await svc.listSenders(str(req.query.status) || undefined) }); }));
 notifyRouter.post("/admin/senders", requireRole("admin"), mfa, wrap(async (req, res) => { res.status(201).json(await svc.requestSender(pid(req), req.body ?? {})); }));
 notifyRouter.post("/admin/senders/:id/approve", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.decideSender(pid(req), str(req.params.id), true)); }));
 notifyRouter.post("/admin/senders/:id/reject", requireRole("admin"), mfa, wrap(async (req, res) => { res.json(await svc.decideSender(pid(req), str(req.params.id), false)); }));

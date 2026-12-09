@@ -23,7 +23,7 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, canonicalJson, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerMigration, requireAuth, requireRole, runInStore } from "../core";
+import { audit, auditAsync, canonicalJson, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerMigration, requireAuth, requireRole, runInStore } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import type { Db } from "../../data";
 import { SurveyRegistryStore, type NewQuestion, type OptionDbRow, type QuestionDbRow } from "../../data/repos/surveyRegistry";
@@ -653,7 +653,7 @@ registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), w
   if (decision === "reject" && notes.length < surveyPolicy().panel.min_reject_note_chars) return fail(res, 400, "rejection_needs_notes", { min_chars: surveyPolicy().panel.min_reject_note_chars });
   const rp = surveyActorPseudonym(me);
   const conflict = reviewerConflict(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
-  if (conflict) { audit(me, "survey.panel.conflict_refused", "survey:" + s.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
+  if (conflict) { await auditAsync(me, "survey.panel.conflict_refused", "survey:" + s.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
   // the survey row is locked, the review is one unique key and the status change names the status it expects: two reviewers deciding at
   // the same moment are counted one after the other, and the approval happens once
   const out = await surveyTx(async (tx, log) => {

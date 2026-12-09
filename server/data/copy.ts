@@ -19,7 +19,7 @@ async function columnsOf(db: Db, table: string): Promise<string[]> {
   return (await db.all<{ n: string }>("SELECT column_name AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position", [table])).map((r) => r.n);
 }
 
-/** Primary key columns in key order (empty when the table has none), so paging is stable even for long text columns. */
+/** Primary key columns in key order (empty when the table has none): what the rows are paged by. */
 async function keyOf(db: Db, table: string): Promise<string[]> {
   if (db.engine === "sqlite") return (await db.all<{ name: string; pk: number }>(`PRAGMA table_info(${ident(table)})`)).filter((r) => r.pk > 0).sort((a, b) => a.pk - b.pk).map((r) => r.name);
   return (await db.all<{ n: string }>("SELECT column_name AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = 'PRIMARY' ORDER BY seq_in_index", [table])).map((r) => r.n);
@@ -27,14 +27,42 @@ async function keyOf(db: Db, table: string): Promise<string[]> {
 
 const canon = (v: unknown): string => (v === null || v === undefined ? "\u0000null" : typeof v === "bigint" || typeof v === "number" ? String(v) : v instanceof Uint8Array ? Buffer.from(v).toString("base64") : String(v));
 
+/** SQLite lets a NULL into a primary key column that is not declared NOT NULL; `>` would skip that row, so such a table is paged the old way. */
+async function nullInKey(db: Db, table: string, key: string[]): Promise<boolean> {
+  if (db.engine !== "sqlite") return false; // MySQL primary key columns are always NOT NULL
+  return !!(await db.get(`SELECT 1 AS x FROM ${q(table, db)} WHERE ${key.map((c) => `${q(c, db)} IS NULL`).join(" OR ")} LIMIT 1`));
+}
+
+/** "The key is after these values", written so that each engine answers it with a range read of the primary key. */
+function after(db: Db, key: string[], last: Param[]): { sql: string; params: Param[] } {
+  const k = key.map((c) => q(c, db));
+  if (k.length === 1) return { sql: `${k[0]} > ?`, params: last };
+  if (db.engine === "sqlite") return { sql: `(${k.join(", ")}) > (${k.map(() => "?").join(", ")})`, params: last };
+  // MySQL does not use an index for a row comparison with ">", so it is written out: k1 > v1 OR (k1 = v1 AND k2 > v2) OR ...
+  const params: Param[] = [];
+  const sql = k.map((col, i) => { params.push(...last.slice(0, i + 1)); return "(" + [...k.slice(0, i).map((c) => `${c} = ?`), `${col} > ?`].join(" AND ") + ")"; }).join(" OR ");
+  return { sql, params };
+}
+
+/**
+ * Every row of a table in batches. With a primary key each batch starts after the last key of the one before (keyset paging), so the time grows
+ * with the rows and not with their square. ORDER BY and `>` both use the key column's own collation, so a walk is complete on each engine; the
+ * two sides may walk in different orders (collations differ), which the order-independent digest allows. Without a primary key (or with a NULL
+ * in one) the table is paged with OFFSET, as before.
+ */
 async function* rowsOf(db: Db, table: string, cols: string[], batch: number, key: string[]): AsyncGenerator<Record<string, unknown>[]> {
+  const keyset = key.length > 0 && !(await nullInKey(db, table, key));
   const order = (key.length ? key : cols).map((c) => q(c, db)).join(", ");
-  const sel = cols.map((c) => q(c, db)).join(", ");
+  const sel = [...cols, ...(keyset ? key.filter((c) => !cols.includes(c)) : [])].map((c) => q(c, db)).join(", ");
+  let last: Param[] | undefined;
   for (let off = 0; ; off += batch) {
-    const rows = await db.all<Record<string, unknown>>(`SELECT ${sel} FROM ${q(table, db)} ORDER BY ${order} LIMIT ${batch} OFFSET ${off}`);
+    const from: { sql: string; params: Param[] } | undefined = last && after(db, key, last);
+    const rows: Record<string, unknown>[] = await db.all<Record<string, unknown>>(
+      `SELECT ${sel} FROM ${q(table, db)}${from ? ` WHERE ${from.sql}` : ""} ORDER BY ${order} LIMIT ${batch}${keyset ? "" : ` OFFSET ${off}`}`, from?.params);
     if (!rows.length) return;
     yield rows;
     if (rows.length < batch) return;
+    if (keyset) last = key.map((c) => rows[rows.length - 1][c] as Param);
   }
 }
 

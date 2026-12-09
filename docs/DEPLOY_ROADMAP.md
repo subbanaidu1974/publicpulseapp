@@ -1,6 +1,6 @@
 # Deployment roadmap: teluguvoter.com on the reset VPS
 
-Server `74.208.113.137` (reset, about 4 GB). The image is built on the owner's Windows machine from GitHub `main`, sent over SSH and only run on the server. Interfaces are in `deploy-roadmap/CONTRACT.md`; live status is in the tracker (`npm run deploy:tracker`, data in `deploy-roadmap/status.json`).
+Server `74.208.113.137` (reset, about 4 GB). The image is built on the owner's Windows machine from GitHub `dev`, sent over SSH and only run on the server. Interfaces are in `deploy-roadmap/CONTRACT.md`; live status is in the tracker (`npm run deploy:tracker`, data in `deploy-roadmap/status.json`).
 
 **Scope:** staging with demo data only (`DEPLOY_IONOS.md`). No real resident data. Sign-up codes are not delivered.
 
@@ -22,7 +22,7 @@ Owners: **owner** (you), **agent** (Claude), **pipeline** (`npm run deploy -- <c
 |----|------|-------|
 | P1 | Local pipeline `scripts/deploy.mjs` with tests | agent |
 | P2 | Roadmap tracker page and local server | agent |
-| P3 | Rehearsal `deploy --dry-run`: fetch `main`, build, smoke test (no server contact) | pipeline |
+| P3 | Rehearsal `deploy --dry-run`: fetch `dev`, build, smoke test (no server contact) | pipeline |
 | P4 | Check GitHub CI for the commit (warns, does not block) | pipeline |
 
 ## 3. First deploy
@@ -54,7 +54,7 @@ Owners: **owner** (you), **agent** (Claude), **pipeline** (`npm run deploy -- <c
 
 | Id | Task | Owner |
 |----|------|-------|
-| O1 | Update: `deploy` again after a merge to `main` | pipeline |
+| O1 | Update: `deploy` again after a push to `dev` | pipeline |
 | O2 | Rollback drill after the second release: `rollback`, then deploy again | pipeline |
 | O3 | Backup and restore drill (`RUNBOOK.md`); copy encrypted backups off the server | owner |
 | O4 | Monthly: reboot if Ubuntu asks for it, check disk and memory | owner |

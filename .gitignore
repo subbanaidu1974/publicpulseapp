@@ -11,6 +11,7 @@ config-settings.json
 # test artifacts / local tooling
 playwright-report/
 test-results/
+test-results-built/
 .claude/
 
 # local civic dev databases and anchors

@@ -59,7 +59,7 @@ describe("feedback (S-35)", () => {
     }
     await call(people[0], "POST", `/${id}/feedback`, fb(2, "support")); // clause 2: 1 person only
     expect((await call(null, "GET", `/${id}/figures`)).status).toBe(403); // still open
-    tick(20 * DAY + 3_600_000); runConsultationJobs(clock.now);
+    tick(20 * DAY + 3_600_000); await runConsultationJobs(clock.now);
     expect((await call(null, "GET", `/${id}/figures`)).body.reason).toBe("too_early");
     tick(25 * 3_600_000);
     const f = await call(null, "GET", `/${id}/figures`);
@@ -116,19 +116,21 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     process.env.CONSULT_FEEDBACK_PER_MIN_NET = "100000"; process.env.CONSULT_FEEDBACK_PER_MIN_PERSON = "100000";
     const { id } = await openConsultation();
     const crowd = Array.from({ length: 500 }, () => person());
-    crowd.forEach((p, i) => {
-      const r = submitFeedback(p.id, id, { clause: 1, stance: "oppose", comment: `Withdraw this clause now it harms small farmers and traders, supporter number ${i}`, public_ok: true }, "203.0.113.9", new Date(clock.now.getTime() + (i % 50) * 1000));
+    for (const [i, p] of crowd.entries()) {
+      // submitFeedback on SQLite never leaves the microtask queue: give the test server's idle sockets a turn
+      if (i % 50 === 0) await new Promise((done) => setImmediate(done));
+      const r = await submitFeedback(p.id, id, { clause: 1, stance: "oppose", comment: `Withdraw this clause now it harms small farmers and traders, supporter number ${i}`, public_ok: true }, "203.0.113.9", new Date(clock.now.getTime() + (i % 50) * 1000));
       expect(r.ok, JSON.stringify(r)).toBe(true);
-    });
+    }
     // the same people post again (edit): still one row each
-    for (const p of crowd.slice(0, 100)) expect(submitFeedback(p.id, id, { clause: 1, stance: "oppose", comment: "Withdraw this clause now it harms small farmers and traders" }, "203.0.113.9", clock.now)).toMatchObject({ ok: true, edited: true });
+    for (const p of crowd.slice(0, 100)) expect(await submitFeedback(p.id, id, { clause: 1, stance: "oppose", comment: "Withdraw this clause now it harms small farmers and traders" }, "203.0.113.9", clock.now)).toMatchObject({ ok: true, edited: true });
     // 12 organic people with different views
     const organic = ["Support but cap the fee", "Needs a clearer definition of notified produce", "Good for market transparency", "Add an appeal process for traders", "Digital records should be free", "Extend the timeline to six months", "Explain how small yards are covered", "Add Telugu forms at every yard", "Fix payment delays first", "Women self help groups need a counter", "Include fisheries", "Review after one year"];
-    organic.forEach((t, i) => submitFeedback(person().id, id, { clause: 1, stance: i % 2 ? "support_changes" : "support", comment: t }, "198.51.100." + i, clock.now));
+    for (const [i, t] of organic.entries()) await submitFeedback(person().id, id, { clause: 1, stance: i % 2 ? "support_changes" : "support", comment: t }, "198.51.100." + i, clock.now);
     expect(getStore("survey").prepare("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1").get()).toMatchObject({ c: 512 });
     expect(getStore("survey").prepare("SELECT COUNT(DISTINCT person_key) c FROM consultation_feedback").get()).toMatchObject({ c: 512 });
 
-    tick(21 * DAY); runConsultationJobs(clock.now);
+    tick(21 * DAY); await runConsultationJobs(clock.now);
     const o = officer();
     const an = await call(admin(), "GET", `/${id}/analyst`);
     expect(an.status).toBe(200);
@@ -153,7 +155,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
   it("@E2E-45 review coverage is exact: a no-op reviewer never claims machine summarisation, and only recorded reads count", async () => {
     const { id } = await openConsultation();
     for (let i = 0; i < 4; i++) await call(citizen(), "POST", `/${id}/feedback`, fb(1, "support", { comment: "Comment number " + "abcd"[i] + " about the yard fee for farmers in my area" }));
-    tick(21 * DAY); runConsultationJobs(clock.now);
+    tick(21 * DAY); await runConsultationJobs(clock.now);
     const a = admin();
     const run = await call(a, "POST", `/${id}/review/run`);
     expect(run.body).toMatchObject({ kind: "none", summarised: 0 });
@@ -178,7 +180,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     process.env.SURVEY_MIN_CELL = "5"; process.env.SURVEY_PUBLISH_DELAY_HOURS = "0";
     const { id, creator } = await openConsultation();
     for (let i = 0; i < 6; i++) await call(citizen(), "POST", `/${id}/feedback`, fb(1 + (i % 2), i % 3 ? "support" : "oppose", { comment: "Remarks " + "abcdef"[i] + " on this clause for small farmers" }));
-    tick(21 * DAY); runConsultationJobs(clock.now);
+    tick(21 * DAY); await runConsultationJobs(clock.now);
     return { id, creator };
   }
 
@@ -234,13 +236,13 @@ describe("anti-astroturf and the closing report (S-36)", () => {
 
   it("@E2E-45 overdue closing reports are flagged publicly in the registry and the log (default 30 days)", async () => {
     const { id } = await openConsultation();
-    tick(21 * DAY); runConsultationJobs(clock.now);
+    tick(21 * DAY); await runConsultationJobs(clock.now);
     expect((await call(null, "GET", "?overdue=1")).body.consultations).toHaveLength(0);
     tick(29 * DAY);
-    expect(runConsultationJobs(clock.now).overdue_flagged).toBe(0);
+    expect((await runConsultationJobs(clock.now)).overdue_flagged).toBe(0);
     tick(2 * DAY); // 31 days after close
-    expect(runConsultationJobs(clock.now).overdue_flagged).toBe(1);
-    expect(runConsultationJobs(clock.now).overdue_flagged).toBe(0); // once
+    expect((await runConsultationJobs(clock.now)).overdue_flagged).toBe(1);
+    expect((await runConsultationJobs(clock.now)).overdue_flagged).toBe(0); // once
     const list = await call(null, "GET", "?overdue=1");
     expect(list.body.consultations.map((c: any) => c.id)).toEqual([id]);
     expect(list.body.consultations[0].closing_report).toMatchObject({ status: "pending", overdue: true });

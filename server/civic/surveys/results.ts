@@ -9,7 +9,7 @@
  */
 import type { Request, Response } from "express";
 import { Router } from "express";
-import { audit, registerMigration } from "../core";
+import { auditAsync, registerMigration } from "../core";
 import { SurveyRegistryStore, type StoredFiguresRow } from "../../data/repos/surveyRegistry";
 import { sdb } from "./db";
 import { surveysAllowed } from "../../window";
@@ -306,7 +306,7 @@ export async function buildPublishedSnapshot(surveyId: string, now: Date = regis
   // The row is written once: when another server stored it first, that one stays and this call reports it as already published.
   const stored = await store().storeFigures({ survey_id: surveyId, topic_class: survey.election_choice ? "election_choice" : survey.topic_class, state: survey.state, snapshot: snap, method: meth, sha256: sha, method_sha256: sha256Hex(meth), code_version: codeVersion(opts.env), published_at: now.toISOString() });
   if (!stored) return { status: "already_published", sha256: (await getStoredFigures(surveyId))!.sha256 };
-  try { audit("system", "survey.figures.publish", "survey:" + surveyId, { sha256: sha }); } catch { /* audit must not break publishing */ }
+  try { await auditAsync("system", "survey.figures.publish", "survey:" + surveyId, { sha256: sha }); } catch { /* audit must not break publishing */ }
   return { status: "published", sha256: sha };
 }
 

@@ -3,7 +3,7 @@
  * issue for a consenting adult who is present. The record carries channel 'assisted', a pair id and a village, and NOTHING about the adult.
  */
 import { randomInt, randomUUID } from "node:crypto";
-import { audit, auditPrivilegedRead, getKeys, hasRoleAsync, listRolesDetailedAsync } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, getKeys, hasRoleAsync, listRolesDetailedAsync } from "../core";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { AssistantIdentity, AssistedStore, type PairRow } from "../../data/repos/assisted";
 import { IssueCore } from "../../data/repos/issueCore";
@@ -74,7 +74,7 @@ export async function createPair(coordinator: string, b: { village_lgd?: unknown
     return true;
   });
   if (!made) throw paired();
-  audit(coordinator, "assisted.pair.create", `pair:${id}`, { village: village.lgd });
+  await auditAsync(coordinator, "assisted.pair.create", `pair:${id}`, { village: village.lgd });
   return { id, village_lgd: village.lgd, label, status: "active" };
 }
 
@@ -91,7 +91,7 @@ export async function listPairs(actor: string) {
   const admin = await isAdmin(actor);
   const mine: PairRow[] = [];
   for (const p of rows) if (admin || (await roleReaches(actor, "assist_coordinator", p.village_lgd)) || (await roleReaches(actor, "assist_reviewer", p.village_lgd))) mine.push(p);
-  auditPrivilegedRead(actor, "assisted:pairs", "list assisted pairs");
+  await auditPrivilegedReadAsync(actor, "assisted:pairs", "list assisted pairs");
   const place = createPlaceResolverAsync();
   const pairs = [];
   for (const p of mine) {
@@ -112,7 +112,7 @@ export async function suspendPair(actor: string, pairId: string, reasonIn: unkno
   if (reason.length < 5 || reason.length > 300) throw err(400, "a reason of 5 to 300 characters is required", "reason_required");
   if (pair.status !== "active") return { id: pair.id, status: pair.status, already: true };
   if (!(await store().suspendPair(pair.id, actorPseudonym(actor), reason, iso(now)))) return { id: pair.id, status: "suspended", already: true };
-  audit(actor, "assisted.pair.suspend", `pair:${pair.id}`, { reason });
+  await auditAsync(actor, "assisted.pair.suspend", `pair:${pair.id}`, { reason });
   return { id: pair.id, status: "suspended" };
 }
 
@@ -193,7 +193,7 @@ export async function recordIssue(a: string, b: string, body: RecordInput, now =
   });
   if ("refuse" in done) throw done.refuse;
   const sampled = done.sampled;
-  audit(a, held ? "assisted.record_held" : "assisted.record", `issue:${issueId}`, { pair: stored.id, village: village.lgd, partner: actorPseudonym(b), held, reasons: held ? reasons : undefined, sampled });
+  await auditAsync(a, held ? "assisted.record_held" : "assisted.record", `issue:${issueId}`, { pair: stored.id, village: village.lgd, partner: actorPseudonym(b), held, reasons: held ? reasons : undefined, sampled });
   return { id: issueId, channel: "assisted" as const, held, status: "Reported", receipt_code: code, receipt_note: "Shown once. Give it to the person on paper; it cannot be shown again.", recheck_queued: sampled, pair_id: stored.id };
 }
 
@@ -221,7 +221,7 @@ export async function deleteByReceipt(code: unknown, ip: string, now = clock.now
   const r = await receiptRecord(code, ip, now);
   if (r.deleted_at) return { deleted: true, already: true };
   const erased = await issuesDb().tx((tx) => eraseRecord(tx, r.issue_id, now));
-  if (erased) auditErase("receipt", r.issue_id, r.pair_id, "receipt");
+  if (erased) await auditErase("receipt", r.issue_id, r.pair_id, "receipt");
   return { deleted: true, already: !erased };
 }
 
@@ -234,14 +234,14 @@ export async function eraseRecord(tx: Db, issueId: string, now: Date): Promise<b
   return true;
 }
 /** `via`: the paper receipt, or two-person approval for a lost receipt. */
-export const auditErase = (actor: string, issueId: string, pairId: string, via: "receipt" | "approved_request") => audit(actor, "assisted.delete", `issue:${issueId}`, { pair: pairId, via });
+export const auditErase = (actor: string, issueId: string, pairId: string, via: "receipt" | "approved_request") => auditAsync(actor, "assisted.delete", `issue:${issueId}`, { pair: pairId, via });
 
 /** The person (or someone with the paper) reports that the record is wrong or was pushed on them: it goes to the front of the re-check queue and the pair is sampled in full. */
 export async function reportMisuse(code: unknown, ip: string, now = clock.now()) {
   const r = await receiptRecord(code, ip, now);
   if (r.deleted_at) return { reported: true, already: true };
   await store().flag(r.issue_id, iso(new Date(now.getTime() + cfg.recheckDays() * 86_400_000)));
-  audit("receipt", "assisted.flagged", `issue:${r.issue_id}`, { pair: r.pair_id });
+  await auditAsync("receipt", "assisted.flagged", `issue:${r.issue_id}`, { pair: r.pair_id });
   return { reported: true, already: !!r.flagged };
 }
 
@@ -261,7 +261,7 @@ export async function recheckQueue(reviewer: string, limit = 50, now = clock.now
     });
     if (out.length >= Math.min(Math.max(limit, 1), 200)) break;
   }
-  auditPrivilegedRead(reviewer, "assisted:recheck_queue", "reviewer reads the re-check queue");
+  await auditPrivilegedReadAsync(reviewer, "assisted:recheck_queue", "reviewer reads the re-check queue");
   return { items: out };
 }
 
@@ -289,8 +289,8 @@ export async function submitRecheck(reviewer: string, recordId: string, outcomeI
     return { suspended: await autoSuspend(tx, rec.pair_id, now) };
   });
   if ("refuse" in done) throw done.refuse;
-  audit(reviewer, "assisted.recheck", `issue:${rec.issue_id}`, { pair: rec.pair_id, outcome });
-  if (done.suspended) audit("system", "assisted.pair.auto_suspend", `pair:${rec.pair_id}`, { ...done.suspended, threshold: cfg.suspendThreshold() });
+  await auditAsync(reviewer, "assisted.recheck", `issue:${rec.issue_id}`, { pair: rec.pair_id, outcome });
+  if (done.suspended) await auditAsync("system", "assisted.pair.auto_suspend", `pair:${rec.pair_id}`, { ...done.suspended, threshold: cfg.suspendThreshold() });
   return { record_id: rec.issue_id, outcome, pair_suspended: !!done.suspended };
 }
 

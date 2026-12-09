@@ -2,9 +2,9 @@
 
 The server (IPv4 `74.208.113.137`) was reset. Its nginx owns ports 80 and 443 and handles HTTPS with Let's Encrypt (certbot). Every app runs as Docker Compose on a **loopback port**, and nginx forwards its domain to it. The tasks and who does them are in `docs/DEPLOY_ROADMAP.md`.
 
-The image is **built on the owner's computer** from GitHub `main`, sent over SSH and only run on the server. Nothing is built or cloned there.
+The image is **built on the owner's computer** from GitHub `dev`, sent over SSH and only run on the server. Nothing is built or cloned there.
 
-- App code (image, compose file, env example) comes from GitHub `origin/main`, never from the local working folder.
+- App code (image, compose file, env example) comes from GitHub `origin/dev` (the `BRANCH` in `deploy/vps/apps/people-pulse.conf`), never from the local working folder.
 - Server tooling (`vps-setup.sh`, `app-deploy.sh`, `ports.reserved`, `apps/*.conf`) comes from the local checkout that runs the pipeline.
 
 ## What People Pulse is here, and is not
@@ -82,9 +82,30 @@ curl -I https://teluguvoter.com/metrics        # 404: the metrics page is not pu
 
 In a browser check the home page, the map, the language switch and the Media tab.
 
+## Media preview on this site
+
+The owner decided on 2026-12-08 that teluguvoter.com shows all loaded candidate news, video and live sources in preview mode, with a banner saying they have **not** given permission. `deploy/docker-compose.staging.yml` sets `CIVIC_PREVIEW_SOURCES: "1"`, and a heap limit (`NODE_OPTIONS: "--max-old-space-size=256"`) under the 384 MB container limit. Production never reads the preview setting. What it shows and keeps: [MEDIA_HUB.md](MEDIA_HUB.md).
+
+After a deploy, from your computer (GET requests only):
+
+```powershell
+node scripts/media-smoke.mjs https://teluguvoter.com
+```
+
+It prints how much News, Watch and Live hold, the Telugu share, the stale sources and the time and size of each answer, and exits 1 when a list is empty or an answer fails. The feeds are first read shortly after the start, so wait a few minutes. Publishers may refuse this server's address; those show as stale. A channel in the Live list can still be refused by YouTube: check Live by hand on a phone.
+
+### Switch the preview off
+
+Switching it off hides the candidate sources and their items again. Sources an admin switched on with a real permission record are not touched.
+
+- **For good:** set `CIVIC_PREVIEW_SOURCES: "0"` in `deploy/docker-compose.staging.yml` (and the expected value in `tests/civic/media.nopersist.test.ts`), get it onto `dev`, then `npm run deploy -- deploy --app people-pulse`.
+- **At once (a complaint from a publisher):** in the IONOS console, change the same line to `"0"` in `/opt/apps/people-pulse/deploy/docker-compose.staging.yml`, then `cd /opt/vps && bash app-deploy.sh apps/people-pulse.conf up`. The next deploy installs the repository's file again, so also make the change above.
+
+A line in `staging.env` has no effect: the value in the compose file wins.
+
 ## Updates, rollback and stop
 
-Update: merge to `main`, then `deploy` again.
+Update: get the change onto `dev` and push it to GitHub, then `deploy` again (the pipeline builds `origin/dev`, see `BRANCH` in `deploy/vps/apps/people-pulse.conf`; `main` is not used by this site).
 
 Rollback: `npm run deploy -- rollback --app people-pulse` starts the previous image with its compose file. It does **not** roll back the database. Migrations run at start and write a copy of the database first (`docs/DEPLOYMENT.md` section 7); if the newer release ran one, follow `docs/RUNBOOK.md`. Never edit an applied migration. Snapshot the VPS in the IONOS panel before any upgrade.
 

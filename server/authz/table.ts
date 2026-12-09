@@ -141,7 +141,7 @@ at(`${CIVIC}/videocast`, {
 });
 
 at(`${CIVIC}/media`, {
-  "GET /news": "public", "GET /videos": "member", "GET /live": "public", "GET /preview": "public", "POST /click": "public", "POST /report": "member",
+  "GET /news": "public", "GET /watch": "public", "GET /videos": "member", "GET /live": "public", "GET /preview": "public", "POST /click": "public", "POST /report": "member",
   "GET /admin/sources": "admin", "POST /admin/sources": "admin", "POST /admin/videos": "admin", "POST /admin/sources/:id/permission": "admin", "POST /admin/sources/:id/stream": "admin",
   "POST /admin/sources/:id/enable": "admin", "POST /admin/sources/:id/disable": "admin", "POST /admin/sources/:id/refresh": "admin", "POST /admin/sources/:id/check": "admin",
   "GET /admin/reports": "admin", "POST /admin/reports/:id/resolve": "admin", "GET /admin/numbers": "admin",

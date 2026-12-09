@@ -146,12 +146,27 @@ paths:
       description: |
         Without limit and cursor this is the v1 answer. With either (v2, S-270) it is one page of every kept item, headlines and videos together,
         newest first, with next_cursor and an ETag; send it back in If-None-Match to get 304 when nothing changed.
+        Unpaged, headlines are listed once per link and per title, at most 10 of one source and 150 in all, and digest is up to 5 headlines of
+        the last 24 hours, one per source, Telugu first. videos=0 leaves the videos out (paged requests ignore it). Videos older than 12 hours
+        are in neither answer. Every item has lang (te, en, hi or null).
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - { name: state, in: query, schema: { type: string, enum: [AP, TG] } }
+        - { name: videos, in: query, schema: { type: string, enum: ["0"] } }
       responses:
         "304": { description: Not modified (paged requests) }
+        "400": { $ref: "#/components/responses/Error" }
+  /civic/media/watch:
+    get:
+      description: |
+        Public. YouTube videos of the enabled sources from the last 12 hours (window_hours), newest first; every item has youtube set.
+        updated_at is the latest successful feed read, and sources_pending counts enabled feeds whose first read has not finished (both for the
+        asked state). Cache-Control is no-store.
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [AP, TG] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 120 } }
+      responses:
         "400": { $ref: "#/components/responses/Error" }
   /civic/media/videos:
     get:
@@ -160,8 +175,8 @@ paths:
       summary: Library videos for the Watch tab (v2)
       description: |
         Signed-in members, like the v1 video list. Videos an admin kept in the Watch library, approved by a second admin, started and not withdrawn,
-        newest first. Always paged. Nothing is hosted or processed by us yet: every item has kind "link" and a media_url, renditions is empty and
-        poster_url, manifest_url and duration_ms are null. lang is accepted; every item carries both titles, so it changes nothing today.
+        newest first. Always paged. Every item has kind "link" and a media_url; renditions is empty and poster_url, manifest_url and duration_ms are
+        null, also for an uploaded video that a transcoder has processed, because no route serves the processed files yet. lang is accepted; every item carries both titles, so it changes nothing today.
         Cache-Control is no-store; a client keeping its own copy revalidates it with If-None-Match.
       parameters:
         - $ref: "#/components/parameters/Limit"

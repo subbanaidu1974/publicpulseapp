@@ -4,10 +4,14 @@ import { useT } from "../../i18n";
 import { useStateCtx } from "../../state/StateContext";
 import ReportButton from "./ReportButton";
 import { mediaText as mt, type MediaKey } from "./mediaText";
+import { NEWS_LANGS, RETRY_EVERY_MS, filterByLang, headlinesOnly, retrySoon, type NewsLang } from "./playerLogic";
 
 const VIEW_KEY = "pp-news-view";
 type View = "tiles" | "swipe";
 const readView = (): View | null => { try { const v = sessionStorage.getItem(VIEW_KEY); return v === "tiles" || v === "swipe" ? v : null; } catch { return null; } };
+const LANG_KEY = "pp-news-lang";
+const readLang = (): NewsLang => { try { const v = sessionStorage.getItem(LANG_KEY); return NEWS_LANGS.find((x) => x === v) ?? "all"; } catch { return "all"; } };
+const REFRESH_MS = 5 * 60_000;
 
 /** True on a phone-sized screen (the swipe feed is the default there). */
 function useIsPhone(): boolean {
@@ -39,22 +43,7 @@ function PublisherLink({ n }: { n: NewsItem }) {
   );
 }
 
-/** Click to load: nothing from YouTube is requested until the member taps. YouTube's no-cookie embed, no autoplay, no related videos from other channels. */
-function YouTube({ n }: { n: NewsItem }) {
-  const { lang } = useT();
-  const t = (k: MediaKey) => mt(lang, k);
-  const [play, setPlay] = useState(false);
-  if (!n.youtube) return null;
-  return (
-    <div className="space-y-2" data-testid="news-yt">
-      <button type="button" data-testid="news-yt-play" aria-expanded={play} onClick={() => { if (!play) mediaApi.click("news", n.id).catch(() => undefined); setPlay(!play); }} className="block border border-black px-3 py-1 text-sm font-bold min-h-[44px]">{play ? t("m.yt.hide") : t("m.yt.play")}</button>
-      {play && <iframe data-testid="news-yt-frame" title={n.title} src={`https://www.youtube-nocookie.com/embed/${n.youtube}?rel=0&playsinline=1`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen" allowFullScreen className="w-full aspect-video border-0 bg-black" />}
-      {!play && <p className="text-xs">{t("m.yt.note")}</p>}
-    </div>
-  );
-}
-
-/** A tile: outlet, time and headline, with a button that opens the snippet, the video and the report control. The publisher link is always there. */
+/** A tile: outlet, time and headline, with a button that opens the snippet and the report control. The publisher link is always there. */
 function Tile({ n }: { n: NewsItem }) {
   const { lang, outlet, when } = useWhen(n);
   const t = (k: MediaKey) => mt(lang, k);
@@ -67,7 +56,6 @@ function Tile({ n }: { n: NewsItem }) {
       {open && (
         <div id={bodyId} data-testid="news-body" className="space-y-2">
           {n.snippet && <p className="text-sm break-words" data-testid="news-snippet">{n.snippet}</p>}
-          <YouTube n={n} />
           <ReportButton kind="news" id={n.id} />
         </div>
       )}
@@ -87,14 +75,14 @@ function Card({ n, i, total }: { n: NewsItem; i: number; total: number }) {
   return (
     <li data-testid="news-item" data-index={i} aria-label={`${t("m.story")} ${i + 1} / ${total}`} className="snap-start snap-always h-full shrink-0 border border-black p-4 flex flex-col gap-3 bg-white overflow-hidden">
       <p className="text-xs">{t("m.from")} <span data-testid="news-outlet" className="font-bold">{outlet}</span> · <time dateTime={n.published_at}>{when}</time></p>
-      <p className="font-serif text-2xl leading-snug font-bold break-words line-clamp-6" data-testid="news-title">{n.title}</p>
-      {n.snippet && <p className="text-base break-words line-clamp-6" data-testid="news-snippet">{n.snippet}</p>}
-      <div className="mt-auto space-y-2">
-        <YouTube n={n} />
-        <div className="flex flex-wrap items-center gap-x-4">
-          <PublisherLink n={n} />
-          <ReportButton kind="news" id={n.id} />
-        </div>
+      {/* A short screen cuts the text, never the links under it. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+        <p className="shrink-0 font-serif text-2xl leading-snug font-bold break-words line-clamp-6" data-testid="news-title">{n.title}</p>
+        {n.snippet && <p className="text-base break-words line-clamp-6" data-testid="news-snippet">{n.snippet}</p>}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 pr-14">
+        <PublisherLink n={n} />
+        <ReportButton kind="news" id={n.id} />
       </div>
     </li>
   );
@@ -123,8 +111,18 @@ function SwipeFeed({ all }: { all: NewsItem[] }) {
     el.querySelectorAll("[data-index]").forEach((c) => io.observe(c));
     return () => io.disconnect();
   }, [items]);
+  // The feed takes what is left of the screen below it, so a whole story is visible without scrolling the page.
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => { const el = box.current; if (el) setHeight(Math.max(288, Math.floor(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 8))); };
+    fit();
+    window.addEventListener("resize", fit);
+    const ro = "ResizeObserver" in window ? new ResizeObserver(fit) : null; // the preview banner arrives after the first draw
+    ro?.observe(document.body);
+    return () => { window.removeEventListener("resize", fit); ro?.disconnect(); };
+  }, []);
   const onKey = (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget) return; // keys inside a card (the report form, the video) are theirs
+    if (e.target !== e.currentTarget) return; // keys inside a card (the report form) are theirs
     if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); go(1); }
     else if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); go(-1); }
   };
@@ -136,7 +134,8 @@ function SwipeFeed({ all }: { all: NewsItem[] }) {
       </div>
       <div className="relative">
         <ul ref={box} tabIndex={0} role="list" aria-label={t("m.news.h")} onKeyDown={onKey} data-testid="news-swipe-feed"
-          className="h-[calc(100dvh-14rem)] min-h-[22rem] overflow-y-auto snap-y snap-mandatory overscroll-contain flex flex-col gap-3 list-none p-0 m-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-black">
+          style={height ? { height } : undefined}
+          className="h-[calc(100dvh-24rem)] min-h-[18rem] overflow-y-auto snap-y snap-mandatory overscroll-contain flex flex-col gap-3 list-none p-0 m-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-black">
           {items.map((n, i) => <Fragment key={n.id}><Card n={n} i={i} total={all.length} /></Fragment>)}
         </ul>
         <div className="absolute right-2 bottom-2 flex flex-col gap-2">
@@ -159,47 +158,87 @@ export default function NewsList() {
   const pick = (v: View) => { setChosen(v); try { sessionStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
   const [data, setData] = useState<NewsPayload | null>(null);
   const [failed, setFailed] = useState(false);
+  const [waiting, setWaiting] = useState(false); // empty because the first read of the feeds is still running
+  const [attempt, setAttempt] = useState(0);
   const [shown, setShown] = useState(TILE_STEP);
+  const [choice, setChoice] = useState<NewsLang>(readLang);
+  const pickLang = (l: NewsLang) => { setChoice(l); setShown(TILE_STEP); try { sessionStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } };
   useEffect(() => {
-    let live = true;
-    const load = () => mediaApi.news(state).then((d) => { if (live) { setData(d); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
+    let live = true, soon = false, timer = 0;
+    const started = Date.now();
+    const next = () => { setWaiting(soon); timer = window.setTimeout(load, soon ? RETRY_EVERY_MS : REFRESH_MS); };
+    const load = () => mediaApi.news(state).then((d) => {
+      if (!live) return;
+      setData(d); setFailed(false);
+      // A source that has never been read is reported as stale.
+      soon = retrySoon(!headlinesOnly(d.items).length, d.sources.some((s) => s.stale), Date.now() - started);
+      next();
+    }).catch(() => { if (!live) return; setFailed(true); soon = soon && retrySoon(true, true, Date.now() - started); next(); });
     load();
-    const timer = window.setInterval(load, 5 * 60_000);
-    return () => { live = false; window.clearInterval(timer); };
-  }, [state]);
-  if (failed && !data) return <p role="alert" data-testid="news-fail" className="text-sm font-bold">{t("m.error.remote")}</p>;
-  if (!data) return <p role="status" className="text-sm">…</p>;
-  if (!data.items.length) return (
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [state, attempt]);
+  if (failed && !data) return (
+    <div className="space-y-2">
+      <p role="alert" data-testid="news-fail" className="text-sm font-bold">{t("m.news.fail")}</p>
+      <button type="button" data-testid="news-retry" onClick={() => { setFailed(false); setAttempt(attempt + 1); }} className="border border-black px-4 min-h-[44px] font-bold text-sm">{t("m.retry")}</button>
+    </div>
+  );
+  if (!data) return <p role="status" data-testid="news-loading" className="text-sm">{t("m.news.loading")}</p>;
+  const payload = data as NewsPayload; // the repo has no React types, so state is untyped
+  const items = headlinesOnly(payload.items);
+  if (!items.length) return (
     <div className="space-y-2" data-testid="media-news-empty">
       <h3 className="text-lg font-bold">{t("m.news.h")}</h3>
       <p className="text-sm">{t("m.news.none")}</p>
+      {waiting && <p role="status" data-testid="news-reading" className="text-sm font-bold">{t("m.reading")}</p>}
     </div>
   );
-  const top = new Set(data.digest.map((d) => d.id));
-  const rest = data.items.filter((n) => !top.has(n.id));
+  const digest = filterByLang(headlinesOnly(payload.digest), choice);
+  const top = new Set(digest.map((d) => d.id));
+  const rest = filterByLang(items, choice).filter((n) => !top.has(n.id));
   const stale = data.sources.filter((s) => s.stale);
   const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 items-start list-none p-0 m-0";
+  const toggle = (on: boolean) => `min-h-[44px] px-3 text-sm font-bold border border-black ${on ? "bg-black text-white" : ""}`;
+  const pubnote = <p className="text-xs" data-testid="news-pubnote">{t("m.pubnote")}</p>;
   return (
-    <div className="space-y-4" data-testid="news-list" data-view={view}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-lg font-bold">{t("m.news.h")}</h3>
+    <div className="space-y-2 sm:space-y-4" data-testid="news-list" data-view={view}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={phone ? "sr-only" : "text-lg font-bold"}>{t("m.news.h")}</h3>
+        <div role="group" aria-label={t("m.lang")} className="flex">
+          {NEWS_LANGS.map((l) => (
+            <button key={l} type="button" data-testid={`news-lang-${l}`} aria-pressed={choice === l} onClick={() => pickLang(l)} className={toggle(choice === l)}>{t(`m.lang.${l}` as MediaKey)}</button>
+          ))}
+        </div>
         {phone && (
           <div role="group" aria-label={t("m.view")} className="flex">
             {(["swipe", "tiles"] as const).map((v) => (
-              <button key={v} type="button" data-testid={`news-view-${v}`} aria-pressed={view === v} onClick={() => pick(v)}
-                className={`min-h-[44px] px-3 text-sm font-bold border border-black ${view === v ? "bg-black text-white" : ""}`}>{t(v === "swipe" ? "m.view.swipe" : "m.view.tiles")}</button>
+              <button key={v} type="button" data-testid={`news-view-${v}`} aria-pressed={view === v} onClick={() => pick(v)} className={toggle(view === v)}>{t(v === "swipe" ? "m.view.swipe" : "m.view.tiles")}</button>
             ))}
           </div>
         )}
       </div>
-      <p className="text-xs" data-testid="news-pubnote">{t("m.pubnote")}</p>
-      {stale.length > 0 && <p role="status" data-testid="news-stale" className="border border-black p-2 text-sm font-bold">{t("m.stale")} {stale.map((s) => (lang === "te" && s.name_te) || s.name_en).join(", ")}</p>}
-      {view === "swipe" ? <SwipeFeed all={[...data.digest, ...rest]} /> : (
+      {/* Notes: open text on a wide screen, folded on a phone so that the first headline is on the first screen. */}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-1 md:flex-col">
+        {phone ? (
+          <details data-testid="news-about" className="text-xs">
+            <summary className="cursor-pointer py-1.5 font-bold underline">{t("m.about")}</summary>
+            {pubnote}
+          </details>
+        ) : pubnote}
+        {stale.length > 0 && (
+          <details data-testid="news-stale" className="text-xs">
+            <summary className="cursor-pointer py-1.5 font-bold underline">{t("m.stale.n").replace("{n}", String(stale.length))}</summary>
+            <p className="break-words">{t("m.stale")} {stale.map((s) => (lang === "te" && s.name_te) || s.name_en).join(", ")}</p>
+          </details>
+        )}
+      </div>
+      {!digest.length && !rest.length ? <p data-testid="news-lang-empty" role="status" className="text-sm">{t("m.news.langnone")}</p>
+        : view === "swipe" ? <Fragment key={choice}><SwipeFeed all={[...digest, ...rest]} /></Fragment> : (
         <>
-          {data.digest.length > 0 && (
+          {digest.length > 0 && (
             <section aria-labelledby="news-top-h" className="space-y-2" data-testid="news-digest">
               <h4 id="news-top-h" className="font-bold">{t("m.top")}</h4>
-              <ul className={grid}>{data.digest.map((n) => <Fragment key={n.id}><Tile n={n} /></Fragment>)}</ul>
+              <ul className={grid}>{digest.map((n) => <Fragment key={n.id}><Tile n={n} /></Fragment>)}</ul>
             </section>
           )}
           {rest.length > 0 && (

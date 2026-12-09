@@ -21,7 +21,7 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { auditAsync, auditPrivilegedRead, requireAuth } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, requireAuth } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { RepresentativesStore, type PublicIssue } from "../../data/repos/representatives";
 import { actorPseudonym } from "../core/pseudonyms";
@@ -117,7 +117,7 @@ export async function myReplyThread(personId: string, issueId: string) {
 export async function heldQueue(actor: string) {
   if (!(await isModeratorAsync(actor))) throw new ReplyError(403, "moderator role required");
   const rows = await reps().held(200);
-  auditPrivilegedRead(actor, "rep_reply_queue", "moderator lists held representative replies");
+  await auditPrivilegedReadAsync(actor, "rep_reply_queue", "moderator lists held representative replies");
   return { replies: rows.map((r) => ({ id: r.id, issue_id: r.issue_id, version: r.version, constituency: r.constituency, text: r.body, scheme_tags: JSON.parse(r.scheme_tags) as string[], reasons: JSON.parse(r.hold_reasons) as string[], created_at: r.created_at })) };
 }
 export async function reviewReply(actor: string, replyId: string, decision: string, note: unknown, now = new Date()) {

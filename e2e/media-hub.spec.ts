@@ -38,7 +38,9 @@ function wav(seconds = 3): Buffer {
   return Buffer.concat([h, data]);
 }
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
-const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+/** News is read when it shows its list or its empty state: only then does "not there" mean anything. */
+async function newsLoaded(page: Page) { await expect(page.getByTestId('media-news-empty').or(page.getByTestId('news-list'))).toBeVisible(); }
+const localInput =(d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 /** A stand-in for a news outlet: an RSS feed and one story page, on a local port. */
 async function startOutlet(titles: string[]) {
@@ -179,7 +181,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       await A.reload(); await beat(A, 1500);
 
       // ---- MEMBER: sees news from the publisher, opens a story at the publisher, reports one ---------------------------------------------------
-      await M.reload(); await openMedia(M, 'news');
+      await M.goto('/'); await openMedia(M, 'news');
       const item = M.getByTestId('news-item').filter({ hasText: 'Water scheme opens in Guntur' });
       await expect(item).toBeVisible();
       await expect(item.getByTestId('news-outlet')).toHaveText(OUTLET);
@@ -221,7 +223,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       await rep.getByTestId('ma-takedown').click();
       await expect(A.getByTestId('ma-msg')).toContainText('Taken down');
       await expect(A.getByTestId('ma-report').filter({ hasText: 'The date in this story looks wrong' })).toHaveAttribute('data-status', 'resolved'); await beat(A, 1200);
-      await M.getByTestId('media-tab-news').click(); await M.reload(); await openMedia(M, 'news');
+      await M.getByTestId('media-tab-news').click(); await M.goto('/'); await openMedia(M, 'news');
       await expect(M.getByText('Road repair begins near Vijayawada')).toHaveCount(0); // gone for members
       await expect(M.getByText('Water scheme opens in Guntur')).toBeVisible(); await beat(M, 1200);
 
@@ -238,13 +240,13 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       const vt = `Reading a result sheet ${tag}`;
       const created = await (await A.request.post(`${API}/videocast/admin`, { headers: bearer(aTok), data: { title_en: vt, note_en: 'A short explainer.', media_url: 'https://media.example.org/library-explainer.wav', credit: 'People Pulse, own work, 2026', library: true, transcript: 'This explainer shows how to read a result sheet, row by row, and where to find the totals.', confirm_neutral: true, confirm_rights: true } })).json();
       expect((await second.request.post(`${API}/videocast/admin/${created.id}/approve`, { headers: bearer(b.token) })).status()).toBe(200);
-      await M.reload(); await openMedia(M, 'ours');
+      await M.goto('/'); await openMedia(M, 'ours');
       await expect(M.getByTestId('nav-media')).toHaveText('Media'); // held: no badge
       await expect(M.getByTestId('video-card').filter({ hasText: vt })).toHaveCount(0); await beat(M, 1500);
       await B.reload(); // B ends the window early (a different admin than the one who added it)
       await B.getByTestId('ma-window').filter({ hasText: 'Polling silence period (test)' }).getByTestId('ma-wend-btn').click();
       await expect(B.getByTestId('ma-msg')).toContainText('Window ended');
-      await M.reload(); await expect(M.getByTestId('nav-media')).toContainText('(1)', { timeout: 15_000 }); await beat(M, 900);
+      await M.goto('/'); await expect(M.getByTestId('nav-media')).toContainText('(1)', { timeout: 15_000 }); await beat(M, 900);
       await openMedia(M, 'ours');
       await expect(M.getByTestId('video-list').getByTestId('video-card').filter({ hasText: vt })).toBeVisible(); await beat(M, 1200);
       await M.getByTestId('media-tab-watch').click();
@@ -255,7 +257,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
 
       // ---- ADMIN A withdraws it with a note: members see the correction ---------------------------------------------------------------------
       expect((await A.request.post(`${API}/videocast/admin/${created.id}/recall`, { headers: bearer(aTok), data: { note: 'A corrected version follows' } })).status()).toBe(200);
-      await M.reload(); await openMedia(M, 'ours');
+      await M.goto('/'); await openMedia(M, 'ours');
       await expect(M.getByTestId('video-correction').filter({ hasText: vt })).toContainText('A corrected version follows'); await beat(M, 2000);
 
       // ---- the numbers screen: counts only, hidden under 10 --------------------------------------------------------------------------------
@@ -354,7 +356,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
 });
 
 test.describe('YouTube channel news (S-238)', () => {
-  test('@E2E-228 a YouTube channel source shows its videos as news; nothing from YouTube loads until the member taps Play, then only the no-cookie embed', async ({ page, request }) => {
+  test('@E2E-228 a YouTube channel source shows its videos in Watch, not in News; News requests nothing from YouTube, and Watch plays only the no-cookie embed', async ({ page, request }) => {
     const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
     const vid = 'dQw4w9WgXcQ';
     const feed = await startOutlet([]); // a local stand-in for the channel feed: one entry that links to a YouTube watch page
@@ -374,19 +376,25 @@ test.describe('YouTube channel news (S-238)', () => {
       await request.post(`${API}/media/admin/sources/${sid}/refresh`, { headers: bearer(b.token) });
       let framed = 0;
       await page.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title><p>stand-in player</p>' }); });
+      await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 404 }));
       await openCivicAs(page, m.token);
       await openMedia(page, 'news');
-      const item = page.getByTestId('news-item').filter({ hasText: `Bulletin ${vid}` });
-      await expect(item).toBeVisible();
-      await expect(item.getByTestId('news-yt-frame')).toHaveCount(0);
-      expect(framed).toBe(0); // nothing requested from YouTube yet
-      await openTile(item);
-      await item.getByTestId('news-yt-play').click();
-      const frame = item.getByTestId('news-yt-frame');
-      await expect(frame).toHaveAttribute('src', new RegExp(`^https://www\.youtube-nocookie\.com/embed/${vid}`));
+      await newsLoaded(page);
+      await expect(page.getByTestId('media-panel-news').getByText(`Bulletin ${vid}`)).toHaveCount(0);
+      expect(framed).toBe(0); // News asks nothing of YouTube
+      await page.getByTestId('media-tab-watch').click();
+      const row = page.getByTestId('wp-item').filter({ hasText: `Bulletin ${vid}` });
+      await expect(row).toHaveAttribute('data-kind', 'youtube');
+      // a chosen video is counted once as a plain number: the item only, no person (S-236)
+      const clicks: { body: string | null; auth: string | undefined }[] = [];
+      page.on('request', (r) => { if (r.url().endsWith('/media/click')) clicks.push({ body: r.postData(), auth: r.headers().authorization }); });
+      await row.click();
+      await expect(page.getByTestId('wp-yt-frame')).toHaveAttribute('src', new RegExp(`^https://www\\.youtube-nocookie\\.com/embed/${vid}`));
       await expect.poll(() => framed).toBeGreaterThan(0);
-      await item.getByTestId('news-yt-play').click();
-      await expect(item.getByTestId('news-yt-frame')).toHaveCount(0);
+      await row.click();
+      await expect.poll(() => clicks.length).toBe(1);
+      expect(JSON.parse(clicks[0].body!)).toEqual({ kind: 'news', id: expect.any(String) });
+      expect(clicks[0].auth).toBeUndefined();
     } finally {
       if (sid) await request.post(`${API}/media/admin/sources/${sid}/disable`, { headers: bearer(a.token) });
       await new Promise<void>((r) => stand.close(() => r()));
@@ -396,12 +404,13 @@ test.describe('YouTube channel news (S-238)', () => {
 });
 
 test.describe('Paste a YouTube link (S-239)', () => {
-  test('@E2E-230 an admin pastes a YouTube link and cannot switch it on; a second admin does; a member plays it only after tapping Play', async ({ browser, request }) => {
+  test('@E2E-230 an admin pastes a YouTube link and cannot switch it on; a second admin does; a member finds it in Watch, not in News, and plays it in the no-cookie embed', async ({ browser, request }) => {
     const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
     const ctx = await browser.newContext(), pa = await ctx.newPage(), ctxB = await browser.newContext(), pb = await ctxB.newPage(), ctxM = await browser.newContext(), pm = await ctxM.newPage();
     const tag = `${Date.now() % 100000}`, headline = `Flood relief update ${tag}`;
     let framed = 0;
     await pm.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title>' }); });
+    await pm.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 404 }));
     try {
       await openCivicAs(pa, a.token); await pa.goto('/#/media-admin');
       await pa.getByTestId('ma-vlink').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
@@ -415,18 +424,20 @@ test.describe('Paste a YouTube link (S-239)', () => {
       const row = pa.getByTestId('ma-source').filter({ hasText: `Channel TV ${tag}` });
       await expect(row.getByTestId('ma-enable')).toBeDisabled();
       await openCivicAs(pm, m.token); await (await mediaNav(pm)).click(); await pm.getByTestId('media-tab-news').click();
+      await newsLoaded(pm);
       await expect(pm.getByText(headline)).toHaveCount(0); // off: not shown
       await openCivicAs(pb, b.token); await pb.goto('/#/media-admin');
       await pb.getByTestId('ma-source').filter({ hasText: `Channel TV ${tag}` }).getByTestId('ma-enable').click();
       await expect(pb.getByTestId('ma-msg')).toContainText('Switched on');
       await pm.reload(); await (await mediaNav(pm)).click(); await pm.getByTestId('media-tab-news').click();
-      const item = pm.getByTestId('news-item').filter({ hasText: headline });
-      await expect(item).toBeVisible();
-      await expect(item.getByTestId('news-outlet')).toHaveText(`Channel TV ${tag}`);
+      await newsLoaded(pm);
+      await expect(pm.getByTestId('media-panel-news').getByText(headline)).toHaveCount(0); // a video is not a headline
       expect(framed).toBe(0);
-      await openTile(item);
-      await item.getByTestId('news-yt-play').click();
-      await expect(item.getByTestId('news-yt-frame')).toHaveAttribute('src', /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
+      await pm.getByTestId('media-tab-watch').click();
+      const item = pm.getByTestId('wp-item').filter({ hasText: headline });
+      await expect(item).toContainText(`Channel TV ${tag}`);
+      await item.click();
+      await expect(pm.getByTestId('wp-yt-frame')).toHaveAttribute('src', /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
       await expect.poll(() => framed).toBeGreaterThan(0);
       await pb.reload();
       await pb.getByTestId('ma-source').filter({ hasText: `Channel TV ${tag}` }).getByTestId('ma-disable').click();
@@ -516,8 +527,9 @@ test.describe('Watch player with a video list (S-243)', () => {
     await request.post(`${API}/videocast/admin/${c.id}/approve`, { headers: bearer(b.token) });
     const stand = http.createServer((_q, res) => {
       res.setHeader('content-type', 'application/atom+xml');
-      const e = (id: string, t: string) => `<entry><title>${t}</title><link rel="alternate" href="https://www.youtube.com/watch?v=${id}"/><published>${new Date(Date.now() - 600_000).toISOString()}</published></entry>`;
-      res.end(`<?xml version="1.0"?><feed>${e('aaaaaaaaaaa', 'News video one ' + tag)}${e('bbbbbbbbbbb', 'News video two ' + tag)}</feed>`);
+      // distinct times, so "newest first" has one answer: two before one
+      const e = (id: string, t: string, minutes: number) => `<entry><title>${t}</title><link rel="alternate" href="https://www.youtube.com/watch?v=${id}"/><published>${new Date(Date.now() - minutes * 60_000).toISOString()}</published></entry>`;
+      res.end(`<?xml version="1.0"?><feed>${e('aaaaaaaaaaa', 'News video one ' + tag, 11)}${e('bbbbbbbbbbb', 'News video two ' + tag, 10)}</feed>`);
     });
     await new Promise<void>((r) => stand.listen(0, '127.0.0.1', () => r()));
     const base = `http://127.0.0.1:${(stand.address() as AddressInfo).port}`;

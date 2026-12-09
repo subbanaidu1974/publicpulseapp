@@ -28,7 +28,7 @@ describe('UT-tracker-gate report parsing and checks', () => {
     expect(() => parseReport({ nope: 1 })).toThrow(/unrecognised/);
   });
 
-  it('@E2E-86 a done story needs its tagged tests to have run and passed, with no skip', () => {
+  it('@E2E-86 a done story needs its tagged tests to have run and passed', () => {
     write('e2e/a.spec.ts', "test('@E2E-01 x', () => {})");
     write('tests/b.test.ts', "describe('@UT-b', () => { it('y', () => {}) })");
     const sources = findTagSources([path.join(root, 'e2e'), path.join(root, 'tests')]);
@@ -68,6 +68,30 @@ describe('UT-tracker-gate report parsing and checks', () => {
     expect(res.messages.join('\n')).toContain('skipped');
     write('pw.json', JSON.stringify(pw([{ title: '@E2E-01 x', status: 'expected' }])));
     expect(run({ root, check: true, reports: ['pw.json'] }).code).toBe(0);
+  });
+
+  const judge = (reports: unknown[], dir = 'e2e') => {
+    write(`${dir}/a.spec.ts`, "test('@E2E-01 x', () => {})");
+    const sources = findTagSources([path.join(root, dir)]);
+    const rows = evaluate({ stories: [story(['E2E-01']) as never] }, new Set(sources.keys()));
+    return reportViolations(rows, sources, reports.map(parseReport));
+  };
+
+  it('@E2E-422 a skip is accepted only when the same test passed in another project or report, and a failure never is', () => {
+    const both = (a: string, b: string) => pw([{ title: '@E2E-01 x', status: a }, { title: '@E2E-01 x', status: b }]);
+    expect(judge([both('expected', 'skipped')])).toEqual([]); // skipped on the mobile project, passed on chromium
+    expect(judge([both('skipped', 'skipped')])[0]).toContain('skipped in every');
+    expect(judge([both('expected', 'unexpected')])[0]).toContain('failed');
+    const one = (status: string) => vt([{ fullName: '@E2E-01 on mysql', status }]);
+    expect(judge([one('skipped'), one('passed')], 'tests')).toEqual([]); // without MYSQL_TEST_URL, then with it
+    expect(judge([one('passed'), one('failed')], 'tests')[0]).toContain('failed');
+  });
+
+  it('@E2E-423 a test that never passed is still refused when another test with the same tag passed', () => {
+    const mixed = pw([{ title: '@E2E-01 runs', status: 'expected' }, { title: '@E2E-01 never runs', status: 'skipped' }]);
+    expect(judge([mixed])).toEqual([expect.stringContaining('never runs')]);
+    const file = (name: string, status: string) => ({ testResults: [{ name, assertionResults: [{ fullName: '@E2E-01 same title', status }] }] });
+    expect(judge([file('tests/a.test.ts', 'passed'), file('tests/b.test.ts', 'skipped')], 'tests')[0]).toContain('skipped in every');
   });
 
   it('@E2E-86 --check fails when docs/STORY_TRACKER.md is stale and passes when it is current', () => {

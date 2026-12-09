@@ -18,6 +18,8 @@ import type { Db } from "../../data/types";
 import { officialReplyFor } from "../representatives/store";
 import { assistedVisible } from "../assisted/config";
 import { publicReadDb } from "../../data/readonly";
+import { sharedLimit } from "../../security";
+import type { SharedTake } from "../../shared/rate";
 
 // ---------- categories ----------
 export function categoriesPayload() {
@@ -240,7 +242,19 @@ export function exportRateAllow(key: string, nowMs = Date.now()): { ok: boolean;
   h.n++;
   return { ok: true, retryAfterSec: 0 };
 }
-export function resetExportRate(): void { exportHits.clear(); }
+/**
+ * The same limit across several servers (S-264): a request this server's window admits must also get a token from the shared bucket, when a
+ * shared store is configured. The address is stored only as a keyed hash; without an answer from the store this server's window decides alone.
+ */
+let exportShared: SharedTake | undefined;
+export async function exportRateAllowAsync(key: string, nowMs = Date.now()): Promise<{ ok: boolean; retryAfterSec: number }> {
+  const local = exportRateAllow(key, nowMs);
+  if (!local.ok || exportPerHour() <= 0) return local;
+  exportShared ??= sharedLimit("issue-export", exportPerHour(), exportPerHour() / 3600);
+  const take = await exportShared?.(key, nowMs);
+  return take && !take.ok ? { ok: false, retryAfterSec: take.retryAfterSeconds } : local;
+}
+export function resetExportRate(): void { exportHits.clear(); exportShared = undefined; }
 
 const exportRow = (r: any, p: Place) => ({
   id: r.id, category: r.category, department: r.department, status: r.status,

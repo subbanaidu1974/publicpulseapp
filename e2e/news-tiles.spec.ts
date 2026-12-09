@@ -8,9 +8,11 @@ import AxeBuilder from '@axe-core/playwright';
 const N = 50;
 const items = Array.from({ length: N }, (_, i) => ({
   id: `n${i}`, title: `Story ${i + 1} headline`, link: `https://publisher.example.org/${i}`, snippet: `Story ${i + 1} summary text.`, published_at: new Date(Date.UTC(2026, 10, 28, 10, 0, 0) - i * 60_000).toISOString(),
-  outlet_en: 'Sample Daily', outlet_te: null, source_id: 's1', youtube: i === 1 ? 'dQw4w9WgXcQ' : null,
+  outlet_en: 'Sample Daily', outlet_te: null, source_id: 's1', youtube: null as string | null,
 }));
-const payload = { items, digest: items.slice(0, 3), sources: [{ id: 's1', name_en: 'Sample Daily', name_te: null, stale: false }] };
+// One video among the stories: News is headlines only (S-295), so it must not be listed or counted.
+const video = { ...items[0], id: 'v1', title: 'Video bulletin that belongs in Watch', link: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', youtube: 'dQw4w9WgXcQ' };
+const payload = { items: [items[0], video, ...items.slice(1)], digest: items.slice(0, 3), sources: [{ id: 's1', name_en: 'Sample Daily', name_te: null, stale: false }] };
 
 async function openNews(page: Page) {
   await page.route('**/media/news*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) }));
@@ -26,7 +28,7 @@ async function openNews(page: Page) {
 test.describe('news tiles on a wide screen', () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
-  test('@E2E-254 news shows as a grid of tiles; a tile opens to its summary, video and report; the publisher link is always there', async ({ page }) => {
+  test('@E2E-254 news shows as a grid of tiles; a tile opens to its summary; no video among them; the publisher link is always there', async ({ page }) => {
     await openNews(page);
     await expect(page.getByTestId('news-list')).toHaveAttribute('data-view', 'tiles');
     await expect(page.getByTestId('news-swipe')).toHaveCount(0);
@@ -44,13 +46,9 @@ test.describe('news tiles on a wide screen', () => {
     await expect(first.getByTestId('news-snippet')).toHaveText('Story 1 summary text.');
     await open.click();
     await expect(first.getByTestId('news-snippet')).toHaveCount(0);
-    // a story with a video loads nothing from YouTube until it is opened and played
-    const vid = page.getByTestId('news-item').filter({ hasText: 'Story 2 headline' });
-    await expect(vid.getByTestId('news-yt')).toHaveCount(0);
-    await vid.getByTestId('news-expand').click();
-    await expect(vid.getByTestId('news-yt-frame')).toHaveCount(0);
-    await vid.getByTestId('news-yt-play').click();
-    await expect(vid.getByTestId('news-yt-frame')).toHaveAttribute('src', /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
+    // the video in the same answer is not a story here, and nothing from YouTube is loaded
+    await expect(page.getByText(video.title)).toHaveCount(0);
+    await expect(page.locator('[data-testid=news-list] iframe')).toHaveCount(0);
   });
 
   test('@E2E-254 only the first tiles are drawn; "show more" adds the next', async ({ page }) => {

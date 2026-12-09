@@ -9,7 +9,7 @@
  */
 import crypto from "node:crypto";
 import path from "node:path";
-import { audit, getKeys } from "../civic/core";
+import { auditAsync, getKeys } from "../civic/core";
 import { linkPerson, mediaOwnerPseudonym } from "../civic/core/pseudonyms";
 import { rateAllowAsync } from "../civic/identity/service";
 import { decryptMedia, encryptMedia, getMediaScanner, MediaError, mediaPerDay, type ScanVerdict } from "../civic/issues/media";
@@ -82,7 +82,7 @@ export async function createUpload(actor: Actor, body: Record<string, unknown>, 
   await (await repo()).insert({ id, owner_id: mediaOwnerPseudonym(id, actor.id), purpose, content_type: type, size_bytes: size, sha256: hash, owner_item: (item as string | undefined) ?? null, created_at: now.toISOString(), upload_expires_at: signed.expiresAt });
   // A member's own files are linked to them (in the identity store) so that account erasure can find them. Published material is not.
   if (rule.who === "member") linkPerson(actor.id, "media", id, null, now);
-  audit(actor.id, "media.upload_start", "media:" + id, { purpose, bytes: size });
+  await auditAsync(actor.id, "media.upload_start", "media:" + id, { purpose, bytes: size });
   return { upload_id: id, method: "PUT", url: signed.url, headers: signed.headers, expires_at: signed.expiresAt };
 }
 
@@ -132,7 +132,7 @@ export async function completeUpload(personId: string, id: string, now: Date = n
     try { verdict = await scanContent(data, row.content_type); }
     catch { throw bad(503, "scanner_unavailable", "the scanner is unavailable, try again later"); }
     if (!verdict.ok) {
-      audit(personId, "media.scan_rejected", "media:" + id, { scanner: getMediaScanner().name, reason: verdict.reason });
+      await auditAsync(personId, "media.scan_rejected", "media:" + id, { scanner: getMediaScanner().name, reason: verdict.reason });
       throw refuse("scan_rejected", "the file was rejected by the safety scan");
     }
     let clean: Buffer;
@@ -148,7 +148,7 @@ export async function completeUpload(personId: string, id: string, now: Date = n
       throw bad(409, "deleted", "the upload was removed while it was being processed");
     }
     await store.delete(quarantineKey(id)).catch(() => undefined); // the sweeper removes anything left behind
-    audit(personId, "media.ready", "media:" + id, { purpose: row.purpose, bytes: clean.length, scanner: getMediaScanner().name });
+    await auditAsync(personId, "media.ready", "media:" + id, { purpose: row.purpose, bytes: clean.length, scanner: getMediaScanner().name });
     return { media_id: id, state: "ready" };
   } catch (e) {
     if (e instanceof Refused) {
@@ -208,5 +208,5 @@ export async function deleteMedia(actor: Actor, id: string, now: Date = new Date
   const owner = owns(row, actor.id);
   if (!owner && !actor.isAdmin) throw notFound();
   if (!(await r.softDelete(id, now.toISOString()))) throw notFound();
-  audit(actor.id, owner ? "media.delete" : "media.takedown", "media:" + id, { purpose: row.purpose });
+  await auditAsync(actor.id, owner ? "media.delete" : "media.takedown", "media:" + id, { purpose: row.purpose });
 }

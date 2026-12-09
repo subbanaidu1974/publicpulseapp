@@ -7,7 +7,7 @@
  *   4. orphans: an object older than the unattached window that no row refers to is removed.
  * No retention period is introduced: dates come from existing rules (purposes.ts). The audit log gets ids and counts, never content.
  */
-import { audit } from "../civic/core";
+import { auditAsync } from "../civic/core";
 import { retentionPolicy } from "../civic/issues/media";
 import { registerJob } from "../civic/jobs";
 import { contentDb, contentDbFile } from "./db";
@@ -59,7 +59,7 @@ export async function runMediaPurge(now: Date = new Date(), deps: PurgeDeps = {}
 
   const purge = async (rows: MediaObjectRow[], counter: "unattached" | "recovered", reason: string): Promise<void> => {
     for (const row of rows) {
-      try { await remove(repo, store, row); r[counter]++; ids.push(row.id); audit("system", "media.purged", "media:" + row.id, { reason, purpose: row.purpose }); }
+      try { await remove(repo, store, row); r[counter]++; ids.push(row.id); await auditAsync("system", "media.purged", "media:" + row.id, { reason, purpose: row.purpose }); }
       catch { r.failed++; }
     }
   };
@@ -83,7 +83,7 @@ export async function runMediaPurge(now: Date = new Date(), deps: PurgeDeps = {}
   else for (const k of orphans) { try { await store.delete(k); r.orphans++; } catch { r.failed++; } }
 
   if (r.retired || r.unattached || r.recovered || r.orphans || r.orphansHeld) {
-    audit("system", "media.purge", "media_object", { ...r, ids: ids.slice(0, 100) });
+    await auditAsync("system", "media.purge", "media_object", { ...r, ids: ids.slice(0, 100) });
   }
   return r;
 }
@@ -94,7 +94,7 @@ export async function purgeMediaNow(id: string, actor: string, deps: PurgeDeps =
   const row = await repo.get(id);
   if (!row) return false;
   await remove(repo, deps.store ?? objectStore(), row);
-  audit(actor, "media.purged", "media:" + id, { reason: "takedown", purpose: row.purpose });
+  await auditAsync(actor, "media.purged", "media:" + id, { reason: "takedown", purpose: row.purpose });
   return true;
 }
 

@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # everything under deploy/ ends up on a Linux server (scripts, settings, compose files): always LF
 deploy/** text eol=lf
+# node scripts that start with a shebang line: a CRLF checkout makes them fail to import ("SyntaxError: Invalid or unexpected token")
+*.mjs text eol=lf

@@ -52,6 +52,8 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 **Public media API v2, what is built (S-270, first part).** The v1 routes answer as before.
 - `GET /civic/media/videos` (signed in, like the v1 video list): the Watch library only, newest first, 50 a page by default and 200 at most. Every item is `kind: "link"`; `renditions` is empty and `poster_url`, `manifest_url`, `duration_ms` are null until we host and process video (S-258, S-260).
 - `GET /civic/media/news` with `limit` or `cursor`: every kept item in time order, with `next_cursor`.
+- `GET /civic/media/news?videos=0` (S-293): headlines only, one per link and title, at most 10 of a source; each item carries `lang`, as do the channels of `GET /civic/media/live`.
+- `GET /civic/media/watch?state&limit` (S-293, public): the videos of the last 12 hours, newest first; older video rows are deleted (S-292).
 - Both carry a strong `ETag` over the bytes sent and answer 304 to a matching `If-None-Match`, with `Cache-Control: no-store`. A browser on a listed origin may send `If-None-Match` and read `ETag`.
 
 **Caching** (S-268, checked by `tests/contract/caching.test.ts`).
@@ -75,7 +77,7 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Writes get their shapes from the journeys in `tests/contract/journeys.ts`. Where a write needs an outside party, the journey uses a stand-in in the test process (the development SMS and mail outboxes, a software security key, a key capability and a receipt gateway that answer fixed values, a count-day review item written to a temporary folder): such a shape is the shape of our answer and does not show that a provider works.
 - Not covered by a shape: refusals and errors (only the successful answers the scenarios got are recorded), other variants of an answer than the one the journey took, and anything under "part never observed" below.
 
-Shapes recorded: 387 of 387 operations (105 of 105 public reads); 151 of them have a part never observed.
+Shapes recorded: 388 of 388 operations (106 of 106 public reads); 152 of them have a part never observed.
 The 11 media storage routes of `server/media` (S-258, S-261, S-269) are recorded by `mediaStoreJourney` in `tests/contract/journeys.ts`, which runs with `MEDIA_UPLOADS_ENABLED=1` and uploads invented files: a member photo (read and deleted), a public poster (read by its signed link and by the content route), and two library videos (registered, state read, replaced, taken down). Its stand-ins: the local-folder object store (not an S3-compatible one) and the heuristic scanner (not a virus scanner); the files are a few invented bytes with the right magic numbers, and the run removes them. The `DELETE` answer has no body and is recorded as such.
 
 ## 4. Screen to API map (current UI)
@@ -92,7 +94,7 @@ The 11 media storage routes of `server/media` (S-258, S-261, S-269) are recorded
 | Civic: officer and representative screens | applications, replies, moderation | `/civic/officers/*`, `/civic/representatives/*`, `/civic/issues/moderation/*` | role scoped |
 | Civic: admin consoles | publish a survey, send a notification, approve a video, media sources and reports, audit, break-glass | `/civic/broadcast/*`, `/civic/notify/*`, `/civic/videocast/admin/*`, `/civic/media/admin/*`, `/civic/admin/*` | two-person rules and MFA; every action audited |
 | Media: News | headlines from approved sources | `GET /civic/media/news` | v2 pages by cursor and carries an ETag (S-270) |
-| Media: Watch | own videos, YouTube news videos, library | `GET /civic/videocast`, `GET /civic/media/news` | v2 adds `GET /media/videos` with renditions (S-270) |
+| Media: Watch | own videos, YouTube news videos, library | `GET /civic/videocast`, `GET /civic/media/watch` | v2 adds `GET /media/videos` with renditions (S-270) |
 | Media: Live | channels, health | `GET /civic/media/live` | unchanged |
 | Media: From us | approved broadcast videos, corrections | `GET /civic/videocast` | unchanged |
 | Pulse surveys | published figures, method | `/civic/surveys/*/results` | counts hidden under the minimum |

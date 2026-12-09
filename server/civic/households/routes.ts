@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, auditAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHook, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
+import { auditAsync, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration, requireAuth } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { HouseholdStore } from "../../data/repos/households";
@@ -111,24 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_hh_transfer_household ON hh_transfer(household_id
 `);
 
 type Row = Record<string, unknown>;
-const db = () => getDb();
 const st = (): HouseholdStore => new HouseholdStore(identityDb());
-let spSeq = 0;
-/** Synchronous atomic block, used only by the account-erasure hook (erasure hooks run inside the caller's synchronous identity transaction, so they move with the core). Run fn atomically. Uses a SAVEPOINT so it also nests inside a caller's transaction. Never call await auditAsync() inside: it opens its own transaction. */
-function tx<T>(fn: () => T): T {
-  const d = db();
-  const sp = `hh_sp_${++spSeq}`;
-  d.exec(`SAVEPOINT ${sp}`);
-  try {
-    const r = fn();
-    d.exec(`RELEASE ${sp}`);
-    return r;
-  } catch (e) {
-    d.exec(`ROLLBACK TO ${sp}`);
-    d.exec(`RELEASE ${sp}`);
-    throw e;
-  }
-}
 const fail = (res: Response, code: number, error: string, extra: Record<string, unknown> = {}) => { res.status(code).json({ error, ...extra }); };
 
 /** Normalise an Indian mobile number to +91XXXXXXXXXX, or null if invalid. */
@@ -176,14 +159,6 @@ export async function eraseDependentsAt18(now: Date = new Date()): Promise<numbe
 
 /** Remove a household and everything hanging off it (members incl. dependents, invites). Atomic; the caller audits after commit. */
 const dissolveHousehold = (householdId: string): Promise<void> => identityDb().tx((t) => new HouseholdStore(t).dissolve(householdId));
-/** The same, synchronous, for the erasure hook only. */
-function dissolveHouseholdSync(householdId: string): void {
-  tx(() => {
-    db().prepare("DELETE FROM hh_member WHERE household_id = ?").run(householdId);
-    db().prepare("DELETE FROM hh_invite WHERE household_id = ?").run(householdId);
-    db().prepare("DELETE FROM hh_household WHERE id = ?").run(householdId);
-  });
-}
 
 /** Job: purge invites that expired (hash already nulled). */
 export function expireInvites(now: number = Date.now()): Promise<void> { return expireStaleInvites(now); }
@@ -500,28 +475,6 @@ householdRouter.post("/volunteer/enrol", asyncRoute(async (req: Request, res: Re
 }));
 
 // Account erasure (DELETE /me in identity calls every registered hook): remove this person's household footprint, atomically.
-registerErasureHook("households", (personId) => {
-  const d = db();
-  let dissolved: string | null = null;
-  tx(() => {
-    d.prepare("UPDATE hh_transfer SET status='cancelled' WHERE status='pending' AND (from_person = ? OR to_person = ?)").run(personId, personId);
-    d.prepare("DELETE FROM hh_member WHERE person_id = ?").run(personId);
-    d.prepare("UPDATE hh_invite SET accepted_person_id = NULL WHERE accepted_person_id = ?").run(personId);
-    // A departing head with no accepted adult members dissolves the household (and its dependents); otherwise the role passes to the oldest adult member.
-    const h = d.prepare("SELECT id FROM hh_household WHERE head_person_id = ?").get(personId) as { id: string } | undefined;
-    if (h) {
-      const next = d.prepare("SELECT id, person_id FROM hh_member WHERE household_id = ? AND status='accepted' ORDER BY created_at LIMIT 1").get(h.id) as { id: string; person_id: string } | undefined;
-      if (!next) {
-        dissolveHouseholdSync(h.id);
-        dissolved = h.id;
-      } else {
-        d.prepare("DELETE FROM hh_member WHERE id = ?").run(next.id);
-        d.prepare("UPDATE hh_household SET head_person_id = ? WHERE id = ?").run(next.person_id, h.id);
-      }
-    }
-  });
-  if (dissolved) audit("system", "household_dissolved_on_erasure", dissolved);
-});
 registerErasureHookAsync("households", async (personId, tdb) => {
   const dissolved = await tdb.tx(async (t) => { const s = new HouseholdStore(t); await s.detachPerson(personId); return s.eraseHead(personId); });
   if (dissolved) await auditAsync("system", "household_dissolved_on_erasure", dissolved);

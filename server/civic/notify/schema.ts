@@ -1,5 +1,5 @@
 /** Tables for government notifications. All live in the identity store (they hold person ids: preferences, inbox, sender bindings). No message content is ever written to audit metadata. */
-import { getDb, registerErasureHook, registerErasureHookAsync, registerMigration } from "../core";
+import { registerErasureHookAsync, registerMigration } from "../core";
 import { NotifyStore } from "../../data/repos/notify";
 
 registerMigration("notify_001_core", `
@@ -68,11 +68,4 @@ ALTER TABLE notify_person ADD COLUMN email_ok INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE notify_inbox ADD COLUMN email_status TEXT;
 `);
 
-registerErasureHook("notify.person", (personId) => {
-  const d = getDb();
-  for (const t of ["notify_prefs", "notify_person", "notify_devices", "notify_inbox", "notify_credentials", "notify_challenges"]) d.prepare(`DELETE FROM ${t} WHERE person_id = ?`).run(personId);
-  d.prepare("UPDATE notify_senders SET status = 'revoked' WHERE person_id = ? AND status IN ('pending','active')").run(personId);
-  d.prepare("UPDATE notify_approvals SET person_id = '[erased]' WHERE person_id = ?").run(personId);
-  d.prepare("UPDATE notify_messages SET created_by = '[erased]' WHERE created_by = ?").run(personId);
-});
 registerErasureHookAsync("notify.person", (personId, db) => new NotifyStore(db).erasePerson(personId));

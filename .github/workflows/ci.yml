@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     # work branches too: the auto-merge workflow acts on a branch only after CI passed on its pushed commit
-    branches: [main, 'claude/**', 'stories/**', 'worktree-*']
+    branches: [main, dev, 'claude/**', 'stories/**', 'worktree-*']
   pull_request:
 
 jobs:
@@ -47,11 +47,23 @@ jobs:
           node-version: 22.13
           cache: npm
       - run: npm ci
-      - name: Data layer contract on MySQL
-        run: npx vitest run tests/backend --no-file-parallelism
+      - name: Every both-engine suite on MySQL 8.4
+        run: npm run test:mysql
+        env:
+          MYSQL_TEST_STRICT_LEAKS: '1'
 
   checks:
     runs-on: ubuntu-latest
+    # the story tracker gate has to see the MySQL halves pass too (S-249); only the one step below gets MYSQL_TEST_URL
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: pp_root
+        ports: ['3307:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppp_root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,21 +93,32 @@ jobs:
         run: npm run check:docs
       - name: "Unit and API tests with coverage (thresholds: server/civic, src/lib)"
         run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest.json
+      - name: Both-engine suites on MySQL 8.4 (report for the story tracker gate)
+        run: npm run test:mysql -- --reporter=default --reporter=json --outputFile.json=vitest-mysql.json
+        env:
+          MYSQL_TEST_URL: mysql://root:pp_root@127.0.0.1:3307
       - name: Data validation
         run: npm run pipeline:validate
       - name: Production build
         run: npm run build
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
+      # the real tile archive is not in git (docs/BASEMAP.md): without a stand-in the @E2E-111 background tests are always skipped
+      - name: Stand-in map background (no map data)
+        run: npx tsx tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"
       - name: E2E (includes the production-build smoke test, e2e/ops.spec.ts)
         run: npx playwright test --reporter=list,html,json
+        env:
+          BASEMAP_FILE: ${{ runner.temp }}/ap-tg.pmtiles
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright.json
       - name: Offline shell and 2G e2e against the production build
-        run: E2E_BUILT=1 npx playwright test e2e/lite.spec.ts --project=chromium -g "offline|first usable"
+        # its own report and output folder, and no html reporter: the full E2E report above stays as it is
+        run: E2E_BUILT=1 npx playwright test e2e/lite.spec.ts --project=chromium -g "offline|first usable" --reporter=list,json --output=test-results-built
         env:
           CI: 'true'
-          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright.json
-      - name: Story tracker gate (tagged tests exist, ran, passed, not skipped; STORY_TRACKER.md current)
-        run: npm run tracker -- --check --report vitest.json --report playwright.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-built.json
+      - name: Story tracker gate (every tagged test passed in some report and failed in none; STORY_TRACKER.md current)
+        run: npm run tracker -- --check --report vitest.json --report vitest-mysql.json --report playwright.json --report playwright-built.json
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -104,7 +127,10 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            test-results-built/
             coverage/
             vitest.json
+            vitest-mysql.json
             playwright.json
+            playwright-built.json
           retention-days: 14

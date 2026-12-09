@@ -307,13 +307,13 @@ describe("paste-a-link: one YouTube video (S-239) @E2E-229", () => {
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
     await expect((async () => await enableSource(a.id, s.id, NOW))()).rejects.toThrow(/different admin/);
     await enableSource(b.id, s.id, NOW);
-    const later = new Date(NOW.getTime() + 20 * 3_600_000);
+    const later = new Date(NOW.getTime() + 11 * 3_600_000);
     await refreshDue(async () => { throw new Error("must not fetch"); }, later);
     const n = await newsFor(undefined, later);
     expect(n.items[0].youtube).toBe("dQw4w9WgXcQ");
     expect(n.items[0].title).toBe("Flood relief update");
     expect(n.sources[0].stale).toBe(false);
-    expect((await newsFor(undefined, new Date(NOW.getTime() + 8 * 86_400_000))).items).toHaveLength(0);
+    expect((await newsFor(undefined, new Date(NOW.getTime() + 13 * 3_600_000))).items).toHaveLength(0); // outside videos last 12 hours
   });
   it("is admin-only", async () => {
     const u = mkPerson();
@@ -447,14 +447,17 @@ describe("candidate Telugu news channels on YouTube, loaded switched off (S-279)
 
 describe("harvested candidates: live channels, news feeds and video channels, all switched off (S-280 to S-282) @E2E-243", () => {
   const CH = /^UC[A-Za-z0-9_-]{22}$/;
-  it("fifteen live channels exist off, each with a youtube.com/channel/UC.../live stream address and no permission, and none shows to members", async () => {
+  it("fifteen live channels exist off, each with a YouTube live address and no permission, and none shows to members", async () => {
     const { getSource } = await import("../../server/civic/mediahub");
     const ids = ["ntv", "tv9", "sakshi", "10tv", "tv5", "v6", "tnews", "mahaa", "etv", "ddnews", "sansad", "ddsaptagiri", "aljazeera", "dw"];
     for (const k of ids) {
       const c = await getSource(`cand-live-${k}`);
       expect(c.kind).toBe("live");
-      expect(c.stream_url).toMatch(/^https:\/\/www\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}\/live$/);
-      expect(CH.test(c.stream_url!.split("/")[4])).toBe(true);
+      // mhub_014 replaced the channel address with the all-day stream link where YouTube refuses the channel address
+      if (["etv", "ddnews", "ddsaptagiri", "aljazeera", "dw"].includes(k)) {
+        expect(c.stream_url).toMatch(/^https:\/\/www\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}\/live$/);
+        expect(CH.test(c.stream_url!.split("/")[4])).toBe(true);
+      } else expect(c.stream_url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/);
       expect([c.enabled, c.permission_note, c.name_te ? 1 : 0]).toEqual([0, null, 1]);
       await expect((async () => await enableSource(admin().id, `cand-live-${k}`, NOW))()).rejects.toThrow(/record the permission/);
     }
@@ -539,7 +542,8 @@ describe("more harvested candidates, all switched off (S-284 to S-286) @E2E-246"
     const vids = ["prime9", "etv-tg", "cvr", "studion", "akashvani", "mygov", "ndtv", "indiatoday", "timesnow", "cnn18", "euronews", "france24", "sky", "abc-au", "nhk", "trt"];
     for (const k of vids) { const c = await getSource(`cand-ytv-${k}`); expect([c.enabled, c.permission_note]).toEqual([0, null]); expect(c.feed_url).toMatch(/channel_id=UC[A-Za-z0-9_-]{22}$/); }
     const live = ["prime9", "etv-tg", "cvr", "akashvani", "ndtv", "indiatoday", "timesnow", "cnn18", "euronews", "france24", "sky", "abc-au", "nhk", "trt"];
-    for (const k of live) { const c = await getSource(`cand-live-${k}`); expect([c.kind, c.enabled, c.permission_note]).toEqual(["live", 0, null]); expect(c.stream_url).toMatch(/\/channel\/UC[A-Za-z0-9_-]{22}\/live$/); }
+    const pinned = ["prime9", "cvr", "ndtv", "indiatoday", "cnn18", "sky", "abc-au"]; // mhub_014 and mhub_015: all-day stream link instead of the channel address
+    for (const k of live) { const c = await getSource(`cand-live-${k}`); expect([c.kind, c.enabled, c.permission_note]).toEqual(["live", 0, null]); expect(c.stream_url).toMatch(pinned.includes(k) ? /\/watch\?v=[A-Za-z0-9_-]{11}$/ : /\/channel\/UC[A-Za-z0-9_-]{22}\/live$/); }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
     expect(await liveChannels()).toEqual([]);
   });

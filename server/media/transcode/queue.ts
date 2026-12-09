@@ -19,7 +19,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { audit } from "../../civic/core";
+import { auditAsync } from "../../civic/core";
 import { identityDb } from "../../civic/core/asyncBridge";
 import { registerJob } from "../../civic/jobs";
 import { VideoStore } from "../../data/repos/videocast";
@@ -128,13 +128,13 @@ export async function runTranscodeQueue(now: Date = new Date(), deps: QueueDeps 
       const files = await encode(row, t, media);
       await lib.finishTranscode(link.video_id, { ok: true });
       r.done++;
-      audit("system", "media.transcode", "media:" + row.id, { state: "ready", files, transcoder: t.name, real: t.real });
+      await auditAsync("system", "media.transcode", "media:" + row.id, { state: "ready", files, transcoder: t.name, real: t.real });
     } catch (e) {
       const message = e instanceof TranscodeFailed ? e.message : "processing failed";
       await lib.finishTranscode(link.video_id, { ok: false, error: message, maxAttempts: MAX_ATTEMPTS });
       const after = await lib.byVideo(link.video_id);
       if (after?.transcode_state === "failed") r.failed++; else r.retried++;
-      audit("system", "media.transcode", "media:" + row.id, { state: after?.transcode_state ?? "failed", transcoder: t.name, reason: message });
+      await auditAsync("system", "media.transcode", "media:" + row.id, { state: after?.transcode_state ?? "failed", transcoder: t.name, reason: message });
       if (!(e instanceof TranscodeFailed)) console.error("[media] transcode", (e as Error).message);
     }
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { audit, getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHook, registerErasureHookAsync, registerErasureSubjects, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHook, registerStoreErasureHookAsync } from "../core";
+import { getDb, getKeys, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
-import { actorPseudonym, linkPerson, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
+import { actorPseudonym, linkPerson, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { OfficerRoles } from "../../data/repos/officerRole";
@@ -12,7 +12,7 @@ import { GeoStore } from "../../data/repos/geo";
 import type { IssueRow } from "../../data/repos/issueCore";
 import type { Db } from "../../data/types";
 import { IssueCore } from "../../data/repos/issueCore";
-import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
+import { ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
 import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -23,9 +23,7 @@ import { runExclusive } from "../../shared/lease";
 
 export { assessText, needsReview };
 
-/** The issues store (S-74): no persons.id; people appear as keyed pseudonyms (server/civic/core/pseudonyms.ts). */
-const idb = () => getStore("issues");
-
+// The issues store (S-74) holds no persons.id; people appear as keyed pseudonyms (server/civic/core/pseudonyms.ts).
 registerMigration("issues_001", `
 CREATE TABLE IF NOT EXISTS issue (
   id TEXT PRIMARY KEY, category TEXT NOT NULL, desc_en TEXT, desc_te TEXT, photo_ref TEXT,
@@ -161,12 +159,6 @@ export async function placeNamesAsync(village: Unit, now: Date): Promise<string[
   for (const h of await new GeoStore(issuesDb()).hamletNames(village.lgd)) names.push(h.name_en, h.name_te ?? "");
   return names.filter(Boolean);
 }
-export function placeNames(village: Unit, now: Date): string[] {
-  const names = ancestors(village.lgd, now).flatMap(u => [u.name_en, u.name_te ?? ""]);
-  const hamlets = idb().prepare("SELECT name_en, name_te FROM hamlet WHERE village_lgd=?").all(village.lgd) as { name_en: string; name_te: string | null }[];
-  for (const h of hamlets) names.push(h.name_en, h.name_te ?? "");
-  return names.filter(Boolean);
-}
 
 // ---------- reporting ----------
 export interface ReportInput { category?: string; description_en?: string; description_te?: string; photo_ref?: string; voice_ref?: string; lat?: number; lon?: number; village_lgd?: string }
@@ -250,7 +242,7 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
   }, { retries: 1 }).catch((e) => { if (taken) throw new HttpError(400, `invalid ${taken} reference`); throw e; });
   linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
-  audit(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
+  await auditAsync(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
   return { id, merged: false as const, held, status: "Reported" };
 }
 
@@ -267,7 +259,7 @@ async function meTooCore(issueId: string, personId: string, now: Date, viaDedupe
   // two taps at once count once: the second hits the primary key
   if (!(await c.addMeToo(issueId, me, iso(now), 0))) return { counted: false, support: await c.support(issueId) };
   linkPerson(personId, "issue", issueId, null, now);
-  audit(personId, "issue.me_too", `issue:${issueId}`);
+  await auditAsync(personId, "issue.me_too", `issue:${issueId}`);
   return { counted: true, support: await c.support(issueId) };
 }
 
@@ -343,7 +335,7 @@ export async function transition(issueId: string, actor: string, b: TransitionIn
     return { ok: { res: { id: i.id, status: to, confirm_deadline: (extra.confirm_deadline as string | undefined) ?? null }, audit: ["issue.transition", { from: i.status, to }] } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  await auditAsync(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
   return done.res;
 }
 
@@ -366,7 +358,7 @@ export async function confirm(issueId: string, personId: string, vote: string, n
     return { ok: { res: { status: "Resolved", recorded: true }, basis: "neighbour" } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(personId, "issue.confirmation", `issue:${issueId}`, { vote, basis: done.basis });
+  await auditAsync(personId, "issue.confirmation", `issue:${issueId}`, { vote, basis: done.basis });
   return done.res;
 }
 
@@ -379,7 +371,7 @@ export async function sweep(now = clock.now()) {
   for (const i of await steps.dueConfirmations(t)) {
     const done = await steps.closeConfirmation(i.id, t, nextDue(i));
     if (!done) continue;
-    audit("system", "issue.confirmation_closed", `issue:${i.id}`, { result: done.result, basis: done.basis });
+    await auditAsync("system", "issue.confirmation_closed", `issue:${i.id}`, { result: done.result, basis: done.basis });
     (done.result === "Reopened" ? out.reopened : out.confirmed).push(i.id);
   }
   for (const i of await steps.overdue(t)) {
@@ -387,7 +379,7 @@ export async function sweep(now = clock.now()) {
     const level = Math.min(i.esc_level + 1, chain.length - 1);
     const moved = await steps.escalate(i.id, t, { fromLevel: i.esc_level, level, jurisdiction: chain[level]?.lgd ?? i.village_lgd, slaDue: nextDue(i) });
     if (!moved || level === i.esc_level) continue; // already at the top: only the timer was re-armed
-    audit("system", "issue.escalate", `issue:${i.id}`, { to_level: chain[level].level, unit: chain[level].lgd });
+    await auditAsync("system", "issue.escalate", `issue:${i.id}`, { to_level: chain[level].level, unit: chain[level].lgd });
     out.escalated.push(i.id);
   }
   out.mediaPurged = await purgeExpiredMediaAsync(now);
@@ -427,7 +419,7 @@ export async function appeal(issueId: string, personId: string, reason: string |
   if (await c.pendingAppeal(issueId)) throw new HttpError(409, "appeal already pending");
   const id = randomUUID();
   await c.insertAppeal({ id, issue_id: issueId, person_id: me, reason: (reason ?? "").slice(0, 1000), at: iso(now) });
-  audit(personId, "issue.appeal", `issue:${issueId}`, { appeal: id });
+  await auditAsync(personId, "issue.appeal", `issue:${issueId}`, { appeal: id });
   return { appeal_id: id, status: "pending" };
 }
 
@@ -473,7 +465,7 @@ export async function moderate(issueId: string, actor: string, rawDecision: stri
     return { ok: { res: { id: i.id, decision }, audit: log } };
   }, { retries: 1 });
   const done = settle(out);
-  audit(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
+  await auditAsync(actor, done.audit[0], `issue:${issueId}`, done.audit[1]);
   return done.res;
 }
 
@@ -487,7 +479,7 @@ export async function rebuttal(issueId: string, actor: string, text: string, now
   if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new HttpError(400, "text required (max 2000 chars)");
   const id = randomUUID();
   await c.insertRebuttal({ id, issue_id: i.id, officer_tag: i.assigned_officer ?? r.label, text: text.trim(), at: iso(now), author_id: actorPseudonym(actor) });
-  audit(actor, "issue.rebuttal", `issue:${i.id}`, { id });
+  await auditAsync(actor, "issue.rebuttal", `issue:${i.id}`, { id });
   return { id };
 }
 
@@ -572,53 +564,15 @@ export async function officerMetrics(actor: string, jurisdiction: string, now = 
 }
 
 // ---------- S-143 / S-74: erasure completeness ----------
-// Account deletion (identity deleteAccount) must leave no person id, phone hash or personal link in ANY store. The issues store holds only
+// Account deletion (identity deleteAccountAsync) must leave no person id, phone hash or personal link in ANY store. The issues store holds only
 // keyed pseudonyms, so its hooks receive the person's pseudonyms (collected from the identity link ledger BEFORE it is wiped) and run after
 // the identity transaction commits, from the erasure outbox (idempotent; retried by the retryErasureOutbox job). Issues are a public
 // record, so the issue row stays but loses its reporter link and the exact GPS point; support counts survive through pseudonymised rows.
 // issue_media registers its own hook in ./media. The IVR call-state hook lives in channels. officer_role (identity store) is erased by the
 // identity hook below.
-const erasedTag = () => "erased:" + randomUUID().replace(/-/g, "").slice(0, 16);
-const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
-/** Run `fn` over chunks of at most 500 pseudonyms (SQLite variable limit). */
-const chunks = (subjects: string[], fn: (c: string[]) => void) => { for (let i = 0; i < subjects.length; i += 500) fn(subjects.slice(i, i + 500)); };
 
-registerErasureSubjects("issues", (personId) => pseudonymsOf(personId));
-registerErasureHook("issues.links", (personId) => { getDb().prepare("DELETE FROM issue_links WHERE person_id=?").run(personId); }); // identity store: the encrypted way back
-registerStoreErasureHook("issues", "issues.reporter", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE issue SET reporter_id='erased', gps_enc=NULL, gps_exact_until=NULL WHERE reporter_id IN (${inList(c.length)})`).run(...c);
-}));
-registerStoreErasureHook("issues", "issues.me_too", (subjects) => {
-  const d = idb();
-  chunks(subjects, (c) => {
-    for (const r of d.prepare(`SELECT issue_id, person_id FROM issue_me_too WHERE person_id IN (${inList(c.length)})`).all(...c) as { issue_id: string; person_id: string }[])
-      d.prepare("UPDATE issue_me_too SET person_id=?, self=0 WHERE issue_id=? AND person_id=?").run(erasedTag(), r.issue_id, r.person_id);
-  });
-});
-registerStoreErasureHook("issues", "issues.samples", (subjects) => chunks(subjects, (c) => { idb().prepare(`DELETE FROM issue_sample WHERE person_id IN (${inList(c.length)})`).run(...c); }));
-registerStoreErasureHook("issues", "issues.appeals", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE issue_appeal SET person_id='erased', reason=NULL WHERE person_id IN (${inList(c.length)})`).run(...c);
-}));
-registerErasureHook("issues.officer", (personId) => { getDb().prepare("DELETE FROM officer_role WHERE person_id=?").run(personId); });
-registerStoreErasureHook("issues", "issues.officer_rebuttal", (subjects) => chunks(subjects, (c) => {
-  idb().prepare(`UPDATE officer_rebuttal SET author_id=NULL WHERE author_id IN (${inList(c.length)})`).run(...c);
-}));
-registerStoreErasureHook("issues", "issues.moderation", (subjects) => {
-  const d = idb();
-  chunks(subjects, (c) => {
-    const ph = inList(c.length);
-    d.prepare(`UPDATE moderation_action SET actor_id='erased', note=NULL WHERE actor_id IN (${ph})`).run(...c);
-    d.prepare(`UPDATE lexicon_change SET proposer_id='erased' WHERE proposer_id IN (${ph})`).run(...c);
-    d.prepare(`UPDATE lexicon_change SET rejected_by='erased' WHERE rejected_by IN (${ph})`).run(...c);
-  });
-  for (const r of d.prepare("SELECT id, approvals FROM lexicon_change WHERE approvals <> '[]'").all() as { id: string; approvals: string }[]) {
-    const list = JSON.parse(r.approvals) as string[];
-    if (!list.some(x => subjects.includes(x))) continue;
-    d.prepare("UPDATE lexicon_change SET approvals=? WHERE id=?").run(JSON.stringify(list.map(x => (subjects.includes(x) ? "erased" : x))), r.id);
-  }
-});
 
-// The same hooks on the async data layer (S-251 stage two): they run on the handle of their store, inside the transaction of that store.
+// The hooks run on the handle of their store, inside the transaction of that store (the SQL is in data/repos/issueErasure.ts).
 registerErasureSubjectsAsync("issues", (personId, db) => pseudonymsOfAsync(personId, db));
 registerErasureHookAsync("issues.links", (personId, db) => new IdentityStore(db).eraseIssueLinks(personId));
 registerStoreErasureHookAsync("issues", "issues.reporter", (subjects, db) => new IssueErasure(db).reporter(subjects));

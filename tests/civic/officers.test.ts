@@ -341,8 +341,8 @@ describe("verification queue with dual control (S-141, human letter check)", () 
 
   it("erasing the account removes the application", async () => {
     const { applicant } = await submitted();
-    const { runErasureHooks } = await import("../../server/civic/core");
-    runErasureHooks(applicant.id);
+    const { runErasureHooksAsync } = await import("../../server/civic/core");
+    await runErasureHooksAsync(applicant.id);
     expect(getDb().prepare("SELECT COUNT(*) c FROM officer_application").get()).toEqual({ c: 0 });
   });
 });

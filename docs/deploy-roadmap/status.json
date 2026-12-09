@@ -192,7 +192,7 @@
       "tasks": [
         {
           "id": "O1",
-          "title": "Update after a merge to main",
+          "title": "Update after a push to dev",
           "owner": "pipeline",
           "status": "done",
           "note": "Second release e3109047913e deployed from main on 2026-12-07."

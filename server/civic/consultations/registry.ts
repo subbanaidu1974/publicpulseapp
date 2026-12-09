@@ -10,28 +10,34 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import express from "express";
-import { audit, canonicalJson, hasRole, listRolesDetailed, requireAuth, requireRole, runInStore } from "../core";
-import { rateAllow } from "../identity/service";
+import { auditAsync, canonicalJson, hasRoleAsync, listRolesDetailedAsync, requireAuth, requireRole } from "../core";
+import { rateAllowAsync } from "../identity/service";
+import type { Db } from "../../data";
+import { ConsultationStore, type CorrectionRow } from "../../data/repos/consultations";
+import { sdb, surveyTx } from "../surveys/db";
 import { checkWording, reviewerConflict } from "../surveys/panel";
 import { SCOPE_UNIT_KEYS, registryNow } from "../surveys/types";
 import type { Scope, ScopeUnits } from "../surveys/types";
-import { cdb } from "./schema";
+import "./schema"; // registers the consultation tables
 import {
-  UUID, cfg, consultActor, consultationPolicy, disclaimer, fail, hashContent, iso, lim, str, trim, wrap,
+  UUID, cfg, consultActor, consultationPolicy, disclaimer, fail, hashContent, isRefusal, iso, lim, refusal, str, trim, wrap,
 } from "./types";
 import type { AudioRef, ClauseContent, ConsultationContent, ConsultationRow } from "./types";
 
-export const getConsultation = (id: string): ConsultationRow | undefined =>
-  UUID.test(id) ? (cdb().prepare("SELECT * FROM consultations WHERE id = ?").get(id) as unknown as ConsultationRow | undefined) : undefined;
+/** The consultation tables on `db`: the survey store, or the transaction a caller is in. */
+export const consultations = (db: Db = sdb()): ConsultationStore => new ConsultationStore(db);
 
-export function logEvent(id: string, kind: string, detail: Record<string, unknown>, at: Date): void {
-  cdb().prepare("INSERT INTO consultation_log (consultation_id, kind, at, detail) VALUES (?,?,?,?)").run(id, kind, iso(at), canonicalJson(detail));
+export const getConsultation = async (id: string): Promise<ConsultationRow | undefined> => (UUID.test(id) ? consultations().get(id) : undefined);
+
+/** A public log entry, written in the transaction of the change it records. */
+export function logEvent(tx: Db, id: string, kind: string, detail: Record<string, unknown>, at: Date): Promise<void> {
+  return consultations(tx).log(id, kind, iso(at), canonicalJson(detail));
 }
 
 /** The content of the CURRENT public version (the draft while unregistered). */
-export function currentContent(c: ConsultationRow): ConsultationContent {
+export async function currentContent(c: ConsultationRow, db?: Db): Promise<ConsultationContent> {
   if (!c.registered_at) return JSON.parse(c.draft_json) as ConsultationContent;
-  const v = cdb().prepare("SELECT content_json FROM consultation_versions WHERE consultation_id = ? AND version = ?").get(c.id, c.version) as { content_json: string } | undefined;
+  const v = await consultations(db).version(c.id, c.version);
   return JSON.parse(v ? v.content_json : c.draft_json) as ConsultationContent;
 }
 
@@ -40,24 +46,24 @@ export function currentContent(c: ConsultationRow): ConsultationContent {
 // ---------------------------------------------------------------------------------------------
 
 /** The department a person may act for: an officer's own department; an admin names one. */
-export function officerDepartment(personId: string): string | null {
-  const r = listRolesDetailed(personId).find((x) => x.role === "officer" && x.department);
+export async function officerDepartment(personId: string): Promise<string | null> {
+  const r = (await listRolesDetailedAsync(personId)).find((x) => x.role === "officer" && x.department);
   return r ? r.department!.slice(0, 64) : null;
 }
 const sameDept = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Staff role of a person for one consultation: admin, officer of the department, moderator, survey_panel. */
-export function staffRole(personId: string, c: ConsultationRow): "admin" | "officer" | "moderator" | "panel" | null {
-  if (hasRole(personId, "admin")) return "admin";
-  const d = officerDepartment(personId);
-  if (d && sameDept(d, c.department) && hasRole(personId, "officer")) return "officer";
-  if (hasRole(personId, "moderator")) return "moderator";
-  if (hasRole(personId, "survey_panel")) return "panel";
+export async function staffRole(personId: string, c: ConsultationRow): Promise<"admin" | "officer" | "moderator" | "panel" | null> {
+  if (await hasRoleAsync(personId, "admin")) return "admin";
+  const d = await officerDepartment(personId);
+  if (d && sameDept(d, c.department) && await hasRoleAsync(personId, "officer")) return "officer";
+  if (await hasRoleAsync(personId, "moderator")) return "moderator";
+  if (await hasRoleAsync(personId, "survey_panel")) return "panel";
   return null;
 }
 /** May this person act as the owning department (creator, or an officer of that department, or an admin)? */
-export const isOwner = (personId: string, c: ConsultationRow): boolean => {
-  const r = staffRole(personId, c);
+export const isOwner = async (personId: string, c: ConsultationRow): Promise<boolean> => {
+  const r = await staffRole(personId, c);
   return r === "admin" || r === "officer" || c.creator_pseudonym === consultActor(personId);
 };
 
@@ -186,11 +192,9 @@ export function contentFindings(c: ConsultationContent) {
 // Public payloads
 // ---------------------------------------------------------------------------------------------
 
-export const reportRow = (id: string) => cdb().prepare("SELECT snapshot_json, snapshot_hash, published_at FROM consultation_reports WHERE consultation_id = ?").get(id) as
-  { snapshot_json: string; snapshot_hash: string; published_at: string } | undefined;
+export const reportRow = (id: string, db?: Db) => consultations(db).report(id);
 
-export function reportState(c: ConsultationRow, now: Date) {
-  const published = !!reportRow(c.id);
+function reportStateOf(c: ConsultationRow, published: boolean, now: Date) {
   const closed = c.status === "closed" || c.status === "completed";
   const due = closed && c.closed_at && c.close_reason !== "expired_unopened" ? new Date(Date.parse(c.closes_at) + cfg.reportDueDays() * 86_400_000).toISOString() : null;
   return {
@@ -199,34 +203,33 @@ export function reportState(c: ConsultationRow, now: Date) {
     overdue: !!due && !published && now.getTime() > Date.parse(due),
   };
 }
+export const reportState = async (c: ConsultationRow, now: Date, db?: Db) => reportStateOf(c, !!(await reportRow(c.id, db)), now);
 
-function summary(c: ConsultationRow, now: Date) {
+function summary(c: ConsultationRow, closing_report: ReturnType<typeof reportStateOf>) {
   return {
     id: c.id, status: c.status, department: c.department, title_en: c.title_en, title_te: c.title_te, bill_ref: c.bill_ref, source_url: c.source_url,
     scope: { state: c.scope_state, units: JSON.parse(c.scope_units) as ScopeUnits }, opens_at: c.opens_at, closes_at: c.closes_at,
     registered_at: c.registered_at, approved_at: c.approved_at, published_at: c.published_at, closed_at: c.closed_at, completed_at: c.completed_at,
-    version: c.version, content_hash: c.content_hash, closing_report: reportState(c, now), ...disclaimer(),
+    version: c.version, content_hash: c.content_hash, closing_report, ...disclaimer(),
   };
 }
 
 /** A registry list item: the summary plus what a card shows (affected groups, clause count) so no per-card detail fetch is needed. */
-function listItem(c: ConsultationRow, now: Date) {
-  const content = currentContent(c);
-  return { ...summary(c, now), affected_groups: content.affected_groups, clause_count: content.clauses.length };
+function listItem(c: ConsultationRow, content: ConsultationContent, published: boolean, now: Date) {
+  return { ...summary(c, reportStateOf(c, published, now)), affected_groups: content.affected_groups, clause_count: content.clauses.length };
 }
 
 /** Audio status as the public sees it: a human review row turns "recorded" into "reviewed"; nothing else ever does. */
-function clausePublic(c: ConsultationRow, cl: ClauseContent) {
-  const reviewed = new Set((cdb().prepare("SELECT group_key, file_id FROM consultation_audio_reviews WHERE consultation_id = ? AND clause_n = ?").all(c.id, cl.n) as { group_key: string; file_id: string }[]).map((r) => r.group_key + "|" + r.file_id));
+async function clausePublic(c: ConsultationRow, cl: ClauseContent) {
+  const reviewed = new Set((await consultations().reviewedAudio(c.id, cl.n)).map((r) => r.group_key + "|" + r.file_id));
   return {
     n: cl.n, original_text: cl.original_text, original_ref: cl.original_ref, summary_en: cl.summary_en, summary_te: cl.summary_te,
     audio: cl.audio.map((a) => ({ ...a, status: a.status === "recorded" && a.file_id && reviewed.has(a.group + "|" + a.file_id) ? "reviewed" : a.status })),
   };
 }
 
-export function panelSummary(c: ConsultationRow, hash = c.content_hash) {
-  const rows = cdb().prepare("SELECT version, content_hash, decision, notes, at FROM consultation_panel_reviews WHERE consultation_id = ? ORDER BY at, rowid").all(c.id) as unknown as
-    { version: number; content_hash: string; decision: "approve" | "reject"; notes: string | null; at: string }[];
+export async function panelSummary(c: ConsultationRow, hash = c.content_hash) {
+  const rows = await consultations().panelReviews(c.id);
   const cur = rows.filter((r) => r.content_hash === hash);
   return {
     required_approvals: consultationPolicy().panel.min_approvals,
@@ -235,18 +238,22 @@ export function panelSummary(c: ConsultationRow, hash = c.content_hash) {
   };
 }
 
-function detail(c: ConsultationRow, now: Date) {
-  const content = currentContent(c);
-  const versions = cdb().prepare("SELECT version, content_hash, note_en, note_te, created_at FROM consultation_versions WHERE consultation_id = ? ORDER BY version").all(c.id);
+async function detail(c: ConsultationRow, now: Date) {
+  const content = await currentContent(c);
+  const versions = await consultations().versions(c.id);
+  const clauses: Awaited<ReturnType<typeof clausePublic>>[] = [];
+  for (const cl of content.clauses) clauses.push(await clausePublic(c, cl));
   return {
-    ...summary(c, now), affected_groups: content.affected_groups, clauses: content.clauses.map((cl) => clausePublic(c, cl)), versions, panel: panelSummary(c),
+    ...summary(c, await reportState(c, now)), affected_groups: content.affected_groups, clauses, versions, panel: await panelSummary(c),
     stances: consultationPolicy().stances,
   };
 }
 
 const pubLimit = (name: string, limit: number) => (req: Request, res: Response, next: express.NextFunction): void => {
-  if (!rateAllow(`consultpub:${name}:${req.ip || "?"}`, limit, 60 * 1000)) return void fail(res, 429, "too_many_requests");
-  next();
+  rateAllowAsync(`consultpub:${name}:${req.ip || "?"}`, limit, 60 * 1000).then(
+    (ok) => { if (ok) next(); else fail(res, 429, "too_many_requests"); },
+    () => fail(res, 500, "internal_error"),
+  );
 };
 const cacheShort = (res: Response) => res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
 const enc = (a: string, b: string) => Buffer.from(`${a}|${b}`).toString("base64url");
@@ -262,27 +269,24 @@ export const registryRouter = Router();
 registryRouter.use(express.json({ limit: "512kb" }));
 const CREATORS = requireRole("officer", "admin");
 
-registryRouter.get("/", pubLimit("list", 120), wrap((req, res) => {
+registryRouter.get("/", pubLimit("list", 120), wrap(async (req, res) => {
   const now = registryNow();
   const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 20));
-  const status = str(req.query.status), dept = str(req.query.department).trim(), q = str(req.query.q).trim().slice(0, 100);
+  const status = str(req.query.status), department = str(req.query.department).trim(), q = str(req.query.q).trim().slice(0, 100);
   const state = str(req.query.state).trim().toUpperCase();
   if (state && !/^[A-Z]{2,3}$/.test(state)) return fail(res, 400, "state_invalid");
   const overdueOnly = req.query.overdue === "1";
-  const cur = req.query.cursor ? dec(str(req.query.cursor)) : null;
-  if (req.query.cursor && !cur) return fail(res, 400, "cursor_invalid");
-  const where = ["status <> 'draft'", "registered_at IS NOT NULL"];
-  const args: (string | number)[] = [];
-  if (status) { where.push("status = ?"); args.push(status); }
-  if (dept) { where.push("lower(department) = lower(?)"); args.push(dept); }
-  if (state) { where.push("scope_state = ?"); args.push(state); }
-  if (q) { const like = "%" + q.replace(/[!%_]/g, "!$&") + "%"; where.push("(title_en LIKE ? ESCAPE '!' OR title_te LIKE ? ESCAPE '!' OR bill_ref LIKE ? ESCAPE '!')"); args.push(like, like, like); }
-  if (cur) { where.push("(registered_at < ? OR (registered_at = ? AND id < ?))"); args.push(cur[0], cur[0], cur[1]); }
-  const rows = cdb().prepare(`SELECT * FROM consultations WHERE ${where.join(" AND ")} ORDER BY registered_at DESC, id DESC LIMIT 500`).all(...args) as unknown as ConsultationRow[];
+  const cursor = req.query.cursor ? dec(str(req.query.cursor)) : null;
+  if (req.query.cursor && !cursor) return fail(res, 400, "cursor_invalid");
+  const rows = await consultations().listPublic({ status, department, state, q, cursor });
+  const ids = rows.map((r) => r.id);
+  const contents = await consultations().versionContents(ids);
+  const reported = await consultations().reported(ids);
   const out: ReturnType<typeof listItem>[] = [];
   let next: string | null = null;
   for (let i = 0; i < rows.length; i++) {
-    const s = listItem(rows[i], now);
+    const content = JSON.parse(contents.get(`${rows[i].id}|${rows[i].version}`) ?? rows[i].draft_json) as ConsultationContent;
+    const s = listItem(rows[i], content, reported.has(rows[i].id), now);
     if (overdueOnly && !s.closing_report.overdue) continue;
     out.push(s);
     if (out.length >= limit) { if (i < rows.length - 1) next = enc(rows[i].registered_at!, rows[i].id); break; }
@@ -291,254 +295,297 @@ registryRouter.get("/", pubLimit("list", 120), wrap((req, res) => {
   res.json({ consultations: out, next_cursor: next, ...disclaimer() });
 }));
 
-registryRouter.get("/mine", CREATORS, wrap((req, res) => {
+registryRouter.get("/mine", CREATORS, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const dept = officerDepartment(me);
-  const rows = (hasRole(me, "admin")
-    ? cdb().prepare("SELECT * FROM consultations ORDER BY created_at DESC LIMIT 200").all()
-    : cdb().prepare("SELECT * FROM consultations WHERE creator_pseudonym = ? OR lower(department) = lower(?) ORDER BY created_at DESC LIMIT 200").all(consultActor(me), dept ?? "")) as unknown as ConsultationRow[];
-  res.json({ consultations: rows.map((c) => ({ ...detail(c, now), findings: c.status === "draft" ? contentFindings(currentContent(c)) : [] })), ...disclaimer() });
+  const dept = await officerDepartment(me);
+  const rows = await hasRoleAsync(me, "admin") ? await consultations().listAll() : await consultations().listOwn(consultActor(me), dept ?? "");
+  const out: Record<string, unknown>[] = [];
+  for (const c of rows) out.push({ ...await detail(c, now), findings: c.status === "draft" ? contentFindings(await currentContent(c)) : [] });
+  res.json({ consultations: out, ...disclaimer() });
 }));
 
-registryRouter.get("/:id", pubLimit("get", 240), wrap((req, res) => {
-  const c = getConsultation(req.params.id);
+registryRouter.get("/:id", pubLimit("get", 240), wrap(async (req, res) => {
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
   cacheShort(res);
-  res.json(detail(c, registryNow()));
+  res.json(await detail(c, registryNow()));
 }));
 
-registryRouter.get("/:id/clauses/:n", pubLimit("clause", 240), wrap((req, res) => {
-  const c = getConsultation(req.params.id);
+registryRouter.get("/:id/clauses/:n", pubLimit("clause", 240), wrap(async (req, res) => {
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
-  const cl = currentContent(c).clauses.find((x) => x.n === Number(req.params.n));
+  const cl = (await currentContent(c)).clauses.find((x) => x.n === Number(req.params.n));
   if (!cl) return fail(res, 404, "clause_not_found");
   cacheShort(res);
-  res.json({ consultation_id: c.id, version: c.version, content_hash: c.content_hash, clause: clausePublic(c, cl), stances: consultationPolicy().stances, ...disclaimer() });
+  res.json({ consultation_id: c.id, version: c.version, content_hash: c.content_hash, clause: await clausePublic(c, cl), stances: consultationPolicy().stances, ...disclaimer() });
 }));
 
-registryRouter.get("/:id/versions/:n", pubLimit("ver", 240), wrap((req, res) => {
-  const c = getConsultation(req.params.id);
+registryRouter.get("/:id/versions/:n", pubLimit("ver", 240), wrap(async (req, res) => {
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
-  const v = cdb().prepare("SELECT version, content_json, content_hash, note_en, note_te, created_at FROM consultation_versions WHERE consultation_id = ? AND version = ?").get(c.id, Number(req.params.n)) as unknown as
-    { version: number; content_json: string; content_hash: string; note_en: string | null; note_te: string | null; created_at: string } | undefined;
+  const n = Number(req.params.n);
+  const v = Number.isSafeInteger(n) ? await consultations().version(c.id, n) : undefined;
   if (!v) return fail(res, 404, "not_found");
   res.json({ version: v.version, content_hash: v.content_hash, created_at: v.created_at, note_en: v.note_en, note_te: v.note_te, content: JSON.parse(v.content_json), hash_algorithm: "sha256(canonical JSON of content)" });
 }));
 
-registryRouter.get("/:id/log", pubLimit("log", 120), wrap((req, res) => {
-  const c = getConsultation(req.params.id);
+registryRouter.get("/:id/log", pubLimit("log", 120), wrap(async (req, res) => {
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
-  const after = Math.max(0, Math.floor(Number(req.query.after)) || 0);
+  const after = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(Number(req.query.after)) || 0));
   const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 100));
-  const rows = cdb().prepare("SELECT seq, kind, at, detail FROM consultation_log WHERE consultation_id = ? AND seq > ? ORDER BY seq LIMIT ?").all(c.id, after, limit) as unknown as { seq: number; kind: string; at: string; detail: string }[];
+  const rows = await consultations().logEntries(c.id, after, limit);
   cacheShort(res);
   res.json({ entries: rows.map((r) => ({ seq: r.seq, kind: r.kind, at: r.at, detail: JSON.parse(r.detail) })), next_after: rows.length === limit ? rows[rows.length - 1].seq : null });
 }));
 
 // ---- create / edit / submit ---------------------------------------------------------------------
+// Every change below locks the consultation row first and decides from that row, so simultaneous requests (also on two servers) are
+// handled one after the other. Audit entries are written after the transaction committed (surveys/db.ts).
 
-function resolveDepartment(personId: string, body: Record<string, unknown>): { ok: true; dept: string } | { ok: false; status: number; code: string } {
-  const own = officerDepartment(personId);
-  if (hasRole(personId, "officer") && own) return { ok: true, dept: own };
-  if (hasRole(personId, "admin")) {
+async function resolveDepartment(personId: string, body: Record<string, unknown>): Promise<{ ok: true; dept: string } | { ok: false; status: number; code: string }> {
+  const own = await officerDepartment(personId);
+  if (own && await hasRoleAsync(personId, "officer")) return { ok: true, dept: own };
+  if (await hasRoleAsync(personId, "admin")) {
     const d = trim(body.department, 64);
     return d.length >= 2 ? { ok: true, dept: d } : { ok: false, status: 400, code: "department_required" };
   }
   return { ok: false, status: 403, code: "department_required" };
 }
 
-function ownDraft(req: Request, res: Response): ConsultationRow | null {
-  const c = getConsultation(req.params.id);
+async function ownDraft(req: Request, res: Response): Promise<ConsultationRow | null> {
+  const c = await getConsultation(req.params.id);
   if (!c) { fail(res, 404, "not_found"); return null; }
   const me = req.person!.id;
-  if (!isOwner(me, c)) {
+  if (!(await isOwner(me, c))) {
     fail(res, c.status === "draft" ? 404 : 403, c.status === "draft" ? "not_found" : "owner_only"); return null;
   }
   return c;
 }
 
-registryRouter.post("/", CREATORS, wrap((req, res) => {
+const draftColumns = (content: ConsultationContent) => ({
+  title_en: content.title_en, title_te: content.title_te, bill_ref: content.bill_ref, source_url: content.source_url,
+  scope_state: content.scope.state, scope_units: JSON.stringify(content.scope.units), opens_at: content.opens_at, closes_at: content.closes_at,
+  content_hash: hashContent(content), draft_json: canonicalJson(content),
+});
+
+registryRouter.post("/", CREATORS, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
   const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
-  const d = resolveDepartment(me, body);
+  const d = await resolveDepartment(me, body);
   if (d.ok === false) return fail(res, d.status, d.code);
   const content = parseContent(body, d.dept, false, now);
   if (isBad(content)) return fail(res, content.status, content.code, content.extra);
-  const id = crypto.randomUUID(), hash = hashContent(content);
-  runInStore("survey", () => {
-    cdb().prepare(`INSERT INTO consultations (id, creator_pseudonym, department, title_en, title_te, bill_ref, source_url, status, scope_state, scope_units, opens_at, closes_at, version, content_hash, draft_json, created_at)
-                   VALUES (?,?,?,?,?,?,?, 'draft', ?,?,?,?,1,?,?,?)`)
-      .run(id, consultActor(me), d.dept, content.title_en, content.title_te, content.bill_ref, content.source_url, content.scope.state, JSON.stringify(content.scope.units), content.opens_at, content.closes_at, hash, canonicalJson(content), iso(now));
-    audit(me, "consultation.create", "consultation:" + id, { department: d.dept });
+  const id = crypto.randomUUID(), columns = draftColumns(content);
+  await surveyTx(async (tx, log) => {
+    await consultations(tx).insertDraft({ id, creator_pseudonym: consultActor(me), department: d.dept, ...columns, created_at: iso(now) });
+    log(me, "consultation.create", "consultation:" + id, { department: d.dept });
   });
-  res.status(201).json({ id, status: "draft", version: 1, content_hash: hash, department: d.dept, findings: contentFindings(content), ...disclaimer() });
+  res.status(201).json({ id, status: "draft", version: 1, content_hash: columns.content_hash, department: d.dept, findings: contentFindings(content), ...disclaimer() });
 }));
 
-registryRouter.patch("/:id", requireAuth, wrap((req, res) => {
+registryRouter.patch("/:id", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = ownDraft(req, res); if (!c) return;
-  if (c.status !== "draft") return fail(res, 409, "content_frozen", { status: c.status, hint: "after submission a change is a correction: POST /:id/corrections" });
-  const cur = JSON.parse(c.draft_json) as ConsultationContent;
-  const body = { ...cur, ...((req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>) };
-  const content = parseContent(body, c.department, false, now);
-  if (isBad(content)) return fail(res, content.status, content.code, content.extra);
-  const hash = hashContent(content);
-  runInStore("survey", () => {
-    cdb().prepare(`UPDATE consultations SET title_en = ?, title_te = ?, bill_ref = ?, source_url = ?, scope_state = ?, scope_units = ?, opens_at = ?, closes_at = ?, version = version + 1, content_hash = ?, draft_json = ? WHERE id = ?`)
-      .run(content.title_en, content.title_te, content.bill_ref, content.source_url, content.scope.state, JSON.stringify(content.scope.units), content.opens_at, content.closes_at, hash, canonicalJson(content), c.id);
-    audit(me, "consultation.update", "consultation:" + c.id, { version: c.version + 1 });
+  const c = await ownDraft(req, res); if (!c) return;
+  const out = await surveyTx(async (tx, log) => {
+    const row = (await consultations(tx).lock(c.id))!;
+    if (row.status !== "draft") return refusal(409, "content_frozen", { status: row.status, hint: "after submission a change is a correction: POST /:id/corrections" });
+    const cur = JSON.parse(row.draft_json) as ConsultationContent;
+    const body = { ...cur, ...((req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>) };
+    const content = parseContent(body, row.department, false, now);
+    if (isBad(content)) return refusal(content.status, content.code, content.extra);
+    const columns = draftColumns(content);
+    await consultations(tx).updateDraft(c.id, columns);
+    log(me, "consultation.update", "consultation:" + c.id, { version: row.version + 1 });
+    return { version: row.version + 1, hash: columns.content_hash, content };
   });
-  res.json({ id: c.id, status: "draft", version: c.version + 1, content_hash: hash, findings: contentFindings(content), ...disclaimer() });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
+  res.json({ id: c.id, status: "draft", version: out.version, content_hash: out.hash, findings: contentFindings(out.content), ...disclaimer() });
 }));
 
-registryRouter.post("/:id/submit", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/submit", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = ownDraft(req, res); if (!c) return;
-  if (c.status !== "draft") return fail(res, 409, "not_draft", { status: c.status });
-  const content = parseContent(JSON.parse(c.draft_json) as Record<string, unknown>, c.department, true, now);
-  if (isBad(content)) return fail(res, content.status, content.code, content.extra);
-  const findings = contentFindings(content);
-  if (findings.some((f) => f.severity === "block")) return fail(res, 400, "wording_check_failed", { findings });
-  const json = canonicalJson(content), hash = hashContent(content);
-  runInStore("survey", () => {
-    cdb().prepare("INSERT OR IGNORE INTO consultation_versions (consultation_id, version, content_json, content_hash, created_at) VALUES (?,?,?,?,?)").run(c.id, c.version, json, hash, iso(now));
-    cdb().prepare("UPDATE consultations SET status = 'in_review', registered_at = COALESCE(registered_at, ?), content_hash = ? WHERE id = ?").run(iso(now), hash, c.id);
-    logEvent(c.id, c.registered_at ? "resubmitted" : "registered", { version: c.version, content_hash: hash, department: c.department, bill_ref: content.bill_ref }, now);
-    audit(me, "consultation.submit", "consultation:" + c.id, { version: c.version, content_hash: hash });
+  const c = await ownDraft(req, res); if (!c) return;
+  const out = await surveyTx(async (tx, log) => {
+    const row = (await consultations(tx).lock(c.id))!;
+    if (row.status !== "draft") return refusal(409, "not_draft", { status: row.status });
+    const content = parseContent(JSON.parse(row.draft_json) as Record<string, unknown>, row.department, true, now);
+    if (isBad(content)) return refusal(content.status, content.code, content.extra);
+    const findings = contentFindings(content);
+    if (findings.some((f) => f.severity === "block")) return refusal(400, "wording_check_failed", { findings });
+    const hash = hashContent(content);
+    await consultations(tx).addVersion(c.id, { version: row.version, content_json: canonicalJson(content), content_hash: hash, note_en: null, note_te: null, created_at: iso(now) });
+    await consultations(tx).markSubmitted(c.id, iso(now), hash);
+    await logEvent(tx, c.id, row.registered_at ? "resubmitted" : "registered", { version: row.version, content_hash: hash, department: row.department, bill_ref: content.bill_ref }, now);
+    log(me, "consultation.submit", "consultation:" + c.id, { version: row.version, content_hash: hash });
+    return { version: row.version, hash, findings };
   });
-  res.json({ id: c.id, status: "in_review", version: c.version, content_hash: hash, warnings: findings, ...disclaimer() });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
+  res.json({ id: c.id, status: "in_review", version: out.version, content_hash: out.hash, warnings: out.findings, ...disclaimer() });
 }));
 
 // ---- panel ----------------------------------------------------------------------------------------
 
-function applyCorrection(c: ConsultationRow, corr: { id: string; to_version: number; content_json: string; content_hash: string; reason_en: string; reason_te: string | null }, now: Date): void {
-  cdb().prepare("INSERT INTO consultation_versions (consultation_id, version, content_json, content_hash, note_en, note_te, created_at) VALUES (?,?,?,?,?,?,?)")
-    .run(c.id, corr.to_version, corr.content_json, corr.content_hash, corr.reason_en, corr.reason_te, iso(now));
-  cdb().prepare("UPDATE consultations SET version = ?, content_hash = ? WHERE id = ?").run(corr.to_version, corr.content_hash, c.id);
-  cdb().prepare("UPDATE consultation_corrections SET status = 'applied', decided_at = ? WHERE id = ?").run(iso(now), corr.id);
-  logEvent(c.id, "corrected", { version: corr.to_version, content_hash: corr.content_hash, reason_en: corr.reason_en, reason_te: corr.reason_te }, now);
+async function applyCorrection(tx: Db, id: string, corr: CorrectionRow, now: Date): Promise<void> {
+  const store = consultations(tx);
+  await store.addVersion(id, { version: corr.to_version, content_json: corr.content_json, content_hash: corr.content_hash, note_en: corr.reason_en, note_te: corr.reason_te, created_at: iso(now) });
+  await store.setVersion(id, corr.to_version, corr.content_hash);
+  await store.decideCorrection(corr.id, "applied", iso(now));
+  await logEvent(tx, id, "corrected", { version: corr.to_version, content_hash: corr.content_hash, reason_en: corr.reason_en, reason_te: corr.reason_te }, now);
 }
 
-registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), wrap((req, res) => {
+registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = getConsultation(req.params.id);
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
   const decision = str(req.body?.decision), notes = str(req.body?.notes).trim().slice(0, 1000);
   if (decision !== "approve" && decision !== "reject") return fail(res, 400, "decision_invalid");
   if (decision === "reject" && notes.length < consultationPolicy().panel.min_reject_note_chars) return fail(res, 400, "rejection_needs_notes", { min_chars: consultationPolicy().panel.min_reject_note_chars });
   // target: the registered content (in_review) or a pending correction
   const corrId = str(req.body?.correction_id);
-  let target = { version: c.version, hash: c.content_hash };
-  let corr: { id: string; to_version: number; content_json: string; content_hash: string; reason_en: string; reason_te: string | null; status: string } | undefined;
-  if (corrId) {
-    corr = cdb().prepare("SELECT id, to_version, content_json, content_hash, reason_en, reason_te, status FROM consultation_corrections WHERE id = ? AND consultation_id = ?").get(corrId, c.id) as typeof corr;
-    if (!corr) return fail(res, 404, "correction_not_found");
-    if (corr.status !== "pending") return fail(res, 409, "correction_not_pending", { status: corr.status });
-    target = { version: corr.to_version, hash: corr.content_hash };
-  } else if (c.status !== "in_review") return fail(res, 409, "not_in_review", { status: c.status });
+  const targetRefusal = (row: ConsultationRow, corr: CorrectionRow | undefined) => {
+    if (corrId) {
+      if (!corr) return refusal(404, "correction_not_found");
+      if (corr.status !== "pending") return refusal(409, "correction_not_pending", { status: corr.status });
+    } else if (row.status !== "in_review") return refusal(409, "not_in_review", { status: row.status });
+    return null;
+  };
+  const early = targetRefusal(c, corrId ? await consultations().correction(c.id, corrId) : undefined);
+  if (early) return fail(res, early.status, early.code, early.extra);
   const rp = consultActor(me);
   const conflict = reviewerConflict(me, rp, c.creator_pseudonym, "government", null, c.department);
-  if (conflict) { audit(me, "consultation.panel.conflict_refused", "consultation:" + c.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
-  if (cdb().prepare("SELECT 1 AS x FROM consultation_panel_reviews WHERE consultation_id = ? AND content_hash = ? AND reviewer_pseudonym = ?").get(c.id, target.hash, rp)) return fail(res, 409, "already_reviewed");
-  let next: string = corr ? "correction_pending" : "in_review";
-  runInStore("survey", () => {
-    cdb().prepare("INSERT INTO consultation_panel_reviews (id, consultation_id, version, content_hash, reviewer_pseudonym, decision, notes, at) VALUES (?,?,?,?,?,?,?,?)")
-      .run(crypto.randomUUID(), c.id, target.version, target.hash, rp, decision, notes || null, iso(now));
-    logEvent(c.id, "panel_decision", { decision, version: target.version, correction: !!corr }, now);
-    audit(me, "consultation.panel.review", "consultation:" + c.id, { decision, version: target.version });
+  if (conflict) { await auditAsync(me, "consultation.panel.conflict_refused", "consultation:" + c.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
+  const out = await surveyTx(async (tx, log) => {
+    const store = consultations(tx);
+    const row = (await store.lock(c.id))!;
+    const corr = corrId ? await store.correction(c.id, corrId) : undefined;
+    const late = targetRefusal(row, corr);
+    if (late) return late;
+    const target = corr ? { version: corr.to_version, hash: corr.content_hash } : { version: row.version, hash: row.content_hash };
+    const added = await store.addPanelReview({ id: crypto.randomUUID(), consultation_id: c.id, version: target.version, content_hash: target.hash, reviewer_pseudonym: rp, decision, notes: notes || null, at: iso(now) });
+    if (!added) return refusal(409, "already_reviewed");
+    await logEvent(tx, c.id, "panel_decision", { decision, version: target.version, correction: !!corr }, now);
+    log(me, "consultation.panel.review", "consultation:" + c.id, { decision, version: target.version });
     if (decision === "reject") {
-      if (corr) { cdb().prepare("UPDATE consultation_corrections SET status = 'rejected', decided_at = ? WHERE id = ?").run(iso(now), corr.id); logEvent(c.id, "correction_rejected", { version: target.version, notes }, now); next = "correction_rejected"; }
-      else { cdb().prepare("UPDATE consultations SET status = 'draft' WHERE id = ?").run(c.id); logEvent(c.id, "returned", { version: c.version, notes }, now); next = "draft"; }
-      return;
+      if (corr) {
+        await store.decideCorrection(corr.id, "rejected", iso(now));
+        await logEvent(tx, c.id, "correction_rejected", { version: target.version, notes }, now);
+        return { result: "correction_rejected", hash: target.hash };
+      }
+      await store.returnToDraft(c.id);
+      await logEvent(tx, c.id, "returned", { version: row.version, notes }, now);
+      return { result: "draft", hash: target.hash };
     }
-    const n = (cdb().prepare("SELECT COUNT(DISTINCT reviewer_pseudonym) AS c FROM consultation_panel_reviews WHERE consultation_id = ? AND content_hash = ? AND decision = 'approve'").get(c.id, target.hash) as { c: number }).c;
-    if (n < consultationPolicy().panel.min_approvals) return;
-    if (corr) { applyCorrection(c, corr, now); next = "correction_applied"; }
-    else { cdb().prepare("UPDATE consultations SET status = 'approved', approved_at = ? WHERE id = ?").run(iso(now), c.id); logEvent(c.id, "approved", { version: c.version, content_hash: c.content_hash, approvals: n }, now); audit("system", "consultation.approve", "consultation:" + c.id, { approvals: n }); next = "approved"; }
+    const n = await store.approvals(c.id, target.hash);
+    if (n < consultationPolicy().panel.min_approvals) return { result: corr ? "correction_pending" : "in_review", hash: target.hash };
+    if (corr) { await applyCorrection(tx, c.id, corr, now); return { result: "correction_applied", hash: target.hash }; }
+    await store.approve(c.id, iso(now));
+    await logEvent(tx, c.id, "approved", { version: row.version, content_hash: row.content_hash, approvals: n }, now);
+    log("system", "consultation.approve", "consultation:" + c.id, { approvals: n });
+    return { result: "approved", hash: target.hash };
   });
-  res.json({ id: c.id, result: next, panel: panelSummary(getConsultation(c.id)!, target.hash) });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
+  res.json({ id: c.id, result: out.result, panel: await panelSummary((await getConsultation(c.id))!, out.hash) });
 }));
 
 // ---- publish / close -------------------------------------------------------------------------------
 
-registryRouter.post("/:id/publish", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/publish", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = ownDraft(req, res); if (!c) return;
-  if (c.status !== "approved") return fail(res, 409, "not_approved", { status: c.status });
-  if (now.getTime() >= Date.parse(c.closes_at)) return fail(res, 409, "window_closed", { closes_at: c.closes_at });
-  runInStore("survey", () => {
-    cdb().prepare("UPDATE consultations SET status = 'open', published_at = ? WHERE id = ?").run(iso(now), c.id);
-    logEvent(c.id, "published", { opens_at: c.opens_at, closes_at: c.closes_at, version: c.version, content_hash: c.content_hash }, now);
-    audit(me, "consultation.publish", "consultation:" + c.id, {});
+  const c = await ownDraft(req, res); if (!c) return;
+  const out = await surveyTx(async (tx, log) => {
+    const row = (await consultations(tx).lock(c.id))!;
+    if (row.status !== "approved") return refusal(409, "not_approved", { status: row.status });
+    if (now.getTime() >= Date.parse(row.closes_at)) return refusal(409, "window_closed", { closes_at: row.closes_at });
+    await consultations(tx).open(c.id, iso(now));
+    await logEvent(tx, c.id, "published", { opens_at: row.opens_at, closes_at: row.closes_at, version: row.version, content_hash: row.content_hash }, now);
+    log(me, "consultation.publish", "consultation:" + c.id, {});
+    return { opens_at: row.opens_at, closes_at: row.closes_at };
   });
-  res.json({ id: c.id, status: "open", published_at: iso(now), opens_at: c.opens_at, closes_at: c.closes_at, ...disclaimer() });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
+  res.json({ id: c.id, status: "open", published_at: iso(now), opens_at: out.opens_at, closes_at: out.closes_at, ...disclaimer() });
 }));
 
-export function closeConsultation(c: ConsultationRow, reason: string, now: Date, actor = "system"): void {
-  runInStore("survey", () => {
-    cdb().prepare("UPDATE consultations SET status = 'closed', closed_at = ?, close_reason = ? WHERE id = ? AND status IN ('open','approved','in_review')").run(iso(now), reason, c.id);
-    logEvent(c.id, "closed", { reason }, now);
-    audit(actor, "consultation.close", "consultation:" + c.id, { reason });
+/** Closes one consultation, once: false when it is not open, approved or in review any more. The reason follows from its status then. */
+export async function closeConsultation(id: string, reasonFor: (status: ConsultationRow["status"]) => string, now: Date, actor = "system"): Promise<{ was: ConsultationRow["status"] } | false> {
+  return surveyTx(async (tx, log) => {
+    const row = await consultations(tx).lock(id);
+    if (!row) return false;
+    const reason = reasonFor(row.status);
+    if (!(await consultations(tx).close(id, iso(now), reason))) return false;
+    await logEvent(tx, id, "closed", { reason }, now);
+    log(actor, "consultation.close", "consultation:" + id, { reason });
+    return { was: row.status };
   });
 }
 
-registryRouter.post("/:id/close", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/close", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = ownDraft(req, res); if (!c) return;
+  const c = await ownDraft(req, res); if (!c) return;
   if (c.status !== "open") return fail(res, 409, "not_open", { status: c.status });
-  closeConsultation(c, "manual", now, me);
-  res.json({ id: c.id, status: "closed", closed_at: iso(now), closing_report: reportState({ ...c, status: "closed", closed_at: iso(now), close_reason: "manual" }, now), ...disclaimer() });
+  if (!(await closeConsultation(c.id, () => "manual", now, me))) return fail(res, 409, "not_open", { status: (await getConsultation(c.id))!.status });
+  res.json({ id: c.id, status: "closed", closed_at: iso(now), closing_report: await reportState({ ...c, status: "closed", closed_at: iso(now), close_reason: "manual" }, now), ...disclaimer() });
 }));
 
 // ---- corrections and audio review ---------------------------------------------------------------------
 
-registryRouter.post("/:id/corrections", requireAuth, wrap((req, res) => {
+registryRouter.post("/:id/corrections", requireAuth, wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = ownDraft(req, res); if (!c) return;
-  if (c.status === "draft" || c.status === "in_review") return fail(res, 409, "not_registered_yet", { hint: "edit the draft or wait for the panel" });
-  if (c.status === "completed" || reportRow(c.id)) return fail(res, 409, "consultation_final");
-  if (cdb().prepare("SELECT 1 AS x FROM consultation_corrections WHERE consultation_id = ? AND status = 'pending'").get(c.id)) return fail(res, 409, "correction_pending");
-  const reason_en = trim(req.body?.reason_en, 500), reason_te = trim(req.body?.reason_te, 500) || null;
-  if (reason_en.length < lim("min_reason_chars")) return fail(res, 400, "reason_required", { min_chars: lim("min_reason_chars") });
-  const cur = currentContent(c);
-  const upd = Array.isArray(req.body?.clauses) ? (req.body.clauses as Record<string, unknown>[]) : [];
-  if (!upd.length) return fail(res, 400, "no_changes");
-  const merged = JSON.parse(JSON.stringify(cur)) as ConsultationContent;
-  for (const u of upd) {
-    const cl = merged.clauses.find((x) => x.n === Number(u?.n));
-    if (!cl) return fail(res, 400, "clause_not_found", { clause: u?.n });
-    for (const k of ["original_text", "original_ref", "summary_en", "summary_te", "audio"] as const) if (u[k] !== undefined) (cl as unknown as Record<string, unknown>)[k] = u[k];
-  }
-  // re-validate through the same parser (clause set, groups, lengths); corrections keep the registered window and scope
-  const parsed = parseContent({ ...merged, opens_at: cur.opens_at, closes_at: new Date(Math.max(Date.parse(cur.closes_at), now.getTime() + 1000)).toISOString() }, c.department, true, new Date(Date.parse(cur.opens_at) - 1));
-  if (isBad(parsed)) return fail(res, parsed.status, parsed.code, parsed.extra);
-  const content: ConsultationContent = { ...parsed, opens_at: cur.opens_at, closes_at: cur.closes_at };
-  const findings = contentFindings(content);
-  if (findings.some((f) => f.severity === "block")) return fail(res, 400, "wording_check_failed", { findings });
-  const hash = hashContent(content);
-  if (hash === c.content_hash) return fail(res, 400, "no_changes");
-  const id = crypto.randomUUID();
-  runInStore("survey", () => {
-    cdb().prepare("INSERT INTO consultation_corrections (id, consultation_id, from_version, to_version, content_json, content_hash, reason_en, reason_te, creator_pseudonym, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .run(id, c.id, c.version, c.version + 1, canonicalJson(content), hash, reason_en, reason_te, consultActor(me), iso(now));
-    logEvent(c.id, "correction_proposed", { to_version: c.version + 1, content_hash: hash, reason_en, reason_te }, now);
-    audit(me, "consultation.correction", "consultation:" + c.id, { to_version: c.version + 1 });
+  const c = await ownDraft(req, res); if (!c) return;
+  const out = await surveyTx(async (tx, log) => {
+    const store = consultations(tx);
+    const row = (await store.lock(c.id))!;
+    if (row.status === "draft" || row.status === "in_review") return refusal(409, "not_registered_yet", { hint: "edit the draft or wait for the panel" });
+    if (row.status === "completed" || await reportRow(c.id, tx)) return refusal(409, "consultation_final");
+    if (await store.hasPendingCorrection(c.id)) return refusal(409, "correction_pending");
+    const reason_en = trim(req.body?.reason_en, 500), reason_te = trim(req.body?.reason_te, 500) || null;
+    if (reason_en.length < lim("min_reason_chars")) return refusal(400, "reason_required", { min_chars: lim("min_reason_chars") });
+    const cur = await currentContent(row, tx);
+    const upd = Array.isArray(req.body?.clauses) ? (req.body.clauses as Record<string, unknown>[]) : [];
+    if (!upd.length) return refusal(400, "no_changes");
+    const merged = JSON.parse(JSON.stringify(cur)) as ConsultationContent;
+    for (const u of upd) {
+      const cl = merged.clauses.find((x) => x.n === Number(u?.n));
+      if (!cl) return refusal(400, "clause_not_found", { clause: u?.n });
+      for (const k of ["original_text", "original_ref", "summary_en", "summary_te", "audio"] as const) if (u[k] !== undefined) (cl as unknown as Record<string, unknown>)[k] = u[k];
+    }
+    // re-validate through the same parser (clause set, groups, lengths); corrections keep the registered window and scope
+    const parsed = parseContent({ ...merged, opens_at: cur.opens_at, closes_at: new Date(Math.max(Date.parse(cur.closes_at), now.getTime() + 1000)).toISOString() }, row.department, true, new Date(Date.parse(cur.opens_at) - 1));
+    if (isBad(parsed)) return refusal(parsed.status, parsed.code, parsed.extra);
+    const content: ConsultationContent = { ...parsed, opens_at: cur.opens_at, closes_at: cur.closes_at };
+    const findings = contentFindings(content);
+    if (findings.some((f) => f.severity === "block")) return refusal(400, "wording_check_failed", { findings });
+    const hash = hashContent(content);
+    if (hash === row.content_hash) return refusal(400, "no_changes");
+    const id = crypto.randomUUID(), to_version = row.version + 1;
+    await store.addCorrection({ id, consultation_id: c.id, from_version: row.version, to_version, content_json: canonicalJson(content), content_hash: hash, reason_en, reason_te, creator_pseudonym: consultActor(me), created_at: iso(now) });
+    await logEvent(tx, c.id, "correction_proposed", { to_version, content_hash: hash, reason_en, reason_te }, now);
+    log(me, "consultation.correction", "consultation:" + c.id, { to_version });
+    return { id, to_version, hash, findings };
   });
-  res.status(201).json({ id, consultation_id: c.id, to_version: c.version + 1, content_hash: hash, status: "pending", hint: "needs the same panel approvals (POST /:id/panel/review with correction_id)", findings });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
+  res.status(201).json({ id: out.id, consultation_id: c.id, to_version: out.to_version, content_hash: out.hash, status: "pending", hint: "needs the same panel approvals (POST /:id/panel/review with correction_id)", findings: out.findings });
 }));
 
-registryRouter.post("/:id/audio/review", requireRole("admin", "survey_panel"), wrap((req, res) => {
+registryRouter.post("/:id/audio/review", requireRole("admin", "survey_panel"), wrap(async (req, res) => {
   const now = registryNow(), me = req.person!.id;
-  const c = getConsultation(req.params.id);
+  const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
   const n = Number(req.body?.clause), group = trim(req.body?.group, lim("max_group_chars"));
-  const a = currentContent(c).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
-  if (!a) return fail(res, 404, "audio_not_found");
-  if (a.status !== "recorded" || !a.file_id) return fail(res, 409, "audio_not_recorded", { hint: "a placeholder has nothing to review; a human recording must exist first" });
   const conflict = reviewerConflict(me, consultActor(me), c.creator_pseudonym, "government", null, c.department);
-  if (conflict) return fail(res, 403, "reviewer_conflict", { reason: conflict });
-  const r = cdb().prepare("INSERT OR IGNORE INTO consultation_audio_reviews (id, consultation_id, clause_n, group_key, file_id, reviewer_pseudonym, at) VALUES (?,?,?,?,?,?,?)").run(crypto.randomUUID(), c.id, n, group, a.file_id, consultActor(me), iso(now));
-  if (Number(r.changes) > 0) { logEvent(c.id, "audio_reviewed", { clause: n, group, file_id: a.file_id }, now); audit(me, "consultation.audio.review", "consultation:" + c.id, { clause: n, group }); }
+  const out = await surveyTx(async (tx, log) => {
+    const row = (await consultations(tx).lock(c.id))!;
+    const a = (await currentContent(row, tx)).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);
+    if (!a) return refusal(404, "audio_not_found");
+    if (a.status !== "recorded" || !a.file_id) return refusal(409, "audio_not_recorded", { hint: "a placeholder has nothing to review; a human recording must exist first" });
+    if (conflict) return refusal(403, "reviewer_conflict", { reason: conflict });
+    if (await consultations(tx).addAudioReview({ id: crypto.randomUUID(), consultation_id: c.id, clause_n: n, group_key: group, file_id: a.file_id, reviewer_pseudonym: consultActor(me), at: iso(now) })) {
+      await logEvent(tx, c.id, "audio_reviewed", { clause: n, group, file_id: a.file_id }, now);
+      log(me, "consultation.audio.review", "consultation:" + c.id, { clause: n, group });
+    }
+    return null;
+  });
+  if (isRefusal(out)) return fail(res, out.status, out.code, out.extra);
   res.json({ ok: true, clause: n, group, status: "reviewed" });
 }));
 
@@ -547,17 +594,25 @@ registryRouter.post("/:id/audio/review", requireRole("admin", "survey_panel"), w
 // ---------------------------------------------------------------------------------------------
 
 /** Closes open consultations at closes_at (unopened ones expire), and flags overdue closing reports once in the public log. Idempotent. */
-export function runConsultationJobs(now: Date = new Date()): { closed: number; expired: number; overdue_flagged: number } {
-  const due = cdb().prepare("SELECT * FROM consultations WHERE status IN ('open','approved','in_review') AND closes_at <= ?").all(iso(now)) as unknown as ConsultationRow[];
+export async function runConsultationJobs(now: Date = new Date()): Promise<{ closed: number; expired: number; overdue_flagged: number }> {
   let closed = 0, expired = 0;
-  for (const c of due) { closeConsultation(c, c.status === "open" ? "closes_at" : "expired_unopened", now); if (c.status === "open") closed++; else expired++; }
+  for (const c of await consultations().dueToClose(iso(now))) {
+    const done = await closeConsultation(c.id, (status) => (status === "open" ? "closes_at" : "expired_unopened"), now);
+    if (!done) continue;
+    if (done.was === "open") closed++; else expired++;
+  }
   let overdue_flagged = 0;
-  const pending = cdb().prepare("SELECT * FROM consultations WHERE status = 'closed' AND close_reason <> 'expired_unopened'").all() as unknown as ConsultationRow[];
-  for (const c of pending) {
-    const st = reportState(c, now);
-    if (!st.overdue || cdb().prepare("SELECT 1 AS x FROM consultation_log WHERE consultation_id = ? AND kind = 'report_overdue'").get(c.id)) continue;
-    runInStore("survey", () => { logEvent(c.id, "report_overdue", { due_at: st.due_at, department: c.department }, now); audit("system", "consultation.report_overdue", "consultation:" + c.id, { due_at: st.due_at }); });
-    overdue_flagged++;
+  for (const c of await consultations().closedWithoutExpired()) {
+    const st = await reportState(c, now);
+    if (!st.overdue || await consultations().hasLog(c.id, "report_overdue")) continue;
+    const flagged = await surveyTx(async (tx, log) => {
+      await consultations(tx).lock(c.id);
+      if (await consultations(tx).hasLog(c.id, "report_overdue")) return false; // another server flagged it meanwhile
+      await logEvent(tx, c.id, "report_overdue", { due_at: st.due_at, department: c.department }, now);
+      log("system", "consultation.report_overdue", "consultation:" + c.id, { due_at: st.due_at });
+      return true;
+    });
+    if (flagged) overdue_flagged++;
   }
   return { closed, expired, overdue_flagged };
 }
