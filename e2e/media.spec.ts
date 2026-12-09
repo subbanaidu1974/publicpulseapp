@@ -58,6 +58,9 @@ test.describe('media tab shell (S-224)', () => {
     await expect(page.getByTestId('media-tab-ours')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight'); // wraps to the first
     await expect(page.getByTestId('media-tab-news')).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('media-tab-live').click();
+    await page.reload();
+    await expect(page.getByTestId('media-tab-live')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('@E2E-218 the Media tab fits a phone and passes the accessibility scan', async ({ page }) => {
