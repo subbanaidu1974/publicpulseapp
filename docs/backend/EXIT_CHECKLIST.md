@@ -1,6 +1,6 @@
 # Backend exit checklist (S-277), DRAFT
 
-**Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
+**Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. **Updated 2026-12-08 for three rows only** (S-246, the CI MySQL job, object storage) and for the owner's answers below; every other row is still as of 2026-12-05 and was not rechecked. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
 
 Meaning: **met** = a test or a command run in this branch shows it; **partly** = built, with a stated gap; **not met**; **unknown** = not checked here.
 
@@ -8,9 +8,9 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Decision record signed (S-246) | unknown | Not in my area. |
+| Decision record signed (S-246) | partly | Recorded in `DECISIONS.md` (database stays on the VPS until launch, then an Indian region). Provider, managed or self-run, budget, Redis and video upload are deferred by the owner, and the record is not signed. |
 | Contract covers every route; a test fails when a route changes without it | met | `tests/backend/routeInventory.test.ts`, shapes for 387 of 387 operations (`docs/backend/API_DESIGN.md`). The generated files must be regenerated after merging (`npm run backend:contract`). |
-| Same repository suite on SQLite and on MySQL in CI (S-248, S-249) | partly | Suites run on both engines when `MYSQL_TEST_URL` is set. I could not run the MySQL side (permission denied), and I do not know that CI starts a MySQL. |
+| Same repository suite on SQLite and on MySQL in CI (S-248, S-249) | met | CI starts MySQL 8.4 and runs every both-engine suite there; the dev to main pull request had a green run on `3358157` (2026-12-09 UTC). |
 
 ## B1
 
@@ -25,7 +25,7 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| No citizen media on an application server's disk | not met | The media store here is a local folder. The tests use it as a stand-in for object storage. |
+| No citizen media on an application server's disk | not met | The media store is still a local folder. Provider chosen 2026-12-08 (Google Cloud Storage, private bucket, users' photos only) but nothing is provisioned and no S3 adapter exists; staging keeps the local folder until launch (`DECISIONS.md`). |
 | Metadata row, retention date and purge path per object; person deletion and takedown remove the object | partly | Takedown, replace and delete are in the new upload journey (`tests/contract/journeys.ts`, `mediaStoreJourney`). Person deletion and retention purge: not checked here. |
 | Uploads checked (type, size, scan) before readable | partly | Type and size checks are exercised. The scanner is a heuristic stand-in, not a virus scanner. |
 
@@ -49,8 +49,8 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 
 ## What the owner has to decide before this can be signed
 
-1. Recovery targets (proposal: lose under 5 minutes, recover in under 1 hour) and the load numbers.
-2. Whether public issue lists may read from a replica that lags a takedown (`docs/backend/READ_PERFORMANCE.md`).
+1. Recovery targets (proposal: lose under 5 minutes, recover in under 1 hour) and the load numbers. **Owner, 2026-12-08: decide later for both**; the load numbers depend on the launch size.
+2. Whether public issue lists may read from a replica that lags a takedown (`docs/backend/READ_PERFORMANCE.md`). **Owner, 2026-12-08: acceptable.**
 3. Who signs and on what date, once the "not met" rows are closed.
 
 Signed by: ____________________   Date: ____________

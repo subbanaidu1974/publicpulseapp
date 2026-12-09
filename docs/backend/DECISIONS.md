@@ -53,3 +53,15 @@ Parked by the owner, 2026-12-08. Nothing is built, run or deployed because of th
 * **What exists:** the queue, the off-by-default transcoder switch and the ffmpeg command lines (`MEDIA_STORAGE.md` section 16). They have never run on a real encoder, and renditions are not served to members.
 * **What stays untouched:** no ffmpeg is downloaded, no duration limits or serving routes are added.
 * **To restart:** the owner decides that video upload is wanted, chooses managed or own transcoding, and sets a cost cap. Then S-257 needs a public bucket and CDN, and an approved ffmpeg path is needed for a real encode test.
+
+# Readiness review (S-277)
+
+Owner's answers, 2026-12-08. The review is not signed and the exit checklist ([EXIT_CHECKLIST.md](EXIT_CHECKLIST.md)) still has rows that are not met.
+
+| Question | Decision |
+|---|---|
+| Recovery targets | Decide later. The proposal (lose under 5 minutes, recover in under 1 hour) stays unconfirmed. |
+| Public issue lists read from a replica that lags a takedown | **Acceptable.** A takedown may still show for a few seconds on those reads. No replica exists yet (S-268). |
+| Load numbers | Decide later; they depend on the launch size. |
+
+The review can only be signed once the not met rows are closed, including the SQLite to MySQL cutover, object storage, the load test and a rollback rehearsal.

@@ -3775,7 +3775,7 @@
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
+      "notes": "UPDATED 2026-12-08 (docs/backend/EXIT_CHECKLIST.md, DECISIONS.md): three rows refreshed (S-246 partly, CI MySQL job met, object storage not met); owner: replica lag on takedowns acceptable, recovery targets and load numbers decide later. Still unsigned; not met rows remain. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
     },
     {
       "id": "S-278",
