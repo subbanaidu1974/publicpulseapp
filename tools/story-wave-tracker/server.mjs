@@ -1,5 +1,6 @@
 // Live tracker for one wave of stories and the agents working on them. Read-only, local only.
 // node tools/story-wave-tracker/server.mjs <wave dir>   -> http://127.0.0.1:4610/
+/* global console, process */
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";

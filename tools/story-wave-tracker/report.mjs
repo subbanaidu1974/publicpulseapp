@@ -1,6 +1,7 @@
 // Agents record progress for the live story tracker: one event file per agent, so writers never collide.
 // node tools/story-wave-tracker/report.mjs --dir <wave dir> --agent dev1 [--state working|waiting|done|failed]
 //   [--story S-250 --status building|testing|done|partial|blocked] [--note "..."] [--worktree <path>]
+/* global console, process */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
