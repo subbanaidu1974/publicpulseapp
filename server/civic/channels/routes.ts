@@ -14,13 +14,13 @@
  */
 import { Router, json } from "express";
 import type { Request, Response } from "express";
-import { audit, createSessionAsync, getSms } from "../core";
+import { auditAsync, createSessionAsync, getSms } from "../core";
 import { MediaError, storeMedia, voiceMaxBytes } from "../issues/media";
 import { IVR_CATEGORY_DIGITS, ivrCategoryPrompt } from "../issues/categories";
 import { defaultDialect, normalizeDialect, resolveAudio, ttsFallbackEnabled, type AudioFallback, type Dialect } from "./dialect";
 import { callStore, type Call, type CallStore, type IvrState } from "./callstore";
 import { createWebhookAuth, webhookAuthConfigured } from "./webhook";
-import { ivrSurveyStep, isSurveyIntent, type IvrSurveyStep } from "../surveys/assisted";
+import { ivrSurveyStepAsync, isSurveyIntent, type IvrSurveyStep } from "../surveys/assisted";
 import { checkPin, getPersonAsync, personsOnPhoneAsync, rateAllowAsync, type PinResult } from "../identity/service";
 import { sharedLimit } from "../../security";
 import type { SharedTake } from "../../shared/rate";
@@ -215,7 +215,7 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
 
   const prune = () => { void store.prune(deps.now()).catch(() => { /* best effort; get() also enforces the TTL */ }); };
   const within = (arr: number[], ms: number) => { const t = deps.now(); while (arr.length && t - arr[0] > ms) arr.shift(); return arr; };
-  const safeAudit = (action: string, object: string, meta?: Record<string, unknown>) => { try { audit("channels", action, object, meta); } catch { /* audit must not break a call */ } };
+  const safeAudit = async (action: string, object: string, meta?: Record<string, unknown>) => { try { await auditAsync("channels", action, object, meta); } catch { /* audit must not break a call */ } };
 
   const reply = (c: Call, state: IvrState, expect: IvrExpect, ids: string[], extra: Partial<IvrReply> = {}): IvrReply => {
     c.state = state;
@@ -224,7 +224,7 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
   };
 
   /** Turn one assisted-survey step into an IVR reply (the question text is dynamic, so its prompt is built here). */
-  const surveyReply = (c: Call, step: IvrSurveyStep): IvrReply => {
+  const surveyReply = async (c: Call, step: IvrSurveyStep): Promise<IvrReply> => {
     if (step.kind === "ask") {
       c.category = step.state;
       const q = step.question;
@@ -235,7 +235,7 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
       const lead = step.notice ? [prompt("survey_notice", c.dialect)] : [];
       return reply(c, "survey", "digit", [], { prompts: [...lead, dyn] });
     }
-    safeAudit("ivr_survey_assisted", c.callId, { result: step.kind });
+    await safeAudit("ivr_survey_assisted", c.callId, { result: step.kind });
     if (step.kind === "done") return reply(c, "done", "none", ["thanks", "goodbye"]);
     if (step.kind === "refused" && step.code === "already_responded") return reply(c, "done", "none", ["survey_already", "goodbye"]);
     return reply(c, "done", "none", ["survey_none", "goodbye"]);
@@ -266,7 +266,7 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
     const dialect = req.body?.dialect === undefined ? defaultDialect() : normalizeDialect(req.body.dialect);
     if (!dialect) return void res.status(400).json({ error: "invalid_dialect" });
     await store.put({ callId, phone, state: "welcome", createdAt: deps.now(), turns: 0, dialect });
-    safeAudit("missed_call", callId);
+    await safeAudit("missed_call", callId);
     // The adapter dials back; the callback is free to the citizen. No OTP, no SMS is sent at this stage.
     res.status(202).json({ status: "callback_queued", callId, callbackTo: `${phone.slice(0, 2)}******${phone.slice(-2)}` });
   });
@@ -332,11 +332,11 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
           const r = await deps.checkPin(c.personId, digits, "ivr:" + c.phone);
           if (r === "ok") {
             c.verified = true;
-            safeAudit("ivr_pin_ok", c.callId);
-            if (isSurveyIntent(c.category)) return void res.json(surveyReply(c, ivrSurveyStep(c.personId!, "svy", undefined, new Date(deps.now()))));
+            await safeAudit("ivr_pin_ok", c.callId);
+            if (isSurveyIntent(c.category)) return void res.json(await surveyReply(c, await ivrSurveyStepAsync(c.personId!, "svy", undefined, new Date(deps.now()))));
             return void res.json(reply(c, "category", "digit", ["category"]));
           }
-          safeAudit(r === "wrong" ? "ivr_pin_wrong" : "ivr_pin_locked", c.callId);
+          await safeAudit(r === "wrong" ? "ivr_pin_wrong" : "ivr_pin_locked", c.callId);
           if (r === "wrong") return void res.json(reply(c, "pin", "digit", ["pinWrong", "pin"], { sensitive: true }));
           drop(c.callId); // locked (the number's holder was told by checkPin when it tripped)
           return void res.json(reply(c, "goodbye", "none", ["locked", "goodbye"], { error: r === "limited" ? "pin_limited" : "pin_locked" }));
@@ -356,13 +356,13 @@ export function createChannelsRouter(deps: ChannelDeps = defaultDeps(), opts: { 
           const issue = await deps.createIssue({ channel: "ivr", category: c.category ?? "other", phone: c.phone, ...(byUrl ? { recordingUrl: recording } : { audioKey: recording }), ...(c.verified ? { personId: c.personId } : {}) });
           c.lastRef = issue.id;
           await deps.sendSms(c.phone, `People Pulse: your issue reference is ${issue.id}. We never ask for OTP or bank details.`);
-          safeAudit("ivr_issue", issue.id, { category: c.category });
+          await safeAudit("ivr_issue", issue.id, { category: c.category });
           return void res.json(reply(c, "done", "none", ["confirm", "goodbye"], { referenceId: issue.id }));
         }
         case "survey": {
-          if (c.verified && c.personId && isSurveyIntent(c.category)) return void res.json(surveyReply(c, ivrSurveyStep(c.personId, c.category!, digits, new Date(deps.now()))));
+          if (c.verified && c.personId && isSurveyIntent(c.category)) return void res.json(await surveyReply(c, await ivrSurveyStepAsync(c.personId, c.category!, digits, new Date(deps.now()))));
           if (digits !== "1" && digits !== "2") return void res.json(reply(c, "survey", "digit", ["invalid", "survey"]));
-          safeAudit("ivr_survey_answer", c.callId);
+          await safeAudit("ivr_survey_answer", c.callId);
           return void res.json(reply(c, "done", "none", ["thanks", "goodbye"]));
         }
         default:
