@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import crypto from "node:crypto";
 import { getDb, getStore } from "../../../server/civic/core";
-import { checkEligibility, minAccountDays } from "../../../server/civic/surveys/eligibility";
+import { checkEligibilityAsync, minAccountDays } from "../../../server/civic/surveys/eligibility";
 import { credentialClock, idemWindowMs, purgeCredentialIdem } from "../../../server/civic/surveys/credential";
 import { flushResponses, pendingResponses } from "../../../server/civic/surveys/responses";
 import { setSurveySource } from "../../../server/civic/surveys/source";
@@ -88,13 +88,13 @@ describe("eligibility is decided on the server (S-29)", () => {
     const who = mkPerson();
     expect((await eligibility(crypto.randomUUID(), who.token)).body.code).toBe("survey_not_found");
     for (const s of [closed, future, held]) expect((await eligibility(s.id, who.token)).body.code).toBe("survey_not_open");
-    expect(checkEligibility(who.id, null).ok).toBe(false);
+    expect((await checkEligibilityAsync(who.id, null)).ok).toBe(false);
   });
 
   it("@E2E-38 a deleted person is not eligible", async () => {
     const s = mkSurvey(); const who = mkPerson();
     await deleteAccountAsync(who.id);
-    expect((checkEligibility(who.id, s, T0) as any).code).toBe("person_not_found");
+    expect(((await checkEligibilityAsync(who.id, s, T0)) as any).code).toBe("person_not_found");
   });
 });
 

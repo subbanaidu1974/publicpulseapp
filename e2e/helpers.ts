@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /** Open the app home page for a state. */
 export async function openHome(page: Page, state: 'AP' | 'TG' = 'AP') {
-  await page.goto(`/?state=${state}`);
+  await page.goto(`/?state=${state}&home=1`); // home=1: a phone-sized screen otherwise opens on sign-in
   await expect(page.getByTestId('state-switcher')).toBeVisible();
 }
 

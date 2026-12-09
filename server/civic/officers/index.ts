@@ -25,13 +25,13 @@ import { identityDb, issuesDb } from "../core/asyncBridge";
 import { asyncRoute } from "../../data/http";
 import { OfficerApplications } from "../../data/repos/officerApplications";
 import type { ApplicationRow as Row, ApplicationStatus } from "../../data/repos/officerApplications";
-import { auditAsync, auditPrivilegedReadAsync, getKeys, getStore, hasRoleAsync, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
+import { auditAsync, auditPrivilegedReadAsync, getKeys, hasRoleAsync, registerErasureHookAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, claimMediaAsync, getMediaAsync, readMediaFile } from "../issues/media";
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_LIST } from "../issues/categories";
-import { getUnit } from "../geo/service";
+import { getUnitAsync } from "../geo/service";
 import { getMail } from "../providers/mail";
 import { isLocalHost, isProductionEnv } from "../guards";
 import { checkOfficialEmail, officerDomains } from "./domains";
@@ -188,8 +188,8 @@ export async function submitApplication(personId: string, input: ApplyInput, ip 
   if (!OFFICER_DEPARTMENTS.includes(department)) throw new OfficerError(400, "unknown department", { code: "unknown_department", departments: OFFICER_DEPARTMENTS });
   if (jurisdiction) {
     if (!JURISDICTION.test(jurisdiction)) throw new OfficerError(400, "invalid jurisdiction", { code: "jurisdiction_format" });
-    const geo = (getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number } | undefined)?.c ?? 0;
-    if (geo && !getUnit(jurisdiction)) throw new OfficerError(400, "unknown jurisdiction", { code: "unknown_jurisdiction" });
+    const geo = Number((await issuesDb().get<{ c: number }>("SELECT COUNT(*) c FROM admin_unit"))?.c ?? 0);
+    if (geo && !(await getUnitAsync(jurisdiction))) throw new OfficerError(400, "unknown jurisdiction", { code: "unknown_jurisdiction" });
   }
   const dom = checkOfficialEmail(str(input.official_email));
   if ("reason" in dom) {

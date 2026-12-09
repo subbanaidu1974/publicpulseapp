@@ -37,6 +37,7 @@ import DegradedBanner from "./components/DegradedBanner";
 import ScopeDashboard, { isDashboardHash } from "./components/scope/ScopeDashboard";
 import PlaceSearch from "./components/profiles/PlaceSearch";
 import { parseProfileHash } from "./api/profiles";
+import { tokenStore } from "./api/civic";
 import { isSurveysHash } from "./components/surveys/SurveysRoot";
 import PeoplePage, { isPeopleHash } from "./components/people/PeoplePage";
 import { PEOPLE_TEXT } from "./components/people/peopleText";
@@ -44,6 +45,14 @@ import AnalyticsRoot, { AnalyticsLinks, isAnalyticsHash } from "./components/ana
 
 import { THEMES, themeBase, themeClasses, type Theme } from "./lib/themes";
 const TABS = ["home", "map", "analytics", "elections", "civic", "media", "constituencies", "survey", "methodology", "faq", "admin", "privacy", "terms", "who", "people"];
+
+/** A phone-sized screen with nobody signed in opens on the sign-in screen (the civic tab); `?home=1` opens the home page instead. Other screens stay one tap away. */
+export function startsOnSignIn(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get("home")) return false;
+    return !tokenStore.get() && window.matchMedia("(max-width: 767px)").matches;
+  } catch { return false; }
+}
 
 function initialTab(): string {
   try { if (window.location.pathname.replace(/\/+$/, "") === "/admin") return "admin"; } catch { /* ignore */ }
@@ -54,6 +63,7 @@ function initialTab(): string {
   try { if (isSurveysHash(window.location.hash)) return "survey"; } catch { /* ignore */ }
   try { if (parseMediaHash(window.location.hash)) return "media"; } catch { /* ignore */ }
   try { const q = new URLSearchParams(window.location.search); if (q.get("invite") || q.get("activate")) return "civic"; } catch { /* ignore */ }
+  if (startsOnSignIn()) return "civic";
   return "home";
 }
 

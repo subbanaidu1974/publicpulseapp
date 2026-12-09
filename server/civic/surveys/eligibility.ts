@@ -14,9 +14,8 @@
  * The key class the person must use ('T1' | 'T2' | 'T1_LOW' | 'T2_LOW') is decided HERE, so the tier/quality stratum of a response is
  * server-verified, not client-asserted.
  */
-import { getStore } from "../core";
-import { ancestors, ancestorsAsync, electionConstituency, getUnit, getUnitAsync, villageConstituencies, villageConstituenciesAsync } from "../geo/service";
-import { PENDING_FLAG, getPerson, getPersonAsync, type PersonRow } from "../identity/service";
+import { ancestorsAsync, electionConstituency, getUnitAsync, villageConstituenciesAsync } from "../geo/service";
+import { PENDING_FLAG, getPersonAsync, type PersonRow } from "../identity/service";
 import { issuesDb } from "../core/asyncBridge";
 import { SurveyScopeStore } from "../../data/repos/surveyScope";
 import { isOpenNow, type SurveyForResponse } from "./source";
@@ -47,54 +46,9 @@ const flagsOf = (p: Pick<PersonRow, "flags">): string[] => { try { return JSON.p
 const tail = (code: string): string => String(code).split("-").pop() ?? "";
 const listHas = (list: string[] | undefined, code: string): boolean => !!list?.some((x) => x === code || tail(x) === tail(code));
 
-export function stateCodeOfUnit(lgd: string, asOf?: Date): string | null {
-  for (const u of ancestors(lgd, asOf)) {
-    if (u.level !== "state") continue;
-    const t = tail(u.lgd).toUpperCase();
-    if (t === "AP" || t === "28" || /andhra/i.test(u.name_en)) return "AP";
-    if (t === "TG" || t === "36" || /telangana/i.test(u.name_en)) return "TG";
-  }
-  return null;
-}
 const hasUnits = (s: Scope): boolean => Object.values(s.units ?? {}).some((l) => Array.isArray(l) && l.length);
 
-/** True when a VILLAGE lies inside the scope (state first, then the union of the listed units). */
-export function villageInScope(village: string, scope: Scope, asOf?: Date): boolean {
-  if (!getUnit(village, asOf)) return false;
-  const chain = ancestors(village, asOf);
-  const st = stateCodeOfUnit(village, asOf);
-  if (!st || st !== scope.state) return false;
-  if (!hasUnits(scope)) return true;
-  const u = scope.units;
-  if (chain.some((x) => x.level === "district" && listHas(u.district, x.lgd))) return true;
-  if (chain.some((x) => x.level === "mandal" && listHas(u.mandal, x.lgd))) return true;
-  if (listHas(u.village, village)) return true;
-  if (u.constituency?.length || u.ac_no?.length) {
-    for (const c of villageConstituencies(village, asOf)) {
-      if (listHas(u.constituency, c.lgd)) return true;
-      if (u.ac_no?.length) {
-        const ec = electionConstituency(c.lgd, asOf);
-        if (ec && u.ac_no.some((n) => String(n) === String(ec.acNo)) && ec.state === scope.state) return true;
-      }
-    }
-  }
-  return false;
-}
-
-/** True when a MANDAL has at least one village in the scope (the mandal stratum of a response must be a real mandal inside the survey). */
-export function mandalInScope(mandal: string, scope: Scope): boolean {
-  const m = getUnit(mandal);
-  if (!m || m.level !== "mandal") return false;
-  const st = stateCodeOfUnit(mandal);
-  if (!st || st !== scope.state) return false;
-  if (!hasUnits(scope)) return true;
-  if (listHas(scope.units.mandal, mandal)) return true;
-  if (ancestors(mandal).some((x) => x.level === "district" && listHas(scope.units.district, x.lgd))) return true;
-  const kids = getStore("issues").prepare("SELECT DISTINCT lgd_code FROM admin_unit WHERE parent_lgd = ? AND level = 'village'").all(mandal) as { lgd_code: string }[];
-  return kids.some((k) => villageInScope(k.lgd_code, scope));
-}
-
-// ---- the same checks on the data layer (S-252). The synchronous ones above stay for the phone channel and the consultation code until they move. ----
+// ---- the checks on the data layer (S-252) ----
 export async function stateCodeOfUnitAsync(lgd: string, asOf?: Date): Promise<string | null> {
   for (const u of await ancestorsAsync(lgd, asOf)) {
     if (u.level !== "state") continue;
@@ -140,32 +94,6 @@ export async function mandalOfResidenceAsync(unit: string | null): Promise<strin
   if (!unit) return null;
   const m = (await ancestorsAsync(unit)).find((x) => x.level === "mandal");
   return m ? m.lgd : null;
-}
-
-/** Mandal (LGD code) containing the person's declared residence village, when known; used to prefill the mandal stratum. */
-export function mandalOfResidence(unit: string | null): string | null {
-  if (!unit) return null;
-  const m = ancestors(unit).find((x) => x.level === "mandal");
-  return m ? m.lgd : null;
-}
-
-export function checkEligibility(personId: string, survey: SurveyForResponse | null, now: Date = new Date()): EligibilityResult {
-  if (!survey) return { ok: false, code: "survey_not_found", status: 404, message: "no such survey" };
-  if (!isOpenNow(survey, now)) return { ok: false, code: "survey_not_open", status: 409, message: "this survey is not open for responses" };
-  const p = getPerson(personId);
-  if (!p) return { ok: false, code: "person_not_found", status: 401, message: "sign in again" };
-  const flags = flagsOf(p);
-  if (flags.includes(PENDING_FLAG)) return { ok: false, code: "pending_enrolment", status: 403, message: "finish activating your account (set your own PIN) before answering" };
-  const eligibleFrom = new Date(new Date(p.created_at).getTime() + minAccountDays() * DAY);
-  if (eligibleFrom.getTime() > now.getTime()) return { ok: false, code: "account_too_new", status: 403, message: "accounts can answer surveys after a waiting period", eligible_from: eligibleFrom.toISOString() };
-  if (p.tier !== "T1" && p.tier !== "T2") return { ok: false, code: "tier_too_low", status: 403, message: "declare where you live (a village) to answer surveys" };
-  if (!p.residence_unit) return { ok: false, code: "residence_missing", status: 403, message: "declare where you live (a village) to answer surveys" };
-  if (!villageInScope(p.residence_unit, survey.scope, now)) return { ok: false, code: "outside_scope", status: 403, message: "this survey is for people living elsewhere" };
-  if (flags.includes("recently_reissued")) return { ok: false, code: "number_recycled", status: 403, message: "this phone number was recently reissued; confirm it with a volunteer to answer" };
-  // S-162: a number the intelligence vendor rated medium/high risk (ported, young prepaid, ...) is also admitted at reduced trust, in the *_LOW key class.
-  const quality: "normal" | "low" = flags.includes("voip") || flags.includes("number_risk_medium") || flags.includes("number_risk_high") ? "low" : "normal";
-  const keyClass = `${p.tier}${quality === "low" ? "_LOW" : ""}` as KeyClass;
-  return { ok: true, keyClass, tier: p.tier, quality, mandal: mandalOfResidence(p.residence_unit) };
 }
 
 export type Ineligible = Extract<EligibilityResult, { ok: false }>;

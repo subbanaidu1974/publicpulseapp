@@ -8,7 +8,7 @@ import { myIssueIds, reporterPseudonym } from "../core/pseudonyms";
 
 /** Only the synchronous export read (used by the scoped export in ../scope) still uses the legacy handle; everything else is on the data layer. */
 const getDb = () => getStore("issues");
-import { ancestors, ancestorsAsync, electionConstituency, getUnit, getUnitAsync, villageConstituencies, villageConstituenciesAsync, type Unit } from "../geo/service";
+import { ancestorsAsync, electionConstituency, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { issuesDb } from "../core/asyncBridge";
 import { IssueCore, type IssueRow } from "../../data/repos/issueCore";
 import { IssueReads, publicListSql } from "../../data/repos/issueReads";
@@ -58,15 +58,7 @@ function placeFrom(chain: Unit[], constituencies: Unit[], now: Date): Place {
     ids: new Set([...chain.map(u => u.lgd), ...constituencies.map(u => u.lgd)]),
   };
 }
-export function createPlaceResolver(now = clock.now()) {
-  const cache = new Map<string, Place>();
-  return (village: string): Place => {
-    let p = cache.get(village);
-    if (!p) cache.set(village, (p = placeFrom(ancestors(village, now), villageConstituencies(village, now), now)));
-    return p;
-  };
-}
-/** The same resolver on the data layer (S-251); results are cached per village for the life of the resolver. */
+/** Resolves a village to its place on the data layer (S-251); results are cached per village for the life of the resolver. */
 export function createPlaceResolverAsync(now = clock.now(), db?: Db) {
   const cache = new Map<string, Place>();
   return async (village: string): Promise<Place> => {

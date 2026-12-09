@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getDb, getStore, migrate, resetDbForTests } from "../../server/civic/core";
 import { buildRealGeoDataset, hasRealGeo, lgdCode, rawLgd } from "../../server/civic/geo/real";
 import { geoRouter } from "../../server/civic/geo/routes";
-import { ancestors, electionConstituency, getUnit, importGeo, resetAcLinkForTests, villageConstituencies } from "../../server/civic/geo/service";
+import { ancestorsAsync, electionConstituency, getUnitAsync, importGeo, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
 import { AcLink } from "../../pipeline/geo/link";
 
 const ROOT = resolve(__dirname, "../..");
@@ -42,7 +42,7 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     expect(rawLgd("V-1")).toBe("1");
   });
 
-  it("imports idempotently and resolves village -> mandal -> district -> state and village -> constituency", () => {
+  it("imports idempotently and resolves village -> mandal -> district -> state and village -> constituency", async () => {
     const { data } = buildRealGeoDataset(ROOT);
     importGeo(data);
     const again = importGeo(data);
@@ -51,12 +51,12 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     expect(c("village_constituency")).toBe(again.links);
     expect(c("hamlet")).toBe(0);
     // Karanji (T), Adilabad district, Boath constituency (eci 8)
-    const chain = ancestors("V-568945").map(u => [u.level, u.name_en]);
+    const chain = (await ancestorsAsync("V-568945")).map(u => [u.level, u.name_en]);
     expect(chain).toEqual([["village", "Karanji (T)"], ["mandal", "Bheempur"], ["district", "Adilabad"], ["state", "Telangana"]]);
-    const acs = villageConstituencies("V-568945");
+    const acs = await villageConstituenciesAsync("V-568945");
     expect(acs.map(a => a.name_en)).toEqual(["Boath"]);
     expect(electionConstituency(acs[0].lgd)).toMatchObject({ state: "TG", acNo: 8, name: expect.stringMatching(/boath/i) });
-    expect(getUnit("D-508")?.name_te).toBeTruthy();
+    expect((await getUnitAsync("D-508"))?.name_te).toBeTruthy();
   });
 
   it("geo route adds the election constituency (S-102) next to the LGD constituency", async () => {
