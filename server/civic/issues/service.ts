@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getDb, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
+import { getDb, getKeys, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { actorPseudonym, linkPerson, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
@@ -12,7 +12,7 @@ import { GeoStore } from "../../data/repos/geo";
 import type { IssueRow } from "../../data/repos/issueCore";
 import type { Db } from "../../data/types";
 import { IssueCore } from "../../data/repos/issueCore";
-import { ancestors, ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
+import { ancestorsAsync, ensureGeoAsync, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { assessText, needsReview } from "./moderation";
 import { MediaError, claimMediaAsync, purgeExpiredMediaAsync, retentionPolicy, roundCoord } from "./media";
 import { IssueMedia } from "../../data/repos/issueMedia";
@@ -23,9 +23,7 @@ import { runExclusive } from "../../shared/lease";
 
 export { assessText, needsReview };
 
-/** The issues store (S-74): no persons.id; people appear as keyed pseudonyms (server/civic/core/pseudonyms.ts). */
-const idb = () => getStore("issues");
-
+// The issues store (S-74) holds no persons.id; people appear as keyed pseudonyms (server/civic/core/pseudonyms.ts).
 registerMigration("issues_001", `
 CREATE TABLE IF NOT EXISTS issue (
   id TEXT PRIMARY KEY, category TEXT NOT NULL, desc_en TEXT, desc_te TEXT, photo_ref TEXT,
@@ -159,12 +157,6 @@ export async function escalationChain(village: string, now?: Date): Promise<Unit
 export async function placeNamesAsync(village: Unit, now: Date): Promise<string[]> {
   const names = (await ancestorsAsync(village.lgd, now)).flatMap(u => [u.name_en, u.name_te ?? ""]);
   for (const h of await new GeoStore(issuesDb()).hamletNames(village.lgd)) names.push(h.name_en, h.name_te ?? "");
-  return names.filter(Boolean);
-}
-export function placeNames(village: Unit, now: Date): string[] {
-  const names = ancestors(village.lgd, now).flatMap(u => [u.name_en, u.name_te ?? ""]);
-  const hamlets = idb().prepare("SELECT name_en, name_te FROM hamlet WHERE village_lgd=?").all(village.lgd) as { name_en: string; name_te: string | null }[];
-  for (const h of hamlets) names.push(h.name_en, h.name_te ?? "");
   return names.filter(Boolean);
 }
 

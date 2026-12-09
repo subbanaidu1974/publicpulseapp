@@ -594,9 +594,6 @@ export async function declareResidence(person: Pick<PersonRow, "id" | "tier">, r
 // has_responded + account deletion + retention
 // ---------------------------------------------------------------------------------------------
 
-export function hasResponded(personId: string, surveyId: string): boolean {
-  return !!getDb().prepare("SELECT 1 AS x FROM has_responded WHERE person_id = ? AND survey_id = ?").get(personId, surveyId);
-}
 /** Mark that a person responded to a survey (one row per person per survey; holds no answer content). Mark and activity time together. */
 export async function markRespondedAsync(personId: string, surveyId: string, now: Date = new Date()): Promise<void> {
   await identityDb().tx(async (t) => { await new IdentityStore(t).addResponded(personId, surveyId, now.toISOString()); await new CoreStore(t).touchActive(personId, now.toISOString()); });
