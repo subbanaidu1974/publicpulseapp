@@ -32,7 +32,7 @@ Each is a **proposal for the owner to accept or change**; the first two are alre
 5. **Move to an async data layer first.** `node:sqlite` is synchronous and MySQL is not; about 188 call sites change. A thin layer that can talk to both engines lets the same test suite run on SQLite (fast, local) and MySQL (real) while the code is converted store by store.
 6. **Keep the API shape stable.** Existing routes keep working (the front end is already built on them). New rules (cursor paging, idempotency keys, a published contract) apply to new and touched routes.
 7. **Public election data stays as versioned files** (served from object storage through a CDN); only query-heavy history is loaded into MySQL. Measured in S-256 before deciding more.
-8. **Hosting: managed MySQL in an Indian region.** Provider is open (owner decision, S-246). The design does not depend on one provider.
+8. **Hosting: managed MySQL in an Indian region.** Provider is open (owner decision, S-246). The design does not depend on one provider. Owner's answer of 2026-12-08: the database stays on the VPS for now and moves to an Indian region for launch ([DECISIONS.md](DECISIONS.md)).
 
 ## What the owner needs to decide before the first story starts
 See story S-246 (decision record) and S-257 (object storage provider). In short: the cloud provider and region, managed or self-run MySQL, a monthly budget ceiling, whether a Redis cache is acceptable (otherwise rate limiting stays in MySQL), and whether video upload (not just links) is wanted in the first release.

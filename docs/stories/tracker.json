@@ -3253,7 +3253,7 @@
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "DESIGN ONLY 2026-11-26, not started. Size S. Write the record from docs/backend/README.md decisions 1 to 8 and get the owner's answers. NOT in scope: provisioning anything. Blocked on the owner. See docs/backend/."
+      "notes": "RECORDED 2026-12-08 in docs/backend/DECISIONS.md: the database stays on the VPS for now and moves to an Indian region for launch. Open, deferred by the owner: provider, managed or self-run, budget ceiling, Redis, video upload. || DESIGN ONLY 2026-11-26, not started. Size S. Write the record from docs/backend/README.md decisions 1 to 8 and get the owner's answers. NOT in scope: provisioning anything. Blocked on the owner. See docs/backend/."
     },
     {
       "id": "S-247",
@@ -3295,7 +3295,7 @@
       "epic": "Backend",
       "title": "MySQL migration runner (ordered, checksummed, locked, expand then contract), MySQL service in CI, schema drift check",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "done",
       "tests": [
         "E2E-301",
         "E2E-302",
@@ -3309,7 +3309,7 @@
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "WAVE 3 2026-12-08 (branch review/open-stories): CI now runs the MySQL suites with a leak check; the Windows and tracker gate failures are fixed. Open: a green CI run on the pull request, then this can be done. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Schema drift check against a live database (script and function, exit 1 on drift), expand-then-contract policy test, manual fix path for a failed MySQL DDL (docs/backend/MIGRATIONS.md). Legacy runner left alone until cutover. Open: the CI MySQL job has never run (no push). || EARLIER: STARTED 2026-11-27. DONE: server/data/migrate.ts (ordered ids, sha256 checksum, drift detection, per-engine SQL, GET_LOCK on MySQL, transactional apply on SQLite); tests for apply, idempotence, drift, failure message and the lock; docker-compose.dev.yml, npm run db:mysql:up and a MySQL job in .github/workflows/ci.yml. NOT done: the existing registerMigration in server/civic/core/stores.ts is not moved onto it (it keeps its own legacy runner and backups), no schema drift check against a live database, no expand-then-contract policy check, MySQL DDL cannot roll back so a failed migration needs a manual fix, no production database."
+      "notes": "DONE 2026-12-08: the pull request (dev to main, #1) had a green CI run on 3358157 with the MySQL 8.4 job, the checks job, the story tracker gate and unit tests on Ubuntu and Windows. || WAVE 3 2026-12-08 (branch review/open-stories): CI now runs the MySQL suites with a leak check; the Windows and tracker gate failures are fixed. Open: a green CI run on the pull request, then this can be done. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Schema drift check against a live database (script and function, exit 1 on drift), expand-then-contract policy test, manual fix path for a failed MySQL DDL (docs/backend/MIGRATIONS.md). Legacy runner left alone until cutover. Open: the CI MySQL job has never run (no push). || EARLIER: STARTED 2026-11-27. DONE: server/data/migrate.ts (ordered ids, sha256 checksum, drift detection, per-engine SQL, GET_LOCK on MySQL, transactional apply on SQLite); tests for apply, idempotence, drift, failure message and the lock; docker-compose.dev.yml, npm run db:mysql:up and a MySQL job in .github/workflows/ci.yml. NOT done: the existing registerMigration in server/civic/core/stores.ts is not moved onto it (it keeps its own legacy runner and backups), no schema drift check against a live database, no expand-then-contract policy check, MySQL DDL cannot roll back so a failed migration needs a manual fix, no production database."
     },
     {
       "id": "S-250",
