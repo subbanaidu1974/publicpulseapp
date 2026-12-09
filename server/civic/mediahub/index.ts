@@ -290,6 +290,12 @@ registerMigration("mhub_014_live_video_links", LIVE_VIDEO_LINKS.map(([key, video
 UPDATE mhub_sources SET stream_url = 'https://www.youtube.com/watch?v=${video}'
  WHERE id = 'cand-live-${key}' AND stream_url LIKE 'https://www.youtube.com/channel/%/live' AND (permission_note IS NULL OR enabled_by = 'preview-setting');`).join(""));
 
+// ABC News Australia played by its channel address at first and was refused the same day, so it is pinned too.
+registerMigration("mhub_015_abc_live_video", `
+UPDATE mhub_sources SET stream_url = 'https://www.youtube.com/watch?v=vOTiJkg1voo'
+ WHERE id = 'cand-live-abc-au' AND stream_url LIKE 'https://www.youtube.com/channel/%/live' AND (permission_note IS NULL OR enabled_by = 'preview-setting');
+`);
+
 export const MIN_COUNT_SHOWN = 10;
 export const NEWS_KEEP_DAYS = 7, WATCH_HOURS = 12, STALE_HOURS = 6, REFRESH_MINUTES = 15;
 export const FEED_CONCURRENCY = 4, MAX_BACKOFF_HOURS = 6;

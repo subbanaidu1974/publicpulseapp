@@ -542,7 +542,7 @@ describe("more harvested candidates, all switched off (S-284 to S-286) @E2E-246"
     const vids = ["prime9", "etv-tg", "cvr", "studion", "akashvani", "mygov", "ndtv", "indiatoday", "timesnow", "cnn18", "euronews", "france24", "sky", "abc-au", "nhk", "trt"];
     for (const k of vids) { const c = await getSource(`cand-ytv-${k}`); expect([c.enabled, c.permission_note]).toEqual([0, null]); expect(c.feed_url).toMatch(/channel_id=UC[A-Za-z0-9_-]{22}$/); }
     const live = ["prime9", "etv-tg", "cvr", "akashvani", "ndtv", "indiatoday", "timesnow", "cnn18", "euronews", "france24", "sky", "abc-au", "nhk", "trt"];
-    const pinned = ["prime9", "cvr", "ndtv", "indiatoday", "cnn18", "sky"]; // mhub_014: all-day stream link instead of the channel address
+    const pinned = ["prime9", "cvr", "ndtv", "indiatoday", "cnn18", "sky", "abc-au"]; // mhub_014 and mhub_015: all-day stream link instead of the channel address
     for (const k of live) { const c = await getSource(`cand-live-${k}`); expect([c.kind, c.enabled, c.permission_note]).toEqual(["live", 0, null]); expect(c.stream_url).toMatch(pinned.includes(k) ? /\/watch\?v=[A-Za-z0-9_-]{11}$/ : /\/channel\/UC[A-Za-z0-9_-]{22}\/live$/); }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
     expect(await liveChannels()).toEqual([]);
