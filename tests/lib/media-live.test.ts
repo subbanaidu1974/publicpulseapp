@@ -6,7 +6,7 @@ const channelLive = "https://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/li
 const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 const row = (id: string, lang: LiveRow["lang"] = "te", extra: Partial<LiveRow> = {}): LiveRow => ({ id, name_en: id, name_te: null, site_url: "https://x.example/", stream_url: channelLive, health_ok: null, health_at: null, lang, ...extra });
 
-describe("Live channel order", () => {
+describe("Live channel order @E2E-470", () => {
   it("puts Telugu first, then Hindi and other Indian, then English, then the unrecorded", () => {
     const list = [row("z", null), row("e", "en"), row("h", "hi"), row("t", "te")];
     expect(orderLive(list).map((c) => c.id)).toEqual(["t", "h", "e", "z"]);
@@ -24,7 +24,7 @@ describe("Live channel order", () => {
   });
 });
 
-describe("Live automatic start", () => {
+describe("Live automatic start @E2E-471", () => {
   it("prefers a specific video link and leaves out channels that cannot play", () => {
     const list = [row("cand-live-abn"), row("cand-live-v6", "te", { health_ok: false }), row("cand-live-tv9", "te", { stream_url: null }), row("cand-live-ntv", "te", { stream_url: video }), row("not-a-default")];
     expect(autoCandidates(list).map((c) => c.id)).toEqual(["cand-live-ntv", "cand-live-abn"]);
@@ -48,7 +48,7 @@ describe("Live automatic start", () => {
   });
 });
 
-describe("Live player messages and embed address", () => {
+describe("Live player messages and embed address @E2E-472", () => {
   it("reads errors and the playing state", () => {
     expect(playerSignal(JSON.stringify({ event: "onError", info: 150 }))).toBe("error");
     expect(playerSignal({ event: "onStateChange", info: 1 })).toBe("playing");

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page } from '@playwright/test';
-import { API, bearer, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
 import { openHome, revealNav } from './helpers';
 import { test } from './own-server';
 
@@ -21,6 +21,7 @@ const LIVE_REFUSED = { id: 'liverefused', name: 'Stand-in Live One' };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 let feeds: http.Server;
+let feedBase = '';
 
 test.beforeAll(async ({ playwright, ownServer }) => {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
@@ -36,6 +37,7 @@ test.beforeAll(async ({ playwright, ownServer }) => {
   });
   await new Promise<void>((r) => feeds.listen(0, '127.0.0.1', () => r()));
   const base = `http://127.0.0.1:${(feeds.address() as AddressInfo).port}`;
+  feedBase = base;
 
   const request = await playwright.request.newContext({ baseURL: ownServer.url });
   const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
@@ -129,4 +131,24 @@ test('@E2E-482 on a 375 by 812 phone the first headline is on the first screen, 
   await page.evaluate(() => window.scrollTo(0, 0));
   const box = (await title.boundingBox())!;
   expect(box.y + box.height, `first headline ends at ${Math.round(box.y + box.height)} px`).toBeLessThanOrEqual(812);
+});
+
+test('@E2E-473 media admin shows for a feed its last success, last error, failures in a row and next try', async ({ page, request }) => {
+  const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+  const made = await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { kind: 'news', name_en: 'Stand-in Broken', site_url: 'https://broken.example.net/', feed_url: `${feedBase}/gone.xml`, state: 'BOTH', permission_note: 'Invented written permission for a browser test', permission_date: '2026-11-24', contact: 'desk@broken.example' } });
+  const { id } = await made.json();
+  expect((await request.post(`${API}/media/admin/sources/${id}/enable`, { headers: bearer(b.token) })).status()).toBe(200);
+  await request.post(`${API}/media/admin/sources/${id}/refresh`, { headers: bearer(b.token) });
+  try {
+    await openCivicAs(page, a.token);
+    await page.goto('/#/media-admin');
+    const health = page.getByTestId('ma-source').filter({ hasText: 'Stand-in Broken' }).getByTestId('ma-health');
+    await expect(health).toContainText('Last successnever');
+    await expect(health).toContainText('the source answered 404');
+    await expect(health).toContainText(/Failures in a row[1-9]/);
+    await expect(health).not.toContainText('not scheduled yet');
+    const good = page.getByTestId('ma-source').filter({ hasText: 'Stand-in Daily' }).getByTestId('ma-health');
+    await expect(good).toContainText('Last errornone');
+    await expect(good).toContainText('Failures in a row0');
+  } finally { await request.post(`${API}/media/admin/sources/${id}/disable`, { headers: bearer(a.token) }); }
 });

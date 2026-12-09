@@ -403,3 +403,28 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-437 | Unit | Phone-call audit entries go to the log in use; a failing log does not break a call. `tests/civic/channels.audit.test.ts`. | As described | S-253 |
 | E2E-440 | Unit | The v2 video list hands out no unserved links; a takedown changes body and ETag. `tests/civic/media.transcode.test.ts`. | As described | S-270 |
 | E2E-441 | Unit | The media flow with the audit writer switched. `tests/civic/media.transcode.test.ts`. | As described | S-253 |
+| E2E-450 | Unit | A feed is never read from a private, loopback or link-local address. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
+| E2E-451 | Unit | Redirects are limited and every hop is checked again. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
+| E2E-452 | Unit | A feed read stops at the size and time limits; audio and video answers are refused unread. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
+| E2E-453 | Unit | Ordinary and compressed answers are read. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
+| E2E-454 | Unit | The feed reader drops undated items, keeps complete items of a cut-off feed and takes linear time. `tests/civic/mediahub.parser.test.ts`. | As described | S-290 |
+| E2E-455 | Unit | One refresh at a time, bounded, with conditional requests and growing waits after failures. `tests/civic/mediahub.refresh.test.ts`. | As described | S-288 |
+| E2E-456 | Unit | The new columns exist and the loaded sources have their languages. `tests/civic/mediahub.refresh.test.ts`. | As described | S-291 |
+| E2E-457 | Unit | Videos older than 12 hours and headlines older than 7 days are deleted and not added again. `tests/civic/mediahub.refresh.test.ts`. | As described | S-292 |
+| E2E-458 | Unit | Watch and News answers: language, no duplicates, no outlet fills the list. `tests/civic/mediahub.refresh.test.ts`. | As described | S-293 |
+| E2E-465 | Unit | News language choice; a video is not a headline. `tests/lib/media-news.test.ts`. | As described | S-294 |
+| E2E-466 | Unit | Watch draws one page at a time and keeps the row in the stage. `tests/lib/media-news.test.ts`. | As described | S-295 |
+| E2E-467 | Unit | Watch asks again only while the first read is running. `tests/lib/media-news.test.ts`. | As described | S-295 |
+| E2E-468 | Unit | Media addresses are read and written; other addresses are left alone. `tests/lib/media-news.test.ts`. | As described | S-296 |
+| E2E-470 | Unit | Live channels are ordered and grouped with Telugu first. `tests/lib/media-live.test.ts`. | As described | S-297 |
+| E2E-471 | Unit | The automatic start moves past channels that cannot play and stops after the allowed tries. `tests/lib/media-live.test.ts`. | As described | S-297 |
+| E2E-472 | Unit | YouTube error and playing messages, and the embed address. `tests/lib/media-live.test.ts`. | As described | S-297 |
+| E2E-473 | E2E | Media admin shows last success, last error, failures in a row and next try. `e2e/media-feeds.spec.ts`. | As described | S-300 |
+| E2E-475 | Unit | Guards: no column for bytes, no file written, no media served, no YouTube media in the browser policy, nothing outside kept by the service worker. `tests/civic/media.nopersist.test.ts`. | As described | S-299 |
+| E2E-476 | Unit | A video 13 hours old is deleted and a later read does not bring it back. `tests/civic/media.nopersist.test.ts`. | As described | S-292, S-299 |
+| E2E-477 | Unit | Preview is set on staging only, with a heap limit, and production ignores it. `tests/civic/media.nopersist.test.ts`. | As described | S-298 |
+| E2E-478 | E2E | A signed-out visitor reads headlines in News, with no video among them. `e2e/media-feeds.spec.ts`. | As described | S-294 |
+| E2E-479 | E2E | Watch lists a video from the last 12 hours and not an older one. `e2e/media-feeds.spec.ts`. | As described | S-295 |
+| E2E-480 | E2E | A live channel YouTube refuses shows unavailable and offers the next one. `e2e/media-feeds.spec.ts`. | As described | S-297 |
+| E2E-481 | E2E | #/media/watch and #/media/live open their tab, survive a reload and start no player. `e2e/media-feeds.spec.ts`. | As described | S-296 |
+| E2E-482 | E2E | On a phone the first headline is on the first screen, with the preview banner. `e2e/media-feeds.spec.ts`. | As described | S-294 |

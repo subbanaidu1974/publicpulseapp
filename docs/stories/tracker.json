@@ -3918,6 +3918,205 @@
       ],
       "source": "user request 2026-11-28 (use these news feeds and update the news tab: tile based, expandable, mobile swipe up like Instagram)",
       "notes": "BUILT 2026-11-28: tile grid with an open button (summary, video, report) and an always-visible publisher link; phone swipe feed with native snap scrolling, arrow buttons and keys, a count, a tiles/swipe switch; only the first stories are drawn and more are added near the end. NOT done: no new feeds were switched on (they stay off in production until an admin records a permission; the development preview switch CIVIC_PREVIEW_SOURCES=1 shows them locally); no swipe gestures beyond native scrolling (no double-tap, no horizontal swipe between sections); the top-today list is still chosen by the server and can lead with national or Hindi stories; the Telugu button text is machine-drafted; viewed in the in-app browser and Playwright only, not on a real phone; two older media-hub tests fail for reasons outside this change (a video-recording save at the end of the journey, and a mobile menu check in the mute test), not re-checked against the previous code."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-288",
+      "title": "Scheduled feed refresh, one at a time, with backoff",
+      "tests": [
+        "E2E-455"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Measured with the real feeds: one cycle is 104 requests and 3 MB (before 921 and 141 MB), peak memory 187 MB; 60 readers at once started no extra read."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-289",
+      "title": "Safe feed fetching: public https only, limited size, time and redirects",
+      "tests": [
+        "E2E-450",
+        "E2E-451",
+        "E2E-452",
+        "E2E-453"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Limit: any port is allowed on a public address."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-290",
+      "title": "Feed parser that drops undated items and survives broken feeds",
+      "tests": [
+        "E2E-454"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-291",
+      "title": "Database columns for videos, language and feed health",
+      "tests": [
+        "E2E-456"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. SQLite migration run on a database filled by the previous code; the MySQL baseline is regenerated (there is no live MySQL database)."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-292",
+      "title": "Video entries are deleted after 12 hours, headlines after 7 days",
+      "tests": [
+        "E2E-457",
+        "E2E-476"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Encrypted backups can still hold a deleted title and link until they expire. No video or stream is downloaded or stored."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-293",
+      "title": "Watch and News APIs",
+      "tests": [
+        "E2E-458"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-294",
+      "title": "News tab: headlines only, language choice, readable on a phone",
+      "tests": [
+        "E2E-465",
+        "E2E-478",
+        "E2E-482"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Telugu text is machine-drafted and not reviewed; not tried on a real phone."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-295",
+      "title": "Watch tab with the videos of the last 12 hours",
+      "tests": [
+        "E2E-466",
+        "E2E-467",
+        "E2E-479"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Limit: YouTube feeds also list scheduled streams, so the newest entry can be a countdown."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-296",
+      "title": "Addresses for the Media sections",
+      "tests": [
+        "E2E-468",
+        "E2E-481"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-297",
+      "title": "Live tab: Telugu first, and a clear state with a next button when YouTube refuses",
+      "tests": [
+        "E2E-470",
+        "E2E-471",
+        "E2E-472",
+        "E2E-480"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08. Real check the same day: 9 of 29 channels played; we cannot make a refused channel playable. Not tried on a real phone."
+    },
+    {
+      "agent": "-",
+      "status": "in_progress",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-298",
+      "title": "Preview switched on for the staging site",
+      "tests": [
+        "E2E-477"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "Compose setting, smoke script and documents are ready on dev. NOT done: not pushed, not deployed, and teluguvoter.com not checked. Showing sources without permission carries legal risk even with the banner (owner decision 2026-12-08)."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-299",
+      "title": "Tests that enforce that videos do not persist and that the three tabs work signed out",
+      "tests": [
+        "E2E-475",
+        "E2E-476",
+        "E2E-478",
+        "E2E-479",
+        "E2E-480",
+        "E2E-481"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08, with local stand-ins only."
+    },
+    {
+      "agent": "-",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W10",
+      "epic": "Media",
+      "id": "S-300",
+      "title": "Feed health for media admins",
+      "tests": [
+        "E2E-473"
+      ],
+      "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
+      "notes": "BUILT 2026-12-08."
     }
   ]
 }
