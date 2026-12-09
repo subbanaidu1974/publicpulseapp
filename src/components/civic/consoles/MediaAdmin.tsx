@@ -1,7 +1,24 @@
 import { useState } from "react";
-import { mediaApi } from "../../../api/mediahub";
+import { mediaApi, type AdminSource } from "../../../api/mediahub";
 import { Btn, ErrorNote, Field, TextInput, inputCls } from "../ui";
 import { Gate, useGuarded } from "./shared";
+
+/** fail_count and next_fetch_at come with the scheduled refresh (S-288); optional so an older answer still shows. */
+type SourceRow = AdminSource & { fail_count?: number; next_fetch_at?: string | null };
+const at = (iso: string) => new Date(iso).toLocaleString();
+
+/** Feed health of one news source (S-300). A switched-off feed is not read, so it has no next try. */
+function FeedHealth({ s }: { s: SourceRow }) {
+  const next = !s.enabled ? "none while switched off" : !s.next_fetch_at ? "not scheduled yet" : Date.parse(s.next_fetch_at) <= Date.now() ? "due now" : at(s.next_fetch_at);
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 text-xs" data-testid="ma-health">
+      <dt className="font-bold">Last success</dt><dd>{s.last_ok_at ? at(s.last_ok_at) : "never"}</dd>
+      <dt className="font-bold">Last error</dt><dd className="break-words">{s.last_error ?? "none"}</dd>
+      <dt className="font-bold">Failures in a row</dt><dd>{s.fail_count ?? "not reported"}</dd>
+      <dt className="font-bold">Next try</dt><dd>{next}</dd>
+    </dl>
+  );
+}
 
 const say = (e: unknown): string => (e as { body?: { message?: string } }).body?.message ?? (e as Error).message;
 const blankVid = { link: "", title: "", channel_name: "", state: "BOTH", permission_note: "", permission_date: "", contact: "" };
@@ -99,13 +116,13 @@ export default function MediaAdmin() {
       <Gate state={src.state} onRetry={src.reload}>
         <h5 className="font-bold">Sources</h5>
         <ul className="space-y-1 text-sm" data-testid="ma-sources">
-          {(src.data?.sources ?? []).map((s) => (
+          {(src.data?.sources ?? []).map((s: SourceRow) => (
             <li key={s.id} data-testid="ma-source" data-enabled={s.enabled ? "1" : "0"} className="border border-black/40 p-2 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold">{s.name_en}</span><span>{s.kind === "news" ? "news" : "live channel"}</span><span data-testid="ma-state-label">{s.enabled ? "on" : "off"}</span>
-                {s.kind === "news" && s.feed_url && <span>{s.last_error ? `last fetch failed: ${s.last_error}` : s.last_ok_at ? `last read ${new Date(s.last_ok_at).toLocaleString()}` : "not read yet"}</span>}
                 {s.kind === "live" && <span>{s.health_ok === null ? "stream not checked" : s.health_ok ? "stream ok" : "stream down"}</span>}
               </div>
+              {s.kind === "news" && s.feed_url && <FeedHealth s={s} />}
               {!s.enabled && !s.permission_note && <PermissionForm id={s.id} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
               {s.kind === "live" && s.permission_note && <StreamForm id={s.id} current={s.stream_url} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
               <div className="flex flex-wrap items-center gap-2">
