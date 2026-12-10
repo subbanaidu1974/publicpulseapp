@@ -206,4 +206,3 @@ CREATE TABLE consultation_audio_files (
 );
 ALTER TABLE consultation_feedback ADD COLUMN mod_rejected INTEGER NOT NULL DEFAULT 0;
 `, "survey");
-
