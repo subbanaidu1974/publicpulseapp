@@ -10,13 +10,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { migrate } from "../server/civic/core";
 import { buildRealGeoDataset, hasRealGeo } from "../server/civic/geo/real";
-import { importGeo, loadDemoGeo, type GeoDataset } from "../server/civic/geo/service";
+import { importGeoAsync, loadDemoGeoAsync, type GeoDataset } from "../server/civic/geo/service";
 
 async function main() {
   const args = process.argv.slice(2);
   const get = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   migrate();
-  if (args.includes("--demo")) { loadDemoGeo(); console.log("Loaded DEMO fixture (not real LGD data)."); return; }
+  if (args.includes("--demo")) { await loadDemoGeoAsync(); console.log("Loaded DEMO fixture (not real LGD data)."); return; }
   let data: GeoDataset | undefined;
   const file = get("--file"), url = get("--url");
   if (file) data = JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
@@ -30,7 +30,7 @@ async function main() {
     data = built.data;
     console.log(`Real LGD snapshot as of ${built.asOf}.`);
   }
-  const n = importGeo(data);
+  const n = await importGeoAsync(data);
   console.log(`Imported ${n.units} units, ${n.hamlets} hamlets, ${n.links} village-constituency links.`);
 }
 main().catch(e => { console.error((e as Error).message); process.exitCode = 1; });

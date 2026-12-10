@@ -3,9 +3,9 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { getDb, migrate, resetDbForTests, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
-import { clock, grantRole, sweep } from "../../server/civic/issues/service";
+import { clock, grantRoleAsync, sweep } from "../../server/civic/issues/service";
 import { resetExportRate, sanitizeDescription } from "../../server/civic/issues/public";
 import { CATEGORY_LIST } from "../../server/civic/issues/categories";
 
@@ -32,11 +32,11 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/issues`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => {
-  resetDbForTests(); migrate(); loadDemoGeo(); resetExportRate();
+beforeEach(async () => {
+  resetDbForTests(); migrate(); await loadDemoGeoAsync(); resetExportRate();
   clock.now = () => T0;
-  grantRole("off-kolluru", "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS Kolluru");
-  grantRole("mod-1", "moderator", null, null, "Moderator");
+  await grantRoleAsync("off-kolluru", "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS Kolluru");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator");
 });
 
 describe("public issue detail, filters, pagination, export (S-139)", () => {

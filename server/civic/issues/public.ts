@@ -3,11 +3,7 @@
  * and the bulk export. Everything here is identical for every caller, never carries the reporter id or any personal field, and only
  * covers issues whose moderation state is "ok". Free text is sanitised again on the way out (defence in depth behind moderation).
  */
-import { getStore } from "../core";
 import { myIssueIds, reporterPseudonym } from "../core/pseudonyms";
-
-/** Only the synchronous export read (used by the scoped export in ../scope) still uses the legacy handle; everything else is on the data layer. */
-const getDb = () => getStore("issues");
 import { ancestorsAsync, electionConstituency, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { issuesDb } from "../core/asyncBridge";
 import { IssueCore, type IssueRow } from "../../data/repos/issueCore";

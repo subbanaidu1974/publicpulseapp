@@ -6,10 +6,10 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
-import { clock, grantRole } from "../../server/civic/issues/service";
+import { clock, grantRoleAsync } from "../../server/civic/issues/service";
 import { assessText, loadLexicon, resetLexiconCache } from "../../server/civic/issues/moderation";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "civic-lex-"));
@@ -41,14 +41,14 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/issues`;
 });
 afterAll(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
-beforeEach(() => {
+beforeEach(async () => {
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), lexFile);
   resetLexiconCache();
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
-  grantRole("mod-1", "moderator", null, null, "Moderator 1");
-  grantRole("mod-2", "moderator", null, null, "Moderator 2");
-  grantRole("mod-3", "moderator", null, null, "Moderator 3");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator 1");
+  await grantRoleAsync("mod-2", "moderator", null, null, "Moderator 2");
+  await grantRoleAsync("mod-3", "moderator", null, null, "Moderator 3");
 });
 
 describe("held queue and decisions (S-142)", () => {

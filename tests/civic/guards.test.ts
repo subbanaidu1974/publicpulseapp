@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DevKeyProvider, getDb, migrate, resetDbForTests, setKeyProvider, setSmsProvider, getStore } from "../../server/civic/core";
-import { ensureGeo } from "../../server/civic/geo/service";
+import { ensureGeoAsync } from "../../server/civic/geo/service";
 import { setNumberIntelligence } from "../../server/civic/identity/service";
 import { setAttestationVerifier } from "../../server/civic/identity/network";
 import { assertProductionSafe, isLocalHost } from "../../server/civic/guards";
@@ -103,12 +103,12 @@ describe("production startup guards (S-55)", () => {
     expect(() => assertProductionSafe()).toThrow(/dev SMS provider/);
   });
 
-  it("@E2E-70 ensureGeo does not seed DEMO geography in production", () => {
+  it("@E2E-70 ensureGeoAsync does not seed DEMO geography in production", async () => {
     productionReady();
-    ensureGeo();
+    await ensureGeoAsync();
     expect((getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number }).c).toBe(0);
     process.env.NODE_ENV = "test";
-    ensureGeo();
+    await ensureGeoAsync();
     expect((getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number }).c).toBeGreaterThan(0);
   });
 

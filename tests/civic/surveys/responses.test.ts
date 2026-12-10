@@ -12,7 +12,7 @@ import {
 import { GOOD_ANSWERS, GOOD_STRATA, call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
 
 let srv: Server, base: string;
-beforeEach(async () => { freshWorld(); const s = await serve(); srv = s.s; base = s.base; });
+beforeEach(async () => { await freshWorld(); const s = await serve(); srv = s.s; base = s.base; });
 afterEach(() => { srv.close(); stopResponseTimer(); setBatching(null); delete process.env.CIVIC_DB; });
 
 const rec = (n: number, kind: "app" | "assisted" = "app"): ResponseRecord => ({ survey_id: "s1", answers: { n }, strata: { age_band: "25-34", gender: "F", tier: "T1", quality: "normal", mandal: "DEMO-M-KLP" }, kind });

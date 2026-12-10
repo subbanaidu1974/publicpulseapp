@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPerson } from "../../server/civic/identity/service";
 import { createChannelsRouter, ChannelError } from "../../server/civic/channels/routes";
@@ -18,7 +18,7 @@ const post = async (p: string, body: unknown) => {
 };
 
 beforeAll(async () => {
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   const app = express();
   app.use("/api/v1/civic/issues", express.json(), issuesRouter);
   server = app.listen(0, "127.0.0.1");

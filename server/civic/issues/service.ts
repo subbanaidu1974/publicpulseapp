@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getDb, getKeys, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
+import { getKeys, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { actorPseudonym, linkPerson, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
@@ -106,12 +106,9 @@ export class HttpError extends Error {
 
 // ---------- roles ----------
 // Officers carry a department, which core roles do not, so the local claim table (Phase 1 stub, to be replaced by verified
-// government onboarding) stays for officers and moderators. Roles granted through core (grantRole/hasRole/listRoles, admin-audited)
+// government onboarding) stays for officers and moderators. Roles granted through core (grantRoleAsync/hasRoleAsync/listRolesAsync, admin-audited)
 // are honoured too: a core "moderator" may moderate; a core "officer" acts for any department within its jurisdiction scope
 // (unscoped = everywhere; a scope is an LGD code that covers its descendants and, for constituencies, its villages).
-export function grantRole(personId: string, role: "officer" | "moderator", department: string | null, jurisdictionLgd: string | null, label?: string): void {
-  getDb().prepare("INSERT OR REPLACE INTO officer_role VALUES (?,?,?,?,?)").run(personId, role, department, jurisdictionLgd, label ?? `${department ?? "any"}@${jurisdictionLgd ?? "any"}`);
-}
 export interface Role { role: string; department: string | null; jurisdiction_lgd: string | null; label: string }
 
 /*

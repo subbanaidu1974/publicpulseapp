@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import { getDb, migrate, resetDbForTests, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { assessText, resetLexiconCache, toWords } from "../../server/civic/issues/moderation";
-import { appeal, clock, grantRole, moderate, reportIssue } from "../../server/civic/issues/service";
+import { appeal, clock, grantRoleAsync, moderate, reportIssue } from "../../server/civic/issues/service";
 
 const held = (t: string) => assessText(t).verdict === "hold";
 const reasons = (t: string) => assessText(t).reasons;
@@ -90,10 +90,10 @@ describe("moderation: named individuals, accusations, targeting are held", () =>
 });
 
 describe("moderation through the service: hold, appeal, release, takedown", async () => {
-  beforeEach(() => {
-    resetDbForTests(); migrate(); loadDemoGeo();
+  beforeEach(async () => {
+    resetDbForTests(); migrate(); await loadDemoGeoAsync();
     clock.now = () => new Date("2026-03-01T10:00:00Z");
-    grantRole("mod-1", "moderator", null, null, "Moderator");
+    await grantRoleAsync("mod-1", "moderator", null, null, "Moderator");
   });
   afterEach(() => { clock.now = () => new Date(); });
 

@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { getDb, grantRole } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { requestDeletion } from "../../server/civic/assisted/controls";
 import { createPair, recordIssue } from "../../server/civic/assisted/service";
 import { draft } from "../civic/consultations/helpers";
@@ -23,7 +23,7 @@ export function holder(...roles: RoleName[]): { id: string; token: string } {
 export interface World { issueId: string; pairId: string; recordId: string; deleteRequestId: string; consultationId: string; recheckTaskId: string }
 
 export async function buildWorld(base: string): Promise<World> {
-  loadDemoGeo();
+  await loadDemoGeoAsync();
   const reporter = holder();
   const issue = await send(base, "POST", "/api/v1/civic/issues", { token: reporter.token, body: { category: "water", village_lgd: VILLAGE, description_en: "No drinking water supply in the lane" } });
   if (issue.status !== 201) throw new Error("issue fixture failed: " + issue.text);

@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSession, getDb, grantRole, migrate, resetDbForTests } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { consultationsRouter } from "../../../server/civic/consultations";
 import { setCommentReviewer } from "../../../server/civic/consultations/reviewer";
 import { setRegistryClock } from "../../../server/civic/surveys/types";
@@ -16,8 +16,8 @@ export const tick = (ms: number) => { clock.now = new Date(clock.now.getTime() +
 export const ENVS = ["SURVEY_MIN_CELL", "SURVEY_ROUND_TO", "SURVEY_PUBLISH_DELAY_HOURS", "SURVEY_MIN_OPTION_COUNT", "SURVEY_MIN_OPTION_SHARE", "CONSULT_FEEDBACK_PER_MIN_PERSON",
   "CONSULT_FEEDBACK_PER_MIN_NET", "CONSULT_BURST_PER_MIN", "CONSULT_CLUSTER_FLAG_MIN", "CONSULT_REPORT_DUE_DAYS", "CIVIC_SURVEY_MIN_ACCOUNT_DAYS"] as const;
 
-export function freshWorld(): void {
-  resetDbForTests(); migrate(); loadDemoGeo();
+export async function freshWorld(): Promise<void> {
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = T0;
   setRegistryClock(() => clock.now);
   setCommentReviewer(null);

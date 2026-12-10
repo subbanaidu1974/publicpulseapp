@@ -8,7 +8,7 @@ import fs from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPerson } from "../../../server/civic/identity/service";
 import { createChannelsRouter, PROMPTS } from "../../../server/civic/channels/routes";
 import { ASSISTED_TOPICS, AssistedRefused, ivrReadable, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync, topicAllowedAssisted } from "../../../server/civic/surveys/assisted";
@@ -35,7 +35,7 @@ const post = async (p: string, body: unknown) => {
 async function startCall(from = LOCAL) { const { body } = await post("/missed-call", { from }); await post("/ivr", { callId: body.callId }); return body.callId as string; }
 
 beforeEach(async () => {
-  freshWorld();
+  await freshWorld();
   const c = express(); c.use("/channels", createChannelsRouter());
   chanServer = c.listen(0, "127.0.0.1");
   await new Promise((r) => chanServer.once("listening", r));

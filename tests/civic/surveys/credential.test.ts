@@ -14,7 +14,7 @@ import * as client from "../../../src/lib/blind";
 import { GOOD_ANSWERS, GOOD_STRATA, T0, call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
 
 let srv: Server, base: string;
-beforeEach(async () => { freshWorld(); const s = await serve(); srv = s.s; base = s.base; });
+beforeEach(async () => { await freshWorld(); const s = await serve(); srv = s.s; base = s.base; });
 afterEach(() => { srv.close(); delete process.env.CIVIC_SURVEY_MIN_ACCOUNT_DAYS; });
 
 const eligibility = (id: string, token: string) => call(base, "GET", `/${id}/credential/eligibility`, { token });

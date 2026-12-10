@@ -22,7 +22,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
     beforeAll(startServer);
     afterAll(stopServer);
     beforeEach(async () => {
-      freshWorld();
+      await freshWorld();
       audio = fs.mkdtempSync(path.join(os.tmpdir(), "consult-audio-"));
       process.env.CONSULT_AUDIO_DIR = audio;
       h = await make();

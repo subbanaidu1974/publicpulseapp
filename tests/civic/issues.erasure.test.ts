@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { STORE_NAMES, audit, createSession, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
 import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
-import { appeal, clock, grantRole, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
+import { appeal, clock, grantRoleAsync, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { setMediaScanner, storeMedia } from "../../server/civic/issues/media";
@@ -23,10 +23,10 @@ const T0 = new Date("2026-03-01T10:00:00Z");
 const PHONE = "+919876522222";
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0"), Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0]), Buffer.alloc(30, 5), Buffer.from([0xff, 0xd9])]);
 
-beforeEach(() => {
+beforeEach(async () => {
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), process.env.CIVIC_LEXICON_FILE!);
   resetLexiconCache(); setMediaScanner(null);
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
 });
 
@@ -59,10 +59,10 @@ describe("erasure completeness (S-143)", () => {
     const bystander = "bystander";
 
     // -- the person's data in every issue table --
-    grantRole(id, "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS victim");
-    grantRole(id, "moderator", null, null, "Mod victim");
-    grantRole("mod-2", "moderator", null, null, "Mod 2");
-    grantRole("off-2", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 2");
+    await grantRoleAsync(id, "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS victim");
+    await grantRoleAsync(id, "moderator", null, null, "Mod victim");
+    await grantRoleAsync("mod-2", "moderator", null, null, "Mod 2");
+    await grantRoleAsync("off-2", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 2");
 
     const photo = await storeMedia(id, jpeg, "image/jpeg", T0);                                    // issue_media
     const mine = await reportIssue(id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", photo_ref: photo.ref, lat: 16.2401, lon: 80.1502 }, T0); // issue.reporter_id, gps_enc

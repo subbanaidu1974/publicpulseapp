@@ -92,7 +92,7 @@ describe("number-intelligence risk in identity (S-162)", () => {
 
 describe("risk flag and the survey key class (S-162)", () => {
   let srv: Server, base: string;
-  beforeEach(async () => { freshWorld(); const s = await serveSurveys(); srv = s.s; base = s.base; });
+  beforeEach(async () => { await freshWorld(); const s = await serveSurveys(); srv = s.s; base = s.base; });
   afterEach(() => { srv.close(); });
   it("@E2E-186 number_risk_medium / high flags put the person in the *_LOW key class; number_unverified and number_ported alone do not", async () => {
     const s = mkSurvey(); useSurveys(s);
