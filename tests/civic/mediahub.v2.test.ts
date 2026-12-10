@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { addSource, disableSource, enableSource, mediaRouter, refreshSource, type Fetcher } from "../../server/civic/mediahub";
 import { approveVideo, createVideo, recallVideo, videocastRouter } from "../../server/civic/videocast";
 import { etagOf, matches } from "../../server/http/etag";
@@ -26,7 +26,7 @@ async function get(p: string, token?: string, headers: Record<string, string> = 
   const text = await r.text();
   return { status: r.status, text, json: text ? JSON.parse(text) : null, etag: r.headers.get("etag"), cache: r.headers.get("cache-control") };
 }
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 async function video(a: { id: string }, b: { id: string }, n: number, o: { library?: boolean; approve?: boolean; publishAt?: Date; liveAt?: Date } = {}) {
@@ -64,11 +64,11 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
     expect((await get("/v/")).status).toBe(401);
     expect(await get("/m/videos")).toMatchObject({ status: 401 });
     expect((await get("/m/videos", undefined, { "if-none-match": "*" })).status).toBe(401);
-    expect(await get("/m/videos", mkPerson().token)).toMatchObject({ status: 200, json: { items: [], next_cursor: null } });
+    expect(await get("/m/videos", (await mkPerson()).token)).toMatchObject({ status: 200, json: { items: [], next_cursor: null } });
   });
 
   it("lists only approved, started, library videos, with the processing fields present and empty", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const shown = await video(a, b, 1);
     await video(a, b, 2, { library: false });
     await video(a, b, 3, { approve: false });
@@ -85,7 +85,7 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
   });
 
   it("pages newest first, 50 by default, without losing or repeating a video that started at the same time as another", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const same = ago(10);
     const ids: string[] = [];
     for (let n = 1; n <= 7; n++) ids.push(await video(a, b, n, { liveAt: n <= 4 ? same : ago(10 - n) }));
@@ -102,7 +102,7 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
   });
 
   it("refuses a bad limit, cursor or language", async () => {
-    const u = mkPerson();
+    const u = await mkPerson();
     expect(await get("/m/videos?limit=201", u.token)).toMatchObject({ status: 400, json: { code: "bad_limit" } });
     expect(await get("/m/videos?cursor=zzz", u.token)).toMatchObject({ status: 400, json: { code: "bad_cursor" } });
     expect(await get("/m/videos?lang=hi", u.token)).toMatchObject({ status: 400, json: { code: "bad_lang" } });
@@ -110,7 +110,7 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
   });
 
   it("carries an ETag, answers 304 while nothing changed, and is not to be stored", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     await video(a, b, 1);
     const first = await get("/m/videos", u.token);
     expect(first.cache).toBe("no-store");
@@ -126,7 +126,7 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
   });
 
   it("leaves the v1 video list as it was", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     await video(a, b, 1);
     const v1 = (await get("/v/", u.token)).json;
     expect(Object.keys(v1)).toEqual(["items", "corrections"]);
@@ -145,7 +145,7 @@ async function outlet(a: { id: string }, b: { id: string }, n: number, state: st
 
 describe("the news list, paged (S-270) @E2E-377", () => {
   async function filled() {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const ap = await outlet(a, b, 1, "AP"), tg = await outlet(a, b, 2, "TG");
     const same = ago(30);
     await refreshSource(ap, feedOf(RSS([1, 2, 3, 4, 5].map((n) => ({ l: `https://o1.example.net/s${n}`, t: "AP headline " + n, d: n <= 3 ? same : ago(n) })))));
@@ -200,7 +200,7 @@ describe("the news list, paged (S-270) @E2E-377", () => {
 
   it("refuses a bad limit and a cursor from another list", async () => {
     await filled();
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     await video(a, b, 1); await video(a, b, 2);
     const cursor = (await get("/m/videos?limit=1", a.token)).json.next_cursor;
     expect(await get("/m/news?cursor=" + cursor)).toMatchObject({ status: 400, json: { code: "bad_cursor" } });

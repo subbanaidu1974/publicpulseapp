@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { resetExportRate } from "../../server/civic/issues/public";
@@ -23,10 +23,10 @@ afterAll(() => { server.close(); });
 beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); resetExportRate(); setGrievanceAdapter(null); });
 afterEach(() => { setGrievanceAdapter(null); delete process.env.CIVIC_REP_REPLIES_PER_DAY; });
 
-function mk(): { id: string; token: string } {
+async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES (?,?,?,?)").run(id, "T1", now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown) {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -35,10 +35,10 @@ async function call(token: string | null, method: string, p: string, body?: unkn
   try { json = t ? JSON.parse(t) : {}; } catch { /* not json */ }
   return { status: r.status, body: json, text: t };
 }
-const politician = (constituency = "DEMO-C-TNL") => { const p = mk(); grantRole("system", p.id, "politician", constituency); return p; };
-const moderator = () => { const p = mk(); grantRole("system", p.id, "moderator"); return p; };
+const politician = async (constituency = "DEMO-C-TNL") => { const p = await mk(); await grantRoleAsync("system", p.id, "politician", constituency); return p; };
+const moderator = async () => { const p = await mk(); await grantRoleAsync("system", p.id, "moderator"); return p; };
 async function report(village = "DEMO-V-KLR", text = "No drinking water supply in the lane") {
-  const p = mk();
+  const p = await mk();
   const r = await call(p.token, "POST", "/issues", { category: "water", village_lgd: village, description_en: text });
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   return { reporter: p, id: r.body.id as string };
@@ -50,7 +50,7 @@ describe("representative reply (S-145)", () => {
     const { id } = await report();
     const before = await call(null, "GET", `/issues/${id}`);
     expect(before.body.official_reply).toBeNull();
-    const rep = politician();
+    const rep = await politician();
     const r = await call(rep.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT, scheme_tags: ["jal_jeevan"] });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ version: 1, status: "visible", scheme_tags: ["jal_jeevan"] });
@@ -70,26 +70,26 @@ describe("representative reply (S-145)", () => {
 
   it("refuses citizens, representatives of another constituency, and issues that are not public", async () => {
     const { id } = await report();
-    const citizen = mk();
+    const citizen = await mk();
     expect((await call(null, "POST", `/representatives/issues/${id}/reply`, { text: TEXT })).status).toBe(401);
     expect((await call(citizen.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT })).body.code).toBe("role_required");
-    const wrong = politician("DEMO-C-WGE");
+    const wrong = await politician("DEMO-C-WGE");
     const out = await call(wrong.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT });
     expect(out.status).toBe(403);
     expect(out.body.code).toBe("outside_scope");
     expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action = 'scope.denied'").get()).toEqual({ c: 1 });
-    const none = politician();
+    const none = await politician();
     expect((await call(none.token, "POST", `/representatives/issues/nope/reply`, { text: TEXT })).status).toBe(404);
     const held = await report("DEMO-V-KLR", "Mr Ramesh Kumar took a bribe");
     expect((await call(none.token, "POST", `/representatives/issues/${held.id}/reply`, { text: TEXT })).status).toBe(404);
     // a politician grant with no constituency reaches nothing
-    const unscoped = mk(); grantRole("system", unscoped.id, "politician");
+    const unscoped = await mk(); await grantRoleAsync("system", unscoped.id, "politician");
     expect((await call(unscoped.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT })).body.code).toBe("role_required");
   });
 
   it("validates length and scheme tags against the registry (at most three)", async () => {
     const { id } = await report();
-    const rep = politician();
+    const rep = await politician();
     const post = (b: unknown) => call(rep.token, "POST", `/representatives/issues/${id}/reply`, b);
     expect((await post({ text: "too short" })).body.code).toBe("bad_length");
     expect((await post({ text: TEXT, scheme_tags: ["no_such_scheme"] })).body.code).toBe("unknown_scheme");
@@ -105,7 +105,7 @@ describe("representative reply (S-145)", () => {
 
   it("one reply per issue; a revision appends a version and keeps the history; only the author revises", async () => {
     const { id } = await report();
-    const rep = politician(), colleague = politician();
+    const rep = await politician(), colleague = await politician();
     expect((await call(rep.token, "POST", `/representatives/issues/${id}/reply/revise`, { text: TEXT })).body.code).toBe("no_reply");
     await call(rep.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT });
     expect((await call(rep.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT + " again" })).body.code).toBe("reply_exists");
@@ -127,7 +127,7 @@ describe("representative reply (S-145)", () => {
 
   it("a flagged reply is held (not public) until a moderator approves it; the earlier version keeps showing while a revision is held", async () => {
     const { id } = await report();
-    const rep = politician(), mod = moderator();
+    const rep = await politician(), mod = await moderator();
     await call(rep.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT });
     const flagged = await call(rep.token, "POST", `/representatives/issues/${id}/reply/revise`, { text: "Mr Ramesh Kumar from the contractor office took money and delayed the work on purpose." });
     expect(flagged.body.status).toBe("held");
@@ -157,7 +157,7 @@ describe("representative reply (S-145)", () => {
 
   it("a moderator who is also the author cannot moderate their own reply", async () => {
     const { id } = await report();
-    const both = politician(); grantRole("system", both.id, "moderator");
+    const both = await politician(); await grantRoleAsync("system", both.id, "moderator");
     const r = await call(both.token, "POST", `/representatives/issues/${id}/reply`, { text: "Mr Ramesh Kumar will meet the contractor and fix the pipeline this week." });
     expect(r.body.status).toBe("held");
     expect((await call(both.token, "POST", `/representatives/replies/${r.body.id}/review`, { decision: "approve" })).body.code).toBe("own_reply");
@@ -166,7 +166,7 @@ describe("representative reply (S-145)", () => {
   it("is rate limited per person per day", async () => {
     process.env.CIVIC_REP_REPLIES_PER_DAY = "2";
     const a = await report(), b = await report("DEMO-V-BPL");
-    const rep = politician();
+    const rep = await politician();
     expect((await call(rep.token, "POST", `/representatives/issues/${a.id}/reply`, { text: TEXT })).status).toBe(201);
     expect((await call(rep.token, "POST", `/representatives/issues/${a.id}/reply/revise`, { text: TEXT + " Update: work started." })).status).toBe(201);
     const third = await call(rep.token, "POST", `/representatives/issues/${b.id}/reply`, { text: TEXT });
@@ -178,14 +178,14 @@ describe("representative reply (S-145)", () => {
 describe("grievance-system adapter contract (S-145, mock only)", () => {
   it("answers 501 while no adapter is installed", async () => {
     const { id } = await report();
-    expect((await call(politician().token, "POST", `/representatives/issues/${id}/grievance`, {})).body.code).toBe("grievance_adapter_unavailable");
+    expect((await call((await politician()).token, "POST", `/representatives/issues/${id}/grievance`, {})).body.code).toBe("grievance_adapter_unavailable");
   });
 
   it("forwards only the contract fields, once per issue, tracks status, and surfaces adapter failures without storing a link", async () => {
     const mock = new MockGrievanceAdapter();
     setGrievanceAdapter(mock);
     const { id, reporter } = await report("DEMO-V-KLR", "No drinking water supply in the lane");
-    const rep = politician();
+    const rep = await politician();
     await call(rep.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT, scheme_tags: ["jal_jeevan"] });
     mock.failNext = true;
     const bad = await call(rep.token, "POST", `/representatives/issues/${id}/grievance`, {});
@@ -205,8 +205,8 @@ describe("grievance-system adapter contract (S-145, mock only)", () => {
     expect(JSON.stringify(sent)).not.toContain(reporter.id);
     mock.advance("MOCK-0001", "in_progress");
     expect((await call(rep.token, "GET", `/representatives/issues/${id}/grievance`)).body).toMatchObject({ reference: "MOCK-0001", status: "in_progress" });
-    expect((await call(politician("DEMO-C-WGE").token, "POST", `/representatives/issues/${id}/grievance`, {})).body.code).toBe("outside_scope");
-    expect((await call(mk().token, "GET", `/representatives/issues/${id}/grievance`)).status).toBe(403);
+    expect((await call((await politician("DEMO-C-WGE")).token, "POST", `/representatives/issues/${id}/grievance`, {})).body.code).toBe("outside_scope");
+    expect((await call((await mk()).token, "GET", `/representatives/issues/${id}/grievance`)).status).toBe(403);
   });
 
   it("the contract rejects tickets with fields outside it, and the mock is idempotent per key", async () => {

@@ -6,7 +6,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { createSession, getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { createCountdayRouter, liveBlock } from "../../server/countday/router";
 import { signerFromKeys } from "../../server/countday/signer";
 import { loadLinks } from "../../server/countday/links";
@@ -25,7 +25,7 @@ const signer = signerFromKeys();
 async function fill(src: FixtureSource, steps: number, d = dir) {
   for (let i = 0; i < steps; i++) { await ingestOnce({ dir: d, state: "AP", source: src, signer, now: at(i), config: { links: loadLinks("AP") } }); src.advance(); }
 }
-const mkPerson = () => { const id = randomUUID(), n = new Date().toISOString(); getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, n, n); grantRole("system", id, "admin"); return { id, token: createSession(id) }; };
+const mkPerson = async () => { const id = randomUUID(), n = new Date().toISOString(); getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, n, n); await grantRoleAsync("system", id, "admin"); return { id, token: await createSessionAsync(id) }; };
 
 beforeAll(() => { resetDbForTests(); migrate(); });
 let nowFn = () => at(10);
@@ -139,7 +139,7 @@ describe("@E2E-50 signed hash-chained snapshots", () => {
     const srv = await new Promise<Server>((res) => { const s = app.listen(0, "127.0.0.1", () => res(s)); });
     const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/c`;
     try {
-      const a1 = mkPerson(), a2 = mkPerson();
+      const a1 = await mkPerson(), a2 = await mkPerson();
       const call = (tok: string | null, m: string, p: string) => fetch(b + p, { method: m, headers: { ...(tok ? { authorization: "Bearer " + tok } : {}), "content-type": "application/json" }, body: m === "POST" ? "{}" : undefined });
       expect((await call(null, "GET", "/AP/review")).status).toBe(401);
       const list = await (await call(a1.token, "GET", "/AP/review")).json() as { items: { id: string }[] };

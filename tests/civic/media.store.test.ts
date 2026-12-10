@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { pseudonymsOf } from "../../server/civic/core/pseudonyms";
 import { HeuristicScanner, setMediaScanner } from "../../server/civic/issues/media";
 import { mediaRouter } from "../../server/civic/mediahub";
@@ -82,8 +82,8 @@ const filesUnder = (d: string): string[] => fs.readdirSync(d, { withFileTypes: t
 
 describe("two-step media uploads (S-258) @E2E-395", () => {
   it("a member uploads a photo: metadata removed, encrypted on disk, readable by the owner only, and linked for erasure", async () => {
-    const me = mkPerson(), other = mkPerson(), admin = mkPerson();
-    grantRole("system", admin.id, "admin");
+    const me = await mkPerson(), other = await mkPerson(), admin = await mkPerson();
+    await grantRoleAsync("system", admin.id, "admin");
     const file = jpeg();
     const t = await ticket(me.token, file);
     expect(t.method).toBe("PUT");
@@ -118,7 +118,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("refuses a bad request: purpose, role, type, size, hash format, owner item, daily limit, no session", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     const file = jpeg();
     const post = (o: Record<string, unknown>) => call("POST", "/uploads", me.token, ask(file, o));
     expect((await call("POST", "/uploads", undefined, ask(file))).status).toBe(401);
@@ -140,7 +140,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("refuses a bad upload: changed signature, wrong type or size, a second use, an expired URL", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     const file = jpeg();
     const t = await ticket(me.token, file);
     expect((await put(t.url.replace(/size=\d+/, "size=999999"), file)).json.code).toBe("bad_signature");
@@ -158,7 +158,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("refuses at completion: another person, a different file, the wrong content, a file the scan rejects; nothing stays readable", async () => {
-    const me = mkPerson(), other = mkPerson();
+    const me = await mkPerson(), other = await mkPerson();
     const file = jpeg();
     const attempt = async (declared: Buffer, sent: Buffer) => {
       const t = await ticket(me.token, declared, { size_bytes: sent.length });
@@ -179,7 +179,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("a scanner that is down fails closed and the same upload can be completed later", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     const file = jpeg();
     const t = await ticket(me.token, file);
     await put(t.url, file);
@@ -191,8 +191,8 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("published material is readable without a session once ready; the owner or an administrator can take an object down", async () => {
-    const admin = mkPerson(), me = mkPerson(), other = mkPerson();
-    grantRole("system", admin.id, "admin");
+    const admin = await mkPerson(), me = await mkPerson(), other = await mkPerson();
+    await grantRoleAsync("system", admin.id, "admin");
     const logo = Buffer.concat([Buffer.from([0x89]), Buffer.from("PNG\r\n\x1a\n", "latin1"), Buffer.from([0, 0, 0, 13]), Buffer.from("IHDR"), Buffer.alloc(17), Buffer.from([0, 0, 0, 0]), Buffer.from("IEND"), Buffer.alloc(4)]);
     const id = await upload(admin.token, logo, { purpose: "source_logo", content_type: "image/png", filename: "logo.png" });
     const pub = await call("GET", `/${id}/content`);
@@ -210,7 +210,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
   });
 
   it("when uploads are off every route passes through, and the ids never capture other paths under /media", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     for (const p of ["/nothing-here", "/ABC/content"]) expect((await call("GET", p, me.token)).json.error).toBe("fell through");
     // /videos is the media hub's own v2 read (S-270): the store router must leave it to the hub, which answers with its list
     const videos = await call("GET", "/videos", me.token);
@@ -293,7 +293,7 @@ describe("upload completion on the shared API helpers (S-265) @E2E-358", () => {
   };
 
   it("a completion retried with its Idempotency-Key gets the first answer; without the key the second completion is refused as before", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     const file = jpeg("keyed");
     const t = await ticket(me.token, file);
     expect((await put(t.url, file)).status).toBe(200);
@@ -310,7 +310,7 @@ describe("upload completion on the shared API helpers (S-265) @E2E-358", () => {
   });
 
   it("simultaneous completions with one key store one file, and another person's key does not replay this person's answer", async () => {
-    const me = mkPerson(), other = mkPerson();
+    const me = await mkPerson(), other = await mkPerson();
     const file = jpeg("conc");
     const t = await ticket(me.token, file);
     expect((await put(t.url, file)).status).toBe(200);
@@ -326,7 +326,7 @@ describe("upload completion on the shared API helpers (S-265) @E2E-358", () => {
   });
 
   it("a 4xx refusal is saved with its key like any answer (so a client that retries after the file arrived must use a new key)", async () => {
-    const me = mkPerson();
+    const me = await mkPerson();
     const file = jpeg("early");
     const t = await ticket(me.token, file);
     const early = crypto.randomUUID();

@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSession, getDb, grantRole, hasRole, listRoles, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, hasRole, listRoles, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
 import { adminRouter, base32Decode, base32Encode, hotp, matchTotp, totp } from "../../server/civic/admin/routes";
 
 let server: Server;
@@ -19,10 +19,10 @@ afterAll(() => { server.close(); });
 beforeEach(() => { resetDbForTests(); migrate(); process.env.CIVIC_TOTP_WINDOW = "60"; }); // tests mint codes for successive future steps
 afterEach(() => { delete process.env.CIVIC_TOTP_WINDOW; });
 
-function mk(): { id: string; token: string } {
+async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
   const r = await fetch(base + p, {
@@ -34,8 +34,8 @@ async function call(token: string | null, method: string, p: string, body?: unkn
 }
 /** Make `p` an admin with confirmed MFA; returns a function minting a fresh code each call (the next 30 s step so codes never repeat). */
 async function adminWithMfa() {
-  const p = mk();
-  grantRole("system", p.id, "admin");
+  const p = await mk();
+  await grantRoleAsync("system", p.id, "admin");
   const en = await call(p.token, "POST", "/mfa/enrol");
   expect(en.status).toBe(201);
   const secret = base32Decode(en.body.secret);
@@ -63,11 +63,11 @@ describe("TOTP (RFC 6238, in-house)", () => {
 
 describe("admin roles (S-140)", () => {
   it("@E2E-155 /admin/me gives citizens an empty roles array and holders their roles", async () => {
-    const c = mk();
+    const c = await mk();
     const me = await call(c.token, "GET", "/me");
     expect(me.body).toMatchObject({ person_id: c.id, roles: [], is_admin: false, mfa: { enrolled: false } });
-    grantRole("system", c.id, "officer", "village:1", "Roads");
-    grantRole("system", c.id, "journalist");
+    await grantRoleAsync("system", c.id, "officer", "village:1", "Roads");
+    await grantRoleAsync("system", c.id, "journalist");
     const me2 = await call(c.token, "GET", "/me");
     expect(me2.body.roles.sort()).toEqual(["journalist", "officer"]);
     expect(me2.body.role_details).toContainEqual({ role: "officer", jurisdiction: "village:1", department: "Roads" });
@@ -75,8 +75,8 @@ describe("admin roles (S-140)", () => {
   });
 
   it("@E2E-155 all eight roles exist, volunteer is bridged to the person row, and requireRole rejects non-admins", async () => {
-    const p = mk();
-    for (const r of ["politician", "journalist", "eci_liaison", "geo_reviewer", "volunteer"] as const) grantRole("system", p.id, r);
+    const p = await mk();
+    for (const r of ["politician", "journalist", "eci_liaison", "geo_reviewer", "volunteer"] as const) await grantRoleAsync("system", p.id, r);
     expect(listRoles(p.id).map((r) => r.role).sort()).toEqual(["eci_liaison", "geo_reviewer", "journalist", "politician", "volunteer"]);
     expect(getDb().prepare("SELECT role FROM persons WHERE id=?").get(p.id)).toEqual({ role: "volunteer" });
     expect((await call(p.token, "GET", "/roles")).status).toBe(403);
@@ -85,7 +85,7 @@ describe("admin roles (S-140)", () => {
 
   it("@E2E-155 granting needs MFA and a second admin: requester cannot approve; approver's code is single-use", async () => {
     const a1 = await adminWithMfa(), a2 = await adminWithMfa();
-    const target = mk();
+    const target = await mk();
     const req = { action: "grant", person_id: target.id, role: "officer", jurisdiction: "village:7", department: "Water", reason: "new JE posted" };
     expect((await call(a1.token, "POST", "/roles/requests", req)).body.code).toBe("mfa_required");
     expect((await call(a1.token, "POST", "/roles/requests", req, { "x-totp-code": "000000" })).body.code).toBe("mfa_invalid");
@@ -119,7 +119,7 @@ describe("admin roles (S-140)", () => {
 
   it("@E2E-155 requests expire after 72h, a revoked admin loses access, and recovery codes work once", async () => {
     const a1 = await adminWithMfa(), a2 = await adminWithMfa();
-    const target = mk();
+    const target = await mk();
     const r = await call(a1.token, "POST", "/role-requests", { action: "grant", person_id: target.id, role: "moderator", reason: "district moderator" }, { "x-totp-code": a1.code() });
     getDb().prepare("UPDATE role_requests SET expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
     expect((await call(a2.token, "POST", `/role-requests/${r.body.id}/approve`, {}, { "x-totp-code": a2.code() })).status).toBe(410);
@@ -143,9 +143,9 @@ describe("admin roles (S-140)", () => {
     expect(st.body.mfa).toEqual({ enrolled: true, confirmed: true, recovery_codes_left: 8 });
   });
 
-  it("@E2E-155 the issues officer_role stub rows are migrated into core roles", () => {
+  it("@E2E-155 the issues officer_role stub rows are migrated into core roles", async () => {
     const d = getDb();
-    const p = mk();
+    const p = await mk();
     d.exec("DROP TABLE admin_mfa; DROP TABLE admin_mfa_recovery; DROP TABLE role_requests; DELETE FROM migrations WHERE id = 'admin_001_mfa_requests'");
     d.exec("CREATE TABLE IF NOT EXISTS officer_role (person_id TEXT NOT NULL, role TEXT NOT NULL, department TEXT, jurisdiction_lgd TEXT, label TEXT, PRIMARY KEY (person_id, role))");
     d.prepare("INSERT INTO officer_role VALUES (?,?,?,?,?)").run(p.id, "officer", "Health", "lgd-99", "x");
@@ -178,7 +178,7 @@ describe("shared API helpers on the admin lists (S-265) @E2E-357", () => {
     const a = await adminWithMfa();
     const ids: string[] = [];
     for (let n = 0; n < 5; n++) {
-      const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "district moderator " + n }, { "x-totp-code": a.code() });
+      const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: (await mk()).id, role: "moderator", reason: "district moderator " + n }, { "x-totp-code": a.code() });
       expect(r.status).toBe(201);
       ids.push(r.body.id);
     }
@@ -208,16 +208,16 @@ describe("shared API helpers on the admin lists (S-265) @E2E-357", () => {
     }
     const mine = await call(null, "GET", "/role-requests?limit=1");
     expect(mine.status).toBe(401);
-    expect((await call(mk().token, "GET", "/role-requests?limit=1")).status).toBe(403);
+    expect((await call((await mk()).token, "GET", "/role-requests?limit=1")).status).toBe(403);
   });
 
   it("refusals keep their old `error` text and add code, message and request_id", async () => {
     const a = await adminWithMfa();
-    const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "x" }, { "x-totp-code": a.code() });
+    const r = await call(a.token, "POST", "/role-requests", { action: "grant", person_id: (await mk()).id, role: "moderator", reason: "x" }, { "x-totp-code": a.code() });
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({ error: "reason (5 to 300 characters) is required", code: "bad_request", message: "reason (5 to 300 characters) is required" });
     expect(typeof r.body.request_id).toBe("string");
     // a route's own code is kept
-    expect((await call(a.token, "POST", "/role-requests", { action: "grant", person_id: mk().id, role: "moderator", reason: "enough" })).body).toMatchObject({ code: "mfa_required" });
+    expect((await call(a.token, "POST", "/role-requests", { action: "grant", person_id: (await mk()).id, role: "moderator", reason: "enough" })).body).toMatchObject({ code: "mfa_required" });
   });
 });

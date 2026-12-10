@@ -75,7 +75,7 @@ describe("MCC gate rules @E2E-48", () => {
 describe("MCC through the send path and the public block log @E2E-48", () => {
   it("blocked sends are logged publicly with no content; a cleared template with declaration is recorded and sent", async () => {
     const { a, b } = await setup();
-    const p = mkPerson(); opt(p.id, "service"); opt(p.id, "scheme");
+    const p = await mkPerson(); opt(p.id, "service"); opt(p.id, "scheme");
     at(START + 3_600_000);
     expect(await code(svc.createMessage(a.id, { category: "scheme", target: { state: "AP", units: ["U1"] }, text_en: "New scheme announced today.", text_te: "ఈ రోజు కొత్త పథకం ప్రకటన." }))).toBe("mcc_not_precleared");
     const log = await svc.publicBlockLog();

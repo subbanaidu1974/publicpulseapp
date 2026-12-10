@@ -10,7 +10,7 @@ import type { Server } from "node:http";
 import { ingestOnce } from "../../pipeline/countday/ingest";
 import { FixtureSource } from "../../pipeline/countday/sources";
 import { AUTHZ, devOnly, parseLabel } from "../../server/authz/table";
-import { createSession, migrate, resetDbForTests } from "../../server/civic/core";
+import { createSessionAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
 import type { Shapes } from "../../scripts/route-inventory-lib";
 import { derive, merge } from "../../server/http/schema";
@@ -109,16 +109,16 @@ async function record(base: string, world: World): Promise<Run> {
     return { status: r.status, json: (json ?? {}) as Record<string, any>, text };
   }, { base });
 
-  const member = holder();
-  const admin = mkAdmin();
-  const tokenFor = (key: string): string | undefined => {
+  const member = await holder();
+  const admin = await mkAdmin();
+  const tokenFor = async (key: string): Promise<string | undefined> => {
     const l = parseLabel(AUTHZ.get(key)!.auth);
     if (l.kind === "public" || l.kind === "webhook") return undefined;
     if (l.kind === "member") return member.token;
-    if (l.kind === "role") return holder(l.roles[0] as RoleName).token;
+    if (l.kind === "role") return (await holder(l.roles[0] as RoleName)).token;
     return admin.token;
   };
-  const get = (route: string, o: Ask = {}) => ask(`GET /api/v1${route}`, { token: tokenFor(`GET /api/v1${route}`), ...o });
+  const get = async (route: string, o: Ask = {}) => ask(`GET /api/v1${route}`, { token: await tokenFor(`GET /api/v1${route}`), ...o });
 
   await seedAndWrite(ask, { member, admin, world });
   await consultationJourney(ask);
@@ -179,7 +179,7 @@ async function record(base: string, world: World): Promise<Run> {
   for (const key of AUTHZ.keys()) {
     const [method, route] = key.split(" ");
     if (method !== "GET" || !route.startsWith("/api/v1/") || devOnly(route) || done.has(contractKey(key))) continue;
-    await ask(key, { token: tokenFor(key) });
+    await ask(key, { token: await tokenFor(key) });
   }
   for (const k of samples.map((s) => s.key)) unanswered.delete(k);
   return { samples, unanswered };
@@ -188,9 +188,9 @@ async function record(base: string, world: World): Promise<Run> {
 type Ask_ = ((key: string, o?: Ask) => Promise<{ status: number; json: Record<string, any>; text: string }>) & { base: string };
 
 /** Writes made the way a client makes them: they fill the lists the reads show, and give the write operations their shapes. */
-async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: string }; admin: ReturnType<typeof mkAdmin>; world: World }) {
+async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: string }; admin: Awaited<ReturnType<typeof mkAdmin>>; world: World }) {
   const { member, admin, world } = who;
-  const second = mkAdmin();
+  const second = await mkAdmin();
   const C = "/api/v1/civic";
   const as = (token: string, body?: unknown, extra: Ask = {}): Ask => ({ token, body, ...extra });
 
@@ -225,7 +225,7 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   /* issues: report with a photo-free body, me-too, own list, moderation */
   const mine = await ask(`POST ${C}/issues`, as(member.token, { category: "roads", village_lgd: VILLAGE, description_en: "The village road has a deep pothole near the bus stop" }));
   const issueId = String(mine.json.id ?? world.issueId);
-  await ask(`POST ${C}/issues/:id/me-too`, as(holder().token, {}, { params: { id: world.issueId } }));
+  await ask(`POST ${C}/issues/:id/me-too`, as((await holder()).token, {}, { params: { id: world.issueId } }));
   await ask(`GET ${C}/issues/mine`, as(member.token));
   await ask(`GET ${C}/issues/mine/:id`, as(member.token, undefined, { params: { id: issueId } }));
 
@@ -237,8 +237,8 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   }
 
   /* identity: sessions and own record */
-  const someone = holder();
-  createSession(someone.id, { label: "second device" });
+  const someone = await holder();
+  await createSessionAsync(someone.id, { label: "second device" });
   await ask(`GET ${C}/identity/me`, as(someone.token));
   const sessions = await ask(`GET ${C}/identity/sessions`, as(someone.token));
   const other = (sessions.json.sessions ?? []).find((s: any) => !s.current)?.id;

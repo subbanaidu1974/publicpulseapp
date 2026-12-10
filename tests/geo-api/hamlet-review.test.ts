@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { createSession, getDb, grantRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
 import { geoRouter } from "../../server/civic/geo/routes";
 import { ensureGeoAsync, importGeoAsync, loadDemoGeoAsync, search } from "../../server/civic/geo/service";
 import type { GeoDataset } from "../../server/civic/geo/service";
@@ -37,8 +37,8 @@ beforeEach(async () => {
   resetDbForTests(); migrate();
   await importGeoAsync(real());
   mkPerson("mod1"); mkPerson("user1");
-  grantRole("system", "mod1", "moderator");
-  mod = createSession("mod1"); plain = createSession("user1");
+  await grantRoleAsync("system", "mod1", "moderator");
+  mod = await createSessionAsync("mod1"); plain = await createSessionAsync("user1");
 });
 const envKeys = ["NODE_ENV", "CIVIC_ENV", "CIVIC_ALLOW_DEMO"] as const;
 const saved: Record<string, string | undefined> = {};
@@ -74,8 +74,8 @@ describe("@E2E-116 hamlet gazetteer review", () => {
     expect((await call("GET", "/hamlets/review", plain)).status).toBe(403);
     expect((await call("POST", "/hamlets/H-1/approve", plain)).status).toBe(403);
     expect((await call("POST", "/hamlets/NOPE/approve", mod)).status).toBe(404);
-    mkPerson("adm1"); grantRole("system", "adm1", "admin");
-    expect((await call("GET", "/hamlets/review", createSession("adm1"))).status).toBe(200);
+    mkPerson("adm1"); await grantRoleAsync("system", "adm1", "admin");
+    expect((await call("GET", "/hamlets/review", await createSessionAsync("adm1"))).status).toBe(200);
   });
 
   it("approve and reject write audit entries and the chain still verifies", async () => {

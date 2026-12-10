@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSession, getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
+import { createSessionAsync, getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { eraseDependentsAt18, householdRouter, INVITE_TTL_MS } from "../../server/civic/households/routes";
 import { attest, grantVolunteer, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";
@@ -12,11 +12,11 @@ import { expirePendingEnrolments, getEnrolmentContext, sampleEnrolmentsForRechec
 let server: Server;
 let base: string;
 
-function person(phone?: string): { id: string; token: string } {
+async function person(phone?: string): Promise<{ id: string; token: string }> {
   const id = randomUUID();
   const now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, phone_hash, created_at, eligible_from) VALUES (?,?,?,?)").run(id, phone ? phoneHash(`+91${phone}`) : null, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 
 async function call(token: string | null, method: string, path: string, body?: unknown) {
@@ -46,7 +46,7 @@ const PHONE = "9876543210";
 
 describe("households: adult invite (S-21)", () => {
   it("@E2E-30 invitee gets the notice first, stores only a hash, accepts with own PIN; head never sees answers", async () => {
-    const head = person(); const spouse = person(PHONE);
+    const head = await person(); const spouse = await person(PHONE);
     expect((await call(null, "GET", "/mine")).status).toBe(401);
     expect((await call(head.token, "POST", "/")).status).toBe(201);
     const inv = await call(head.token, "POST", "/members/invite", { phone: PHONE, relation: "spouse" });
@@ -92,7 +92,7 @@ describe("households: adult invite (S-21)", () => {
   });
 
   it("@E2E-30 invite expires at 72h and can no longer be accepted", async () => {
-    const head = person(); const late = person("9123456780");
+    const head = await person(); const late = await person("9123456780");
     await call(head.token, "POST", "/");
     const inv = await call(head.token, "POST", "/members/invite", { phone: "9123456780", relation: "parent" });
     const inviteId = inv.body.inviteId as string;
@@ -106,7 +106,7 @@ describe("households: adult invite (S-21)", () => {
   });
 
   it("@E2E-30 invitee can decline, or report 'I did not agree', which removes any membership", async () => {
-    const head = person(); const a = person("9000000001"); const b = person("9000000002");
+    const head = await person(); const a = await person("9000000001"); const b = await person("9000000002");
     await call(head.token, "POST", "/");
     const i1 = (await call(head.token, "POST", "/members/invite", { phone: "9000000001", relation: "sibling" })).body.inviteId;
     expect((await call(a.token, "POST", "/invites/decline", { inviteId: i1 })).status).toBe(200);
@@ -123,7 +123,7 @@ describe("households: adult invite (S-21)", () => {
   });
 
   it("head role transfers to an adult member only; members cannot invite", async () => {
-    const head = person(); const m = person("9000000003"); const outsider = person();
+    const head = await person(); const m = await person("9000000003"); const outsider = await person();
     await call(head.token, "POST", "/");
     const id = (await call(head.token, "POST", "/members/invite", { phone: "9000000003", relation: "spouse" })).body.inviteId;
     await call(m.token, "POST", "/invites/accept", { inviteId: id, pin: "7398" });
@@ -141,7 +141,7 @@ describe("households: adult invite (S-21)", () => {
 
 describe("households: minor dependents (S-22)", () => {
   it("@E2E-31 consent recorded; only year of birth and relation stored; refuses adults; no account", async () => {
-    const head = person();
+    const head = await person();
     await call(head.token, "POST", "/");
     const yr = new Date().getFullYear();
     expect((await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: yr - 30, parentalConsentVersion: "v1" })).status).toBe(400);
@@ -166,7 +166,7 @@ describe("households: minor dependents (S-22)", () => {
   });
 
   it("@E2E-31 only the head may add dependents; dependents are erased at 18", async () => {
-    const head = person(); const m = person("9000000005");
+    const head = await person(); const m = await person("9000000005");
     await call(head.token, "POST", "/");
     const inv = (await call(head.token, "POST", "/members/invite", { phone: "9000000005", relation: "spouse" })).body.inviteId;
     await call(m.token, "POST", "/invites/accept", { inviteId: inv, pin: "2468" });
@@ -204,7 +204,7 @@ describe("DPDP artefacts (S-44)", () => {
   });
 
   it("records a consent via the API and rejects unknown purpose or version", async () => {
-    const p = person();
+    const p = await person();
     expect((await call(p.token, "POST", "/consents", { purpose: "signup", version: "v1" })).status).toBe(201);
     expect((await call(p.token, "POST", "/consents", { purpose: "signup", version: "v7" })).status).toBe(400);
     expect((await call(null, "POST", "/consents", { purpose: "signup", version: "v1" })).status).toBe(401);
@@ -214,7 +214,7 @@ describe("DPDP artefacts (S-44)", () => {
 
 describe("households: invite bound to phone", () => {
   it("rejects and audits acceptance by a person whose verified phone differs", async () => {
-    const head = person(); const wrong = person("9000000099"); const noPhone = person(); const right = person("9000000098");
+    const head = await person(); const wrong = await person("9000000099"); const noPhone = await person(); const right = await person("9000000098");
     await call(head.token, "POST", "/");
     const id = (await call(head.token, "POST", "/members/invite", { phone: "9000000098", relation: "spouse" })).body.inviteId;
     const count = () => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action='household_invite_phone_mismatch'").get() as { c: number }).c;
@@ -227,7 +227,7 @@ describe("households: invite bound to phone", () => {
   });
 
   it("an existing identity PIN is verified, not overwritten", async () => {
-    const head = person(); const m = person("9000000097");
+    const head = await person(); const m = await person("9000000097");
     await call(head.token, "POST", "/");
     const id = (await call(head.token, "POST", "/members/invite", { phone: "9000000097", relation: "parent" })).body.inviteId;
     expect((await call(m.token, "POST", "/invites/accept", { inviteId: id, pin: "7392" })).status).toBe(200);
@@ -246,7 +246,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   const codesFrom = (text: string) => ({ code: /Code: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(text)![1], otp: /OTP: (\d{6})/.exec(text)![1] });
 
   it("@E2E-151 only volunteers; the notice must be shown; a volunteer-chosen PIN is refused; nothing is stored before validation", async () => {
-    const res = person("9111111110"); const vol = person("9111111111");
+    const res = await person("9111111110"); const vol = await person("9111111111");
     grantVolunteer(vol.id, "orgA");
     expect((await call(res.token, "POST", "/volunteer/enrol", body("9222222221"))).status).toBe(403);
     expect((await call(vol.token, "POST", "/volunteer/enrol", body("9222222221", { noticeShown: false }))).status).toBe(400);
@@ -259,7 +259,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 enrolment creates a PENDING person with no PIN; the adult activates with code + OTP and their own PIN", async () => {
-    const vol = person("9111111112"); grantVolunteer(vol.id, "orgA");
+    const vol = await person("9111111112"); grantVolunteer(vol.id, "orgA");
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9222222222", { label: "Lakshmi" }));
     expect(r.status).toBe(201);
     expect(r.body.status).toBe("pending");
@@ -295,7 +295,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 pending enrolments expire after 72 hours and are deleted; the number is free again", async () => {
-    const vol = person("9111111114"); grantVolunteer(vol.id);
+    const vol = await person("9111111114"); grantVolunteer(vol.id);
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9444444441"));
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
     expect(expirePendingEnrolments(new Date(Date.now() + 71 * 3600_000))).toBe(0);
@@ -307,7 +307,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 the T2 independence check refuses the enrolling volunteer, and the re-check sampler returns activated enrolments", async () => {
-    const vol = person("9111111115"); grantVolunteer(vol.id, "orgZ");
+    const vol = await person("9111111115"); grantVolunteer(vol.id, "orgZ");
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9444444442", { contextRef: "shg-7" }));
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
     await activate(code, otp, "4821");
@@ -322,7 +322,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   it("enforces the per-volunteer daily quota", async () => {
     process.env.CIVIC_ENROL_DAILY_QUOTA = "2";
     try {
-      const vol = person("9111111113"); grantVolunteer(vol.id);
+      const vol = await person("9111111113"); grantVolunteer(vol.id);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333331"))).status).toBe(201);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333332"))).status).toBe(201);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333333"))).status).toBe(429);
@@ -332,12 +332,12 @@ describe("households: volunteer enrolment (S-136)", () => {
 });
 
 describe("households: abuse caps and transfer confirmation (S-61, S-149)", () => {
-  const head = (_n: string) => person();
+  const head = async (_n: string) => await person();
 
   it("@E2E-76 per-head daily cap, per-target cap across heads, and a 429 degraded notice when the SMS budget is spent", async () => {
     process.env.CIVIC_INVITE_DAILY_CAP = "2";
     try {
-      const h1 = head("a"), h2 = head("b"), h3 = head("c");
+      const h1 = await head("a"), h2 = await head("b"), h3 = await head("c");
       for (const h of [h1, h2, h3]) await call(h.token, "POST", "/");
       expect((await call(h1.token, "POST", "/members/invite", { phone: "9500000001", relation: "spouse" })).status).toBe(201);
       expect((await call(h1.token, "POST", "/members/invite", { phone: "9500000002", relation: "spouse" })).status).toBe(201);
@@ -345,7 +345,7 @@ describe("households: abuse caps and transfer confirmation (S-61, S-149)", () =>
       expect(capped.status).toBe(429); expect(capped.body.code).toBe("invite_daily_cap");
       // the same number cannot be invited more than 3 times a day across all heads
       process.env.CIVIC_INVITE_DAILY_CAP = "10";
-      const heads = [head("d"), head("e"), head("f"), head("g")];
+      const heads = [await head("d"), await head("e"), await head("f"), await head("g")];
       for (const h of heads) await call(h.token, "POST", "/");
       const codes: number[] = [];
       for (const h of heads) codes.push((await call(h.token, "POST", "/members/invite", { phone: "9500000009", relation: "parent" })).status);
@@ -358,7 +358,7 @@ describe("households: abuse caps and transfer confirmation (S-61, S-149)", () =>
   });
 
   it("@E2E-76 a decline blocks re-invites from that household for 7 days; a report blocks every household", async () => {
-    const h1 = person(); const h2 = person(); const t = person("9600000001");
+    const h1 = await person(); const h2 = await person(); const t = await person("9600000001");
     await call(h1.token, "POST", "/"); await call(h2.token, "POST", "/");
     const id = (await call(h1.token, "POST", "/members/invite", { phone: "9600000001", relation: "spouse" })).body.inviteId;
     expect((await call(t.token, "POST", "/invites/decline", { inviteId: id })).status).toBe(200);
@@ -367,12 +367,12 @@ describe("households: abuse caps and transfer confirmation (S-61, S-149)", () =>
     const other = await call(h2.token, "POST", "/members/invite", { phone: "9600000001", relation: "spouse" });
     expect(other.status).toBe(201); // a decline only protects against the household that asked
     expect((await call(t.token, "POST", "/invites/report-not-agreed", { inviteId: other.body.inviteId })).status).toBe(200);
-    const h3 = person(); await call(h3.token, "POST", "/");
+    const h3 = await person(); await call(h3.token, "POST", "/");
     expect((await call(h3.token, "POST", "/members/invite", { phone: "9600000001", relation: "spouse" })).body.code).toBe("invite_cooldown");
   });
 
   it("@E2E-164 head transfer waits for the recipient, expires after 72h, and the dependents cap holds", async () => {
-    const head1 = person(); const m = person("9700000001");
+    const head1 = await person(); const m = await person("9700000001");
     await call(head1.token, "POST", "/");
     const id = (await call(head1.token, "POST", "/members/invite", { phone: "9700000001", relation: "spouse" })).body.inviteId;
     await call(m.token, "POST", "/invites/accept", { inviteId: id, pin: "7395" });
@@ -400,7 +400,7 @@ describe("households: abuse caps and transfer confirmation (S-61, S-149)", () =>
   });
 
   it("invite accept reports distinct codes for a phone mismatch and a wrong PIN", async () => {
-    const h = person(); const other = person("9800000002"); const right = person("9800000001");
+    const h = await person(); const other = await person("9800000002"); const right = await person("9800000001");
     await call(h.token, "POST", "/");
     const id = (await call(h.token, "POST", "/members/invite", { phone: "9800000001", relation: "spouse" })).body.inviteId;
     expect((await call(other.token, "POST", "/invites/accept", { inviteId: id, pin: "7396" })).body.code).toBe("phone_mismatch");
@@ -411,7 +411,7 @@ describe("households: abuse caps and transfer confirmation (S-61, S-149)", () =>
 
 describe("households: atomic erasure and deletion", () => {
   it("rolls back dependent erasure if it fails midway", async () => {
-    const head = person();
+    const head = await person();
     await call(head.token, "POST", "/");
     const yr = new Date().getFullYear();
     await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: yr - 17, parentalConsentVersion: "v1" });
@@ -428,7 +428,7 @@ describe("households: atomic erasure and deletion", () => {
   });
 
   it("head deletes the household in one go; members cannot", async () => {
-    const head = person(); const m = person("9000000096");
+    const head = await person(); const m = await person("9000000096");
     await call(head.token, "POST", "/");
     const id = (await call(head.token, "POST", "/members/invite", { phone: "9000000096", relation: "spouse" })).body.inviteId;
     await call(m.token, "POST", "/invites/accept", { inviteId: id, pin: "7394" });

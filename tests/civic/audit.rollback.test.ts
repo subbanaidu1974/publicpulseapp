@@ -10,7 +10,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, getStore, grantRole, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
 import { SqliteDb } from "../../server/data";
 import { broadcastRouter } from "../../server/civic/broadcast";
@@ -47,11 +47,11 @@ beforeEach(async () => {
 });
 afterEach(() => { useAuditWriter(null); setRegistryClock(null); clock.now = () => new Date(); delete process.env.CIVIC_LEXICON_ADD_APPROVALS; });
 
-const person = (role?: RoleName, dept?: string): { id: string; token: string } => {
+const person = async (role?: RoleName, dept?: string): Promise<{ id: string; token: string }> => {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  if (role) grantRole("system", id, role, null, dept ?? null);
-  return { id, token: createSession(id) };
+  if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
+  return { id, token: await createSessionAsync(id) };
 };
 const rows = (store: "identity" | "survey" | "issues" | "audit", sql: string, ...p: string[]): number => (getStore(store).prepare(`SELECT COUNT(*) AS c FROM ${sql}`).get(...p) as { c: number }).c;
 const logged = (action: string): number => rows("audit", "audit_log WHERE action = ?", action);
@@ -67,7 +67,7 @@ async function post(token: string, p: string, body: unknown = {}): Promise<{ sta
 
 describe("a failed audit write leaves nothing committed @E2E-416", () => {
   it("role grant and revoke", async () => {
-    const admin = person("admin"), p = person();
+    const admin = await person("admin"), p = await person();
     const held = () => rows("identity", "roles WHERE person_id = ? AND role = 'moderator'", p.id);
     await withoutAuditLog(async () => { await expect(grantRoleAsync(admin.id, p.id, "moderator")).rejects.toThrow(/audit_log/); });
     expect(held()).toBe(0);
@@ -80,7 +80,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("the same with the audit writer switched to the data layer", async () => {
-    const admin = person("admin"), p = person();
+    const admin = await person("admin"), p = await person();
     const broken = SqliteDb.open(":memory:"); // no audit tables: every append fails
     useAuditWriter(broken);
     try {
@@ -93,7 +93,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
 
   it("lexicon reject, approve and apply, including the lexicon file", async () => {
     process.env.CIVIC_LEXICON_ADD_APPROVALS = "2";
-    const mod = async () => { const p = person(); await grantOfficer(p.id, "moderator", null, null, "Mod"); return p.id; };
+    const mod = async () => { const p = await person(); await grantOfficer(p.id, "moderator", null, null, "Mod"); return p.id; };
     const proposer = await mod(), a = await mod(), b = await mod();
     const file = () => fs.readFileSync(process.env.CIVIC_LEXICON_FILE!, "utf8");
     const first = (await proposeChange(proposer, { op: "add", list: "abuse.en", term: "zzqqterm" })).id;
@@ -118,7 +118,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("broadcast poll open and close", async () => {
-    const admin = person("admin");
+    const admin = await person("admin");
     await withoutAuditLog(async () => { expect((await post(admin.token, "/broadcast/admin", POLL)).status).toBe(500); });
     expect(rows("survey", "bpoll_polls")).toBe(0);
     const made = await post(admin.token, "/broadcast/admin", POLL);
@@ -131,7 +131,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("consultation create and submit", async () => {
-    const officer = person("officer", "Agriculture");
+    const officer = await person("officer", "Agriculture");
     await withoutAuditLog(async () => { expect((await post(officer.token, "/consultations", billDraft())).status).toBe(500); });
     expect([rows("survey", "consultations"), rows("survey", "consultation_log")]).toEqual([0, 0]);
     const made = await post(officer.token, "/consultations", billDraft());
@@ -144,7 +144,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("survey create", async () => {
-    const officer = person("officer", "Agriculture");
+    const officer = await person("officer", "Agriculture");
     const opt = (en: string) => ({ label_en: en, label_te: "ఎంపిక " + en, prefer_not: false });
     const survey = {
       topic_class: "issue_service", title_en: "Drinking water supply in your village", title_te: "మీ గ్రామంలో తాగునీటి సరఫరా",

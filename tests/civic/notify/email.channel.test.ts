@@ -65,7 +65,7 @@ describe("email notification channel (S-184) @E2E-196", () => {
   });
 
   it("cannot be switched on by an account with no email, and bad values are refused", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     await expect((async () => await d.updatePrefs(p.id, { email_ok: true }))()).rejects.toThrow(/no email/);
     await expect((async () => await d.updatePrefs(p.id, { email_ok: "yes" }))()).rejects.toThrow(/true or false/);
     expect((await d.updatePrefs(p.id, { email_ok: false })).email_ok).toBe(false);

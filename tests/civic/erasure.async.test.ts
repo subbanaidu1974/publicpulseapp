@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, grantRole, migrate, resetDbForTests, recordConsent } from "../../server/civic/core";
-import { checkPin, createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
+import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests, recordConsentAsync } from "../../server/civic/core";
+import { checkPin, createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 
 /** E2E-270: account erasure with its identity-store stage in one async transaction leaves nothing but the emptied person row. */
 beforeEach(() => { resetDbForTests(); migrate(); });
@@ -19,11 +19,11 @@ function footprint(id: string): Record<string, number> {
 }
 
 async function makePerson(phone: string): Promise<string> {
-  const p = createPerson({ phone, pin: "4821", label: "తెలుగు", consentVersion: "v1" });
-  recordConsent(p.id, "household_invite", "v1");
-  createSession(p.id, { label: "test" });
-  grantRole("system", p.id, "moderator");
-  grantRole("system", p.id, "officer", "AP-01", "రోడ్లు");
+  const p = await createPersonAsync({ phone, pin: "4821", label: "తెలుగు", consentVersion: "v1" });
+  await recordConsentAsync(p.id, "household_invite", "v1");
+  await createSessionAsync(p.id, { label: "test" });
+  await grantRoleAsync("system", p.id, "moderator");
+  await grantRoleAsync("system", p.id, "officer", "AP-01", "రోడ్లు");
   for (let i = 0; i < 2; i++) await checkPin(p, "0000", new Date(), "src-1"); // pin failure rows
   return p.id;
 }

@@ -5,8 +5,8 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSession, migrate, resetDbForTests } from "../../server/civic/core";
-import { createPerson } from "../../server/civic/identity/service";
+import { createSessionAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { createPersonAsync } from "../../server/civic/identity/service";
 import { createCivicRouter } from "../../server/civic/index";
 
 process.env.CIVIC_MEDIA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "civic-lim-"));
@@ -17,7 +17,7 @@ const jpeg = (pad: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0
 
 beforeAll(async () => {
   resetDbForTests(); migrate();
-  token = createSession(createPerson({ phone: "+919876500401", pin: "4821", consentVersion: "v1" }).id);
+  token = await createSessionAsync((await createPersonAsync({ phone: "+919876500401", pin: "4821", consentVersion: "v1" })).id);
   const app = express(); // deliberately no global parser: the civic router owns its limits (S-57)
   app.use("/api/v1/civic", createCivicRouter());
   await new Promise<void>((r) => { server = app.listen(0, "127.0.0.1", r); });

@@ -221,7 +221,7 @@ adminRouter.get("/breakglass/requests", requireRole("admin"), wrap(async (req, r
   res.json({ requests: bg.list().map(publicBreakGlass) });
 }));
 
-adminRouter.post("/breakglass/requests", requireRole("admin"), requireMfa, wrap((req, res) => {
+adminRouter.post("/breakglass/requests", requireRole("admin"), requireMfa, wrap(async (req, res) => {
   const bg = getBreakGlass();
   if (!bg) return noBreakGlass(res);
   const purpose = str(req.body?.purpose);
@@ -230,24 +230,24 @@ adminRouter.post("/breakglass/requests", requireRole("admin"), requireMfa, wrap(
   let version = Number(req.body?.version);
   if (!Number.isInteger(version) || version < 1) { try { version = k.keyInfo ? k.keyInfo(purpose).version : NaN; } catch { version = NaN; } }
   if (!Number.isInteger(version) || version < 1) return fail(res, 400, "version must be a positive integer", { code: "bad_version" });
-  try { res.status(201).json(publicBreakGlass(bg.request(req.person!.id, { purpose, version, reason: str(req.body?.reason) }))); } catch (e) { bgFail(res, e); }
+  try { res.status(201).json(publicBreakGlass(await bg.request(req.person!.id, { purpose, version, reason: str(req.body?.reason) }))); } catch (e) { bgFail(res, e); }
 }));
 
 adminRouter.post("/breakglass/requests/:id/approve", requireRole("admin"), requireMfa, wrap(async (req, res) => {
   const bg = getBreakGlass();
   if (!bg) return noBreakGlass(res);
   const me = req.person!.id, id = str(req.params.id);
-  try { const r = bg.approve(id, me); res.json({ ok: true, ...r }); }
+  try { const r = await bg.approve(id, me); res.json({ ok: true, ...r }); }
   catch (e) {
     if (/own break-glass/.test((e as Error).message)) await auditAsync(me, "keys.breakglass.self_approval_refused", id, {});
     bgFail(res, e);
   }
 }));
 
-adminRouter.post("/breakglass/requests/:id/deny", requireRole("admin"), requireMfa, wrap((req, res) => {
+adminRouter.post("/breakglass/requests/:id/deny", requireRole("admin"), requireMfa, wrap(async (req, res) => {
   const bg = getBreakGlass();
   if (!bg) return noBreakGlass(res);
-  try { bg.deny(str(req.params.id), req.person!.id); res.json({ ok: true, status: "denied" }); } catch (e) { bgFail(res, e); }
+  try { await bg.deny(str(req.params.id), req.person!.id); res.json({ ok: true, status: "denied" }); } catch (e) { bgFail(res, e); }
 }));
 
 adminRouter.post("/breakglass/requests/:id/export", requireRole("admin"), requireMfa, wrap(async (req, res) => {

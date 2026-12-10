@@ -61,7 +61,7 @@ const auditActions = (): string[] => (getStore("audit").prepare("SELECT action F
 
 describe("admin library videos (S-269) @E2E-399", () => {
   it("only an admin with a valid second factor registers a ready video upload; the broadcast rules still apply", async () => {
-    const a = mkAdmin(), user = mkPerson();
+    const a = await mkAdmin(), user = await mkPerson();
     const id = await uploadVideo(a);
     expect((await call("POST", M + "/admin/library-videos", undefined, { media_id: id, ...TEXT })).status).toBe(401);
     expect((await call("POST", M + "/admin/library-videos", user, { media_id: id, ...TEXT }, {}, true)).status).toBe(403);
@@ -81,7 +81,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
     // A file that is not ready, or not a video, cannot be registered.
     const pending = await call("POST", M + "/uploads", a, { purpose: "video", filename: "v.mp4", content_type: "video/mp4", size_bytes: 10, sha256: "a".repeat(64) });
     expect((await register(a, pending.json.upload_id)).json.code).toBe("not_ready");
-    const photoOwner = mkPerson();
+    const photoOwner = await mkPerson();
     const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 10, 8, 0, 16, 0, 16, 1, 1, 0x11, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0]), Buffer.from("x"), Buffer.from([0xff, 0xd9])]);
     const t = await call("POST", M + "/uploads", photoOwner, { purpose: "issue_photo", filename: "p.jpg", content_type: "image/jpeg", size_bytes: jpeg.length, sha256: crypto.createHash("sha256").update(jpeg).digest("hex") });
     await fetch(origin + t.json.url, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: new Uint8Array(jpeg) });
@@ -90,7 +90,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
   });
 
   it("members see nothing until a DIFFERENT admin approves; then they can play it with ranges, and a recall ends it", async () => {
-    const a = mkAdmin(), b = mkAdmin(), member = mkPerson();
+    const a = await mkAdmin(), b = await mkAdmin(), member = await mkPerson();
     const id = await uploadVideo(a);
     const v = (await register(a, id)).json.video_id as string;
     expect((await call("GET", `${M}/${id}/content`, member)).status).toBe(403);
@@ -114,7 +114,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
   });
 
   it("lists with paging and says whose items are whose; the processing state is a field, with no transcoder to change it", async () => {
-    const a = mkAdmin(), b = mkAdmin(), user = mkPerson();
+    const a = await mkAdmin(), b = await mkAdmin(), user = await mkPerson();
     const ids: string[] = [];
     for (const n of [1, 2, 3]) { const media = await uploadVideo(a, n); ids.push((await register(a, media, { title_en: "Explainer number " + n })).json.video_id); }
     expect((await call("GET", M + "/admin/library-videos", user)).status).toBe(403);
@@ -138,7 +138,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
   });
 
   it("a replacement is a new pending item that needs its own approval; the old one stays until it is taken down", async () => {
-    const a = mkAdmin(), b = mkAdmin(), member = mkPerson();
+    const a = await mkAdmin(), b = await mkAdmin(), member = await mkPerson();
     const oldMedia = await uploadVideo(a, 1), newMedia = await uploadVideo(a, 2);
     const old = (await register(a, oldMedia)).json.video_id as string;
     await call("POST", `${V}/admin/${old}/approve`, b);
@@ -157,7 +157,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
   });
 
   it("a takedown recalls the item and makes the file unreadable at once; the bytes go after the window, or now when asked", async () => {
-    const a = mkAdmin(), b = mkAdmin(), member = mkPerson();
+    const a = await mkAdmin(), b = await mkAdmin(), member = await mkPerson();
     const m1 = await uploadVideo(a, 1), m2 = await uploadVideo(a, 2);
     const v1 = (await register(a, m1)).json.video_id as string, v2 = (await register(a, m2)).json.video_id as string;
     await call("POST", `${V}/admin/${v1}/approve`, b);

@@ -145,7 +145,7 @@ const filesUnder = (d: string): string[] => (fs.existsSync(d) ? (fs.readdirSync(
 
 describe("video processing queue with the fake transcoder (S-260) @E2E-316", () => {
   it("does nothing while no transcoder is configured: the state stays queued and the original plays", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v } = await video(a, 1, b);
     const r = await runTranscodeQueue(NOW(), { transcoder: null });
     expect(r).toMatchObject({ transcoder: null, done: 0, waiting: 0 });
@@ -153,7 +153,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("waits for the second administrator's approval, then makes renditions and a poster, and says the transcoder is not real", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v, m } = await video(a, 1);
     const fake = new FakeTranscoder();
     const first = await runTranscodeQueue(NOW(), { transcoder: fake });
@@ -184,7 +184,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("two servers working the queue at once process each video exactly once", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     await video(a, 1, b); await video(a, 2, b);
     const fake = new FakeTranscoder();
     const [x, y] = await Promise.all([runTranscodeQueue(NOW(), { transcoder: fake }), runTranscodeQueue(NOW(), { transcoder: fake })]);
@@ -193,7 +193,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("a failed run is tried again and, after the limit, stays failed with a short reason that holds no file content", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v, m } = await video(a, 1, b);
     const fake = new FakeTranscoder({ failures: 2 });
     expect(await runTranscodeQueue(NOW(), { transcoder: fake })).toMatchObject({ retried: 1, done: 0 });
@@ -213,7 +213,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("a run whose server died is picked up again, and one that keeps dying is failed", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v } = await video(a, 1, b);
     const lib = new LibraryRepo(await contentDb());
     const t0 = new Date("2026-12-05T10:00:00Z");
@@ -230,7 +230,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("a video taken down while it is processed leaves nothing behind, and a takedown purge removes the renditions with the file", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v, m } = await video(a, 1, b);
     const repo = new MediaRepo(await contentDb());
     const slow = new FakeTranscoder();
@@ -255,7 +255,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
   });
 
   it("files that are not the layout of a rendition are refused, never stored", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v, m } = await video(a, 1, b);
     const odd = new FakeTranscoder();
     const run = odd.run.bind(odd);
@@ -282,7 +282,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
 
 describe("media audit entries after the audit cutover (S-253) @E2E-441", () => {
   it("upload, registration, processing, takedown and purge all write through the new audit store", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const db = SqliteDb.open(":memory:");
     await migrateData(db, auditMigrations());
     useAuditWriter(db); // from here the synchronous audit() throws, so a caller left on it fails this test
@@ -306,7 +306,7 @@ describe("the v2 video list and processed files (S-270) @E2E-440", () => {
   };
 
   it("hands out no rendition or poster link that nothing serves: the answer is the same before and after processing, and a takedown changes it", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const { v, m } = await video(a, 1, b);
     const before = await list(b.token);
     expect(before.items).toHaveLength(1);

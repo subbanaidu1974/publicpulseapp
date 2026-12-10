@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsent, recordConsentAsync, registerErasureHookAsync, registerMigration,
+  audit, auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration,
   runIdentityErasureHooksAsync, runInTransaction,
 } from "../core";
 import type { Tier } from "../core";
@@ -419,11 +419,7 @@ export async function simMembersAsync(p: PersonRow): Promise<PersonRow[]> {
   return p.phone_hash ? personsOnSimAsync(p.phone_hash) : [];
 }
 
-/** Synchronous twin of createPersonAsync, kept for tests and the e2e seed (the same statements, on the synchronous handle). */
-export function createPerson(opts: { phone: string; pin: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }): PersonRow {
-  return insertPersonSync(opts, hashPin(opts.pin));
-}
-/** (S-73) Same as createPerson but hashes the PIN off the event loop. Request handlers use this one. */
+/** (S-73) Creates a person; the PIN is hashed off the event loop. */
 export async function createPersonAsync(opts: { phone: string; pin: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }): Promise<PersonRow> {
   const now = opts.now ?? new Date();
   const id = crypto.randomUUID();
@@ -435,21 +431,7 @@ export async function createPersonAsync(opts: { phone: string; pin: string; labe
     await st.touchActive(id, now.toISOString());
     await recordConsentAsync(id, "signup", opts.consentVersion, t);
   });
-  return getPerson(id)!;
-}
-function insertPersonSync(opts: { phone: string; label?: string; flags?: string[]; consentVersion: string; now?: Date }, h: { salt: string; hash: string }): PersonRow {
-  const now = opts.now ?? new Date();
-  const id = crypto.randomUUID();
-  const { salt, hash } = h;
-  const flags = opts.flags ?? [];
-  getDb().prepare(
-    `INSERT INTO persons (id, tier, phone_hash, phone_enc, pin_salt, pin_hash, label, flags, created_at, eligible_from)
-     VALUES (?, 'T0', ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    id, phoneHash(opts.phone), getKeys().encrypt("phone", opts.phone), salt, hash, opts.label ?? null, JSON.stringify(flags),
-    now.toISOString(), new Date(now.getTime() + AGE_GATE_DAYS * DAY).toISOString());
-  touchActive(id, now);
-  recordConsent(id, "signup", opts.consentVersion);
-  return getPerson(id)!;
+  return (await getPersonAsync(id))!;
 }
 
 /** "pending_activation" = enrolled by a volunteer but the adult has not yet proven phone control and set their own PIN (S-136). */
@@ -528,11 +510,6 @@ export async function resetPinAsync(personId: string, newPin: string): Promise<v
     await new CoreStore(t).revokeAll(personId);
     await auditAsync(personId, "pin.recover", "person:" + personId, {});
   });
-}
-
-/** Mark recent activity (anchors the retention window). */
-export function touchActive(personId: string, now: Date = new Date()): void {
-  getDb().prepare("UPDATE persons SET last_active_at = ? WHERE id = ?").run(now.toISOString(), personId);
 }
 
 // ---------------------------------------------------------------------------------------------

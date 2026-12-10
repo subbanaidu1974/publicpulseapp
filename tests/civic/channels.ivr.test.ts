@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
-import { createPerson, checkPin, getPerson, pinCeiling } from "../../server/civic/identity/service";
+import { createPersonAsync, checkPin, getPerson, pinCeiling } from "../../server/civic/identity/service";
 import { CATEGORY_LIST } from "../../server/civic/issues/categories";
 import { getMediaAsync, readMediaFile, setMediaScanner } from "../../server/civic/issues/media";
 import {
@@ -68,7 +68,7 @@ beforeEach(async () => {
   setMediaScanner(null); smsOutbox.length = 0; clock = 5_000_000;
   const r = await serve();
   chanServer = r.s; chan = r.url;
-  person = createPerson({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
+  person = await createPersonAsync({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
   getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?").run("DEMO-V-KLR", new Date().toISOString(), person.id);
 });
 afterEach(() => { chanServer.close(); setRecordingFetcher(null); vi.restoreAllMocks(); });

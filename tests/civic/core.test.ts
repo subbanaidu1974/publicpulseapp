@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  FileAnchorSink, anchorAuditHead, audit, auditPrivilegedRead, createSession, getDb, getKeys, getSms, migrate, registerMigration,
-  requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsent, redactAuditFor, getStore } from "../../server/civic/core";
+  FileAnchorSink, anchorAuditHead, audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, migrate, registerMigration,
+  requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsentAsync, redactAuditFor, getStore } from "../../server/civic/core";
 
 beforeEach(() => { resetDbForTests(); migrate(); });
 
@@ -54,7 +54,7 @@ describe("core: keys and sms", () => {
 describe("core: auth", () => {
   it("requireAuth returns JSON 401 without a valid bearer token and sets req.person with one", async () => {
     getDb().prepare("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES ('p1','T1','2026-01-01','2026-01-15')").run();
-    const token = createSession("p1");
+    const token = await createSessionAsync("p1");
     const run = async (auth?: string) => {
       let status = 200, body: unknown, nexted = false;
       const req = { headers: auth ? { authorization: auth } : {} } as never as import("express").Request;
@@ -107,9 +107,9 @@ describe("core: audit log (S-42)", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("redaction replaces content but the chain still verifies; forging the redacted flag is caught", () => {
+  it("redaction replaces content but the chain still verifies; forging the redacted flag is caught", async () => {
     audit("p9", "x", "person:p9", { a: 1 }); audit("other", "y", "obj");
-    recordConsent("p9", "signup", "v1");
+    await recordConsentAsync("p9", "signup", "v1");
     expect(redactAuditFor("p9")).toBe(2);
     expect(verifyAuditChain().ok).toBe(true);
     expect(JSON.stringify(getStore("audit").prepare("SELECT * FROM audit_log").all())).not.toContain("p9");
@@ -119,7 +119,7 @@ describe("core: audit log (S-42)", () => {
 });
 
 import express from "express";
-import { grantRole, hasRole, listRoles, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
+import { grantRoleAsync, hasRole, listRoles, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
 
 function mkPerson(id: string) {
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)").run(id, new Date().toISOString(), new Date().toISOString());
@@ -128,14 +128,14 @@ function mkPerson(id: string) {
 describe("core: roles", () => {
   it("only system or an admin can grant; grants are audited, scoped and revocable", async () => {
     mkPerson("admin1"); mkPerson("off1"); mkPerson("rando");
-    expect(() => grantRole("rando", "off1", "officer")).toThrow();
-    grantRole("system", "admin1", "admin");
-    grantRole("admin1", "off1", "officer", "village:123");
+    await expect(grantRoleAsync("rando", "off1", "officer")).rejects.toThrow();
+    await grantRoleAsync("system", "admin1", "admin");
+    await grantRoleAsync("admin1", "off1", "officer", "village:123");
     expect(hasRole("off1", "officer")).toBe(true);
     expect(hasRole("off1", "officer", "village:123")).toBe(true);
     expect(hasRole("off1", "officer", "village:999")).toBe(false);
     expect(hasRole("off1", "moderator")).toBe(false);
-    grantRole("admin1", "off1", "moderator");
+    await grantRoleAsync("admin1", "off1", "moderator");
     expect(hasRole("off1", "moderator", "anywhere")).toBe(true); // unscoped covers all
     expect(listRoles("off1")).toEqual([{ role: "moderator", jurisdiction: null }, { role: "officer", jurisdiction: "village:123" }]);
     const rows = getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'role.%'").all() as { action: string }[];
@@ -149,7 +149,7 @@ describe("core: roles", () => {
 
   it("requireRole returns 401 without a session, 403 without the role, passes with it", async () => {
     mkPerson("o2"); mkPerson("u2");
-    grantRole("system", "o2", "officer");
+    await grantRoleAsync("system", "o2", "officer");
     const app = express();
     app.get("/x", requireRole("officer"), (req, res) => res.json({ id: req.person!.id, roles: req.person!.roles }));
     const srv = await new Promise<import("http").Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
@@ -157,8 +157,8 @@ describe("core: roles", () => {
       const url = `http://127.0.0.1:${(srv.address() as import("net").AddressInfo).port}/x`;
       const get = (t?: string) => fetch(url, { headers: t ? { authorization: "Bearer " + t } : {} });
       expect((await get()).status).toBe(401);
-      expect((await get(createSession("u2"))).status).toBe(403);
-      const ok = await get(createSession("o2"));
+      expect((await get(await createSessionAsync("u2"))).status).toBe(403);
+      const ok = await get(await createSessionAsync("o2"));
       expect(ok.status).toBe(200);
       expect((await ok.json()).roles).toEqual(["officer"]);
     } finally { srv.close(); }

@@ -59,7 +59,7 @@ const audits = (): number => (getStore("audit").prepare("SELECT COUNT(*) AS c FR
 
 describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-258) @E2E-358", () => {
   it("the same key gives the same answer again and completes once; without a key the second call is still refused", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     const id = await waiting(p, "a");
     const key = KEY();
     const first = await call("POST", done(id), p.token, { key });
@@ -74,7 +74,7 @@ describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-
   });
 
   it("two requests with one key at the same moment complete the upload once", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     const id = await waiting(p, "b");
     const key = KEY();
     const [x, y] = await Promise.all([call("POST", done(id), p.token, { key }), call("POST", done(id), p.token, { key })]);
@@ -87,7 +87,7 @@ describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-
   });
 
   it("a refusal is saved too (a rejected file stays rejected), a bad key is refused, and keys are per person", async () => {
-    const p = mkPerson(), q = mkPerson();
+    const p = await mkPerson(), q = await mkPerson();
     const bad = await waiting(p, "c", true);
     const key = KEY();
     const first = await call("POST", done(bad), p.token, { key });
@@ -101,7 +101,7 @@ describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-
   });
 
   it("a key used on an unknown upload gets the same refusal again, and does not block the real upload", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     const id = await waiting(p, "d");
     const key = KEY();
     const early = await call("POST", done("0".repeat(32)), p.token, { key }); // unknown upload

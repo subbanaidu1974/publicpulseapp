@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrate as migrateCivic, resetDbForTests } from "../../server/civic/core";
-import { checkPin, createPerson, getPerson } from "../../server/civic/identity/service";
+import { checkPin, createPersonAsync, getPerson } from "../../server/civic/identity/service";
 import { PinFailureStore, settlePinAttempt, type PinAttempt } from "../../server/data/repos/pinFailures";
 import { mysqlIdentity, sqliteIdentity, type TestDb } from "./identityTestDb";
 
@@ -45,7 +45,7 @@ if (url) suite("MySQL", () => mysqlIdentity(url));
 describe("checkPin under simultaneous guesses (S-250) @E2E-311", () => {
   beforeEach(() => { resetDbForTests(); migrateCivic(); });
   it("locks the source once however many wrong PINs arrive together, and the right PIN sent after them is refused", async () => {
-    const p = createPerson({ phone: "+919848000311", pin: "739164", consentVersion: "v1" });
+    const p = await createPersonAsync({ phone: "+919848000311", pin: "739164", consentVersion: "v1" });
     const results = await Promise.all(Array.from({ length: 10 }, () => checkPin(getPerson(p.id)!, "000001", new Date(), "guesser")));
     expect(tally(results)).toEqual({ wrong: 4, just_locked: 1, locked: 5 });
     expect(await checkPin(getPerson(p.id)!, "739164", new Date(), "guesser")).toBe("locked");

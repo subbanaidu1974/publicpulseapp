@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createApiRouter } from "../../server/api";
 import type { Datasets } from "../../server/api";
-import { createSession, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
-import { createPerson } from "../../server/civic/identity/service";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { createPersonAsync } from "../../server/civic/identity/service";
 import type { CandidateResult } from "../../src/lib/elections";
 
 const rows = (JSON.parse(readFileSync(resolve(__dirname, "../../data/generated/elections.json"), "utf8")) as { results: CandidateResult[] }).results;
@@ -31,11 +31,11 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
 });
 afterAll(() => { server.close(); delete process.env.PEOPLE_BLACKOUT; });
-beforeEach(() => {
+beforeEach(async () => {
   resetDbForTests(); migrate();
-  const p = createPerson({ phone: "+919876543210", pin: "4821", label: "admin", consentVersion: "t" });
-  grantRole("system", p.id, "admin");
-  adminToken = createSession(p.id);
+  const p = await createPersonAsync({ phone: "+919876543210", pin: "4821", label: "admin", consentVersion: "t" });
+  await grantRoleAsync("system", p.id, "admin");
+  adminToken = await createSessionAsync(p.id);
 });
 
 describe("@E2E-122 office holders", () => {

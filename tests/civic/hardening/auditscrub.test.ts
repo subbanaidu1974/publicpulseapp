@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import {
-  SCRUBBED, audit, auditScrubCount, createSession, findAuditViolations, getDb, getStore, grantRole, migrate, resetAuditScrubCount, resetDbForTests, scrubAuditMeta, verifyAuditChain,
+  SCRUBBED, audit, auditScrubCount, createSessionAsync, findAuditViolations, getDb, getStore, grantRoleAsync, migrate, resetAuditScrubCount, resetDbForTests, scrubAuditMeta, verifyAuditChain,
 } from "../../../server/civic/core";
 import { grantVolunteer } from "../../../server/civic/identity/routes";
 import { caller, serveIdentity, signupVia } from "./helpers";
@@ -66,11 +66,11 @@ describe("audit metadata scrubber (S-160, T-31)", () => {
     // volunteer enrolment (texts a code and OTP to another number; none of it may reach the log)
     const vol = await signupVia(call, "+919876500011", "5827");
     grantVolunteer(vol.id, "org-1");
-    const vtoken = createSession(vol.id);
+    const vtoken = await createSessionAsync(vol.id);
     const enr = await call("POST", "/volunteer/enrol", { phone: "+919876500012", context: "household", label: "Lakshmi" }, vtoken);
     expect(enr.status).toBe(201);
     const b = await signupVia(call, "+919876500013", "9051");
-    grantRole("system", b.id, "admin");
+    await grantRoleAsync("system", b.id, "admin");
     expect((await call("DELETE", "/me", { pin: "9051" }, b.token)).status).toBe(200);
     // free-text style metadata, as a careless caller might write it
     audit(a.id, "careless.call", "x", { note: `user ${PHONE} did a thing`, pin: PIN, phone: PHONE });

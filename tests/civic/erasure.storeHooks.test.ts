@@ -4,7 +4,7 @@ import {
   registerErasureSubjectsAsync, registerStoreErasureHookAsync, resetDbForTests, runErasureHooksAsync, runInStore, verifyAuditChain,
 } from "../../server/civic/core";
 import { identityDb } from "../../server/civic/core/asyncBridge";
-import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
+import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 
 /** S-250: the cross-store part of an erasure. Test hooks stand in for the modules. A store's hooks stand or fall together. */
 let failSecond = false;
@@ -80,7 +80,7 @@ describe("store erasure hooks on the data layer (S-250) @E2E-305", () => {
 
   it("account deletion uses the subjects read inside its transaction, before the person is wiped", async () => {
     registerErasureSubjectsAsync("zz.subjects", async (personId, db) => ((await db.get("SELECT id FROM persons WHERE id = ? AND deleted_at IS NULL", [personId])) ? ["mine"] : []));
-    const p = createPerson({ phone: "+919876544444", pin: "4821", consentVersion: "v1" });
+    const p = await createPersonAsync({ phone: "+919876544444", pin: "4821", consentVersion: "v1" });
     expect(await identityDb().tx((t) => collectErasureSubjectsAsync(p.id, t))).toContain("mine");
     const r = await deleteAccountAsync(p.id);
     expect(r.pending_cross_store).toBe(false);

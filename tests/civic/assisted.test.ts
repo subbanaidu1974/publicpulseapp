@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { actorPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
@@ -38,13 +38,13 @@ beforeEach(async () => {
 });
 afterEach(() => { delete process.env.CIVIC_TOTP_WINDOW; for (const k of ENV_KEYS) delete process.env[k]; setAssistedRandom(null); clock.now = () => new Date(); });
 
-function person(roles: ("volunteer" | "assist_coordinator" | "assist_reviewer" | "admin")[] = [], jurisdiction: string | null = null) {
+async function person(roles: ("volunteer" | "assist_coordinator" | "assist_reviewer" | "admin")[] = [], jurisdiction: string | null = null) {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  for (const r of roles) grantRole("system", id, r, r === "volunteer" || r === "admin" ? null : jurisdiction);
-  return { id, token: createSession(id) };
+  for (const r of roles) await grantRoleAsync("system", id, r, r === "volunteer" || r === "admin" ? null : jurisdiction);
+  return { id, token: await createSessionAsync(id) };
 }
-type P = ReturnType<typeof person>;
+type P = Awaited<ReturnType<typeof person>>;
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await r.text();
@@ -60,8 +60,8 @@ const entry = (over: Record<string, unknown> = {}) => ({ category: "water", desc
 
 /** A coordinator, two volunteers, and an active pair in DEMO-V-KLR. */
 async function setup(village = "DEMO-V-KLR") {
-  const coord = person(["assist_coordinator"]);
-  const a = person(["volunteer"]), b = person(["volunteer"]);
+  const coord = await person(["assist_coordinator"]);
+  const a = await person(["volunteer"]), b = await person(["volunteer"]);
   const made = await call(coord.token, "POST", "/assisted/pairs", { village_lgd: village, member_a: a.id, member_b: b.id, label: "SHG pair" });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   return { coord, a, b, pairId: made.body.id as string };
@@ -70,7 +70,7 @@ const record = (a: P, b: P, body: Record<string, unknown> = entry()) => call(a.t
 const q = <T = Record<string, any>>(sql: string, ...args: unknown[]) => getStore("issues").prepare(sql).all(...(args as never[])) as T[];
 
 async function adminWithMfa() {
-  const p = person(["admin"]);
+  const p = await person(["admin"]);
   const en = await call(p.token, "POST", "/admin/mfa/enrol");
   const secret = base32Decode(en.body.secret);
   let step = 0;
@@ -81,7 +81,7 @@ async function adminWithMfa() {
 
 describe("feature off by default (S-49)", () => {
   it("every route answers 404 assisted_disabled with no env, without a sunset date, and after the sunset date", async () => {
-    const p = person(["volunteer"]);
+    const p = await person(["volunteer"]);
     const probes: [string, string, unknown?][] = [["GET", "/assisted/my-pair"], ["POST", "/assisted/records", {}], ["GET", "/assisted/segment"], ["POST", "/assisted/receipts/status", { code: "x" }], ["POST", "/assisted/receipts/delete", {}], ["POST", "/assisted/pairs", {}], ["GET", "/assisted/pairs"], ["GET", "/assisted/rechecks"], ["GET", "/assisted/switch"]];
     const all = async () => { for (const [m, path_, b] of probes) { const r = await call(p.token, m, path_, b); expect([m, path_, r.status, r.body.code]).toEqual([m, path_, 404, "assisted_disabled"]); } };
     await all(); // nothing set
@@ -106,8 +106,8 @@ describe("feature off by default (S-49)", () => {
 describe("pairs (coordinator)", () => {
   it("only a coordinator in scope forms a pair, of two different enrolled volunteers, never self-formed", async () => {
     on();
-    const coord = person(["assist_coordinator"], "DEMO-M-KLP");
-    const a = person(["volunteer"]), b = person(["volunteer"]), plain = person([]);
+    const coord = await person(["assist_coordinator"], "DEMO-M-KLP");
+    const a = await person(["volunteer"]), b = await person(["volunteer"]), plain = await person([]);
     expect((await call(a.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: b.id })).status).toBe(403); // a volunteer cannot form their own pair
     expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-HNK", member_a: a.id, member_b: b.id })).body.code).toBe("outside_scope");
     expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: a.id })).body.code).toBe("two_assistants_required");
@@ -115,7 +115,7 @@ describe("pairs (coordinator)", () => {
     expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: "nobody" })).body.code).toBe("volunteer_not_found");
     const ok = await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: b.id });
     expect(ok.status).toBe(201);
-    expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: person(["volunteer"]).id })).body.code).toBe("already_paired");
+    expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: (await person(["volunteer"])).id })).body.code).toBe("already_paired");
     expect(JSON.stringify(q("SELECT * FROM assist_pair"))).not.toContain(a.id); // pseudonyms only
     expect((await call(a.token, "GET", "/assisted/my-pair")).body).toMatchObject({ in_pair: true, pair_id: ok.body.id });
   });
@@ -136,7 +136,7 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
   it("needs both assistants signed in on the request, and they must be the formed pair", async () => {
     on();
     const { a, b } = await setup();
-    const outsider = person(["volunteer"]);
+    const outsider = await person(["volunteer"]);
     expect((await call(a.token, "POST", "/assisted/records", entry())).body.code).toBe("partner_auth_required"); // no second login
     expect((await call(null, "POST", "/assisted/records", entry(), { "x-assist-partner-authorization": "Bearer " + b.token })).status).toBe(401);
     expect((await call(a.token, "POST", "/assisted/records", entry(), { "x-assist-partner-authorization": "Bearer bogus-token" })).body.code).toBe("partner_auth_required");
@@ -229,7 +229,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     on();
     const { a, b } = await setup();
     const rec = await record(a, b);
-    const org = person([]);
+    const org = await person([]);
     const organic = await call(org.token, "POST", "/issues", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Hand pump broken near the school ground " + fresh() });
     expect(organic.status, JSON.stringify(organic.body)).toBe(201);
     expect((await feedPage({})).events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
@@ -257,7 +257,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     const { a, b } = await setup();
     const text = "The only hand pump in the lane has stopped working this week";
     const rec = await record(a, b, entry({ description_en: text }));
-    const org = person([]);
+    const org = await person([]);
     const same = await call(org.token, "POST", "/issues", { category: "water", village_lgd: "DEMO-V-KLR", description_en: text });
     expect(same.status).toBe(201); expect(same.body.merged).toBe(false); expect(same.body.id).not.toBe(rec.body.id);
     const mt = await call(org.token, "POST", `/issues/${rec.body.id}/me-too`);
@@ -326,7 +326,7 @@ describe("reviewer re-check", () => {
     on();
     const { a, b } = await setup();
     const r = await record(a, b);
-    const reviewer = person(["assist_reviewer"], "DEMO-M-KLP"), farReviewer = person(["assist_reviewer"], "DEMO-M-HNK");
+    const reviewer = await person(["assist_reviewer"], "DEMO-M-KLP"), farReviewer = await person(["assist_reviewer"], "DEMO-M-HNK");
     expect((await call(a.token, "GET", "/assisted/rechecks")).status).toBe(403);
     expect((await call(farReviewer.token, "GET", "/assisted/rechecks")).body.items).toEqual([]);
     const queue = await call(reviewer.token, "GET", "/assisted/rechecks");
@@ -348,14 +348,14 @@ describe("reviewer re-check", () => {
     on();
     const { a, b } = await setup();
     const r1 = await record(a, b), r2 = await record(a, b);
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r1.body.id}`, { outcome: "confirmed" })).status).toBe(200);
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r2.body.id}`, { outcome: "unreachable" })).status).toBe(200);
     expect((await call(null, "GET", "/assisted/segment")).body.items.length).toBe(2);
     // a reviewer who is also a member of the pair (a second pair here) is kept away from that pair's records
-    const insider = person(["volunteer", "assist_reviewer"]);
-    const coord = person(["assist_coordinator"]);
-    const mate = person(["volunteer"]);
+    const insider = await person(["volunteer", "assist_reviewer"]);
+    const coord = await person(["assist_coordinator"]);
+    const mate = await person(["volunteer"]);
     expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-ANM", member_a: insider.id, member_b: mate.id })).status).toBe(201);
     const own = await record(insider, mate);
     expect((await call(insider.token, "GET", "/assisted/rechecks")).body.items.map((i: any) => i.record_id)).not.toContain(own.body.id);
@@ -365,7 +365,7 @@ describe("reviewer re-check", () => {
   it("suspends a pair automatically when the not-confirmed rate is above the threshold after at least 5 checked records", async () => {
     on({ ASSISTED_PAIR_DAILY_CAP: "100", ASSISTED_VILLAGE_DAILY_CAP: "100", ASSISTED_RATE_PER_MIN: "1000" });
     const { a, b, pairId } = await setup();
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     const ids: string[] = [];
     for (let i = 0; i < 6; i++) ids.push((await record(a, b)).body.id);
     const check = (id: string, outcome: string) => call(reviewer.token, "POST", `/assisted/rechecks/${id}`, { outcome });
@@ -385,7 +385,7 @@ describe("reviewer re-check", () => {
   it("does not suspend at or below the threshold (1 of 5 is 20%), and the threshold and minimum are configurable", async () => {
     on({ ASSISTED_PAIR_DAILY_CAP: "100", ASSISTED_VILLAGE_DAILY_CAP: "100", ASSISTED_RATE_PER_MIN: "1000" });
     const { a, b, pairId } = await setup();
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await record(a, b)).body.id);
     for (let i = 0; i < 5; i++) await call(reviewer.token, "POST", `/assisted/rechecks/${ids[i]}`, { outcome: i === 0 ? "not_confirmed" : "confirmed" });
@@ -414,7 +414,7 @@ describe("receipts: status, deletion, no phone and no account", () => {
     expect(q("SELECT recheck_state, deleted_at FROM assisted_record WHERE issue_id=?", r.body.id)[0].recheck_state).toBe("deleted"); // stub kept for counts
     expect((await call(null, "GET", "/assisted/segment")).body.items).toEqual([]);
     expect((await call(null, "POST", "/assisted/receipts/status", { code })).body).toMatchObject({ deleted: true, state: "deleted", category: null });
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     expect((await call(reviewer.token, "GET", "/assisted/rechecks")).body.items).toEqual([]); // a deleted record is not re-checked
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r.body.id}`, { outcome: "confirmed" })).status).toBe(410);
     let last = 0;
@@ -466,7 +466,7 @@ describe("lifting suspensions (S-49 a)", () => {
   it("a coordinator lifts a manual suspension; an automatic one needs two admins; the pair then gets a fresh start", async () => {
     on({ ASSISTED_PAIR_DAILY_CAP: "100", ASSISTED_VILLAGE_DAILY_CAP: "100", ASSISTED_RATE_PER_MIN: "1000" });
     const { coord, a, b, pairId } = await setup();
-    const other = person(["assist_coordinator"], "DEMO-M-HNK");
+    const other = await person(["assist_coordinator"], "DEMO-M-HNK");
     await call(coord.token, "POST", `/assisted/pairs/${pairId}/suspend`, { reason: "paused for training" });
     expect((await record(a, b)).body.code).toBe("pair_suspended");
     expect((await call(other.token, "POST", `/assisted/pairs/${pairId}/reinstate`, { reason: "back to work" })).body.code).toBe("outside_scope");
@@ -475,7 +475,7 @@ describe("lifting suspensions (S-49 a)", () => {
     expect((await record(a, b)).status).toBe(201);
     expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.reinstate'").get()).toMatchObject({ c: 1 });
     // automatic suspension: 2 of 5 not confirmed
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await record(a, b)).body.id);
     for (let i = 0; i < 5; i++) await call(reviewer.token, "POST", `/assisted/rechecks/${ids[i]}`, { outcome: i < 2 ? "not_confirmed" : "confirmed" });
@@ -502,9 +502,9 @@ describe("area hold (S-49 b)", () => {
   it("a coordinator or reviewer in scope stops and resumes recording for a village or mandal; others are not affected", async () => {
     on();
     const p1 = await setup(), p2 = await setup("DEMO-V-HNK");
-    const mandalCoord = person(["assist_coordinator"], "DEMO-M-KLP");
-    const far = person(["assist_coordinator"], "DEMO-M-HNK");
-    const reviewer = person(["assist_reviewer"], "DEMO-V-KLR");
+    const mandalCoord = await person(["assist_coordinator"], "DEMO-M-KLP");
+    const far = await person(["assist_coordinator"], "DEMO-M-HNK");
+    const reviewer = await person(["assist_reviewer"], "DEMO-V-KLR");
     expect((await call(far.token, "POST", "/assisted/areas/DEMO-M-KLP/suspend", { reason: "not my area" })).body.code).toBe("outside_scope");
     expect((await call(mandalCoord.token, "POST", "/assisted/areas/DEMO-S-AP/suspend", { reason: "too wide an area" })).body.code).toBe("invalid_unit");
     expect((await call(mandalCoord.token, "POST", "/assisted/areas/DEMO-M-KLP/suspend", { reason: "x" })).status).toBe(400);
@@ -527,7 +527,7 @@ describe("warnings (S-49 c)", () => {
   it("shows an unconfirmed-rate warning above the env threshold after enough checks, and an assisted-share warning, scoped to the viewer", async () => {
     on({ ASSISTED_PAIR_DAILY_CAP: "100", ASSISTED_VILLAGE_DAILY_CAP: "100", ASSISTED_RATE_PER_MIN: "1000", ASSISTED_SUSPEND_MIN_CHECKED: "50", ASSISTED_ALERT_MIN_ISSUES: "3" });
     const { a, b, pairId } = await setup();
-    const reviewer = person(["assist_reviewer"]), far = person(["assist_reviewer"], "DEMO-M-HNK");
+    const reviewer = await person(["assist_reviewer"]), far = await person(["assist_reviewer"], "DEMO-M-HNK");
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await record(a, b)).body.id);
     expect((await call(reviewer.token, "GET", "/assisted/alerts")).body.alerts.some((x: any) => x.kind === "unconfirmed_rate")).toBe(false); // nothing checked yet
@@ -545,7 +545,7 @@ describe("warnings (S-49 c)", () => {
     // the threshold is configurable; organic reports dilute the share
     process.env.ASSISTED_ALERT_SHARE = "0.9";
     expect((await call(reviewer.token, "GET", "/assisted/alerts")).body.alerts.some((x: any) => x.kind === "assisted_share")).toBe(true);
-    const org = person([]);
+    const org = await person([]);
     for (let i = 0; i < 20; i++) expect((await call(org.token, "POST", "/issues", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: Array.from({ length: 6 }, () => Math.random().toString(36).replace(/[0-9.]/g, "") + "xyz").join(" ") })).status).toBe(201);
     expect((await call(reviewer.token, "GET", "/assisted/alerts")).body.alerts.some((x: any) => x.kind === "assisted_share")).toBe(false);
     const admin = await adminWithMfa();
@@ -558,7 +558,7 @@ describe("a person who lost the receipt (S-49 d)", () => {
     on();
     const { coord, a, b, pairId } = await setup();
     const r = await record(a, b, entry({ description_en: "Culvert near the market is broken " + fresh() }));
-    const coord2 = person(["assist_coordinator"]), reviewer = person(["assist_reviewer"]), far = person(["assist_coordinator"], "DEMO-M-HNK");
+    const coord2 = await person(["assist_coordinator"]), reviewer = await person(["assist_reviewer"]), far = await person(["assist_coordinator"], "DEMO-M-HNK");
     const list = await call(coord.token, "GET", `/assisted/pairs/${pairId}/records`);
     expect(list.body.records[0]).toMatchObject({ record_id: r.body.id, deleted: false });
     expect((await call(far.token, "GET", `/assisted/pairs/${pairId}/records`)).status).toBe(403);
@@ -590,7 +590,7 @@ describe("a person who lost the receipt (S-49 d)", () => {
     on();
     const { coord, a, b } = await setup();
     const r = await record(a, b);
-    const reviewer = person(["assist_reviewer"]);
+    const reviewer = await person(["assist_reviewer"]);
     const req = await call(coord.token, "POST", "/assisted/delete-requests", { record_id: r.body.id, reason: "somebody asked on the phone" });
     expect((await call(reviewer.token, "POST", `/assisted/delete-requests/${req.body.id}/reject`, {})).body).toMatchObject({ status: "rejected", deleted: false });
     expect(q("SELECT desc_en FROM issue WHERE id=?", r.body.id)[0].desc_en).toBeTruthy();
