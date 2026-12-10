@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { STORE_NAMES, audit, createSession, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
 import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, grantRole, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
@@ -23,10 +23,10 @@ const T0 = new Date("2026-03-01T10:00:00Z");
 const PHONE = "+919876522222";
 const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0"), Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0]), Buffer.alloc(30, 5), Buffer.from([0xff, 0xd9])]);
 
-beforeEach(() => {
+beforeEach(async () => {
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), process.env.CIVIC_LEXICON_FILE!);
   resetLexiconCache(); setMediaScanner(null);
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
 });
 

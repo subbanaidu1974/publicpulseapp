@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { migrate, resetDbForTests } from "../../server/civic/core";
 import { geoRouter } from "../../server/civic/geo/routes";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 
 let server: Server, base: string;
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, body: (await r.json()) as any }; };
@@ -16,7 +16,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/geo`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => { resetDbForTests(); migrate(); loadDemoGeo(); });
+beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); });
 
 describe("geography (S-23)", () => {
   it("@E2E-32 hamlet search in English and Telugu resolves to the village and its hierarchy", async () => {

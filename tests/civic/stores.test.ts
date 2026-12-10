@@ -20,7 +20,7 @@ import "../../server/civic/admin/mfa";
 import "../../server/civic/geo/service";
 import "../../server/civic/channels/callstore";
 import "../../server/people-api";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
 import { clock, meToo, reportIssue } from "../../server/civic/issues/service";
 import { defaultJobs } from "../../server/civic/jobs";
@@ -156,7 +156,7 @@ describe("store files and environment", () => {
 });
 
 describe("pseudonymous reporter link", () => {
-  beforeEach(() => { migrate(); loadDemoGeo(); });
+  beforeEach(async () => { migrate(); await loadDemoGeoAsync(); });
   const resident = (phone: string) => {
     const p = createPerson({ phone, pin: "4821", consentVersion: "v1" });
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
@@ -189,7 +189,7 @@ describe("pseudonymous reporter link", () => {
 });
 
 describe("cross-store account erasure", () => {
-  beforeEach(() => { migrate(); loadDemoGeo(); });
+  beforeEach(async () => { migrate(); await loadDemoGeoAsync(); });
 
   it("@E2E-89 identity is erased first; a failing issues step leaves an outbox row that the retry job completes (idempotent)", async () => {
     const a = createPerson({ phone: "+919876522221", pin: "4821", consentVersion: "v1" });

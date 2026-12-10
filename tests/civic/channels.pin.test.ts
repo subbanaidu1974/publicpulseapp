@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPerson, isLockedAnywhere } from "../../server/civic/identity/service";
 import { createChannelsRouter } from "../../server/civic/channels/routes";
@@ -31,7 +31,7 @@ async function toWho(callId: string) {
 }
 
 beforeAll(async () => {
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   const app = express();
   app.use("/api/v1/civic/issues", express.json(), issuesRouter);
   issuesServer = app.listen(0, "127.0.0.1");
@@ -47,7 +47,7 @@ beforeEach(async () => {
   chanServer = c.listen(0, "127.0.0.1");
   await new Promise((r) => chanServer.once("listening", r));
   chan = `http://127.0.0.1:${(chanServer.address() as AddressInfo).port}/channels`;
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   smsOutbox.length = 0;
   a = createPerson({ phone: PHONE, pin: PIN_A, label: "Amma", consentVersion: "v1" });
   b = createPerson({ phone: PHONE, pin: PIN_B, label: "Appa", consentVersion: "v1" });

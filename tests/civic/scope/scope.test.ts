@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { adminRouter } from "../../../server/civic/admin/routes";
 import { issuesRouter } from "../../../server/civic/issues/routes";
 import { clock, reportIssue } from "../../../server/civic/issues/service";
@@ -25,7 +25,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => { resetDbForTests(); migrate(); loadDemoGeo(); resetExportRate(); clock.now = () => new Date(); });
+beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); resetExportRate(); clock.now = () => new Date(); });
 
 function person(role?: RoleName, jurisdiction?: string, department?: string) {
   const id = randomUUID(), now = new Date().toISOString();

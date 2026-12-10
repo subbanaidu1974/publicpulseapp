@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSession, getDb, migrate, resetDbForTests } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPerson } from "../../../server/civic/identity/service";
 import { credentialClock, credentialRouter, resetRespondLimiter } from "../../../server/civic/surveys/credential";
 import { setBatching, stopResponseTimer } from "../../../server/civic/surveys/responses";
@@ -13,8 +13,8 @@ import * as client from "../../../src/lib/blind";
 export const T0 = new Date("2026-06-01T10:00:00Z");
 let phoneSeq = 0;
 
-export function freshWorld(): void {
-  resetDbForTests(); migrate(); loadDemoGeo();
+export async function freshWorld(): Promise<void> {
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   credentialClock.now = () => T0;
   setBatching({ flushMs: 3_600_000, flushItems: 1000 }); stopResponseTimer(); resetRespondLimiter();
   setSurveySource(null); setOpenSurveyList(null);

@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { actorPseudonym } from "../../server/civic/core/pseudonyms";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { createAssistedRouter } from "../../server/civic/assisted/routes";
@@ -30,9 +30,9 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/civic`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => {
+beforeEach(async () => {
   process.env.CIVIC_TOTP_WINDOW = "60";
-  resetDbForTests(); migrate(); loadDemoGeo(); resetLexiconCache(); resetExportRate(); setAssistedRandom(null);
+  resetDbForTests(); migrate(); await loadDemoGeoAsync(); resetLexiconCache(); resetExportRate(); setAssistedRandom(null);
   for (const k of ENV_KEYS) delete process.env[k];
   clock.now = () => new Date();
 });

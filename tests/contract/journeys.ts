@@ -13,7 +13,7 @@ import { setBreakGlass } from "../../server/civic/admin/breakglass";
 import { BreakGlass } from "../../server/civic/providers/breakglass";
 import { setSmsGateway } from "../../server/civic/providers/sms";
 import { webhookSignature } from "../../server/civic/channels/webhook";
-import { importGeo } from "../../server/civic/geo/service";
+import { importGeoAsync } from "../../server/civic/geo/service";
 import { grantRole as grantIssueRole } from "../../server/civic/issues/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { runRecheckSampler } from "../../server/civic/identity/enrolment";
@@ -126,7 +126,7 @@ export async function householdWritesJourney(ask: Asker): Promise<void> {
 
 export async function moderationJourney(ask: Asker): Promise<void> {
   const G = `${C}/geo`, S = `${C}/issues`;
-  importGeo({ units: [], hamlets: [{ id: "DEMO-H-CT1", en: "Contract test hamlet one", village: VILLAGE }, { id: "DEMO-H-CT2", en: "Contract test hamlet two", village: VILLAGE }], villageConstituency: [] });
+  await importGeoAsync({ units: [], hamlets: [{ id: "DEMO-H-CT1", en: "Contract test hamlet one", village: VILLAGE }, { id: "DEMO-H-CT2", en: "Contract test hamlet two", village: VILLAGE }], villageConstituency: [] });
   const mod = holder("moderator"), other = holder("moderator"), admin = mkAdmin();
   await ask(`GET ${G}/hamlets/review`, { token: mod.token });
   await ask(`POST ${G}/hamlets/:id/approve`, { token: mod.token, params: { id: "DEMO-H-CT1" }, body: { note: "invented" } });

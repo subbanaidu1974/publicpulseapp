@@ -53,7 +53,7 @@ beforeAll(async () => {
   await startServer();
 });
 afterAll(() => { server.close(); prod.close(); stopServer(); });
-beforeEach(() => { process.env.CIVIC_EXPOSE_DEV_OTP = "1"; freshWorld(); });
+beforeEach(async () => { process.env.CIVIC_EXPOSE_DEV_OTP = "1"; await freshWorld(); });
 afterEach(() => { endWorld(); for (const k of ["CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT"]) delete process.env[k]; });
 
 describe("OTP: replay, cross-purpose use, guessing @E2E-RT", () => {

@@ -22,7 +22,7 @@ import { adminRouter } from "../../server/civic/admin/routes";
 import * as pairs from "../../server/civic/assisted/service";
 import * as controls from "../../server/civic/assisted/controls";
 import { decideSwitch, requestSwitch } from "../../server/civic/assisted/switch";
-import { loadDemoGeo, listHamlets, reviewHamlet } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync, listHamlets, reviewHamlet } from "../../server/civic/geo/service";
 import { householdRouter } from "../../server/civic/households/routes";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
@@ -61,7 +61,7 @@ beforeEach(async () => {
   process.env.ASSISTED_SUNSET_DATE = "2999-12-31";
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), process.env.CIVIC_LEXICON_FILE);
   resetLexiconCache(); setMediaScanner(null);
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
   log = SqliteDb.open(":memory:");
   await migrateData(log, auditMigrations());

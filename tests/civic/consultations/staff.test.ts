@@ -9,7 +9,7 @@ import { admin, call, callRaw, citizen, draft, endWorld, freshWorld, officer, op
 let dir = "";
 beforeAll(startServer);
 afterAll(stopServer);
-beforeEach(() => { freshWorld(); dir = fs.mkdtempSync(path.join(os.tmpdir(), "consult-audio-")); process.env.CONSULT_AUDIO_DIR = dir; delete process.env.CONSULT_AUDIO_MAX_BYTES; });
+beforeEach(async () => { await freshWorld(); dir = fs.mkdtempSync(path.join(os.tmpdir(), "consult-audio-")); process.env.CONSULT_AUDIO_DIR = dir; delete process.env.CONSULT_AUDIO_MAX_BYTES; });
 afterEach(() => { endWorld(); delete process.env.CONSULT_AUDIO_DIR; delete process.env.CONSULT_AUDIO_MAX_BYTES; fs.rmSync(dir, { recursive: true, force: true }); });
 
 /** A tiny Ogg-looking buffer: enough for the byte sniff. */

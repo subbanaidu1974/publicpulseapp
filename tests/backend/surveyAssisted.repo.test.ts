@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, resetDbForTests } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { AssistedRefused, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync } from "../../server/civic/surveys/assisted";
 import { checkEligibilityAsync, isIneligible, mandalInScopeAsync, stateCodeOfUnitAsync, villageInScopeAsync } from "../../server/civic/surveys/eligibility";
@@ -37,7 +37,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
   describe(`eligibility and assisted answers on ${label} @E2E-347`, { timeout: 120_000 }, () => {
     let h: Handle;
     beforeEach(async () => {
-      resetDbForTests(); migrate(); loadDemoGeo(); setBatching({ flushMs: 3_600_000, flushItems: 10_000 }); stopResponseTimer();
+      resetDbForTests(); migrate(); await loadDemoGeoAsync(); setBatching({ flushMs: 3_600_000, flushItems: 10_000 }); stopResponseTimer();
       h = await make(); setSurveyDb(h.db);
     });
     afterEach(async () => { setSurveyDb(null); stopResponseTimer(); setBatching(null); setSurveySource(null); setOpenSurveyList(null); await h.done(); });

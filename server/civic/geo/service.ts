@@ -1,15 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getStore, registerMigration, auditAsync } from "../core";
+import { registerMigration, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { GeoStore, type GeoRows, type UnitRow } from "../../data/repos/geo";
 import type { Db } from "../../data/types";
 import { isProductionEnv } from "../guards";
 import { AcLink } from "../../../pipeline/geo/link";
 import type { StateCode } from "../../../src/lib/states";
-
-/** The issues store (S-74): administrative geography and hamlets live with the issue data, apart from identity. */
-const getDb = () => getStore("issues");
 
 registerMigration("geo_001", `
 CREATE TABLE IF NOT EXISTS admin_unit (
@@ -46,50 +43,27 @@ export function assertNoDemoInProduction(d: GeoDataset): void {
   }
 }
 
-/** Hamlets are imported unreviewed (reviewed=0) and stay out of public search until a reviewer approves them (1); rejected = -1. */
-export function importGeo(d: GeoDataset, opts: { hamletsReviewed?: boolean } = {}): { units: number; hamlets: number; links: number } {
-  assertNoDemoInProduction(d);
-  const db = getDb();
-  db.exec("BEGIN");
-  try {
-    const u = db.prepare("INSERT OR REPLACE INTO admin_unit VALUES (?,?,?,?,?,?,?)");
-    for (const x of d.units) u.run(x.lgd, x.level, x.en, x.te ?? null, x.parent, x.from, x.to);
-    const h = db.prepare("INSERT INTO hamlet (id,name_en,name_te,village_lgd,reviewed) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name_en=excluded.name_en, name_te=excluded.name_te, village_lgd=excluded.village_lgd");
-    for (const x of d.hamlets) h.run(x.id, x.en, x.te ?? null, x.village, opts.hamletsReviewed ? 1 : 0);
-    const l = db.prepare("INSERT OR REPLACE INTO village_constituency VALUES (?,?,?,?)");
-    for (const x of d.villageConstituency) l.run(x.village, x.constituency, x.from, x.to);
-    db.exec("COMMIT");
-  } catch (e) { db.exec("ROLLBACK"); throw e; }
-  return { units: d.units.length, hamlets: d.hamlets.length, links: d.villageConstituency.length };
-}
-
 const demoGeo = (): GeoDataset => JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "data/civic/demo-geo.json"), "utf8")) as GeoDataset;
-export function loadDemoGeo(): void {
-  importGeo(demoGeo(), { hamletsReviewed: true }); // the labelled DEMO fixture needs no human review
-}
-
-/** Seeds the DEMO fixture only when no units exist (dev/test convenience; never overwrites real imports). */
-export function ensureGeo(): void {
-  if (isProductionEnv() && process.env.CIVIC_ALLOW_DEMO !== "1") return; // S-55: never seed DEMO geography in production
-  const r = getDb().prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number };
-  if (r.c === 0) loadDemoGeo();
-}
 
 const datasetRows = (d: GeoDataset): GeoRows => ({
   units: d.units.map(x => ({ lgd_code: x.lgd, level: x.level, name_en: x.en, name_te: x.te ?? null, parent_lgd: x.parent, valid_from: x.from, valid_to: x.to })),
   hamlets: d.hamlets.map(x => ({ id: x.id, name_en: x.en, name_te: x.te ?? null, village_lgd: x.village })),
   links: d.villageConstituency.map(x => ({ village_lgd: x.village, constituency_lgd: x.constituency, valid_from: x.from, valid_to: x.to })),
 });
-/** importGeo on the async data layer. */
+/** Hamlets are imported unreviewed (reviewed=0) and stay out of public search until a reviewer approves them (1); rejected = -1. */
 export async function importGeoAsync(d: GeoDataset, opts: { hamletsReviewed?: boolean; db?: Db } = {}): Promise<{ units: number; hamlets: number; links: number }> {
   assertNoDemoInProduction(d);
   await new GeoStore(opts.db ?? issuesDb()).importRows(datasetRows(d), opts.hamletsReviewed ? 1 : 0);
   return { units: d.units.length, hamlets: d.hamlets.length, links: d.villageConstituency.length };
 }
-/** ensureGeo on the async data layer. */
+/** Seeds the DEMO fixture only when no units exist (dev/test convenience; never overwrites real imports). */
 export async function ensureGeoAsync(db?: Db): Promise<void> {
   if (isProductionEnv() && process.env.CIVIC_ALLOW_DEMO !== "1") return; // S-55: never seed DEMO geography in production
   if ((await new GeoStore(db ?? issuesDb()).countUnits()) === 0) await importGeoAsync(demoGeo(), { hamletsReviewed: true, db });
+}
+
+export async function loadDemoGeoAsync(db?: Db): Promise<void> {
+  await importGeoAsync(demoGeo(), { hamletsReviewed: true, db }); // the labelled DEMO fixture needs no human review
 }
 
 export interface Unit { lgd: string; level: string; name_en: string; name_te: string | null; parent: string | null; valid_from: string; valid_to: string | null }

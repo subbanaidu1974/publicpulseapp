@@ -6,7 +6,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, grantRole } from "../../server/civic/issues/service";
@@ -41,10 +41,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/issues`;
 });
 afterAll(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
-beforeEach(() => {
+beforeEach(async () => {
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), lexFile);
   resetLexiconCache();
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
   grantRole("mod-1", "moderator", null, null, "Moderator 1");
   grantRole("mod-2", "moderator", null, null, "Moderator 2");

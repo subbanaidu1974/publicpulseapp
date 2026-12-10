@@ -15,7 +15,7 @@ import type { RoleName } from "../../server/civic/core";
 import { SqliteDb } from "../../server/data";
 import { broadcastRouter } from "../../server/civic/broadcast";
 import { consultationsRouter } from "../../server/civic/consultations";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { clock, grantRole as grantOfficer } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
@@ -38,11 +38,11 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server.close(); process.env = saved; fs.rmSync(tmp, { recursive: true, force: true }); });
-beforeEach(() => {
+beforeEach(async () => {
   process.env.CIVIC_LEXICON_FILE = path.join(tmp, "lexicon.json");
   fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), process.env.CIVIC_LEXICON_FILE);
   resetLexiconCache();
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   setRegistryClock(() => T0); clock.now = () => T0;
 });
 afterEach(() => { useAuditWriter(null); setRegistryClock(null); clock.now = () => new Date(); delete process.env.CIVIC_LEXICON_ADD_APPROVALS; });

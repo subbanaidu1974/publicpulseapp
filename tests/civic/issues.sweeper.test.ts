@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, getStore } from "../../server/civic/core";
 import { createPerson } from "../../server/civic/identity/service";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createCivicRouter } from "../../server/civic/index";
 import {
   clock, escalationChain, grantRole, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
@@ -11,7 +11,7 @@ const T0 = new Date("2026-03-01T10:00:00Z");
 const at = (h: number) => new Date(T0.getTime() + h * 3600_000);
 const ENV = { NODE_ENV: process.env.NODE_ENV, CIVIC_SWEEP: process.env.CIVIC_SWEEP };
 
-beforeEach(() => { resetDbForTests(); migrate(); loadDemoGeo(); clock.now = () => T0; });
+beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); clock.now = () => T0; });
 afterEach(() => {
   stopIssueSweeper(); vi.useRealTimers(); vi.restoreAllMocks();
   for (const [k, v] of Object.entries(ENV)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }

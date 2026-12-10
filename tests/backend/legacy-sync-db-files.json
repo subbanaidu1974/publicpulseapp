@@ -8,7 +8,6 @@
     "server/civic/core/legacy.ts",
     "server/civic/core/pseudonyms.ts",
     "server/civic/core/stores.ts",
-    "server/civic/geo/service.ts",
     "server/civic/identity/enrolment.ts",
     "server/civic/identity/service.ts",
     "server/civic/issues/public.ts",

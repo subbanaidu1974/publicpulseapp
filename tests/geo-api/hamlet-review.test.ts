@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { createSession, getDb, grantRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
 import { geoRouter } from "../../server/civic/geo/routes";
-import { ensureGeo, importGeo, loadDemoGeo, search } from "../../server/civic/geo/service";
+import { ensureGeoAsync, importGeoAsync, loadDemoGeoAsync, search } from "../../server/civic/geo/service";
 import type { GeoDataset } from "../../server/civic/geo/service";
 
 let server: Server, base: string;
@@ -33,9 +33,9 @@ const real = (): GeoDataset => ({
 });
 
 let mod = "", plain = "";
-beforeEach(() => {
+beforeEach(async () => {
   resetDbForTests(); migrate();
-  importGeo(real());
+  await importGeoAsync(real());
   mkPerson("mod1"); mkPerson("user1");
   grantRole("system", "mod1", "moderator");
   mod = createSession("mod1"); plain = createSession("user1");
@@ -90,20 +90,20 @@ describe("@E2E-116 hamlet gazetteer review", () => {
 
   it("re-importing a gazetteer does not un-review an approved hamlet", async () => {
     await call("POST", "/hamlets/H-1/approve", mod);
-    importGeo(real());
+    await importGeoAsync(real());
     expect(await search("ambedkar")).toHaveLength(1);
   });
 
   it("DEMO geography is refused in production, by seed and by import; allowed in dev", async () => {
     resetDbForTests(); migrate();
     process.env.NODE_ENV = "production";
-    ensureGeo();
+    await ensureGeoAsync();
     expect((getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number }).c).toBe(0);
-    expect(() => loadDemoGeo()).toThrow(/DEMO geography in production/);
-    expect(() => importGeo({ ...real(), hamlets: [{ id: "DEMO-H-1", en: "x", village: "V-1" }] })).toThrow(/DEMO/);
-    expect(() => importGeo(real())).not.toThrow(); // real data is fine
+    await expect(loadDemoGeoAsync()).rejects.toThrow(/DEMO geography in production/);
+    await expect(importGeoAsync({ ...real(), hamlets: [{ id: "DEMO-H-1", en: "x", village: "V-1" }] })).rejects.toThrow(/DEMO/);
+    await expect(importGeoAsync(real())).resolves.toBeDefined(); // real data is fine
     process.env.NODE_ENV = "test";
-    expect(() => loadDemoGeo()).not.toThrow();
+    await expect(loadDemoGeoAsync()).resolves.toBeUndefined();
     // the labelled DEMO fixture is pre-reviewed so dev search keeps working
     expect((await search("harijanawada")).length).toBeGreaterThan(0);
   });
