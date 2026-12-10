@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { getDb, getStore } from "../../../server/civic/core";
 import { checkEligibilityAsync, minAccountDays } from "../../../server/civic/surveys/eligibility";
 import { credentialClock, idemWindowMs, purgeCredentialIdem } from "../../../server/civic/surveys/credential";
-import { flushResponses, pendingResponses } from "../../../server/civic/surveys/responses";
+import { flushResponsesAsync, pendingResponses } from "../../../server/civic/surveys/responses";
 import { setSurveySource } from "../../../server/civic/surveys/source";
 import { deleteAccountAsync } from "../../../server/civic/identity/service";
 import * as client from "../../../src/lib/blind";
@@ -236,7 +236,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     expect(r.body).toEqual({ ok: true, message: expect.any(String) }); // no id, no receipt
     expect(r.headers.get("set-cookie")).toBeNull();
     expect(pendingResponses()).toBe(1);
-    expect(flushResponses()).toBe(1);
+    expect(await flushResponsesAsync()).toBe(1);
     const row = getStore("survey").prepare("SELECT * FROM survey_response").get() as any;
     expect(row).toMatchObject({ survey_id: s.id, age_band: "25-34", gender: "F", tier: "T1", quality: "normal", mandal: "DEMO-M-KLP" });
     expect(JSON.parse(row.answers)).toEqual({ q1: "a", q2: 4, q3: ["x", "y"] });
@@ -253,7 +253,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     expect(replay.body.error).toBe("token_spent");
     await call(base, "GET", `/${s2.id}/credential/key?class=T1`);
     expect((await call(base, "POST", `/${s2.id}/respond`, { body })).status).toBe(401); // another survey's key did not sign it
-    flushResponses();
+    await flushResponsesAsync();
     expect((getStore("survey").prepare("SELECT COUNT(*) c FROM survey_response").get() as any).c).toBe(1);
   }, 60_000);
 
@@ -299,7 +299,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     const lo = await getCredential(base, mkPerson({ flags: ["voip"] }), s.id);
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...t2.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...lo.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
-    flushResponses();
+    await flushResponsesAsync();
     const rows = getStore("survey").prepare("SELECT tier, quality FROM survey_response").all() as any[];
     expect(rows.map((r) => `${r.tier}:${r.quality}`).sort()).toEqual(["T1:low", "T2:normal"]);
     const late = mkSurvey(); useSurveys(late);

@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import { STORE_TABLES, getDb, getStore, storeFile, tablesOf } from "../../../server/civic/core";
 import { ownerOfTable } from "../../../server/civic/core/stores";
 import {
-  afterEnqueue, enqueueResponse, flushResponses, pendingResponses, recoverResponseJournal, responseCounts, setBatching, stopResponseTimer, validateAnswers, ResponseInvalid, type ResponseRecord,
+  afterEnqueueAsync, enqueueResponseAsync, flushResponsesAsync, pendingResponses, responseCounts, setBatching, stopResponseTimer, validateAnswers, ResponseInvalid, type ResponseRecord,
 } from "../../../server/civic/surveys/responses";
 import { GOOD_ANSWERS, GOOD_STRATA, call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
 
@@ -55,7 +55,7 @@ describe("schema: nothing in a response row can join it to a person or a time", 
     const who = mkPerson();
     const c = await getCredential(base, who, s.id);
     await call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } });
-    flushResponses();
+    await flushResponsesAsync();
     const d = getStore("survey");
     const needles = [who.id, who.token, c.redeem!.token, c.redeem!.prefix, c.redeem!.signature, Buffer.from(c.redeem!.token, "base64url").toString("hex")];
     for (const t of tablesOf(d)) for (const col of cols("survey", t)) for (const n of needles) {
@@ -86,12 +86,12 @@ describe("schema: nothing in a response row can join it to a person or a time", 
 });
 
 describe("shuffled batch writer", () => {
-  it("@E2E-39 a flushed batch is a random permutation of arrival order, with fresh random ids that carry no order", () => {
+  it("@E2E-39 a flushed batch is a random permutation of arrival order, with fresh random ids that carry no order", async () => {
     const order: string[] = [];
     setBatching({ flushMs: 3_600_000, flushItems: 1000, onFlush: (b) => order.push(...b.map((x) => x.id)) });
-    for (let i = 0; i < 40; i++) enqueueResponse(rec(i));
+    for (let i = 0; i < 40; i++) await enqueueResponseAsync(rec(i));
     expect(pendingResponses()).toBe(40);
-    expect(flushResponses()).toBe(40);
+    expect(await flushResponsesAsync()).toBe(40);
     expect(pendingResponses()).toBe(0);
     const byId = new Map((getStore("survey").prepare("SELECT id, answers FROM survey_response").all() as { id: string; answers: string }[]).map((r) => [r.id, (JSON.parse(r.answers) as { n: number }).n]));
     const arrival = order.map((id) => byId.get(id)!);
@@ -104,50 +104,50 @@ describe("shuffled batch writer", () => {
     expect(stored).not.toEqual([...Array(40).keys()]);
   });
 
-  it("@E2E-39 the writer writes in the order its shuffle returns (a reversing shuffle reverses the write order)", () => {
+  it("@E2E-39 the writer writes in the order its shuffle returns (a reversing shuffle reverses the write order)", async () => {
     const order: string[] = [];
-    setBatching({ flushMs: 3_600_000, flushItems: 1000, shuffle: (arr) => [...arr].sort((x: any, y: any) => y.rec.answers.n - x.rec.answers.n), onFlush: (bt) => order.push(...bt.map((x) => x.id)) });
-    for (let i = 0; i < 5; i++) enqueueResponse(rec(i));
-    expect(flushResponses()).toBe(5);
+    setBatching({ flushMs: 3_600_000, flushItems: 1000, shuffle: (arr) => [...arr].sort((x: any, y: any) => y.answers.n - x.answers.n), onFlush: (bt) => order.push(...bt.map((x) => x.id)) });
+    for (let i = 0; i < 5; i++) await enqueueResponseAsync(rec(i));
+    expect(await flushResponsesAsync()).toBe(5);
     const byId = new Map((getStore("survey").prepare("SELECT id, answers FROM survey_response").all() as { id: string; answers: string }[]).map((r) => [r.id, (JSON.parse(r.answers) as { n: number }).n]));
     expect(order.map((id) => byId.get(id))).toEqual([4, 3, 2, 1, 0]);
   });
 
   it("@E2E-39 flushes when flushItems are waiting, and on the jittered timer otherwise", async () => {
     setBatching({ flushMs: 3_600_000, flushItems: 3 });
-    enqueueResponse(rec(1)); enqueueResponse(rec(2));
+    await enqueueResponseAsync(rec(1)); await enqueueResponseAsync(rec(2));
     expect(pendingResponses()).toBe(2);
-    enqueueResponse(rec(3));
+    await enqueueResponseAsync(rec(3));
     expect(pendingResponses()).toBe(0);
     expect(responseCounts("s1")).toEqual({ app: 3, assisted: 0 });
     setBatching({ flushMs: 20, flushItems: 1000, random: () => 0 });
-    enqueueResponse(rec(4));
+    await enqueueResponseAsync(rec(4));
     expect(pendingResponses()).toBe(1);
     await new Promise((r) => setTimeout(r, 120));
     expect(pendingResponses()).toBe(0);
     expect(responseCounts("s1").app).toBe(4);
   });
 
-  it("@E2E-39 a crash between enqueue and flush loses nothing: the encrypted journal is recovered", () => {
-    enqueueResponse(rec(1)); enqueueResponse({ ...rec(2), kind: "assisted" });
+  it("@E2E-39 a crash between enqueue and flush loses nothing: the encrypted journal is recovered", async () => {
+    await enqueueResponseAsync(rec(1)); await enqueueResponseAsync({ ...rec(2), kind: "assisted" });
     const raw = getStore("survey").prepare("SELECT payload_enc FROM response_journal").all() as { payload_enc: string }[];
     expect(raw).toHaveLength(2);
     for (const r of raw) { expect(r.payload_enc).toMatch(/^v1\./); expect(r.payload_enc).not.toContain("answers"); }
     stopResponseTimer(); // "crash": the in-memory timer and counters are gone, the journal is on disk
     expect(responseCounts("s1")).toEqual({ app: 0, assisted: 0 });
-    expect(recoverResponseJournal()).toBe(2);
+    expect(await flushResponsesAsync()).toBe(2);
     expect(responseCounts("s1")).toEqual({ app: 1, assisted: 1 });
-    expect(recoverResponseJournal()).toBe(0);
-    expect(() => afterEnqueue()).not.toThrow();
+    expect(await flushResponsesAsync()).toBe(0);
+    await expect(afterEnqueueAsync()).resolves.toBeUndefined();
   });
 
-  it("@E2E-39 a failed flush leaves the journal intact for the next attempt", () => {
-    enqueueResponse(rec(1));
+  it("@E2E-39 a failed flush leaves the journal intact for the next attempt", async () => {
+    await enqueueResponseAsync(rec(1));
     getStore("survey").exec("ALTER TABLE survey_response RENAME TO survey_response_x");
-    expect(() => flushResponses()).toThrow();
+    await expect(flushResponsesAsync()).rejects.toThrow();
     expect(pendingResponses()).toBe(1);
     getStore("survey").exec("ALTER TABLE survey_response_x RENAME TO survey_response");
-    expect(flushResponses()).toBe(1);
+    expect(await flushResponsesAsync()).toBe(1);
   });
 });
 

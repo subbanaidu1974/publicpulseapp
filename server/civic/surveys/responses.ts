@@ -11,17 +11,17 @@
  * Batching: a response is first written, encrypted, to `response_journal` (random uuid key, no timestamp) in the SAME transaction that
  * spends its token. Rows move from the journal to the response table in SHUFFLED batches, flushed every CIVIC_SURVEY_FLUSH_MS (random
  * 0.5x..1.5x jitter, default 60 s) or when CIVIC_SURVEY_FLUSH_ITEMS (default 25) are waiting. Because the journal is durable, a crash loses
- * nothing: recoverResponseJournal() (called at start-up and by the jobs runner) flushes whatever is left. The journal is the only place
+ * nothing: flushResponsesAsync() (the periodic job) flushes whatever is left. The journal is the only place
  * where a response exists before shuffling; it is encrypted at rest with the civic key provider (purpose "survey-credential").
  * Residual risk (stated in docs/SURVEYS.md): SQLite page layout and the WAL file can still leak coarse write order to someone who has the
  * raw files; a database operator with file access is outside the secrecy guarantee anyway. On MySQL the binary log likewise keeps the
  * coarse write order of journal rows.
  *
- * The anonymous app channel and the periodic flush run on the async data layer (S-252). The synchronous twins below still serve the
- * assisted channel, publishing and closing until those are ported.
+ * The app channel, the assisted channel and the periodic flush all run on the async data layer (S-252). Only the schema and the two
+ * read helpers used by tests (pendingResponses, responseCounts) still use the synchronous handle.
  */
 import crypto from "node:crypto";
-import { getKeys, getStore, registerMigration, runInStore } from "../core";
+import { getKeys, getStore, registerMigration } from "../core";
 import type { SurveyForResponse } from "./source";
 import { SurveyResponseStore, type ResponseRow } from "../../data/repos/surveyResponses";
 import { sdb, surveyTx } from "./db";
@@ -125,15 +125,6 @@ function armTimer(): void {
 /** Stop the flush timer (process shutdown, tests). */
 export function stopResponseTimer(): void { if (timer) { clearTimeout(timer); timer = null; } waiting = 0; }
 
-/** The journal INSERT for one response. Callers run it inside their own survey-store transaction (the token spend). */
-export function journalInsert(rec: ResponseRecord): void {
-  db().prepare("INSERT INTO response_journal (id, payload_enc) VALUES (?, ?)").run(crypto.randomUUID(), getKeys().encrypt(PURPOSE, JSON.stringify(rec)));
-}
-/** Call AFTER the journalling transaction committed: counts the item and flushes when the batch is big enough, else arms the jittered timer. */
-export function afterEnqueue(): void {
-  waiting++;
-  if (waiting >= config().flushItems) { try { flushResponses(); } catch { armTimer(); } } else armTimer();
-}
 /** Redeem one credential: the token spend and the journalled answer stand or fall together. False when the token was already spent. */
 export async function spendAndJournal(surveyId: string, tokenHash: string, rec: ResponseRecord): Promise<boolean> {
   const payload = getKeys().encrypt(PURPOSE, JSON.stringify(rec));
@@ -144,7 +135,7 @@ export async function spendAndJournal(surveyId: string, tokenHash: string, rec: 
     return true;
   });
 }
-/** afterEnqueue for async callers: a full batch is flushed before this returns. */
+/** Call AFTER the journalling transaction committed: counts the item and a full batch is flushed before this returns. */
 export async function afterEnqueueAsync(): Promise<void> {
   waiting++;
   if (waiting >= config().flushItems) { try { await flushResponsesAsync(); } catch { armTimer(); } } else armTimer();
@@ -189,35 +180,6 @@ export async function enqueueResponseAsync(rec: ResponseRecord): Promise<void> {
   await afterEnqueueAsync();
 }
 
-/** Journal one response in its own transaction (assisted channel, which spends no token). */
-export function enqueueResponse(rec: ResponseRecord): void { runInStore("survey", () => journalInsert(rec)); afterEnqueue(); }
-
-/** Move every journalled response into its table, in shuffled order, with fresh random ids. Returns how many moved. */
-export function flushResponses(): number {
-  const rows = db().prepare("SELECT id, payload_enc FROM response_journal").all() as unknown as { id: string; payload_enc: string }[];
-  waiting = 0;
-  if (timer) { clearTimeout(timer); timer = null; }
-  if (!rows.length) return 0;
-  const c = config();
-  const recs = c.shuffle(rows.map((r) => ({ jid: r.id, rec: JSON.parse(getKeys().decrypt(PURPOSE, r.payload_enc)) as ResponseRecord })));
-  const batch: { id: string; kind: string }[] = [];
-  runInStore("survey", () => {
-    const ins = db().prepare("INSERT INTO survey_response (id, survey_id, answers, age_band, gender, tier, quality, mandal) VALUES (?,?,?,?,?,?,?,?)");
-    const insA = db().prepare("INSERT INTO survey_response_assisted (id, survey_id, answers, age_band, gender, tier, quality, mandal, channel, platform_linkable) VALUES (?,?,?,?,?,?,?,?,'assisted',1)");
-    const del = db().prepare("DELETE FROM response_journal WHERE id = ?");
-    for (const { jid, rec } of recs) {
-      const id = crypto.randomUUID(), s = rec.strata;
-      const args = [id, rec.survey_id, JSON.stringify(rec.answers), s.age_band, s.gender, s.tier, s.quality, s.mandal] as const;
-      if (rec.kind === "assisted") insA.run(...args); else ins.run(...args);
-      del.run(jid);
-      batch.push({ id, kind: rec.kind });
-    }
-  });
-  c.onFlush?.(batch);
-  return batch.length;
-}
-/** Start-up / job hook: flush anything a crash left in the journal. */
-export const recoverResponseJournal = (): number => flushResponses();
 export const pendingResponses = (): number => (db().prepare("SELECT COUNT(*) c FROM response_journal").get() as { c: number }).c;
 
 /** Counts for the results side: [app, assisted] per survey (journalled responses are not counted until flushed). */
