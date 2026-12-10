@@ -8,6 +8,8 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { isProductionEnv } from "../guards";
+import { sharedLimit } from "../../security";
+import type { SharedTake } from "../../shared/rate";
 
 export const WEBHOOK_SKEW_MS = 5 * 60_000;
 
@@ -23,9 +25,12 @@ export const webhookAuthConfigured = (): boolean => !!process.env.CIVIC_IVR_WEBH
 export function createWebhookAuth(now: () => number = () => Date.now()) {
   const seen = new Map<string, number>(); // signature -> expiry
   let warned = false;
+  // A signature accepted once across several servers (S-264): a one-token bucket per signature that refills only after the replay window, so a
+  // second use anywhere in the window is refused. The signature is stored only as a keyed hash. Made on first use: undefined without a shared store.
+  let sharedSeen: SharedTake | undefined;
   const reject = (res: Response, why: string) => { res.status(401).json({ error: "unauthorized", reason: why }); };
 
-  return function webhookAuth(req: Request & { rawBody?: Buffer }, res: Response, next: NextFunction): void {
+  return function webhookAuth(req: Request & { rawBody?: Buffer }, res: Response, next: NextFunction): void | Promise<void> {
     const secret = process.env.CIVIC_IVR_WEBHOOK_SECRET;
     const ips = (process.env.CIVIC_IVR_ALLOWED_IPS ?? "").split(",").map((s) => s.trim().replace(/^::ffff:/i, "")).filter(Boolean);
     if (!secret && !ips.length) {
@@ -49,7 +54,10 @@ export function createWebhookAuth(now: () => number = () => Date.now()) {
       for (const [k, exp] of seen) if (exp <= t) seen.delete(k);
       if (seen.has(sig)) return reject(res, "replay");
       seen.set(sig, t + 2 * WEBHOOK_SKEW_MS);
-      return next();
+      sharedSeen ??= sharedLimit("ivr-webhook-replay", 1, 1 / ((2 * WEBHOOK_SKEW_MS) / 1000));
+      if (!sharedSeen) return next();
+      // a store that does not answer leaves this server's own replay set to decide (see ../../shared/rate.ts)
+      return sharedSeen(sig, t).then((take) => { if (take && !take.ok) reject(res, "replay"); else next(); }, () => next());
     }
     return reject(res, "source not allowed");
   };
