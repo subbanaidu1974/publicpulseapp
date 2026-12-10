@@ -10,7 +10,7 @@ afterEach(endWorld);
 
 describe("bill consultation registry (S-35)", () => {
   it("@E2E-44 an officer registers a consultation; anyone reads it without login", async () => {
-    const creator = officer();
+    const creator = await officer();
     const c = await call(creator, "POST", "", draft());
     expect(c.status).toBe(201);
     const id = c.body.id as string;
@@ -33,8 +33,8 @@ describe("bill consultation registry (S-35)", () => {
   });
 
   it("@E2E-44 creation rules: official source URL, both summaries, audio metadata, creator roles", async () => {
-    const o = officer();
-    expect((await call(citizen(), "POST", "", draft())).status).toBe(403);
+    const o = await officer();
+    expect((await call(await citizen(), "POST", "", draft())).status).toBe(403);
     expect((await call(o, "POST", "", draft({ source_url: "https://example.com/bill.pdf" }))).body.code).toBe("source_url_not_official");
     expect((await call(o, "POST", "", draft({ source_url: "http://www.ap.gov.in/b.pdf" }))).body.code).toBe("source_url_not_official");
     const reviewed = draft(); (reviewed.clauses[0] as any).audio = [{ group: "farmers", status: "reviewed", duration_s: 30, file_id: "a1" }];
@@ -49,31 +49,31 @@ describe("bill consultation registry (S-35)", () => {
     expect(c.status).toBe(201);
     expect((await call(o, "POST", `/${c.body.id}/submit`)).body.code).toBe("summaries_required");
     // an admin creates on behalf of a named department
-    expect((await call(admin(), "POST", "", draft())).body.code).toBe("department_required");
-    expect((await call(admin(), "POST", "", draft({ department: "Revenue" }))).status).toBe(201);
+    expect((await call(await admin(), "POST", "", draft())).body.code).toBe("department_required");
+    expect((await call(await admin(), "POST", "", draft({ department: "Revenue" }))).status).toBe(201);
   });
 
   it("@E2E-44 panel: two distinct reviewers on the content hash, never the department's own; content is frozen", async () => {
-    const o = officer("Agriculture");
+    const o = await officer("Agriculture");
     const id = (await call(o, "POST", "", draft())).body.id as string;
     await call(o, "POST", `/${id}/submit`);
     expect((await call(o, "PATCH", `/${id}`, { title_en: "Changed title" })).body.code).toBe("content_frozen");
-    expect((await call(citizen(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403);
-    const sameDept = person({ role: "survey_panel", dept: "Agriculture" });
+    expect((await call(await citizen(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403);
+    const sameDept = await person({ role: "survey_panel", dept: "Agriculture" });
     // survey_panel seat with the department as its nominating org: government:Agriculture conflicts only for officers; use an officer+panel holder
-    const both = officer("Agriculture");
+    const both = await officer("Agriculture");
     expect((await call(both, "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403);
     void sameDept;
-    const a = admin();
+    const a = await admin();
     expect((await call(a, "POST", `/${id}/panel/review`, { decision: "approve" })).body.result).toBe("in_review");
     expect((await call(a, "POST", `/${id}/panel/review`, { decision: "approve" })).body.code).toBe("already_reviewed");
-    expect((await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve" })).body.result).toBe("approved");
+    expect((await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve" })).body.result).toBe("approved");
     expect((await call(null, "GET", `/${id}`)).body.status).toBe("approved");
     // a rejection returns it to draft (private) with notes
     const id2 = (await call(o, "POST", "", draft())).body.id as string;
     await call(o, "POST", `/${id2}/submit`);
-    expect((await call(admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "x" })).body.code).toBe("rejection_needs_notes");
-    expect((await call(admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "the TE summary is not plain language" })).body.result).toBe("draft");
+    expect((await call(await admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "x" })).body.code).toBe("rejection_needs_notes");
+    expect((await call(await admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "the TE summary is not plain language" })).body.result).toBe("draft");
     // the database refuses edits to frozen content too
     expect(() => getStore("survey").prepare("UPDATE consultations SET title_en = 'x' WHERE id = ?").run(id)).toThrow(/content_frozen/);
     expect(() => getStore("survey").prepare("DELETE FROM consultation_versions WHERE consultation_id = ?").run(id)).toThrow(/append_only/);
@@ -83,16 +83,16 @@ describe("bill consultation registry (S-35)", () => {
     const { id, creator } = await openConsultation();
     const before = (await call(null, "GET", `/${id}`)).body;
     const fix = { reason_en: "Corrected the payment period in clause 2", clauses: [{ n: 2, summary_en: "Traders must pay farmers within five days of a sale.", summary_te: "అమ్మకం జరిగిన ఐదు రోజుల్లోగా వ్యాపారులు రైతులకు చెల్లించాలి." }] };
-    expect((await call(citizen(), "POST", `/${id}/corrections`, fix)).status).toBe(403);
+    expect((await call(await citizen(), "POST", `/${id}/corrections`, fix)).status).toBe(403);
     expect((await call(creator, "POST", `/${id}/corrections`, { ...fix, reason_en: "x" })).body.code).toBe("reason_required");
     const corr = await call(creator, "POST", `/${id}/corrections`, fix);
     expect(corr.status).toBe(201);
     // still the old version publicly until approved
     expect((await call(null, "GET", `/${id}/clauses/2`)).body.clause.summary_en).toContain("seven days");
     expect((await call(creator, "POST", `/${id}/corrections`, fix)).body.code).toBe("correction_pending");
-    const r1 = await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    const r1 = await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
     expect(r1.body.result).toBe("correction_pending");
-    const r2 = await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    const r2 = await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
     expect(r2.body.result).toBe("correction_applied");
     const after = (await call(null, "GET", `/${id}`)).body;
     expect(after.version).toBe(2);
@@ -110,15 +110,15 @@ describe("bill consultation registry (S-35)", () => {
 
   it("@E2E-44 audio is never auto-marked reviewed: only a human panel review of a real recording does", async () => {
     const { id, creator } = await openConsultation();
-    expect((await call(admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).body.code).toBe("audio_not_recorded");
+    expect((await call(await admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).body.code).toBe("audio_not_recorded");
     const rec = { reason_en: "Added the recorded farmers audio", clauses: [{ n: 1, audio: [{ group: "farmers", file_id: "aud-001", duration_s: 42, status: "recorded" }] }] };
     const corr = await call(creator, "POST", `/${id}/corrections`, rec);
     expect(corr.status).toBe(201);
-    await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
-    await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
     expect((await call(null, "GET", `/${id}/clauses/1`)).body.clause.audio[0].status).toBe("recorded");
     expect((await call(creator, "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(403);
-    expect((await call(admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(200);
+    expect((await call(await admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(200);
     expect((await call(null, "GET", `/${id}/clauses/1`)).body.clause.audio[0].status).toBe("reviewed");
   });
 

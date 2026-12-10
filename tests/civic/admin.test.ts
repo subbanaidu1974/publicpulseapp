@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, grantRoleAsync, hasRole, listRoles, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, hasRoleAsync, listRoles, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
 import { adminRouter, base32Decode, base32Encode, hotp, matchTotp, totp } from "../../server/civic/admin/routes";
 
 let server: Server;
@@ -91,18 +91,18 @@ describe("admin roles (S-140)", () => {
     expect((await call(a1.token, "POST", "/roles/requests", req, { "x-totp-code": "000000" })).body.code).toBe("mfa_invalid");
     const c1 = await call(a1.token, "POST", "/roles/requests", req, { "x-totp-code": a1.code() });
     expect(c1.status).toBe(201);
-    expect(hasRole(target.id, "officer")).toBe(false); // nothing yet
+    expect(await hasRoleAsync(target.id, "officer")).toBe(false); // nothing yet
     // same admin cannot approve their own request
     const self = await call(a1.token, "POST", `/roles/requests/${c1.body.id}/approve`, {}, { "x-totp-code": a1.code() });
     expect(self.status).toBe(403); expect(self.body.code).toBe("dual_control");
-    expect(hasRole(target.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(target.id, "officer")).toBe(false);
     // an admin cannot grant themselves a role either
     expect((await call(a1.token, "POST", "/roles/requests", { ...req, person_id: a1.id }, { "x-totp-code": a1.code() })).body.code).toBe("self_grant");
     // second admin approves
     const code2 = a2.code();
     const ok = await call(a2.token, "POST", `/roles/requests/${c1.body.id}/approve`, {}, { "x-totp-code": code2 });
     expect(ok.status).toBe(200);
-    expect(hasRole(target.id, "officer", "village:7")).toBe(true);
+    expect(await hasRoleAsync(target.id, "officer", "village:7")).toBe(true);
     expect(getDb().prepare("SELECT department, granted_by FROM roles WHERE person_id=? AND role='officer'").get(target.id)).toEqual({ department: "Water", granted_by: a2.id });
     // replaying the same code is refused
     const replay = await call(a2.token, "GET", "/roles/requests?status=approved");
@@ -110,7 +110,7 @@ describe("admin roles (S-140)", () => {
     const c2 = await call(a1.token, "POST", "/roles/requests", { ...req, action: "revoke", reason: "moved to another district" }, { "x-totp-code": a1.code() });
     expect((await call(a2.token, "POST", `/roles/requests/${c2.body.id}/approve`, {}, { "x-totp-code": code2 })).body.code).toBe("mfa_invalid");
     expect((await call(a2.token, "POST", `/roles/requests/${c2.body.id}/approve`, {}, { "x-totp-code": a2.code() })).status).toBe(200);
-    expect(hasRole(target.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(target.id, "officer")).toBe(false);
     // everything is in the audit log, privileged list reads included, and the chain still verifies
     const actions = (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(["admin.role_request.create", "admin.role_request.approve", "admin.role_request.self_approval_refused", "role.grant", "role.revoke", "read.sensitive"]));
@@ -128,7 +128,7 @@ describe("admin roles (S-140)", () => {
     expect(r2.status).toBe(201);
     expect((await call(a1.token, "POST", "/role-requests", { action: "revoke", person_id: a2.id, role: "admin", reason: "again please" }, { "x-recovery-code": a1.recovery[0] })).body.code).toBe("mfa_invalid");
     expect((await call(a2.token, "POST", `/role-requests/${r2.body.id}/approve`, {}, { "x-totp-code": a2.code() })).status).toBe(200);
-    expect(hasRole(a2.id, "admin")).toBe(false);
+    expect(await hasRoleAsync(a2.id, "admin")).toBe(false);
     // a1 is now the only admin: a revoke request cannot be completed by anyone (no second admin) and reject works
     expect((await call(a2.token, "GET", "/roles")).status).toBe(403);
   });
@@ -153,7 +153,7 @@ describe("admin roles (S-140)", () => {
     migrate();
     expect(d.prepare("SELECT role, jurisdiction, department, granted_by FROM roles WHERE person_id=?").get(p.id)).toEqual({ role: "officer", jurisdiction: "lgd-99", department: "Health", granted_by: "system:migration" });
     expect(d.prepare("SELECT COUNT(*) AS c FROM roles WHERE person_id='ghost-person'").get()).toEqual({ c: 0 });
-    expect(hasRole(p.id, "officer", "lgd-99")).toBe(true);
+    expect(await hasRoleAsync(p.id, "officer", "lgd-99")).toBe(true);
   });
 });
 

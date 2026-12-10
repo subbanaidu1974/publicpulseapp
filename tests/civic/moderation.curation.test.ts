@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { getDb, grantRoleAsync as grantCoreRoleAsync, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
@@ -86,7 +86,7 @@ describe("held queue and decisions (S-142)", () => {
     // a plain moderator cannot decide an escalated item; an admin can
     expect((await call("POST", `/${c}/moderate`, "mod-2", { decision: "approve" })).status).toBe(403);
     const admin = await createPersonAsync({ phone: "+919876511111", pin: "4821", consentVersion: "v1" });
-    grantCoreRole("system", admin.id, "admin");
+    await grantCoreRoleAsync("system", admin.id, "admin");
     expect((await call("POST", `/${c}/moderate`, admin.id, { decision: "reject" })).body.decision).toBe("takedown");
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM moderation_action").get()).toMatchObject({ c: 4 });
     expect(verifyAuditChain().ok).toBe(true);

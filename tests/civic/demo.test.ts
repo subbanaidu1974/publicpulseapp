@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, hasRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, hasRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { DEMO_PERSONAS, createDemoRouter, demoEnabled } from "../../server/civic/demo";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { productionProblems } from "../../server/civic/guards";
@@ -54,7 +54,7 @@ describe("demo personas, no registration (S-166)", () => {
       const r = await call("POST", "/demo/login", { persona: p.key });
       expect(r.status).toBe(200);
       expect((await call("GET", "/identity/me", undefined, r.json.token)).status).toBe(200);
-      for (const g of p.roles) expect(hasRole(r.json.person.id, g.role)).toBe(true);
+      for (const g of p.roles) expect(await hasRoleAsync(r.json.person.id, g.role)).toBe(true);
       const row = getDb().prepare("SELECT phone_hash, email_hash, pin_hash FROM persons WHERE id = ?").get(r.json.person.id) as Record<string, string | null>;
       expect({ ...row }).toEqual({ phone_hash: null, email_hash: null, pin_hash: null });
       expect(r.json.person.flags).toContain("demo");

@@ -2,7 +2,7 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSession, getDb, grantRole, migrate, resetDbForTests } from "../../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { consultationsRouter } from "../../../server/civic/consultations";
@@ -26,14 +26,14 @@ export async function freshWorld(): Promise<void> {
 export function endWorld(): void { setRegistryClock(null); setCommentReviewer(null); for (const k of ENVS) delete process.env[k]; }
 
 export interface P { id: string; token: string }
-export function person(o: { role?: RoleName; dept?: string; tier?: "T0" | "T1" | "T2"; village?: string | null } = {}): P {
+export async function person(o: { role?: RoleName; dept?: string; tier?: "T0" | "T1" | "T2"; village?: string | null } = {}): Promise<P> {
   const id = randomUUID(), old = new Date(T0.getTime() - 60 * DAY).toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from, tier, residence_unit, flags) VALUES (?,?,?,?,?,?)").run(id, old, old, o.tier ?? "T1", o.village === undefined ? "DEMO-V-KLR" : o.village, "[]");
-  if (o.role) grantRole("system", id, o.role, null, o.dept ?? null);
-  return { id, token: createSession(id) };
+  if (o.role) await grantRoleAsync("system", id, o.role, null, o.dept ?? null);
+  return { id, token: await createSessionAsync(id) };
 }
-export const officer = (dept = "Agriculture") => person({ role: "officer", dept });
-export const admin = () => person({ role: "admin" });
+export const officer = (dept = "Agriculture"): Promise<P> => person({ role: "officer", dept });
+export const admin = (): Promise<P> => person({ role: "admin" });
 export const citizen = () => person();
 
 let server: Server;
@@ -79,13 +79,13 @@ export function draft(over: Record<string, unknown> = {}) {
 
 /** create -> submit -> two approvals -> publish. Returns the open consultation's id and its creator. */
 export async function openConsultation(over: Record<string, unknown> = {}, dept = "Agriculture") {
-  const creator = officer(dept);
+  const creator = await officer(dept);
   const c = await call(creator, "POST", "", draft(over));
   if (c.status !== 201) throw new Error("create failed " + JSON.stringify(c.body));
   const id = c.body.id as string;
   const s = await call(creator, "POST", `/${id}/submit`);
   if (s.status !== 200) throw new Error("submit failed " + JSON.stringify(s.body));
-  for (let i = 0; i < 2; i++) { const r = await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", notes: "plain language ok" }); if (r.status !== 200) throw new Error("review failed " + JSON.stringify(r.body)); }
+  for (let i = 0; i < 2; i++) { const r = await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", notes: "plain language ok" }); if (r.status !== 200) throw new Error("review failed " + JSON.stringify(r.body)); }
   const p = await call(creator, "POST", `/${id}/publish`);
   if (p.status !== 200) throw new Error("publish failed " + JSON.stringify(p.body));
   return { id, creator };

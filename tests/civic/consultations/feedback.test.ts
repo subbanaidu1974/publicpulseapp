@@ -15,10 +15,10 @@ const fb = (clause: number, stance: string, extra: Record<string, unknown> = {})
 describe("feedback (S-35)", () => {
   it("@E2E-44 only authenticated, eligible adults give feedback; one row per person and clause, last edit wins", async () => {
     const { id } = await openConsultation();
-    const p = citizen();
+    const p = await citizen();
     expect((await call(null, "POST", `/${id}/feedback`, fb(1, "support"))).status).toBe(401);
-    expect((await call(person({ tier: "T0", village: null }), "POST", `/${id}/feedback`, fb(1, "support"))).body.code).toBe("tier_too_low");
-    expect((await call(person({ village: "DEMO-V-UNKNOWN" }), "POST", `/${id}/feedback`, fb(1, "support"))).status).toBe(403);
+    expect((await call(await person({ tier: "T0", village: null }), "POST", `/${id}/feedback`, fb(1, "support"))).body.code).toBe("tier_too_low");
+    expect((await call(await person({ village: "DEMO-V-UNKNOWN" }), "POST", `/${id}/feedback`, fb(1, "support"))).status).toBe(403);
     expect((await call(p, "POST", `/${id}/feedback`, fb(9, "support"))).body.code).toBe("clause_invalid");
     expect((await call(p, "POST", `/${id}/feedback`, fb(1, "love"))).body.code).toBe("stance_invalid");
     const a = await call(p, "POST", `/${id}/feedback`, fb(1, "support"));
@@ -34,12 +34,12 @@ describe("feedback (S-35)", () => {
     // no person id in the survey store
     expect(JSON.stringify(getStore("survey").prepare("SELECT * FROM consultation_feedback").all())).not.toContain(p.id);
     // an ineligible caller learns why on /mine
-    expect((await call(person({ tier: "T0", village: null }), "GET", `/${id}/mine`)).body.eligible).toBe(false);
+    expect((await call(await person({ tier: "T0", village: null }), "GET", `/${id}/mine`)).body.eligible).toBe(false);
   });
 
   it("@E2E-44 comments: 1500 character cap, EN or TE only, moderation holds personal data", async () => {
     const { id } = await openConsultation();
-    const p = citizen();
+    const p = await citizen();
     expect((await call(p, "POST", `/${id}/feedback`, fb(1, "support", { comment: "a".repeat(1501) }))).body.code).toBe("comment_too_long");
     expect((await call(p, "POST", `/${id}/feedback`, fb(1, "support", { comment: "a".repeat(1500) }))).status).toBe(201);
     expect((await call(p, "POST", `/${id}/feedback`, fb(1, "support", { comment: "这个条款不好 这个条款不好" }))).body.code).toBe("comment_language");
@@ -52,7 +52,7 @@ describe("feedback (S-35)", () => {
   it("@E2E-44 figures are never live; aggregates are k-suppressed and rounded; held and unconsented comments are not public", async () => {
     process.env.SURVEY_MIN_CELL = "5"; process.env.SURVEY_ROUND_TO = "5"; process.env.SURVEY_PUBLISH_DELAY_HOURS = "24";
     const { id } = await openConsultation();
-    const people = Array.from({ length: 12 }, () => citizen());
+    const people = await Promise.all(Array.from({ length: 12 }, () => citizen()));
     for (const [i, p] of people.entries()) {
       const r = await call(p, "POST", `/${id}/feedback`, fb(1, i < 7 ? "support" : "oppose", i === 0 ? { comment: "Please keep the yard fee low for small farmers.", public_ok: true } : i === 1 ? { comment: "Private note about fees.", public_ok: false } : i === 2 ? { comment: "reach me at 9876543211", public_ok: true } : {}));
       expect(r.status).toBe(201);
@@ -87,12 +87,12 @@ describe("feedback (S-35)", () => {
   it("@E2E-45 rate limits per person and per network prefix; limited requests are counted for the report", async () => {
     process.env.CONSULT_FEEDBACK_PER_MIN_PERSON = "3";
     const { id } = await openConsultation();
-    const p = citizen();
+    const p = await citizen();
     for (let i = 0; i < 3; i++) expect((await call(p, "POST", `/${id}/feedback`, fb(1, "support"))).status).toBeLessThan(300);
     expect((await call(p, "POST", `/${id}/feedback`, fb(1, "oppose"))).status).toBe(429);
     delete process.env.CONSULT_FEEDBACK_PER_MIN_PERSON; process.env.CONSULT_FEEDBACK_PER_MIN_NET = "5";
     let limited = 0;
-    for (let i = 0; i < 9; i++) if ((await call(citizen(), "POST", `/${id}/feedback`, fb(2, "support"))).status === 429) limited++;
+    for (let i = 0; i < 9; i++) if ((await call(await citizen(), "POST", `/${id}/feedback`, fb(2, "support"))).status === 429) limited++;
     expect(limited).toBeGreaterThanOrEqual(4);
     expect((getStore("survey").prepare("SELECT SUM(limited) s FROM consultation_burst").get() as any).s).toBeGreaterThanOrEqual(5);
   });
@@ -115,7 +115,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     process.env.SURVEY_MIN_CELL = "5"; process.env.SURVEY_ROUND_TO = "5"; process.env.SURVEY_PUBLISH_DELAY_HOURS = "0";
     process.env.CONSULT_FEEDBACK_PER_MIN_NET = "100000"; process.env.CONSULT_FEEDBACK_PER_MIN_PERSON = "100000";
     const { id } = await openConsultation();
-    const crowd = Array.from({ length: 500 }, () => person());
+    const crowd = await Promise.all(Array.from({ length: 500 }, () => person()));
     for (const [i, p] of crowd.entries()) {
       // submitFeedback on SQLite never leaves the microtask queue: give the test server's idle sockets a turn
       if (i % 50 === 0) await new Promise((done) => setImmediate(done));
@@ -126,20 +126,20 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     for (const p of crowd.slice(0, 100)) expect(await submitFeedback(p.id, id, { clause: 1, stance: "oppose", comment: "Withdraw this clause now it harms small farmers and traders" }, "203.0.113.9", clock.now)).toMatchObject({ ok: true, edited: true });
     // 12 organic people with different views
     const organic = ["Support but cap the fee", "Needs a clearer definition of notified produce", "Good for market transparency", "Add an appeal process for traders", "Digital records should be free", "Extend the timeline to six months", "Explain how small yards are covered", "Add Telugu forms at every yard", "Fix payment delays first", "Women self help groups need a counter", "Include fisheries", "Review after one year"];
-    for (const [i, t] of organic.entries()) await submitFeedback(person().id, id, { clause: 1, stance: i % 2 ? "support_changes" : "support", comment: t }, "198.51.100." + i, clock.now);
+    for (const [i, t] of organic.entries()) await submitFeedback((await person()).id, id, { clause: 1, stance: i % 2 ? "support_changes" : "support", comment: t }, "198.51.100." + i, clock.now);
     expect(getStore("survey").prepare("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1").get()).toMatchObject({ c: 512 });
     expect(getStore("survey").prepare("SELECT COUNT(DISTINCT person_key) c FROM consultation_feedback").get()).toMatchObject({ c: 512 });
 
     tick(21 * DAY); await runConsultationJobs(clock.now);
-    const o = officer();
-    const an = await call(admin(), "GET", `/${id}/analyst`);
+    const o = await officer();
+    const an = await call(await admin(), "GET", `/${id}/analyst`);
     expect(an.status).toBe(200);
     expect(an.body.clusters[0]).toMatchObject({ clause: 1, flagged: true });
     expect(an.body.clusters[0].size).toBeGreaterThanOrEqual(495);
     expect(an.body.clusters.filter((c: any) => c.size >= 100)).toHaveLength(1); // one item for the analyst, not 500
     expect(an.body.flags.bursts.length).toBeGreaterThanOrEqual(1); // >= 100 per minute
     expect(an.body.flags.peak_per_minute).toBeGreaterThanOrEqual(500);
-    expect((await call(citizen(), "GET", `/${id}/analyst`)).status).toBe(403);
+    expect((await call(await citizen(), "GET", `/${id}/analyst`)).status).toBe(403);
     void o;
 
     const f = (await call(null, "GET", `/${id}/figures`)).body;
@@ -154,9 +154,9 @@ describe("anti-astroturf and the closing report (S-36)", () => {
 
   it("@E2E-45 review coverage is exact: a no-op reviewer never claims machine summarisation, and only recorded reads count", async () => {
     const { id } = await openConsultation();
-    for (let i = 0; i < 4; i++) await call(citizen(), "POST", `/${id}/feedback`, fb(1, "support", { comment: "Comment number " + "abcd"[i] + " about the yard fee for farmers in my area" }));
+    for (let i = 0; i < 4; i++) await call(await citizen(), "POST", `/${id}/feedback`, fb(1, "support", { comment: "Comment number " + "abcd"[i] + " about the yard fee for farmers in my area" }));
     tick(21 * DAY); await runConsultationJobs(clock.now);
-    const a = admin();
+    const a = await admin();
     const run = await call(a, "POST", `/${id}/review/run`);
     expect(run.body).toMatchObject({ kind: "none", summarised: 0 });
     let an = (await call(a, "GET", `/${id}/analyst`)).body;
@@ -179,14 +179,14 @@ describe("anti-astroturf and the closing report (S-36)", () => {
   async function closedWithFeedback() {
     process.env.SURVEY_MIN_CELL = "5"; process.env.SURVEY_PUBLISH_DELAY_HOURS = "0";
     const { id, creator } = await openConsultation();
-    for (let i = 0; i < 6; i++) await call(citizen(), "POST", `/${id}/feedback`, fb(1 + (i % 2), i % 3 ? "support" : "oppose", { comment: "Remarks " + "abcdef"[i] + " on this clause for small farmers" }));
+    for (let i = 0; i < 6; i++) await call(await citizen(), "POST", `/${id}/feedback`, fb(1 + (i % 2), i % 3 ? "support" : "oppose", { comment: "Remarks " + "abcdef"[i] + " on this clause for small farmers" }));
     tick(21 * DAY); await runConsultationJobs(clock.now);
     return { id, creator };
   }
 
   it("@E2E-45 a consultation cannot be completed without a published closing report", async () => {
     const { id, creator } = await closedWithFeedback();
-    const dept = officer("Agriculture");
+    const dept = await officer("Agriculture");
     const done = await call(dept, "POST", `/${id}/complete`);
     expect(done.status).toBe(409);
     expect(done.body.code).toBe("closing_report_required");
@@ -195,13 +195,13 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     expect((await call(null, "GET", `/${id}/closing-report`)).body.code).toBe("report_not_published");
 
     // the panel cannot publish without a department response per clause
-    const a = admin();
+    const a = await admin();
     let pub = await call(a, "POST", `/${id}/closing-report/publish`);
     expect(pub.status).toBe(409);
     expect(pub.body.missing.find((m: any) => m.code === "department_response_required").clauses).toEqual([1, 2]);
     // only an officer of the department answers
     expect((await call(a, "POST", `/${id}/closing-report/responses`, { clause: 1, kind: "response", text_en: "We will lower the fee for small farmers." })).status).toBe(403);
-    expect((await call(officer("Revenue"), "POST", `/${id}/closing-report/responses`, { clause: 1, kind: "response", text_en: "We will lower the fee for small farmers." })).status).toBe(403);
+    expect((await call(await officer("Revenue"), "POST", `/${id}/closing-report/responses`, { clause: 1, kind: "response", text_en: "We will lower the fee for small farmers." })).status).toBe(403);
     expect((await call(creator, "POST", `/${id}/closing-report/responses`, { clause: 1, kind: "no_change", text_en: "short" })).body.code).toBe("reasons_required");
     expect((await call(creator, "POST", `/${id}/closing-report/responses`, { clause: 1, kind: "response", text_en: "We will lower the fee for small farmers." })).status).toBe(200);
     pub = await call(a, "POST", `/${id}/closing-report/publish`);

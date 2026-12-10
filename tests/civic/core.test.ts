@@ -119,7 +119,7 @@ describe("core: audit log (S-42)", () => {
 });
 
 import express from "express";
-import { grantRoleAsync, hasRole, listRoles, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
+import { grantRoleAsync, hasRoleAsync, listRoles, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
 
 function mkPerson(id: string) {
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)").run(id, new Date().toISOString(), new Date().toISOString());
@@ -131,19 +131,19 @@ describe("core: roles", () => {
     await expect(grantRoleAsync("rando", "off1", "officer")).rejects.toThrow();
     await grantRoleAsync("system", "admin1", "admin");
     await grantRoleAsync("admin1", "off1", "officer", "village:123");
-    expect(hasRole("off1", "officer")).toBe(true);
-    expect(hasRole("off1", "officer", "village:123")).toBe(true);
-    expect(hasRole("off1", "officer", "village:999")).toBe(false);
-    expect(hasRole("off1", "moderator")).toBe(false);
+    expect(await hasRoleAsync("off1", "officer")).toBe(true);
+    expect(await hasRoleAsync("off1", "officer", "village:123")).toBe(true);
+    expect(await hasRoleAsync("off1", "officer", "village:999")).toBe(false);
+    expect(await hasRoleAsync("off1", "moderator")).toBe(false);
     await grantRoleAsync("admin1", "off1", "moderator");
-    expect(hasRole("off1", "moderator", "anywhere")).toBe(true); // unscoped covers all
+    expect(await hasRoleAsync("off1", "moderator", "anywhere")).toBe(true); // unscoped covers all
     expect(listRoles("off1")).toEqual([{ role: "moderator", jurisdiction: null }, { role: "officer", jurisdiction: "village:123" }]);
     const rows = getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'role.%'").all() as { action: string }[];
     expect(rows.length).toBe(3);
     await expect(revokeRoleAsync("rando", "off1", "officer")).rejects.toThrow("only an admin");
-    expect(hasRole("off1", "officer")).toBe(true);
+    expect(await hasRoleAsync("off1", "officer")).toBe(true);
     await revokeRoleAsync("admin1", "off1", "officer");
-    expect(hasRole("off1", "officer")).toBe(false);
+    expect(await hasRoleAsync("off1", "officer")).toBe(false);
     expect(verifyAuditChain().ok).toBe(true);
   });
 
