@@ -90,9 +90,9 @@ describe("shuffled batch writer", () => {
     const order: string[] = [];
     setBatching({ flushMs: 3_600_000, flushItems: 1000, onFlush: (b) => order.push(...b.map((x) => x.id)) });
     for (let i = 0; i < 40; i++) await enqueueResponseAsync(rec(i));
-    expect(pendingResponses()).toBe(40);
+    expect(await pendingResponses()).toBe(40);
     expect(await flushResponsesAsync()).toBe(40);
-    expect(pendingResponses()).toBe(0);
+    expect(await pendingResponses()).toBe(0);
     const byId = new Map((getStore("survey").prepare("SELECT id, answers FROM survey_response").all() as { id: string; answers: string }[]).map((r) => [r.id, (JSON.parse(r.answers) as { n: number }).n]));
     const arrival = order.map((id) => byId.get(id)!);
     expect([...arrival].sort((a, b) => a - b)).toEqual([...Array(40).keys()]); // nothing lost, nothing duplicated
@@ -116,16 +116,16 @@ describe("shuffled batch writer", () => {
   it("@E2E-39 flushes when flushItems are waiting, and on the jittered timer otherwise", async () => {
     setBatching({ flushMs: 3_600_000, flushItems: 3 });
     await enqueueResponseAsync(rec(1)); await enqueueResponseAsync(rec(2));
-    expect(pendingResponses()).toBe(2);
+    expect(await pendingResponses()).toBe(2);
     await enqueueResponseAsync(rec(3));
-    expect(pendingResponses()).toBe(0);
-    expect(responseCounts("s1")).toEqual({ app: 3, assisted: 0 });
+    expect(await pendingResponses()).toBe(0);
+    expect(await responseCounts("s1")).toEqual({ app: 3, assisted: 0 });
     setBatching({ flushMs: 20, flushItems: 1000, random: () => 0 });
     await enqueueResponseAsync(rec(4));
-    expect(pendingResponses()).toBe(1);
+    expect(await pendingResponses()).toBe(1);
     await new Promise((r) => setTimeout(r, 120));
-    expect(pendingResponses()).toBe(0);
-    expect(responseCounts("s1").app).toBe(4);
+    expect(await pendingResponses()).toBe(0);
+    expect((await responseCounts("s1")).app).toBe(4);
   });
 
   it("@E2E-39 a crash between enqueue and flush loses nothing: the encrypted journal is recovered", async () => {
@@ -134,9 +134,9 @@ describe("shuffled batch writer", () => {
     expect(raw).toHaveLength(2);
     for (const r of raw) { expect(r.payload_enc).toMatch(/^v1\./); expect(r.payload_enc).not.toContain("answers"); }
     stopResponseTimer(); // "crash": the in-memory timer and counters are gone, the journal is on disk
-    expect(responseCounts("s1")).toEqual({ app: 0, assisted: 0 });
+    expect(await responseCounts("s1")).toEqual({ app: 0, assisted: 0 });
     expect(await flushResponsesAsync()).toBe(2);
-    expect(responseCounts("s1")).toEqual({ app: 1, assisted: 1 });
+    expect(await responseCounts("s1")).toEqual({ app: 1, assisted: 1 });
     expect(await flushResponsesAsync()).toBe(0);
     await expect(afterEnqueueAsync()).resolves.toBeUndefined();
   });
@@ -145,7 +145,7 @@ describe("shuffled batch writer", () => {
     await enqueueResponseAsync(rec(1));
     getStore("survey").exec("ALTER TABLE survey_response RENAME TO survey_response_x");
     await expect(flushResponsesAsync()).rejects.toThrow();
-    expect(pendingResponses()).toBe(1);
+    expect(await pendingResponses()).toBe(1);
     getStore("survey").exec("ALTER TABLE survey_response_x RENAME TO survey_response");
     expect(await flushResponsesAsync()).toBe(1);
   });

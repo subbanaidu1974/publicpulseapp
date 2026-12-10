@@ -53,7 +53,7 @@ describe("channel rule: issue/service and bill topics only", () => {
       expect(topicAllowedAssisted(s)).toBe(false);
       try { await submitAssistedAsync("nobody", s.id, { q1: "a", q2: 3 }); expect.unreachable(); }
       catch (e) { expect(e).toBeInstanceOf(AssistedRefused); expect(e).toMatchObject({ code: "channel_not_allowed", status: 403 }); }
-      expect(responseCounts(s.id)).toEqual({ app: 0, assisted: 0 });
+      expect(await responseCounts(s.id)).toEqual({ app: 0, assisted: 0 });
       expect(await listAssistedSurveysAsync(person.id)).toEqual([]);
     }
     for (const topic of ["issue_service", "bill"] as const) expect(topicAllowedAssisted(phoneSurvey({ topic_class: topic }))).toBe(true);
@@ -71,7 +71,7 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
     const s = phoneSurvey(); useSurveys(s);
     await submitAssistedAsync(person.id, s.id, { q1: "b", q2: 2 });
     await flushResponsesAsync();
-    expect(responseCounts(s.id)).toEqual({ app: 0, assisted: 1 });
+    expect(await responseCounts(s.id)).toEqual({ app: 0, assisted: 1 });
     const row = getStore("survey").prepare("SELECT * FROM survey_response_assisted").get() as any;
     expect(row).toMatchObject({ survey_id: s.id, channel: "assisted", platform_linkable: 1, tier: "T1", quality: "normal", mandal: "DEMO-M-KLP", age_band: "NA", gender: "NS" });
     expect(JSON.parse(row.answers)).toEqual({ q1: "b", q2: 2 });
@@ -85,7 +85,7 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
     await submitAssistedAsync(person.id, s.id, { q1: "a", q2: 5 });
     await expect(submitAssistedAsync(person.id, s.id, { q1: "c", q2: 1 })).rejects.toMatchObject({ code: "already_responded", status: 409 });
     await flushResponsesAsync();
-    expect(responseCounts(s.id).assisted).toBe(1);
+    expect((await responseCounts(s.id)).assisted).toBe(1);
     const { s: srv, base } = await serve();
     try {
       const login = await getCredential(base, { id: person.id, token: (await import("../../../server/civic/core")).createSession(person.id) }, s.id);
@@ -114,7 +114,7 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
       expect(r.status).toBe(201);
       await submitAssistedAsync(person.id, s.id, { q1: "c", q2: 2 });
       await flushResponsesAsync();
-      expect(responseCounts(s.id)).toEqual({ app: 1, assisted: 1 });
+      expect(await responseCounts(s.id)).toEqual({ app: 1, assisted: 1 });
     } finally { srv.close(); }
   }, 60_000);
 });
@@ -156,7 +156,7 @@ describe("IVR: the survey branch of the voice menu (S-31)", () => {
     await post("/ivr", { callId, digits: "3" });
     const r = await post("/ivr", { callId, digits: "9999" });
     expect(r.body.state).toBe("pin");
-    expect(responseCounts("x")).toEqual({ app: 0, assisted: 0 });
+    expect(await responseCounts("x")).toEqual({ app: 0, assisted: 0 });
   });
 
   it("@E2E-40 with no phone-answerable survey (political only) the caller is told so; nothing is asked or stored", async () => {

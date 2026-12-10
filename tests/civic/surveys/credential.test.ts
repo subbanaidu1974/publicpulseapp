@@ -235,7 +235,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     expect(r.status).toBe(201);
     expect(r.body).toEqual({ ok: true, message: expect.any(String) }); // no id, no receipt
     expect(r.headers.get("set-cookie")).toBeNull();
-    expect(pendingResponses()).toBe(1);
+    expect(await pendingResponses()).toBe(1);
     expect(await flushResponsesAsync()).toBe(1);
     const row = getStore("survey").prepare("SELECT * FROM survey_response").get() as any;
     expect(row).toMatchObject({ survey_id: s.id, age_band: "25-34", gender: "F", tier: "T1", quality: "normal", mandal: "DEMO-M-KLP" });
