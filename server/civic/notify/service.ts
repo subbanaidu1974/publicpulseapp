@@ -4,7 +4,7 @@
  * All SQL is in server/data/repos/notify.ts (S-250); everything here that touches the database is async.
  */
 import crypto from "node:crypto";
-import { auditAsync, canonicalJson, getKeys, hasRole, listRolesDetailed } from "../core";
+import { auditAsync, canonicalJson, getKeys, hasRoleAsync, listRolesDetailedAsync } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { NotifyStore, type Row } from "../../data/repos/notify";
 import { E164_IN, personsOnPhone } from "../identity/service";
@@ -259,7 +259,7 @@ async function senderGate(personId: string, orgId: string | null, category: stri
   const k = await killedFor(s.org_id);
   if (k) { await logBlock(s.org_id, s.org_name, category ?? "other", "kill_switch"); E(423, "kill_switch", k === "all" ? "all sending is suspended" : "this sender is suspended"); }
   if (!(await credentialsOf(personId)).length) E(403, "fido2_required", "register a FIDO2 security key before sending");
-  if (s.role === "eci_liaison" && !hasRole(personId, "eci_liaison")) E(403, "sender_unverified", "election commission liaison role missing");
+  if (s.role === "eci_liaison" && !(await hasRoleAsync(personId, "eci_liaison"))) E(403, "sender_unverified", "election commission liaison role missing");
   return s;
 }
 
@@ -470,7 +470,7 @@ export async function lookupPeople(q: string): Promise<Row> {
   const people = await Promise.all(rows.slice(0, 10).map(async (r) => {
     let tail: string | null = phone ? maskTail(phone) : null;
     if (!tail && r.phone_enc) { try { tail = maskTail(getKeys().decrypt("phone", r.phone_enc)); } catch { tail = null; } }
-    const roles = listRolesDetailed(r.id).map((x) => ({ role: x.role, department: x.department, jurisdiction: x.jurisdiction }));
+    const roles = (await listRolesDetailedAsync(r.id)).map((x) => ({ role: x.role, department: x.department, jurisdiction: x.jurisdiction }));
     const senders = (await s.sendersWithOrgName(r.id)).map((x) => ({ sender_id: x.id, org_name: x.org_name, role: x.role, status: x.status }));
     return { person_id: r.id, phone_tail: tail, tier: r.tier, roles, senders, matched_by: phone ? "phone" : "name_hint" };
   }));

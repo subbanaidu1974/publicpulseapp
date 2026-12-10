@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { hasRole, listRolesDetailed } from "../core";
+import { listRolesDetailed, listRolesDetailedAsync } from "../core";
 import { surveyPolicy } from "./types";
 import type { Finding, OrgKind, QuestionInput, TopicClass, WordingSnapshot } from "./types";
 
@@ -88,10 +88,9 @@ export function missingPreferNot(topic: TopicClass, election: boolean, questions
 // Panel
 // ---------------------------------------------------------------------------------------------
 
-/** Organisation tags of a person (roles held), used for the creator/reviewer conflict rule. Tag = "kind:code". */
-export function orgTagsOf(personId: string): string[] {
+const tagsOfRoles = (roles: { role: string; department: string | null }[]): string[] => {
   const tags = new Set<string>();
-  for (const r of listRolesDetailed(personId)) {
+  for (const r of roles) {
     const dept = (r.department ?? "").trim();
     if (r.role === "politician") tags.add(`party:${dept.toUpperCase()}`);
     else if (r.role === "officer") tags.add(`government:${dept}`);
@@ -104,7 +103,12 @@ export function orgTagsOf(personId: string): string[] {
     }
   }
   return [...tags];
-}
+};
+
+/** Organisation tags of a person (roles held), used for the creator/reviewer conflict rule. Tag = "kind:code". */
+export function orgTagsOf(personId: string): string[] { return tagsOfRoles(listRolesDetailed(personId)); }
+/** Same as orgTagsOf on the async data layer. */
+export async function orgTagsOfAsync(personId: string): Promise<string[]> { return tagsOfRoles(await listRolesDetailedAsync(personId)); }
 
 export const orgTag = (kind: OrgKind, code: string | null): string => {
   if (kind === "party") return `party:${(code ?? "").toUpperCase()}`;
@@ -114,15 +118,20 @@ export const orgTag = (kind: OrgKind, code: string | null): string => {
 /** Reviewer conflict: the creator themself, or anyone sharing the creator's organisation. */
 export function reviewerConflict(reviewerId: string, reviewerPseudonym: string, creatorPseudonym: string, creatorKind: OrgKind, creatorCode: string | null, creatorDepartment: string | null): string | null {
   if (reviewerPseudonym === creatorPseudonym) return "creator";
-  const mine = orgTagsOf(reviewerId);
+  return conflictOf(orgTagsOf(reviewerId), creatorKind, creatorCode, creatorDepartment);
+}
+/** Same as reviewerConflict on the async data layer. */
+export async function reviewerConflictAsync(reviewerId: string, reviewerPseudonym: string, creatorPseudonym: string, creatorKind: OrgKind, creatorCode: string | null, creatorDepartment: string | null): Promise<string | null> {
+  if (reviewerPseudonym === creatorPseudonym) return "creator";
+  return conflictOf(await orgTagsOfAsync(reviewerId), creatorKind, creatorCode, creatorDepartment);
+}
+const conflictOf = (mine: string[], creatorKind: OrgKind, creatorCode: string | null, creatorDepartment: string | null): string | null => {
   const theirs = creatorKind === "government" ? `government:${creatorDepartment ?? creatorCode ?? ""}` : orgTag(creatorKind, creatorCode);
   if (mine.includes(theirs)) return "same_org";
   // kind-level match for orgs without a code (media, academic, civil society, platform): a panel seat "civil_society" cannot review a civil-society creator without a code
   if (creatorKind !== "party" && creatorKind !== "government" && !creatorCode && mine.some((t) => t.startsWith(creatorKind + ":"))) return "same_org";
   return null;
-}
-
-export const canReview = (personId: string): boolean => hasRole(personId, "admin") || hasRole(personId, "survey_panel");
+};
 
 /** Canonical wording for hashing. */
 export function buildSnapshot(s: Omit<WordingSnapshot, "questions"> & { questions: WordingSnapshot["questions"] }): WordingSnapshot { return s; }

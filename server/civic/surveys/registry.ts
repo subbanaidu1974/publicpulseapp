@@ -28,7 +28,7 @@ import { rateAllowAsync } from "../identity/service";
 import type { Db } from "../../data";
 import { SurveyRegistryStore, type NewQuestion, type OptionDbRow, type QuestionDbRow } from "../../data/repos/surveyRegistry";
 import { surveysAllowed, windowState } from "../../window";
-import { asksPartyPreference, checkWording, detectsPartyPreference, isPartyCode, missingPreferNot, reviewerConflict } from "./panel";
+import { asksPartyPreference, checkWording, detectsPartyPreference, isPartyCode, missingPreferNot, reviewerConflictAsync } from "./panel";
 import { registerRegistryLookupAsync } from "./source";
 import { lockInTx, sdb, surveyTx } from "./db";
 import { consumeQuota, hasConsumed, quotaKey, quotaStatus } from "./quota";
@@ -635,7 +635,7 @@ registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), w
   if (decision !== "approve" && decision !== "reject") return fail(res, 400, "decision_invalid");
   if (decision === "reject" && notes.length < surveyPolicy().panel.min_reject_note_chars) return fail(res, 400, "rejection_needs_notes", { min_chars: surveyPolicy().panel.min_reject_note_chars });
   const rp = surveyActorPseudonym(me);
-  const conflict = reviewerConflict(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
+  const conflict = await reviewerConflictAsync(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
   if (conflict) { await auditAsync(me, "survey.panel.conflict_refused", "survey:" + s.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
   // the survey row is locked, the review is one unique key and the status change names the status it expects: two reviewers deciding at
   // the same moment are counted one after the other, and the approval happens once
