@@ -15,7 +15,7 @@ import { rateAllowAsync } from "../identity/service";
 import type { Db } from "../../data";
 import { ConsultationStore, type CorrectionRow } from "../../data/repos/consultations";
 import { sdb, surveyTx } from "../surveys/db";
-import { checkWording, reviewerConflict } from "../surveys/panel";
+import { checkWording, reviewerConflictAsync } from "../surveys/panel";
 import { SCOPE_UNIT_KEYS, registryNow } from "../surveys/types";
 import type { Scope, ScopeUnits } from "../surveys/types";
 import "./schema"; // registers the consultation tables
@@ -453,7 +453,7 @@ registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), w
   const early = targetRefusal(c, corrId ? await consultations().correction(c.id, corrId) : undefined);
   if (early) return fail(res, early.status, early.code, early.extra);
   const rp = consultActor(me);
-  const conflict = reviewerConflict(me, rp, c.creator_pseudonym, "government", null, c.department);
+  const conflict = await reviewerConflictAsync(me, rp, c.creator_pseudonym, "government", null, c.department);
   if (conflict) { await auditAsync(me, "consultation.panel.conflict_refused", "consultation:" + c.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
   const out = await surveyTx(async (tx, log) => {
     const store = consultations(tx);
@@ -572,7 +572,7 @@ registryRouter.post("/:id/audio/review", requireRole("admin", "survey_panel"), w
   const c = await getConsultation(req.params.id);
   if (!visible(c)) return fail(res, 404, "not_found");
   const n = Number(req.body?.clause), group = trim(req.body?.group, lim("max_group_chars"));
-  const conflict = reviewerConflict(me, consultActor(me), c.creator_pseudonym, "government", null, c.department);
+  const conflict = await reviewerConflictAsync(me, consultActor(me), c.creator_pseudonym, "government", null, c.department);
   const out = await surveyTx(async (tx, log) => {
     const row = (await consultations(tx).lock(c.id))!;
     const a = (await currentContent(row, tx)).clauses.find((x) => x.n === n)?.audio.find((x) => x.group === group);

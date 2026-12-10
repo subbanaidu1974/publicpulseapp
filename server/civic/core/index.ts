@@ -334,16 +334,7 @@ CREATE INDEX idx_sessions_person ON sessions(person_id);
 `);
 
 /** (addition) Create a session token for a person. Only a keyed hash of the token is stored. Lifetime: sessionTtlDays(), sliding. */
-export function createSession(personId: string, opts: { label?: string } = {}): string {
-  const token = crypto.randomBytes(32).toString("base64url");
-  const now = Date.now();
-  const iso = new Date(now).toISOString();
-  getDb().prepare("INSERT INTO sessions (token_hash, person_id, created_at, expires_at, id, last_seen_at, label) VALUES (?,?,?,?,?,?,?)").run(
-    getKeys().hmac("session", token), personId, iso, new Date(now + sessionTtlDays() * 86400000).toISOString(),
-    crypto.randomBytes(8).toString("hex"), iso, opts.label ? String(opts.label).slice(0, 60) : null);
-  return token;
-}
-/** Same as createSession on the async data layer (the same token, hash, lifetime and label rules). */
+/** Create a session token on the async data layer (the same token, hash, lifetime and label rules). */
 export async function createSessionAsync(personId: string, opts: { label?: string } = {}): Promise<string> {
   const token = crypto.randomBytes(32).toString("base64url");
   const now = Date.now();
@@ -833,34 +824,8 @@ CREATE UNIQUE INDEX idx_persons_email_hash ON persons(email_hash) WHERE email_ha
 // Erasing a person removes the roles they hold.
 registerErasureHookAsync("core.roles", (personId, db) => new CoreStore(db).eraseRoles(personId));
 
-/**
- * Grant a role. `grantedBy` must be "system" (ops tooling) or a person holding the admin role. Always audited.
- * jurisdiction = optional scope (e.g. an LGD code); department = optional department (officers).
- */
-export function grantRole(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null): void {
-  if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
-  if (grantedBy !== "system" && !hasRole(grantedBy, "admin")) throw new Error("only an admin can grant roles");
-  const d = getDb();
-  if (!d.prepare("SELECT 1 AS x FROM persons WHERE id = ? AND deleted_at IS NULL").get(personId)) throw new Error("person not found");
-  runInTransaction(() => {
-    d.prepare("INSERT OR REPLACE INTO roles (person_id, role, jurisdiction, department, granted_by, granted_at) VALUES (?,?,?,?,?,?)")
-      .run(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
-    if (role === "volunteer") d.prepare("UPDATE persons SET role = 'volunteer' WHERE id = ?").run(personId);
-    audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
-  });
-}
-
 const isPersonVolunteer = (personId: string): boolean =>
   !!getDb().prepare("SELECT 1 AS x FROM persons WHERE id = ? AND role = 'volunteer' AND deleted_at IS NULL").get(personId);
-
-/** Does the person hold `role`? With `jurisdiction`, an unscoped grant or an exact-scope grant qualifies. "volunteer" also honours persons.role. */
-export function hasRole(personId: string, role: RoleName, jurisdiction?: string | null): boolean {
-  const rows = getDb().prepare(
-    "SELECT r.jurisdiction AS j FROM roles r JOIN persons p ON p.id = r.person_id WHERE r.person_id = ? AND r.role = ? AND p.deleted_at IS NULL").all(personId, role) as { j: string }[];
-  if (rows.length === 0) return role === "volunteer" && isPersonVolunteer(personId);
-  if (jurisdiction == null || jurisdiction === "") return true;
-  return rows.some((r) => r.j === "" || r.j === jurisdiction);
-}
 
 export function listRoles(personId: string): { role: RoleName; jurisdiction: string | null }[] {
   const rows = getDb().prepare("SELECT role, jurisdiction FROM roles WHERE person_id = ? ORDER BY role, jurisdiction").all(personId) as { role: RoleName; jurisdiction: string }[];
@@ -869,14 +834,7 @@ export function listRoles(personId: string): { role: RoleName; jurisdiction: str
   return out;
 }
 
-/** (addition) Like listRoles, with the department and grant metadata. */
-export function listRolesDetailed(personId: string): { role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[] {
-  const rows = getDb().prepare("SELECT role, jurisdiction, department, granted_by, granted_at FROM roles WHERE person_id = ? ORDER BY role, jurisdiction").all(personId) as unknown as
-    { role: RoleName; jurisdiction: string; department: string; granted_by: string; granted_at: string }[];
-  return rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
-}
-
-/** Same as hasRole on the async data layer. */
+/** Does the person hold `role`? With `jurisdiction`, an unscoped grant or an exact-scope grant qualifies. "volunteer" also honours persons.role. */
 export function hasRoleAsync(personId: string, role: RoleName, jurisdiction?: string | null): Promise<boolean> { return core().holds(personId, role, jurisdiction); }
 /** Same as listRoles on the async data layer. */
 export async function listRolesAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null }[]> {
@@ -884,11 +842,11 @@ export async function listRolesAsync(personId: string): Promise<{ role: RoleName
   if (!out.some((r) => r.role === "volunteer") && await core().holds(personId, "volunteer")) out.push({ role: "volunteer", jurisdiction: null });
   return out;
 }
-/** Same as listRolesDetailed on the async data layer. */
+/** Like listRolesAsync, with the department and grant metadata. */
 export async function listRolesDetailedAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[]> {
   return (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }
-/** Same as grantRole on the async data layer; pass a transaction handle to grant together with other writes. A failed audit write rolls the grant back. */
+/** Grant a role. `grantedBy` must be "system" (ops tooling) or a person holding the admin role. Always audited. Pass a transaction handle to grant together with other writes. A failed audit write rolls the grant back. */
 export async function grantRoleAsync(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null, db?: Db): Promise<void> {
   if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
   if (grantedBy !== "system" && !(await hasRoleOn(db, grantedBy, "admin"))) throw new Error("only an admin can grant roles");
@@ -899,7 +857,7 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
 }
-/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
+/** Revoke a role (all scopes of it). Same authority rule as grantRoleAsync. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
   await (db ?? identityDb()).tx(async (t) => {

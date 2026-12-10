@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, getStore } from "../../server/civic/core";
+import { getDb, grantRoleAsync as grantCoreRoleAsync, migrate, resetDbForTests, getStore } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createCivicRouter } from "../../server/civic/index";
@@ -104,8 +104,8 @@ describe("core roles are honoured alongside the local officer table", () => {
   it("a core-granted constituency officer and moderator work without a local claim", async () => {
     const off = (await createPersonAsync({ phone: "+919876500201", pin: "4821", consentVersion: "v1" })).id;
     const mod = (await createPersonAsync({ phone: "+919876500202", pin: "4821", consentVersion: "v1" })).id;
-    grantCoreRole("system", off, "officer", "DEMO-C-TNL");
-    grantCoreRole("system", mod, "moderator");
+    await grantCoreRoleAsync("system", off, "officer", "DEMO-C-TNL");
+    await grantCoreRoleAsync("system", mod, "moderator");
     const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     const wg = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0)).id;
     expect(await transition(kl, off, { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
