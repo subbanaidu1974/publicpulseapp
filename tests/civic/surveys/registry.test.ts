@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { canonicalJson, createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
-import { registryRouter, closeDueSurveys, figuresPublishable, getSurvey } from "../../../server/civic/surveys/registry";
+import { registryRouter, closeDueSurveysAsync, figuresPublishable, getSurveyAsync } from "../../../server/civic/surveys/registry";
 import { registryNow, setRegistryClock } from "../../../server/civic/surveys/types";
 
 let server: Server;
@@ -379,11 +379,11 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     expect(o.status).toBe(200);
     expect(o.body.status).toBe("open");
     tick(2 * DAY - 1);
-    expect(closeDueSurveys(registryNow())).toEqual({ closed: 0, expired: 0 });
+    expect(await closeDueSurveysAsync(registryNow())).toEqual({ closed: 0, expired: 0 });
     tick(1); // exactly closes_at
-    expect(closeDueSurveys(registryNow())).toEqual({ closed: 1, expired: 0 });
-    expect(closeDueSurveys(registryNow())).toEqual({ closed: 0, expired: 0 });
-    expect(getSurvey(id)!.status).toBe("closed");
+    expect(await closeDueSurveysAsync(registryNow())).toEqual({ closed: 1, expired: 0 });
+    expect(await closeDueSurveysAsync(registryNow())).toEqual({ closed: 0, expired: 0 });
+    expect((await getSurveyAsync(id))!.status).toBe("closed");
     const log = (await call(null, "GET", "/registry/log")).body.entries.map((e: any) => e.kind);
     expect(log.slice(-2)).toEqual(["opened", "closed"]);
     const id2 = await approved(t, draft({ title_en: "Second water survey in the village" }));
@@ -394,8 +394,8 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     // an approved survey whose window passes unopened expires
     const id3 = await approved(t, draft({ title_en: "Third water survey in the village", opens_at: clock.toISOString(), closes_at: new Date(clock.getTime() + DAY).toISOString() }));
     tick(2 * DAY);
-    expect(closeDueSurveys(registryNow())).toEqual({ closed: 0, expired: 1 });
-    expect(getSurvey(id3)!.status).toBe("closed");
+    expect(await closeDueSurveysAsync(registryNow())).toEqual({ closed: 0, expired: 1 });
+    expect((await getSurveyAsync(id3))!.status).toBe("closed");
     expect(verifyAuditChain().ok).toBe(true);
   });
 });
@@ -453,7 +453,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
     await call(t, "POST", `/${plain}/open`);
     const seen = async () => (await call(null, "GET", "")).body.surveys.map((s: any) => s.id);
     expect(await seen()).toEqual(expect.arrayContaining([id, plain]));
-    expect(getSurvey(id)!.election_choice).toBe(1);
+    expect((await getSurveyAsync(id))!.election_choice).toBe(1);
 
     // one millisecond before the blackout starts: still visible
     clock = new Date(Date.parse(MCC.mccStart) - 1);
@@ -469,19 +469,19 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
     expect(det.hidden_reason).toBe("election_window");
     expect(det.questions).toEqual([]);
     expect(det.disclaimer_en).toBe("Opinion survey, not an election and not a forecast");
-    expect(figuresPublishable(getSurvey(id)!, clock)).toEqual({ ok: false, reason: "election_window" });
-    expect(figuresPublishable(getSurvey(plain)!, clock).ok).toBe(true);
+    expect(figuresPublishable((await getSurveyAsync(id))!, clock)).toEqual({ ok: false, reason: "election_window" });
+    expect(figuresPublishable((await getSurveyAsync(plain))!, clock).ok).toBe(true);
     expect((await call(null, "GET", `/${id}/versions/1`)).status).toBe(404);
     // the response module's lookup reports a hold, so it cannot be answered
-    const { getSurveyForResponse } = await import("../../../server/civic/surveys/source");
-    expect(getSurveyForResponse(id)!.status).toBe("election_window_hold");
-    expect(getSurveyForResponse(plain)!.status).toBe("open");
+    const { getSurveyForResponseAsync } = await import("../../../server/civic/surveys/source");
+    expect((await getSurveyForResponseAsync(id))!.status).toBe("election_window_hold");
+    expect((await getSurveyForResponseAsync(plain))!.status).toBe("open");
     // last millisecond of the blackout: still hidden; exactly `end`: visible again
     clock = new Date(Date.parse(MCC.end) - 1);
     expect(await seen()).not.toContain(id);
     clock = new Date(Date.parse(MCC.end));
     expect(await seen()).toContain(id);
-    expect(figuresPublishable(getSurvey(id)!, clock).ok).toBe(true);
+    expect(figuresPublishable((await getSurveyAsync(id))!, clock).ok).toBe(true);
     // unknown (outside the calendar's coverage) hides too
     clock = new Date("2028-02-01T00:00:00Z");
     expect(await seen()).not.toContain(id);
