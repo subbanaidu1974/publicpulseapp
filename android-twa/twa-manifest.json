@@ -1,0 +1,20 @@
+{
+  "packageId": "com.teluguvoter.pulselite",
+  "host": "teluguvoter.com",
+  "name": "People Pulse Lite",
+  "launcherName": "Pulse Lite",
+  "display": "standalone",
+  "themeColor": "#121212",
+  "navigationColor": "#121212",
+  "backgroundColor": "#F9F7F2",
+  "enableNotifications": false,
+  "startUrl": "/lite?source=pwa",
+  "iconUrl": "https://teluguvoter.com/icon-512.png",
+  "maskableIconUrl": "https://teluguvoter.com/icon-512.png",
+  "appVersionName": "0.1.0",
+  "appVersion": "1",
+  "signingKey": { "path": "./pulselite-debug.keystore", "alias": "pulselite-debug" },
+  "fallbackType": "customtabs",
+  "splashScreenFadeOutDuration": 300,
+  "webManifestUrl": "https://teluguvoter.com/civic.webmanifest"
+}
