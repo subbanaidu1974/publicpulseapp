@@ -446,10 +446,6 @@ function writeAudit(actor: string, action: string, object: string, metaJson: str
 }
 
 /** (addition) Log a privileged/sensitive read (who, what, why). Call this wherever an operator reads personal data. */
-export function auditPrivilegedRead(actor: string, object: string, purpose: string): void {
-  audit(actor, "read.sensitive", object, { purpose });
-}
-/** (S-253) The async form of auditPrivilegedRead. */
 export function auditPrivilegedReadAsync(actor: string, object: string, purpose: string): Promise<void> {
   return auditAsync(actor, "read.sensitive", object, { purpose });
 }
