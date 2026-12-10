@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Writes a placeholder 512x512 app icon (public/icon-512.png) with no dependencies.
 // Replace it with real artwork before a Play Store release.
+/* global Buffer, console */
 import { deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
