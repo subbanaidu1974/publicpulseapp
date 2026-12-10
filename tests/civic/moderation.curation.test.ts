@@ -9,7 +9,7 @@ import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, verifyAudi
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
-import { clock, grantRole } from "../../server/civic/issues/service";
+import { clock, grantRoleAsync } from "../../server/civic/issues/service";
 import { assessText, loadLexicon, resetLexiconCache } from "../../server/civic/issues/moderation";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "civic-lex-"));
@@ -46,9 +46,9 @@ beforeEach(async () => {
   resetLexiconCache();
   resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
-  grantRole("mod-1", "moderator", null, null, "Moderator 1");
-  grantRole("mod-2", "moderator", null, null, "Moderator 2");
-  grantRole("mod-3", "moderator", null, null, "Moderator 3");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator 1");
+  await grantRoleAsync("mod-2", "moderator", null, null, "Moderator 2");
+  await grantRoleAsync("mod-3", "moderator", null, null, "Moderator 3");
 });
 
 describe("held queue and decisions (S-142)", () => {

@@ -10,8 +10,6 @@
     "server/civic/core/stores.ts",
     "server/civic/identity/enrolment.ts",
     "server/civic/identity/service.ts",
-    "server/civic/issues/public.ts",
-    "server/civic/issues/service.ts",
     "server/civic/surveys/registry.ts",
     "server/civic/surveys/responses.ts",
     "server/civic/surveys/source.ts",

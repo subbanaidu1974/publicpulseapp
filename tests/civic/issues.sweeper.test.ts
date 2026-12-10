@@ -4,7 +4,7 @@ import { createPerson } from "../../server/civic/identity/service";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createCivicRouter } from "../../server/civic/index";
 import {
-  clock, escalationChain, grantRole, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
+  clock, escalationChain, grantRoleAsync, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
 } from "../../server/civic/issues/service";
 
 const T0 = new Date("2026-03-01T10:00:00Z");
@@ -92,7 +92,7 @@ describe("escalation includes the constituency liaison (S-25)", () => {
   });
 
   it("a constituency-scoped officer covers villages in that constituency only", async () => {
-    grantRole("liaison", "officer", "Rural Water Supply", "DEMO-C-TNL", "Tenali liaison");
+    await grantRoleAsync("liaison", "officer", "Rural Water Supply", "DEMO-C-TNL", "Tenali liaison");
     const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     const wg = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0)).id;
     expect(await transition(kl, "liaison", { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });

@@ -26,7 +26,7 @@ import { loadDemoGeoAsync, listHamlets, reviewHamlet } from "../../server/civic/
 import { householdRouter } from "../../server/civic/households/routes";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
-import { appeal, clock, confirm, grantRole as grantOfficer, meToo, moderate, rebuttal, reportIssue, sweep, transition } from "../../server/civic/issues/service";
+import { appeal, clock, confirm, grantRoleAsync as grantOfficer, meToo, moderate, rebuttal, reportIssue, sweep, transition } from "../../server/civic/issues/service";
 import { heldQueue as moderationQueue, proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { purgeExpiredMediaAsync, setMediaScanner, storeMedia } from "../../server/civic/issues/media";

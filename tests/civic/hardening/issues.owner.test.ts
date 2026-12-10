@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import { migrate, resetDbForTests } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createIssuesRouter } from "../../../server/civic/issues/routes";
-import { clock, grantRole } from "../../../server/civic/issues/service";
+import { clock, grantRoleAsync } from "../../../server/civic/issues/service";
 import { moderationClasses } from "../../../server/civic/issues/public";
 
 let server: Server, base: string;
@@ -35,7 +35,7 @@ afterAll(() => { server.close(); });
 beforeEach(async () => {
   resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => new Date("2026-03-01T10:00:00Z");
-  grantRole("mod-1", "moderator", null, null, "Moderator");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator");
 });
 
 describe("owner view and appeal (S-157)", () => {

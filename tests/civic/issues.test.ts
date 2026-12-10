@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import { getDb, migrate, resetDbForTests, getStore } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter, issuesRouter } from "../../server/civic/issues/routes";
-import { clock, grantRole, sweep, CONFIRM_WINDOW_HOURS, ME_TOO_PER_DAY } from "../../server/civic/issues/service";
+import { clock, grantRoleAsync, sweep, CONFIRM_WINDOW_HOURS, ME_TOO_PER_DAY } from "../../server/civic/issues/service";
 
 let server: Server, base: string, realBase: string, server2: Server;
 const T0 = new Date("2026-03-01T10:00:00Z");
@@ -41,10 +41,10 @@ afterAll(() => { server.close(); server2.close(); });
 beforeEach(async () => {
   resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
-  grantRole("off-kolluru", "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS Kolluru");
-  grantRole("off-roads", "officer", "Roads and Buildings", "DEMO-D-GNT", "R&B Guntur");
-  grantRole("off-district", "officer", "Rural Water Supply", "DEMO-D-GNT", "RWS Guntur");
-  grantRole("mod-1", "moderator", null, null, "Moderator");
+  await grantRoleAsync("off-kolluru", "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS Kolluru");
+  await grantRoleAsync("off-roads", "officer", "Roads and Buildings", "DEMO-D-GNT", "R&B Guntur");
+  await grantRoleAsync("off-district", "officer", "Rural Water Supply", "DEMO-D-GNT", "RWS Guntur");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator");
 });
 
 describe("report, dedupe, me-too (S-24)", () => {
@@ -144,7 +144,7 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     // water officer cannot work a roads issue
     expect((await call("POST", `/${id}/transition`, "off-kolluru", { to: "Verified" })).status).toBe(403);
     // officer outside the village jurisdiction
-    grantRole("off-other", "officer", "Roads and Buildings", "DEMO-M-HNK");
+    await grantRoleAsync("off-other", "officer", "Roads and Buildings", "DEMO-M-HNK");
     expect((await call("POST", `/${id}/transition`, "off-other", { to: "Verified" })).body.hint).toBe("out_of_jurisdiction");
     // a water issue mis-filed under roads is rerouted by an officer covering the village
     const w = await report("rep", { description_en: "Canal overflow flooding fields", category: "roads" });

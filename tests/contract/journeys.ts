@@ -14,7 +14,7 @@ import { BreakGlass } from "../../server/civic/providers/breakglass";
 import { setSmsGateway } from "../../server/civic/providers/sms";
 import { webhookSignature } from "../../server/civic/channels/webhook";
 import { importGeoAsync } from "../../server/civic/geo/service";
-import { grantRole as grantIssueRole } from "../../server/civic/issues/service";
+import { grantRoleAsync as grantIssueRole } from "../../server/civic/issues/service";
 import { createPerson } from "../../server/civic/identity/service";
 import { runRecheckSampler } from "../../server/civic/identity/enrolment";
 import { setNotifyClock, setWebAuthnConfig } from "../../server/civic/notify";
@@ -150,7 +150,7 @@ export async function moderationJourney(ask: Asker): Promise<void> {
 
   const broken = await report("The overhead tank near the temple has been dry for a week");
   const officer = holder();
-  grantIssueRole(officer.id, "officer", null, VILLAGE, "Invented officer");
+  await grantIssueRole(officer.id, "officer", null, VILLAGE, "Invented officer");
   const at = { id: broken.id };
   const move = async (to: string) => await ask(`POST ${S}/:id/transition`, { token: officer.token, params: at, body: { to } });
   for (const to of ["Verified", "Assigned", "InProgress", "Resolved"]) await move(to);

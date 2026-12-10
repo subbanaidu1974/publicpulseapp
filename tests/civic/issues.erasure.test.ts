@@ -6,7 +6,7 @@ import { STORE_NAMES, audit, createSession, grantRole as grantCoreRole, getDb, g
 import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
-import { appeal, clock, grantRole, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
+import { appeal, clock, grantRoleAsync, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { setMediaScanner, storeMedia } from "../../server/civic/issues/media";
@@ -59,10 +59,10 @@ describe("erasure completeness (S-143)", () => {
     const bystander = "bystander";
 
     // -- the person's data in every issue table --
-    grantRole(id, "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS victim");
-    grantRole(id, "moderator", null, null, "Mod victim");
-    grantRole("mod-2", "moderator", null, null, "Mod 2");
-    grantRole("off-2", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 2");
+    await grantRoleAsync(id, "officer", "Rural Water Supply", "DEMO-M-KLP", "RWS victim");
+    await grantRoleAsync(id, "moderator", null, null, "Mod victim");
+    await grantRoleAsync("mod-2", "moderator", null, null, "Mod 2");
+    await grantRoleAsync("off-2", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 2");
 
     const photo = await storeMedia(id, jpeg, "image/jpeg", T0);                                    // issue_media
     const mine = await reportIssue(id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", photo_ref: photo.ref, lat: 16.2401, lon: 80.1502 }, T0); // issue.reporter_id, gps_enc

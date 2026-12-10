@@ -13,7 +13,7 @@ import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { createAssistedRouter } from "../../server/civic/assisted/routes";
 import { setAssistedRandom } from "../../server/civic/assisted/service";
 import { exportRowsAsync, feedPage, listIssues, publicIssue, resetExportRate } from "../../server/civic/issues/public";
-import { departmentMetrics, officerQueue, grantRole as grantOfficer, clock } from "../../server/civic/issues/service";
+import { departmentMetrics, officerQueue, grantRoleAsync as grantOfficer, clock } from "../../server/civic/issues/service";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 
 let server: Server, base = "";
@@ -248,7 +248,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect(seg.body.items.every((i: any) => i.channel === "assisted")).toBe(true);
     expect(seg.body.items[0]).not.toHaveProperty("support");
     // officers still see and work them, marked
-    grantOfficer("off-1", "officer", null, null, "officer");
+    await grantOfficer("off-1", "officer", null, null, "officer");
     expect((await officerQueue("off-1")).items.find((i: any) => i.id === rec.body.id)).toMatchObject({ channel: "assisted" });
   });
 

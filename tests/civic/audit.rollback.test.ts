@@ -16,7 +16,7 @@ import { SqliteDb } from "../../server/data";
 import { broadcastRouter } from "../../server/civic/broadcast";
 import { consultationsRouter } from "../../server/civic/consultations";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
-import { clock, grantRole as grantOfficer } from "../../server/civic/issues/service";
+import { clock, grantRoleAsync as grantOfficer } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { registryRouter } from "../../server/civic/surveys/registry";
