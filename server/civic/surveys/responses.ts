@@ -17,11 +17,11 @@
  * raw files; a database operator with file access is outside the secrecy guarantee anyway. On MySQL the binary log likewise keeps the
  * coarse write order of journal rows.
  *
- * The app channel, the assisted channel and the periodic flush all run on the async data layer (S-252). Only the schema and the two
- * read helpers used by tests (pendingResponses, responseCounts) still use the synchronous handle.
+ * The app channel, the assisted channel and the periodic flush all run on the async data layer (S-252). Only the schema is registered
+ * for the SQLite store here; the two read helpers (pendingResponses, responseCounts) are async too.
  */
 import crypto from "node:crypto";
-import { getKeys, getStore, registerMigration } from "../core";
+import { getKeys, registerMigration } from "../core";
 import type { SurveyForResponse } from "./source";
 import { SurveyResponseStore, type ResponseRow } from "../../data/repos/surveyResponses";
 import { sdb, surveyTx } from "./db";
@@ -67,7 +67,6 @@ CREATE INDEX idx_survey_response_assisted_survey ON survey_response_assisted(sur
 `, "survey");
 
 const PURPOSE = "survey-credential";
-const db = () => getStore("survey");
 
 // ---- validation ----
 export class ResponseInvalid extends Error { constructor(public detail: string) { super(detail); } }
@@ -180,10 +179,7 @@ export async function enqueueResponseAsync(rec: ResponseRecord): Promise<void> {
   await afterEnqueueAsync();
 }
 
-export const pendingResponses = (): number => (db().prepare("SELECT COUNT(*) c FROM response_journal").get() as { c: number }).c;
+export const pendingResponses = (): Promise<number> => new SurveyResponseStore(sdb()).pending();
 
 /** Counts for the results side: [app, assisted] per survey (journalled responses are not counted until flushed). */
-export function responseCounts(surveyId: string): { app: number; assisted: number } {
-  const c = (t: string) => (db().prepare(`SELECT COUNT(*) c FROM ${t} WHERE survey_id = ?`).get(surveyId) as { c: number }).c;
-  return { app: c("survey_response"), assisted: c("survey_response_assisted") };
-}
+export const responseCounts = (surveyId: string): Promise<{ app: number; assisted: number }> => new SurveyResponseStore(sdb()).counts(surveyId);
