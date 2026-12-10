@@ -17,6 +17,7 @@ import type { Db } from "../data";
 import { contentDb } from "./db";
 import { publicUrl } from "./delivery";
 import { LocalObjectStore, type ObjectStore, type SignedRequest } from "./objectStore";
+import { S3ObjectStore, s3ConfigFromEnv } from "./s3Store";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow } from "./repo";
 import { scanContent } from "./scan";
@@ -33,11 +34,20 @@ export const localMaxBytes = (): number => Number(process.env.MEDIA_LOCAL_MAX_BY
 export const storeDir = (): string => path.resolve(process.env.MEDIA_STORE_DIR || path.join("data", "media-store"));
 
 let configured: ObjectStore | null = null;
+let s3: { sig: string; store: S3ObjectStore } | null = null;
+/** The installed adapter, else the S3-compatible store when MEDIA_S3_BUCKET is set (MEDIA_STORAGE.md section 11), else the local folder. */
 export function objectStore(): ObjectStore {
-  return configured ?? new LocalObjectStore(storeDir(), getKeys().hmac("media-url", "v1"));
+  if (configured) return configured;
+  const c = s3ConfigFromEnv(process.env);
+  if (c) {
+    const sig = JSON.stringify(c);
+    if (s3?.sig !== sig) s3 = { sig, store: new S3ObjectStore(c) };
+    return s3.store;
+  }
+  return new LocalObjectStore(storeDir(), getKeys().hmac("media-url", "v1"));
 }
 /** Which kind of store is in use, without touching any key (it is asked at startup, before keys are ready). */
-export const storeKind = (): ObjectStore['kind'] => configured?.kind ?? 'local';
+export const storeKind = (): ObjectStore['kind'] => configured?.kind ?? (process.env.MEDIA_S3_BUCKET ? 's3' : 'local');
 /** Install another adapter (an S3 store, once S-257 decides the provider), or null for the local one. */
 export function setObjectStore(s: ObjectStore | null): void { configured = s; }
 

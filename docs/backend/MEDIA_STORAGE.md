@@ -90,7 +90,7 @@ Provider and region, whether video upload is in the first release, size caps, CD
 
 ## 11. What is built (S-258, partly)
 `server/media/` implements sections 5 and 6 behind `MEDIA_UPLOADS_ENABLED=1` (off by default):
-- `ObjectStore` (put, get, head, delete, list, presigned put and get) with a **local-folder adapter only**. There is no S3 adapter until the provider is chosen (S-257), and production refuses to start with uploads on.
+- `ObjectStore` (put, get, head, delete, list, presigned put and get) with two adapters: the **local folder** (development and tests; production refuses it with uploads on) and an **S3-compatible adapter** (`server/media/s3Store.ts`, chosen by setting `MEDIA_S3_BUCKET`; settings in `.env.example`, `MEDIA_S3_*`). The S3 adapter signs requests with AWS Signature V4 on `node:crypto` and `fetch` (no dependency), supports path-style or host-style buckets for any S3-compatible endpoint, presigned put and get, list with paging, and writes large objects by multipart upload (create, parts, complete, abort on failure). **It has only been run against a fake S3 server in the tests, never a real provider** (Google Cloud Storage interoperability mode, presigned upload from a browser, versioning and lifecycle still need checking, DECISIONS.md). The presigned upload URL signs host and content type, not size; size and sha256 are checked at completion.
 - Two-step upload: `POST /civic/media/uploads`, `PUT` to the returned URL (single use, 10 minutes, bound to size and type), `POST /civic/media/uploads/{id}/complete`, then `GET` / `DELETE /civic/media/{id}` and `GET /civic/media/{id}/content`.
 - At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
 - `media_object` and `media_variant` live in a separate content database (`civic.content.db`, or MySQL via `MEDIA_DB_URL`), never in the identity store.
@@ -99,7 +99,7 @@ Not built, or weaker than the table above:
 - The default scanner is the existing heuristic one. **It is not a virus scanner.**
 - No image re-encoding or thumbnails; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
 - Audio duration is not checked. Metadata inside WebM and MP4 containers is not rewritten. Video is not probed.
-- No multipart upload: the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB).
+- Multipart upload exists only inside the S3 adapter's server-side `put`. A browser cannot upload by presigned multipart; the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB). No thumbnails, no real virus scanner.
 - Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
 - The scan runs inside the completion request; there is no worker queue yet.
 
