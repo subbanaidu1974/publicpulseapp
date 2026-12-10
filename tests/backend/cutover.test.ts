@@ -7,7 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { audit, closeStores, createSession, getDb, grantRole, migrate as migrateCivic } from "../../server/civic/core";
+import { audit, closeStores, createSessionAsync, getDb, grantRoleAsync, migrate as migrateCivic } from "../../server/civic/core";
 import { getStore, storeFile } from "../../server/civic/core/stores";
 import "../../server/civic/issues/service";
 import "../../server/civic/channels/callstore";
@@ -87,9 +87,9 @@ describe.skipIf(!MYSQL_URL)("cutover of the four stores to MySQL 8.4 @E2E-350", 
     // identity: persons, a role, a session
     const mk = () => { const id = randomUUID(), t = new Date().toISOString(); getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, t, t); return id; };
     const creator = mk(), a1 = mk(), a2 = mk();
-    grantRole("system", creator, "politician", null, "TDP"); grantRole("system", a1, "admin", null, null); grantRole("system", a2, "admin", null, null);
-    const tok = (id: string) => createSession(id);
-    const ct = tok(creator), t1 = tok(a1), t2 = tok(a2);
+    await grantRoleAsync("system", creator, "politician", null, "TDP"); await grantRoleAsync("system", a1, "admin", null, null); await grantRoleAsync("system", a2, "admin", null, null);
+    const tok = async (id: string) => await createSessionAsync(id);
+    const ct = await tok(creator), t1 = await tok(a1), t2 = await tok(a2);
     // audit chain
     for (let i = 0; i < 25; i++) audit("system", "cutover.seed", "obj-" + i, { n: i });
     // ivr_call.dialect is NOT added here: the call store adds it the first time the IVR code runs, and `prepare` must cope with a file without it

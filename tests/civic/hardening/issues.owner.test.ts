@@ -4,9 +4,9 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { migrate, resetDbForTests } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createIssuesRouter } from "../../../server/civic/issues/routes";
-import { clock, grantRole } from "../../../server/civic/issues/service";
+import { clock, grantRoleAsync } from "../../../server/civic/issues/service";
 import { moderationClasses } from "../../../server/civic/issues/public";
 
 let server: Server, base: string;
@@ -32,10 +32,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/issues`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => {
-  resetDbForTests(); migrate(); loadDemoGeo();
+beforeEach(async () => {
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => new Date("2026-03-01T10:00:00Z");
-  grantRole("mod-1", "moderator", null, null, "Moderator");
+  await grantRoleAsync("mod-1", "moderator", null, null, "Moderator");
 });
 
 describe("owner view and appeal (S-157)", () => {

@@ -2,9 +2,9 @@ import "../../../server/civic/issues/service";
 import "../../../server/civic/issues/media";
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getDb, getKeys, getStore, grantRole, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
+import { getDb, getKeys, getStore, grantRoleAsync, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
 import { actorPseudonym, linkPerson, myIssueIds, reporterPseudonym, mediaOwnerPseudonym } from "../../../server/civic/core/pseudonyms";
-import { createPerson, phoneHash } from "../../../server/civic/identity/service";
+import { createPersonAsync, phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { PHONE_REHASH, clearEphemeral, hashCandidates, phoneHashCandidates, rehashPseudonyms, rehashTable } from "../../../server/civic/providers/rehash";
 import { setProviderLogger } from "../../../server/civic/providers/util";
@@ -27,22 +27,22 @@ beforeEach(async () => {
 });
 afterEach(() => { kp.destroy(); setKeyProvider(null); setProviderLogger(null); resetDbForTests(); });
 
-const people = () => PHONES.map((ph, i) => createPerson({ phone: ph, pin: "7391" + i, consentVersion: "v1" }));
+const people = async () => { const out: Awaited<ReturnType<typeof createPersonAsync>>[] = []; for (const [i, ph] of PHONES.entries()) out.push(await createPersonAsync({ phone: ph, pin: "7391" + i, consentVersion: "v1" })); return out; };
 const stored = () => (getDb().prepare("SELECT id, phone_hash AS h, phone_enc AS e FROM persons ORDER BY created_at, id").all() as { id: string; h: string; e: string }[]);
 
 describe("dual-hash rotation helper (S-64)", () => {
   it("@E2E-79 before rotation a dry run reports everything current and changes nothing", async () => {
-    people();
+    await people();
     const r = (await rehashTable(PHONE_REHASH));
     expect(r).toMatchObject({ dryRun: true, scanned: 3, alreadyCurrent: 3, stale: 0, unrecoverable: 0, updated: 0 });
   });
 
   it("@E2E-79 rotate -> dual-read finds old rows, dry-run reports them without writing, run migrates, then retire is safe", async () => {
-    const ps = people();
+    const ps = await people();
     const before = stored();
     await kp.rotate("phone");
     // single-write: a person created now gets the NEW hash
-    const late = createPerson({ phone: "+919876500099", pin: "7392", consentVersion: "v1" });
+    const late = await createPersonAsync({ phone: "+919876500099", pin: "7392", consentVersion: "v1" });
     expect(stored().find((r) => r.id === late.id)!.h).toBe(kp.hmacVersioned("phone", "+919876500099", 2));
     // the plain lookup (current hash only) no longer sees old rows ...
     expect(getDb().prepare("SELECT COUNT(*) c FROM persons WHERE phone_hash = ?").get(phoneHash(PHONES[0])) as { c: number }).toEqual({ c: 0 });
@@ -71,7 +71,7 @@ describe("dual-hash rotation helper (S-64)", () => {
   });
 
   it("@E2E-79 rows whose phone was purged cannot be recomputed: reported as unrecoverable and left alone", async () => {
-    const [a] = people();
+    const [a] = await people();
     getDb().prepare("UPDATE persons SET phone_enc = NULL WHERE id = ?").run(a.id);
     await kp.rotate("phone");
     const r = (await rehashTable(PHONE_REHASH, { dryRun: false }));
@@ -79,7 +79,7 @@ describe("dual-hash rotation helper (S-64)", () => {
   });
 
   it("@E2E-79 a hash that matches no known version is reported as fromUnknown (tamper / foreign key signal) but still recomputed from the ciphertext", async () => {
-    const [a] = people();
+    const [a] = await people();
     getDb().prepare("UPDATE persons SET phone_hash = 'deadbeef' WHERE id = ?").run(a.id);
     await kp.rotate("phone");
     const r = (await rehashTable(PHONE_REHASH, { dryRun: true }));
@@ -94,14 +94,14 @@ describe("dual-hash rotation helper (S-64)", () => {
   });
 
   it("@E2E-79 pseudonyms: rotating reporter/actor/issue-link keys is a tested dry run then an applied, idempotent re-key of both stores", async () => {
-    const [a, b] = people();
+    const [a, b] = await people();
     const idb = getStore("issues");
     const mkIssue = (id: string, reporter: string) => idb.prepare("INSERT INTO issue (id, category, village_lgd, department, status, reporter_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").run(id, "water", "V1", "RWS", "open", reporter, "2026-01-01", "2026-01-01");
     mkIssue("ISS-1", reporterPseudonym("ISS-1", a.id)); linkPerson(a.id, "issue", "ISS-1", "V1");
     idb.prepare("INSERT INTO issue_me_too (issue_id, person_id, at, self) VALUES (?,?,?,0)").run("ISS-1", reporterPseudonym("ISS-1", b.id), "2026-01-02"); linkPerson(b.id, "issue", "ISS-1", "V1");
     idb.prepare("INSERT INTO issue_media (id, owner_id, kind, mime, bytes, file, created_at, retain_until) VALUES (?,?,?,?,?,?,?,?)").run("M-1", mediaOwnerPseudonym("M-1", a.id), "photo", "image/jpeg", 10, "f", "2026-01-01", "2027-01-01");
     linkPerson(a.id, "media", "M-1", null);
-    grantRole("system", a.id, "moderator");
+    await grantRoleAsync("system", a.id, "moderator");
     idb.prepare("INSERT INTO moderation_action (id, issue_id, actor_id, decision, at) VALUES (?,?,?,?,?)").run("MA-1", "ISS-1", actorPseudonym(a.id), "approve", "2026-01-03");
 
     await kp.rotate("reporter-pseudonym"); await kp.rotate("actor-pseudonym"); await kp.rotate("issue-link");
@@ -126,7 +126,7 @@ describe("dual-hash rotation helper (S-64)", () => {
   });
 
   it("@E2E-79 ephemeral keyed values (OTPs, sessions...) are cleared, not migrated; dry-run counts first", async () => {
-    const [a] = people();
+    const [a] = await people();
     getDb().prepare("INSERT INTO otps (phone_hash, purpose, code_hash, expires_at, attempts) VALUES ('h','signup','c','2999',0)").run();
     const dry = (await clearEphemeral("otp"));
     expect(dry).toEqual([{ purpose: "otp", dryRun: true, table: "otps", rows: 1 }]);

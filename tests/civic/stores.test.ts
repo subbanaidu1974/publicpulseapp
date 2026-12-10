@@ -20,8 +20,8 @@ import "../../server/civic/admin/mfa";
 import "../../server/civic/geo/service";
 import "../../server/civic/channels/callstore";
 import "../../server/people-api";
-import { loadDemoGeo } from "../../server/civic/geo/service";
-import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
+import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { clock, meToo, reportIssue } from "../../server/civic/issues/service";
 import { defaultJobs } from "../../server/civic/jobs";
 
@@ -156,15 +156,15 @@ describe("store files and environment", () => {
 });
 
 describe("pseudonymous reporter link", () => {
-  beforeEach(() => { migrate(); loadDemoGeo(); });
-  const resident = (phone: string) => {
-    const p = createPerson({ phone, pin: "4821", consentVersion: "v1" });
+  beforeEach(async () => { migrate(); await loadDemoGeoAsync(); });
+  const resident = async (phone: string) => {
+    const p = await createPersonAsync({ phone, pin: "4821", consentVersion: "v1" });
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
     return p;
   };
 
   it("@E2E-89 the issues store holds no persons.id: reporter and supporter are per-issue keyed pseudonyms; identity keeps only an encrypted way back", async () => {
-    const a = resident("+919876511111"), b = resident("+919876511112");
+    const a = await resident("+919876511111"), b = await resident("+919876511112");
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
     await meToo(r.id, b.id, T0);
     const second = await reportIssue(a.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
@@ -189,10 +189,10 @@ describe("pseudonymous reporter link", () => {
 });
 
 describe("cross-store account erasure", () => {
-  beforeEach(() => { migrate(); loadDemoGeo(); });
+  beforeEach(async () => { migrate(); await loadDemoGeoAsync(); });
 
   it("@E2E-89 identity is erased first; a failing issues step leaves an outbox row that the retry job completes (idempotent)", async () => {
-    const a = createPerson({ phone: "+919876522221", pin: "4821", consentVersion: "v1" });
+    const a = await createPersonAsync({ phone: "+919876522221", pin: "4821", consentVersion: "v1" });
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), a.id);
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
     let fail = true;
@@ -219,7 +219,7 @@ describe("cross-store account erasure", () => {
   });
 
   it("@E2E-89 a failure in the identity stage rolls identity back and queues nothing", async () => {
-    const a = createPerson({ phone: "+919876522222", pin: "4821", consentVersion: "v1" });
+    const a = await createPersonAsync({ phone: "+919876522222", pin: "4821", consentVersion: "v1" });
     registerErasureHookAsync("test.zz_identity_fail", async () => { throw new Error("boom"); });
     try {
       await expect(deleteAccountAsync(a.id)).rejects.toThrow("boom");

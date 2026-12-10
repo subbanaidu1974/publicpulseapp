@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { defaultJobs, jobsStatus, resetJobsForTests, runJob, startJobs, type JobDef } from "../../server/civic/jobs";
 import {
   FEED_CONCURRENCY, addSource, addVideoLink, countClick, enableSource, getSource, liveChannels, mediaRouter, newsFor, pruneNews, refreshDue, refreshSource, watchFor,
@@ -27,7 +27,7 @@ const NOW = new Date("2026-11-26T10:00:00.000Z");
 const MIN = 60_000, HOUR = 3_600_000;
 const after = (ms: number) => new Date(NOW.getTime() + ms);
 const before = (ms: number) => new Date(NOW.getTime() - ms);
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 const rss = (items: { t: string; l: string; d: Date; desc?: string }[]) =>
   `<rss><channel>${items.map((i) => `<item><title>${i.t}</title><link>${i.l}</link><pubDate>${i.d.toUTCString()}</pubDate><description>${i.desc ?? ""}</description></item>`).join("")}</channel></rss>`;
 const answer = (status: number, body = "", headers: Record<string, string> = {}) =>
@@ -35,7 +35,7 @@ const answer = (status: number, body = "", headers: Record<string, string> = {})
 const feed = (body: string): Fetcher => async () => answer(200, body);
 
 async function outlet(n: number, o: { state?: string; lang?: string; allow?: string; at?: Date } = {}) {
-  const a = admin(), b = admin(), at = o.at ?? NOW;
+  const a = await admin(), b = await admin(), at = o.at ?? NOW;
   const s = await addSource(a.id, { kind: "news", name_en: "Outlet " + n, site_url: `https://o${n}.example.net/`, feed_url: `https://o${n}.example.net/feed.xml`, allow: o.allow ?? "headline", state: o.state ?? "AP", lang: o.lang, permission_note: "Invented permission for a test", permission_date: "2026-11-20", contact: "desk@example.net" }, at);
   await enableSource(b.id, s.id, at);
   return s.id;
@@ -154,7 +154,7 @@ describe("the new columns and the languages of the loaded sources (S-291) @E2E-4
   });
 
   it("the admin list shows language, failures and next try, and never the validators", async () => {
-    const a = admin(), id = await outlet(1, { lang: "te" });
+    const a = await admin(), id = await outlet(1, { lang: "te" });
     await expect(refreshSource(id, async () => answer(500), NOW)).rejects.toThrow(/500/);
     getDb().prepare("UPDATE mhub_sources SET etag = 'x', last_modified = 'y' WHERE id = ?").run(id);
     const r = await fetch(base + "/m/admin/sources", { headers: { authorization: "Bearer " + a.token } });
@@ -187,7 +187,7 @@ describe("videos do not persist (S-292) @E2E-457", () => {
   });
 
   it("old click counts of deleted items go; a pasted video lasts twelve hours", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addVideoLink(a.id, { link: watch, title: "Pasted video", channel_name: "Channel TV", lang: "te", permission_note: "Invented permission for a test", permission_date: "2026-11-24", contact: "tv@example.net" }, NOW);
     await enableSource(b.id, s.id, NOW);
     const item = (await watchFor(undefined, 10, NOW)).items[0];

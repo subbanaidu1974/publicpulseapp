@@ -30,7 +30,7 @@ describe("content linter: never asks for OTP, PIN, login, payment or unknown lin
 
 describe("recipient controls @E2E-47", () => {
   it("defaults: only emergency is on; others need opt-in; emergency cannot be switched off", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     const pr = await d.getPrefs(p.id);
     expect(pr.categories.emergency).toEqual({ opted_in: true, locked: true });
     expect(pr.categories.service.opted_in).toBe(false);
@@ -41,7 +41,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("delivers only to opted-in people, with the anti-phishing word, inbox, read state and unsubscribe", async () => {
     const { a, b } = await setup();
-    const yes = mkPerson(), no = mkPerson();
+    const yes = await mkPerson(), no = await mkPerson();
     opt(yes.id, "service");
     await d.setAntiPhish(yes.id, "mango tree");
     const r = await sendFull(a, b);
@@ -57,7 +57,7 @@ describe("recipient controls @E2E-47", () => {
     expect((await d.getPrefs(yes.id)).categories.service.opted_in).toBe(false);
   });
   it("anti-phishing word rules", async () => {
-    const p = mkPerson();
+    const p = await mkPerson();
     await expect((async () => await d.setAntiPhish(p.id, "ab"))()).rejects.toThrow();
     await expect((async () => await d.setAntiPhish(p.id, "see http://x.co"))()).rejects.toThrow();
     await d.setAntiPhish(p.id, "నా పదం");
@@ -65,7 +65,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("per-person daily caps per category", async () => {
     const { a, b } = await setup();
-    const p = mkPerson(); opt(p.id, "service");
+    const p = await mkPerson(); opt(p.id, "service");
     const cap = notifyPolicy().caps.service.daily;
     let delivered = 0, capped = 0;
     for (let i = 0; i < cap + 1; i++) { const r = await sendFull(a, b, { text_en: `Camp number ${i} at the hall.` }); delivered += (r.stats as any).delivered; capped += (r.stats as any).daily_cap; }
@@ -73,7 +73,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("quiet hours defer non-emergency messages until 07:00 IST; the job delivers them; emergency bypasses", async () => {
     const { a, b } = await setup();
-    const p = mkPerson(); opt(p.id, "service");
+    const p = await mkPerson(); opt(p.id, "service");
     setNotifyClock(() => NIGHT);
     const r = await sendFull(a, b);
     expect(r.stats).toMatchObject({ deferred: 1, delivered: 0 });
@@ -91,7 +91,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("emergency goes out on every channel (inbox, push, SMS) and bypasses opt-in and quiet hours", async () => {
     const org = await mkOrg(), a = await mkSender(org, "emergency_authority"), b = await mkSender(org, "emergency_authority"), c = await mkSender(org, "emergency_authority");
-    const p = mkPerson(); await d.registerDevice(p.id, "tok-123456789", "android"); await d.setAntiPhish(p.id, "mango tree");
+    const p = await mkPerson(); await d.registerDevice(p.id, "tok-123456789", "android"); await d.setAntiPhish(p.id, "mango tree");
     setNotifyClock(() => NIGHT);
     const m = await svc.createMessage(a.id, { ...MSG, category: "emergency", declaration: decl, text_en: "Flood warning for the village.", text_te: "గ్రామానికి వరద హెచ్చరిక." });
     const id = m.id as string;
@@ -104,7 +104,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("SMS fallback for non-emergency only when push fails AND the person allows SMS", async () => {
     const { a, b } = await setup();
-    const p = mkPerson(), q = mkPerson();
+    const p = await mkPerson(), q = await mkPerson();
     for (const x of [p, q]) { opt(x.id, "service"); await d.registerDevice(x.id, "tok-" + x.id.slice(0, 10), "android"); }
     await d.updatePrefs(p.id, { sms_ok: true });
     const t = devPush(); t.failNext = true;
@@ -114,7 +114,7 @@ describe("recipient controls @E2E-47", () => {
     const failed = rows.find((r) => r.push_status.startsWith("failed"))!;
     expect(failed).toBeTruthy();
     expect(!!failed.sms_status).toBe(failed.person_id === p.id);
-    const blocked = mkPerson(); opt(blocked.id, "service"); await d.updatePrefs(blocked.id, { push_blocked: true, sms_ok: true });
+    const blocked = await mkPerson(); opt(blocked.id, "service"); await d.updatePrefs(blocked.id, { push_blocked: true, sms_ok: true });
     await sendFull(a, b, { text_en: "Second camp tomorrow morning." });
     const r2 = getStore("identity").prepare("SELECT push_status, sms_status FROM notify_inbox WHERE person_id = ?").get(blocked.id) as { push_status: string; sms_status: string };
     expect(r2).toMatchObject({ push_status: "blocked", sms_status: "sent" });
@@ -127,7 +127,7 @@ describe("recipient controls @E2E-47", () => {
   it("HTTP: prefs, anti-phish word, inbox, read, unsubscribe", async () => {
     const { s, base } = await serve();
     try {
-      const p = mkPerson();
+      const p = await mkPerson();
       expect((await call(base, "GET", "/prefs")).status).toBe(401);
       expect((await call(base, "PUT", "/prefs", { token: p.token, body: { categories: { civic: true } } })).body.categories.civic.opted_in).toBe(true);
       expect((await call(base, "PUT", "/antiphish", { token: p.token, body: { word: "x" } })).status).toBe(400);

@@ -65,7 +65,7 @@ const auditActions = (): string[] => (getStore("audit").prepare("SELECT action F
 
 describe("account erasure removes media (S-262) @E2E-338", () => {
   it("unlinks and soft-deletes every file of the erased person at once, removes the bytes soon after, and leaves other people's files", async () => {
-    const gone = mkPerson(), stays = mkPerson();
+    const gone = await mkPerson(), stays = await mkPerson();
     const m1 = await photo(gone, "one"), m2 = await photo(gone, "two"), m3 = await photo(stays, "three");
     expect(filesIn()).toHaveLength(3);
     const repo = new MediaRepo(await contentDb());
@@ -92,7 +92,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
   });
 
   it("an upload still waiting when the account is erased cannot be completed and its leftover file goes with the purge", async () => {
-    const gone = mkPerson();
+    const gone = await mkPerson();
     const file = jpeg("pending");
     const t = await call("POST", M + "/uploads", gone.token, { purpose: "issue_photo", filename: "p.jpg", content_type: "image/jpeg", size_bytes: file.length, sha256: crypto.createHash("sha256").update(file).digest("hex") });
     await fetch(origin + t.json.url, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: new Uint8Array(file) });
@@ -104,7 +104,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
   });
 
   it("the hook is idempotent, takes no action for unknown pseudonyms, and the erased rows are purged by the hourly purge too", async () => {
-    const gone = mkPerson();
+    const gone = await mkPerson();
     const m = await photo(gone, "idem");
     expect(await eraseOwners(["no-such-owner"])).toBe(0);
     expect(await eraseOwners([])).toBe(0);
@@ -118,7 +118,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
   });
 
   it("keeps the row while the content database cannot be reached, and the retry job finishes the same row", async () => {
-    const gone = mkPerson();
+    const gone = await mkPerson();
     const m = await photo(gone, "down");
     const down = vi.spyOn(MediaRepo.prototype, "eraseOwners").mockRejectedValue(new Error("content database unavailable"));
     const out = await deleteAccountAsync(gone.id);
@@ -139,7 +139,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
   });
 
   it("@E2E-414 media erasure and purge write to the log in use when the audit writer is switched", async () => {
-    const gone = mkPerson();
+    const gone = await mkPerson();
     await photo(gone, "cutover");
     const log = SqliteDb.open(":memory:");
     await migrateData(log, auditMigrations());

@@ -35,8 +35,8 @@ const files = (): string[] => {
 const seg = (marker: number, body: Buffer): Buffer => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
 const jpeg = (): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, Buffer.from([8, 0, 16, 0, 16, 1, 1, 0x11, 0])), seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0])), Buffer.from("scan-data"), Buffer.from([0xff, 0xd9])]);
 const png = (): Buffer => Buffer.concat([Buffer.from([0x89]), Buffer.from("PNG\r\n\x1a\n", "latin1"), Buffer.from([0, 0, 0, 13]), Buffer.from("IHDR"), Buffer.alloc(17), Buffer.from([0, 0, 0, 0]), Buffer.from("IEND"), Buffer.alloc(4)]);
-const person = (admin = false): Actor & { token: string } => {
-  const p = mkPerson();
+const person = async (admin = false): Promise<Actor & { token: string }> => {
+  const p = await mkPerson();
   return { id: p.id, token: p.token, isAdmin: admin, isReviewer: admin };
 };
 
@@ -54,7 +54,7 @@ const repo = async () => new MediaRepo(await contentDb());
 
 describe("media retention and purge (S-262) @E2E-396", () => {
   it("a citizen's photo is retired when its retention date passes and is gone at once, with no recovery window", async () => {
-    const me = person();
+    const me = await person();
     const id = await ready(me, jpeg(), "issue_photo", "image/jpeg", T0);
     expect(files()).toEqual([`private/${id}`]);
     const row = (await (await repo()).get(id))!;
@@ -68,7 +68,7 @@ describe("media retention and purge (S-262) @E2E-396", () => {
   });
 
   it("the owner's delete takes effect for reading at once and for the bytes at the next run", async () => {
-    const me = person();
+    const me = await person();
     const id = await ready(me, jpeg(), "issue_photo", "image/jpeg", T0);
     await deleteMedia(me, id, plus(H));
     await expect(readableRow(id)).rejects.toMatchObject({ status: 404 });
@@ -78,7 +78,7 @@ describe("media retention and purge (S-262) @E2E-396", () => {
   });
 
   it("an upload that never became ready is purged after the unattached window, and a rejected one with it", async () => {
-    const me = person();
+    const me = await person();
     const waiting = await start(me, jpeg(), "issue_photo", "image/jpeg", T0);
     await waiting.send();
     const never = await start(me, jpeg(), "issue_photo", "image/jpeg", T0); // ticket only, no file
@@ -94,7 +94,7 @@ describe("media retention and purge (S-262) @E2E-396", () => {
   });
 
   it("published material taken down by an administrator is kept for the recovery window, then removed; a takedown purge is immediate", async () => {
-    const admin = person(true);
+    const admin = await person(true);
     const a = await ready(admin, png(), "source_logo", "image/png", T0);
     const b = await ready(admin, png(), "source_logo", "image/png", T0);
     expect(recoveryWindowDays("source_logo")).toBe(7);
@@ -116,7 +116,7 @@ describe("media retention and purge (S-262) @E2E-396", () => {
   });
 
   it("the sweeper removes objects no row refers to, keeps everything a row refers to, and holds back when the table is empty", async () => {
-    const me = person(), admin = person(true);
+    const me = await person(), admin = await person(true);
     const now0 = new Date();
     const keep = await ready(me, jpeg(), "issue_photo", "image/jpeg", now0);
     const logo = await ready(admin, png(), "source_logo", "image/png", now0);

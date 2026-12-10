@@ -23,13 +23,13 @@
 import crypto from "node:crypto";
 import express, { Router } from "express";
 import type { Request, Response } from "express";
-import { audit, auditAsync, canonicalJson, getKeys, getStore, hasRoleAsync, listRolesDetailedAsync, registerMigration, requireAuth, requireRole, runInStore } from "../core";
+import { auditAsync, canonicalJson, getKeys, hasRoleAsync, listRolesDetailedAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { rateAllowAsync } from "../identity/service";
 import type { Db } from "../../data";
 import { SurveyRegistryStore, type NewQuestion, type OptionDbRow, type QuestionDbRow } from "../../data/repos/surveyRegistry";
 import { surveysAllowed, windowState } from "../../window";
-import { asksPartyPreference, checkWording, detectsPartyPreference, isPartyCode, missingPreferNot, reviewerConflict } from "./panel";
-import { registerRegistryLookup, registerRegistryLookupAsync } from "./source";
+import { asksPartyPreference, checkWording, detectsPartyPreference, isPartyCode, missingPreferNot, reviewerConflictAsync } from "./panel";
+import { registerRegistryLookupAsync } from "./source";
 import { lockInTx, sdb, surveyTx } from "./db";
 import { consumeQuota, hasConsumed, quotaKey, quotaStatus } from "./quota";
 import {
@@ -171,7 +171,6 @@ WHEN (SELECT s.status FROM survey_questions q JOIN surveys s ON s.id = q.survey_
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-const db = () => getStore("survey"); // the synchronous twins below (getSurvey, closeDueSurveys, the response-source lookup) still use this handle
 const reg = (d: Db = sdb()) => new SurveyRegistryStore(d);
 const iso = (d: Date) => d.toISOString();
 const fail = (res: Response, status: number, code: string, extra: Record<string, unknown> = {}) => { res.status(status).json({ error: code, code, ...extra }); };
@@ -201,7 +200,6 @@ export function hiddenReason(s: Pick<SurveyRow, "election_choice" | "status" | "
   return electionChoiceAllowed(s.scope_state, now) ? null : "election_window";
 }
 
-export const getSurvey = (id: string): SurveyRow | undefined => db().prepare("SELECT * FROM surveys WHERE id = ?").get(id) as unknown as SurveyRow | undefined;
 export const getSurveyAsync = (id: string, d: Db = sdb()): Promise<SurveyRow | undefined> => reg(d).get(id) as Promise<SurveyRow | undefined>;
 
 /** Can responses be collected now? For the credential / response modules: status open, inside [opens_at, closes_at), election gate. */
@@ -219,10 +217,6 @@ export function figuresPublishable(s: Pick<SurveyRow, "election_choice" | "scope
   return { ok: true };
 }
 
-/** The synchronous log write (closeDueSurveys); the routes use logEventAsync inside their transaction. */
-function logEvent(surveyId: string, kind: string, detail: Record<string, unknown>, at: Date): void {
-  db().prepare("INSERT INTO survey_registry_log (survey_id, kind, at, detail) VALUES (?,?,?,?)").run(surveyId, kind, iso(at), canonicalJson(detail));
-}
 const logEventAsync = (tx: Db, surveyId: string, kind: string, detail: Record<string, unknown>, at: Date): Promise<void> => reg(tx).appendLog(surveyId, kind, iso(at), canonicalJson(detail));
 
 // ---------------------------------------------------------------------------------------------
@@ -373,17 +367,6 @@ function snapshotOf(d: DraftData, c: CreatorCtx): WordingSnapshot {
   };
 }
 const hashOf = (s: WordingSnapshot) => sha256(canonicalJson(s));
-
-interface QRow { id: string; ord: number; kind: QuestionInput["kind"]; text_en: string; text_te: string | null; max_select: number | null }
-interface ORow { id: string; question_id: string; ord: number; label_en: string; label_te: string | null; prefer_not: number }
-function loadQuestions(surveyId: string) {
-  const qs = db().prepare("SELECT id, ord, kind, text_en, text_te, max_select FROM survey_questions WHERE survey_id = ? ORDER BY ord").all(surveyId) as unknown as QRow[];
-  const os = db().prepare("SELECT o.id, o.question_id, o.ord, o.label_en, o.label_te, o.prefer_not FROM survey_options o JOIN survey_questions q ON q.id = o.question_id WHERE q.survey_id = ? ORDER BY o.ord").all(surveyId) as unknown as ORow[];
-  return qs.map((q) => ({
-    id: q.id, ord: q.ord, kind: q.kind, max_select: q.max_select, text_en: q.text_en, text_te: q.text_te,
-    options: os.filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, ord: o.ord, label_en: o.label_en, label_te: o.label_te, prefer_not: !!o.prefer_not })),
-  }));
-}
 
 const shapeQuestions = (qs: QuestionDbRow[], os: OptionDbRow[]) => qs.map((q) => ({
   id: q.id, ord: q.ord, kind: q.kind as QuestionInput["kind"], max_select: q.max_select, text_en: q.text_en, text_te: q.text_te,
@@ -652,7 +635,7 @@ registryRouter.post("/:id/panel/review", requireRole("admin", "survey_panel"), w
   if (decision !== "approve" && decision !== "reject") return fail(res, 400, "decision_invalid");
   if (decision === "reject" && notes.length < surveyPolicy().panel.min_reject_note_chars) return fail(res, 400, "rejection_needs_notes", { min_chars: surveyPolicy().panel.min_reject_note_chars });
   const rp = surveyActorPseudonym(me);
-  const conflict = reviewerConflict(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
+  const conflict = await reviewerConflictAsync(me, rp, s.creator_pseudonym, s.creator_org_kind, s.creator_org_code, s.department);
   if (conflict) { await auditAsync(me, "survey.panel.conflict_refused", "survey:" + s.id, { reason: conflict }); return fail(res, 403, "reviewer_conflict", { reason: conflict }); }
   // the survey row is locked, the review is one unique key and the status change names the status it expects: two reviewers deciding at
   // the same moment are counted one after the other, and the approval happens once
@@ -743,24 +726,8 @@ registryRouter.post("/:id/close", requireAuth, wrap(async (req, res) => {
 // Job
 // ---------------------------------------------------------------------------------------------
 
-/** Closes open surveys at closes_at; approved or in-review surveys whose window passed unopened are closed as expired. Idempotent. */
-export function closeDueSurveys(now: Date = new Date()): { closed: number; expired: number } {
-  const due = db().prepare("SELECT id, status FROM surveys WHERE status IN ('open','approved','in_review') AND closes_at <= ?").all(iso(now)) as unknown as { id: string; status: SurveyStatus }[];
-  let closed = 0, expired = 0;
-  for (const s of due) {
-    runInStore("survey", () => {
-      const reason = s.status === "open" ? "closes_at" : "expired_unopened";
-      db().prepare("UPDATE surveys SET status = 'closed', closed_at = ?, close_reason = ? WHERE id = ? AND status = ?").run(iso(now), reason, s.id, s.status);
-      logEvent(s.id, "closed", { reason }, now);
-      audit("system", "survey.auto_close", "survey:" + s.id, { reason });
-    });
-    if (s.status === "open") closed++; else expired++;
-  }
-  return { closed, expired };
-}
-
 /**
- * closeDueSurveys on the data layer (what the scheduled job should call once the survey store is on MySQL). Each survey closes in its own
+ * Closes open surveys at closes_at; approved or in-review surveys whose window passed unopened are closed as expired. Idempotent. Each survey closes in its own
  * transaction and only if it is still in the status it was found in, so two servers running the job close it once and log it once.
  */
 export async function closeDueSurveysAsync(now: Date = new Date(), d: Db = sdb()): Promise<{ closed: number; expired: number }> {
@@ -784,17 +751,6 @@ export { ORG_KINDS, asksPartyPreference };
 
 // Seam for the credential / response module (./source): the registry is its default survey lookup. Fail closed: while the election gate
 // is shut, an election-choice survey is reported with status "election_window_hold" so it cannot be answered.
-registerRegistryLookup((id) => {
-  const s = UUID.test(id) ? getSurvey(id) : undefined;
-  if (!s || !s.registered_at || s.status === "draft") return null;
-  const held = s.election_choice && !electionChoiceAllowed(s.scope_state, registryNow());
-  return {
-    id: s.id, status: held ? "election_window_hold" : s.status, topic_class: s.topic_class,
-    scope: { state: s.scope_state, units: JSON.parse(s.scope_units) as ScopeUnits }, opens_at: s.opens_at, closes_at: s.closes_at, wording_hash: s.wording_hash,
-    questions: loadQuestions(s.id).map((q) => ({ id: q.id, kind: q.kind, max_select: q.max_select, options: q.options.filter((o) => q.kind !== "scale5" || o.prefer_not).map((o) => o.id) })),
-  };
-});
-
 registerRegistryLookupAsync(async (id) => {
   const s = UUID.test(id) ? await getSurveyAsync(id) : undefined;
   if (!s || !s.registered_at || s.status === "draft") return null;

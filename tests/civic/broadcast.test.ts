@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getStore, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getStore, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { broadcastRouter, MIN_RESULTS } from "../../server/civic/broadcast";
 import { mkPerson } from "./notify/helpers";
 
@@ -22,7 +22,7 @@ async function call(method: string, p: string, token?: string, body?: unknown) {
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 const POLL = {
   title_en: "Water supply in your village",
   intro_en: "Two quick questions.",
@@ -35,7 +35,7 @@ const open = async (a: { token: string }, extra: Record<string, unknown> = {}) =
 
 describe("broadcast polls (S-185) @E2E-198", () => {
   it("only an admin can create, list, read results and close; everyone else gets 403 and nobody anonymous gets in", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     expect((await call("POST", "/admin", u.token, POLL)).status).toBe(403);
     expect((await call("GET", "/admin", u.token)).status).toBe(403);
     expect((await call("POST", "/admin", undefined, POLL)).status).toBe(401);
@@ -48,7 +48,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("every registered user, however they registered, gets the poll as pending; admins are never blocked", async () => {
-    const a = admin(), u1 = mkPerson(), u2 = mkPerson({ phone: false });
+    const a = await admin(), u1 = await mkPerson(), u2 = await mkPerson({ phone: false });
     expect((await call("GET", "/pending", u1.token)).json.poll).toBeNull();
     const c = await open(a);
     for (const u of [u1, u2]) {
@@ -61,7 +61,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("a person is blocked until every question is answered, then the poll is gone for them only", async () => {
-    const a = admin(), u = mkPerson(), v = mkPerson();
+    const a = await admin(), u = await mkPerson(), v = await mkPerson();
     const id = (await open(a)).json.id;
     expect((await call("POST", `/${id}/answer`, u.token, { answers: [[0]] })).json.code).toBe("incomplete");
     expect((await call("POST", `/${id}/answer`, u.token, { answers: [[0], []] })).json.code).toBe("incomplete");
@@ -73,7 +73,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("answers are validated: unknown options, too many choices, 'prefer not to say' mixed with a choice", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const id = (await open(a)).json.id;
     const bad = async (answers: unknown) => (await call("POST", `/${id}/answer`, u.token, { answers })).json.code;
     expect(await bad([[9], [0]])).toBe("bad_option");
@@ -84,8 +84,8 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("results are hidden until enough people answered, then show counts; stored data has no link to the account", async () => {
-    const a = admin(); const id = (await open(a)).json.id;
-    const people = Array.from({ length: MIN_RESULTS }, () => mkPerson());
+    const a = await admin(); const id = (await open(a)).json.id;
+    const people = await Promise.all(Array.from({ length: MIN_RESULTS }, () => mkPerson()));
     for (const [i, p] of people.entries()) {
       await call("POST", `/${id}/answer`, p.token, { answers: [[i % 2], [4]] });
       if (i === MIN_RESULTS - 2) { const r = (await call("GET", `/admin/${id}/results`, a.token)).json; expect(r).toMatchObject({ responses: MIN_RESULTS - 1, suppressed: true }); expect(r.results[0].options.every((o: { n: number | null }) => o.n === null)).toBe(true); }
@@ -101,7 +101,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("closing releases everybody; a closed poll refuses answers; polls with an end time close by themselves", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const id = (await open(a)).json.id;
     expect((await call("POST", `/admin/${id}/close`, a.token)).status).toBe(200);
     expect((await call("GET", "/pending", u.token)).json.poll).toBeNull();
@@ -116,7 +116,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("the oldest unanswered poll comes first and at most three can be open", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) { ids.push((await open(a, { title_en: `Poll number ${i + 1}` })).json.id); await new Promise((r) => setTimeout(r, 5)); }
     expect((await open(a)).json.code).toBe("too_many_open");
@@ -126,7 +126,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("refuses wording that asks for a party choice, a secret or carries a link, and bad shapes", async () => {
-    const a = admin();
+    const a = await admin();
     const q = (text_en: string) => ({ questions: [{ kind: "single", text_en, options: [{ label_en: "Yes" }, { label_en: "No" }] }] });
     expect((await open(a, q("Which party will you vote for in the next election?"))).json.code).toBe("party_preference_refused");
     expect((await open(a, q("Please share your OTP to continue"))).json.code).toBe("question_refused");
@@ -139,14 +139,14 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("multi-choice respects max_select and counts every pick", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const id = (await open(a, { questions: [{ kind: "multi", max_select: 2, text_en: "Which services need work?", options: [{ label_en: "Roads" }, { label_en: "Water" }, { label_en: "Power" }] }] })).json.id;
     expect((await call("POST", `/${id}/answer`, u.token, { answers: [[0, 1, 2]] })).json.code).toBe("bad_option");
     expect((await call("POST", `/${id}/answer`, u.token, { answers: [[0, 2]] })).status).toBe(200);
   });
 
   it("a scheduled poll stays quiet until its start time, then blocks by itself; cancelling before then frees the slot (S-186)", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const start = new Date(Date.now() + 1500).toISOString();
     const c = await open(a, { opens_at: start });
     expect(c.status).toBe(201);
@@ -161,11 +161,11 @@ describe("broadcast polls (S-185) @E2E-198", () => {
     // a later one can be cancelled before it starts and never blocks anyone
     const later = (await open(a, { opens_at: new Date(Date.now() + 3_600_000).toISOString() })).json.id as string;
     expect((await call("POST", `/admin/${later}/close`, a.token)).status).toBe(200);
-    expect((await call("GET", "/pending", mkPerson().token)).json.poll.id).toBe(id);
+    expect((await call("GET", "/pending", (await mkPerson()).token)).json.poll.id).toBe(id);
   });
 
   it("start time rules: past or now means now, far future and nonsense are refused, the end must follow the start", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     expect((await open(a, { opens_at: "2020-01-01T00:00:00Z" })).status).toBe(201); // already past: opens now
     expect((await call("GET", "/pending", u.token)).json.poll).not.toBeNull();
     const day = 86_400_000;
@@ -178,7 +178,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("max choices (S-188): a whole number from 1 to the option count is kept; anything else is refused; empty means no limit", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const multi = (max_select: unknown) => ({ questions: [{ kind: "multi", max_select, text_en: "Which services need work?", options: [{ label_en: "Roads" }, { label_en: "Water" }, { label_en: "Power" }] }] });
     for (const bad of [0, 4, 1.5, "two", -1]) expect((await open(a, multi(bad))).json.code).toBe("bad_max_select");
     const none = (await open(a, multi(""))).json; // empty: no limit
@@ -191,7 +191,7 @@ describe("broadcast polls (S-185) @E2E-198", () => {
   });
 
   it("min choices (S-189): validated against the maximum; enforced on answer; prefer-not always satisfies it; empty means 1", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const multi = (min_select: unknown, max_select: unknown = 3) => ({ questions: [{ kind: "multi", min_select, max_select, text_en: "Which services need work?", options: [{ label_en: "Roads" }, { label_en: "Water" }, { label_en: "Power" }, { label_en: "Health" }] }] });
     for (const bad of [0, 4, 1.5, "two", -1]) expect((await open(a, multi(bad))).json.code).toBe("bad_min_select");
     expect((await open(a, multi(3, 2))).json.code).toBe("bad_min_select"); // min above max

@@ -7,8 +7,8 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { createApiRouter } from "../../server/api";
 import type { Datasets } from "../../server/api";
-import { createSession, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
-import { createPerson } from "../../server/civic/identity/service";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { createPersonAsync } from "../../server/civic/identity/service";
 
 const empty: Datasets = { elections: [], census: [], demo: true, status: [{ name: "elections", rows: 0, provenance: "demo", generatedAt: null }] };
 let server: Server; let base: string;
@@ -62,13 +62,13 @@ describe("GET /election-window", () => {
 describe("GET /data-status/admin", () => {
   const tmp = path.join(os.tmpdir(), `civic-window-${process.pid}-${Date.now()}.db`);
   let admin = ""; let resident = "";
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.CIVIC_DB = tmp;
     resetDbForTests(); migrate();
-    const a = createPerson({ phone: "+919876500801", pin: "4821", consentVersion: "v1" });
-    const b = createPerson({ phone: "+919876500802", pin: "4821", consentVersion: "v1" });
-    grantRole("system", a.id, "admin");
-    admin = createSession(a.id); resident = createSession(b.id);
+    const a = await createPersonAsync({ phone: "+919876500801", pin: "4821", consentVersion: "v1" });
+    const b = await createPersonAsync({ phone: "+919876500802", pin: "4821", consentVersion: "v1" });
+    await grantRoleAsync("system", a.id, "admin");
+    admin = await createSessionAsync(a.id); resident = await createSessionAsync(b.id);
   });
   afterAll(() => { resetDbForTests(); delete process.env.CIVIC_DB; for (const f of [tmp, tmp + "-wal", tmp + "-shm"]) { try { fs.rmSync(f); } catch { /* ignore */ } } });
 

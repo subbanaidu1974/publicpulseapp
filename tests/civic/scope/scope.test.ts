@@ -5,9 +5,9 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
-import { loadDemoGeo } from "../../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { adminRouter } from "../../../server/civic/admin/routes";
 import { issuesRouter } from "../../../server/civic/issues/routes";
 import { clock, reportIssue } from "../../../server/civic/issues/service";
@@ -25,13 +25,13 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server.close(); });
-beforeEach(() => { resetDbForTests(); migrate(); loadDemoGeo(); resetExportRate(); clock.now = () => new Date(); });
+beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); resetExportRate(); clock.now = () => new Date(); });
 
-function person(role?: RoleName, jurisdiction?: string, department?: string) {
+async function person(role?: RoleName, jurisdiction?: string, department?: string) {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  if (role) grantRole("system", id, role, jurisdiction ?? null, department ?? null);
-  return { id, token: createSession(id) };
+  if (role) await grantRoleAsync("system", id, role, jurisdiction ?? null, department ?? null);
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, p: string, method = "GET", body?: unknown) {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -73,7 +73,7 @@ describe("scope model (S-40)", () => {
 
 describe("scoped routes (S-40)", () => {
   it("@E2E-49 politician A reads own constituency; constituency B is 403 outside_scope and audited", async () => {
-    const a = person("politician", "DEMO-C-TNL");
+    const a = await person("politician", "DEMO-C-TNL");
     const ok = await call(a.token, "/scope/issues/summary");
     expect(ok.status).toBe(200);
     expect(ok.json.unit.lgd).toBe("DEMO-C-TNL");
@@ -92,10 +92,10 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 a politician with no constituency, and a citizen with no role, get 403 role or scope errors", async () => {
-    const bad = person("politician");
+    const bad = await person("politician");
     const r = await call(bad.token, "/scope/issues/summary");
     expect(r.status).toBe(403);
-    const citizen = person();
+    const citizen = await person();
     const c = await call(citizen.token, "/scope/issues/summary");
     expect(c.status).toBe(403);
     expect(c.json.code).toBe("role_required");
@@ -104,7 +104,7 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 officer outside the department or jurisdiction is 403; own department works", async () => {
-    const o = person("officer", "DEMO-D-GNT", "Rural Water Supply");
+    const o = await person("officer", "DEMO-D-GNT", "Rural Water Supply");
     expect((await call(o.token, "/scope/issues/summary")).status).toBe(200);
     expect((await call(o.token, "/scope/issues/summary?department=Roads%20and%20Buildings")).json.error).toBe("department_mismatch");
     expect((await call(o.token, "/scope/issues/summary?unit=DEMO-D-WGL")).json.error).toBe("outside_scope");
@@ -112,7 +112,7 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 small cells are withheld: named, never counted; a cell of 30 or more is shown", async () => {
-    const o = person("officer", "DEMO-D-GNT");
+    const o = await person("officer", "DEMO-D-GNT");
     await reportIssue("reporter-0", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Water supply failed for a week", lat: 16.2, lon: 80.1 } as never);
     const d = getStore("issues"); // clone the row to reach the cell size without fighting the duplicate merger
     const cols = (d.prepare("PRAGMA table_info(issue)").all() as { name: string }[]).map((c) => c.name).filter((c) => c !== "id");
@@ -131,7 +131,7 @@ describe("scoped routes (S-40)", () => {
   it("@E2E-49 journalist gets exactly the public export bytes, and no early or individual data", async () => {
     await reportIssue("rp1", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Handpump broken near school", lat: 16.2, lon: 80.1 } as never);
     await reportIssue("rp2", { category: "roads", village_lgd: "DEMO-V-HNK", description_en: "Road washed away by rain", lat: 17.9, lon: 79.5 } as never);
-    const j = person("journalist");
+    const j = await person("journalist");
     for (const fmt of ["ndjson", "csv"]) {
       const pubRes = await fetch(`${base}/issues/export?format=${fmt}`);
       const pubBytes = Buffer.from(await pubRes.arrayBuffer());
@@ -143,13 +143,13 @@ describe("scoped routes (S-40)", () => {
       expect(sc.headers.get("content-type")).toBe(pubRes.headers.get("content-type"));
       expect(scBytes.toString()).not.toMatch(/reporter|person|phone/i);
     }
-    expect((await call(person("politician", "DEMO-C-TNL").token, "/scope/export")).status).toBe(403);
+    expect((await call((await person("politician", "DEMO-C-TNL")).token, "/scope/export")).status).toBe(403);
     const surveys = await call(j.token, "/scope/surveys/summary");
     expect(surveys.json).toMatchObject({ early_access: false, published: [] });
   });
 
   it("@E2E-49 eci_liaison reads the audit summary (no actor ids) and cannot call any mutating admin or scope route", async () => {
-    const e = person("eci_liaison");
+    const e = await person("eci_liaison");
     const s = await call(e.token, "/scope/audit/summary");
     expect(s.status).toBe(200);
     expect(s.json).toHaveProperty("head");
@@ -157,7 +157,7 @@ describe("scoped routes (S-40)", () => {
     expect(s.json.block_log).toHaveProperty("total");
     expect(s.text).not.toContain(e.id);
     expect(s.text).not.toMatch(/actor/i);
-    const target = person();
+    const target = await person();
     const attempts: [string, string, unknown?][] = [
       ["POST", "/admin/roles/requests", { action: "grant", person_id: target.id, role: "admin", reason: "try it" }],
       ["POST", "/admin/mfa/enrol"], ["GET", "/admin/roles"], ["POST", "/admin/roles/requests/x/approve", {}], ["POST", "/scope/audit/summary", {}], ["DELETE", "/scope/me"],
@@ -170,7 +170,7 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 every aggregate read by a role is a logged privileged read, and the chain still verifies", async () => {
-    const p = person("politician", "DEMO-C-TNL"), e = person("eci_liaison");
+    const p = await person("politician", "DEMO-C-TNL"), e = await person("eci_liaison");
     await call(p.token, "/scope/issues/summary");
     await call(e.token, "/scope/audit/summary");
     const reads = auditRows("read.sensitive");
@@ -180,7 +180,7 @@ describe("scoped routes (S-40)", () => {
   });
 
   it("@E2E-49 /scope/me describes the caller's scope and dashboards", async () => {
-    const p = person("politician", "DEMO-C-TNL");
+    const p = await person("politician", "DEMO-C-TNL");
     const me = await call(p.token, "/scope/me");
     expect(me.json.roles[0]).toMatchObject({ role: "politician", jurisdiction: "DEMO-C-TNL", scope: "unit", unit: { name_en: "Tenali" } });
     expect(me.json).toMatchObject({ read_only: true, early_access: false, individual_data: false, can: { issues_summary: true, audit_summary: false, export: false } });
@@ -198,7 +198,7 @@ describe("who-sees-what matrix (docs/ROLES.md)", () => {
     const PATHS: Record<string, string> = { me: "/scope/me", issues_summary: "/scope/issues/summary", surveys_summary: "/scope/surveys/summary", audit_summary: "/scope/audit/summary", export: "/scope/export" };
     for (const row of rows) {
       const role = row[0];
-      const who = role === "citizen" ? person() : role === "politician" ? person("politician", "DEMO-C-TNL") : role === "officer" ? person("officer", "DEMO-D-GNT", "Rural Water Supply") : person(role as RoleName);
+      const who = role === "citizen" ? await person() : role === "politician" ? await person("politician", "DEMO-C-TNL") : role === "officer" ? await person("officer", "DEMO-D-GNT", "Rural Water Supply") : await person(role as RoleName);
       for (let i = 1; i < head.length; i++) {
         resetExportRate();
         const want = row[i];
@@ -215,7 +215,7 @@ describe("unit tree for the dashboard picker (S-156)", () => {
   const codes = (r: { json: any }) => (r.json.units as { lgd: string }[]).map((u) => u.lgd);
 
   it("@E2E-171 a state-level role walks state -> district -> mandal -> village; every unit is accepted by the summary", async () => {
-    const j = person("journalist");
+    const j = await person("journalist");
     const roots = await call(j.token, "/scope/units");
     expect(roots.status).toBe(200);
     expect(codes(roots)).toEqual(["DEMO-S-AP", "DEMO-S-TG"]);
@@ -234,7 +234,7 @@ describe("unit tree for the dashboard picker (S-156)", () => {
   });
 
   it("@E2E-171 a constituency politician sees only units inside the constituency; others are refused and audited", async () => {
-    const a = person("politician", "DEMO-C-TNL");
+    const a = await person("politician", "DEMO-C-TNL");
     const roots = await call(a.token, "/scope/units");
     expect(codes(roots)).toEqual(["DEMO-C-TNL"]);
     const mandals = await call(a.token, "/scope/units?parent=DEMO-C-TNL");
@@ -253,10 +253,10 @@ describe("unit tree for the dashboard picker (S-156)", () => {
 
   it("@E2E-171 citizens and signed-out callers get no tree; the route is read-only", async () => {
     expect((await call(null, "/scope/units")).status).toBe(401);
-    const c = await call(person().token, "/scope/units");
+    const c = await call((await person()).token, "/scope/units");
     expect(c.status).toBe(403);
     expect(c.json.code).toBe("role_required");
-    const o = person("officer", "DEMO-D-WGL", "Rural Water Supply");
+    const o = await person("officer", "DEMO-D-WGL", "Rural Water Supply");
     expect(codes(await call(o.token, "/scope/units"))).toEqual(["DEMO-D-WGL"]);
     expect(codes(await call(o.token, "/scope/units?parent=DEMO-D-WGL"))).toEqual(["DEMO-M-HNK"]);
     expect((await call(o.token, "/scope/units", "POST", {})).status).toBe(405);

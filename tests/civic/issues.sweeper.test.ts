@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, grantRole as grantCoreRole, migrate, resetDbForTests, getStore } from "../../server/civic/core";
-import { createPerson } from "../../server/civic/identity/service";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { createPersonAsync } from "../../server/civic/identity/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createCivicRouter } from "../../server/civic/index";
 import {
-  clock, escalationChain, grantRole, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
+  clock, escalationChain, grantRoleAsync, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
 } from "../../server/civic/issues/service";
 
 const T0 = new Date("2026-03-01T10:00:00Z");
 const at = (h: number) => new Date(T0.getTime() + h * 3600_000);
 const ENV = { NODE_ENV: process.env.NODE_ENV, CIVIC_SWEEP: process.env.CIVIC_SWEEP };
 
-beforeEach(() => { resetDbForTests(); migrate(); loadDemoGeo(); clock.now = () => T0; });
+beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync(); clock.now = () => T0; });
 afterEach(() => {
   stopIssueSweeper(); vi.useRealTimers(); vi.restoreAllMocks();
   for (const [k, v] of Object.entries(ENV)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -92,7 +92,7 @@ describe("escalation includes the constituency liaison (S-25)", () => {
   });
 
   it("a constituency-scoped officer covers villages in that constituency only", async () => {
-    grantRole("liaison", "officer", "Rural Water Supply", "DEMO-C-TNL", "Tenali liaison");
+    await grantRoleAsync("liaison", "officer", "Rural Water Supply", "DEMO-C-TNL", "Tenali liaison");
     const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     const wg = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-HNK", description_en: "No drinking water supply" }, T0)).id;
     expect(await transition(kl, "liaison", { to: "Verified" }, T0)).toMatchObject({ status: "Verified" });
@@ -102,8 +102,8 @@ describe("escalation includes the constituency liaison (S-25)", () => {
 
 describe("core roles are honoured alongside the local officer table", () => {
   it("a core-granted constituency officer and moderator work without a local claim", async () => {
-    const off = createPerson({ phone: "+919876500201", pin: "4821", consentVersion: "v1" }).id;
-    const mod = createPerson({ phone: "+919876500202", pin: "4821", consentVersion: "v1" }).id;
+    const off = (await createPersonAsync({ phone: "+919876500201", pin: "4821", consentVersion: "v1" })).id;
+    const mod = (await createPersonAsync({ phone: "+919876500202", pin: "4821", consentVersion: "v1" })).id;
     grantCoreRole("system", off, "officer", "DEMO-C-TNL");
     grantCoreRole("system", mod, "moderator");
     const kl = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;

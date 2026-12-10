@@ -3,7 +3,7 @@
  * rows" module: no persons.id is ever stored here. Feedback rows carry a keyed pseudonym per (consultation, person) so one person
  * counts once per clause and can edit their own row, yet nothing in the file names the account.
  */
-import { getStore, registerMigration } from "../core";
+import { registerMigration } from "../core";
 
 registerMigration("consult_001_registry", `
 CREATE TABLE consultations (
@@ -206,5 +206,3 @@ CREATE TABLE consultation_audio_files (
 );
 ALTER TABLE consultation_feedback ADD COLUMN mod_rejected INTEGER NOT NULL DEFAULT 0;
 `, "survey");
-
-export const cdb = () => getStore("survey");

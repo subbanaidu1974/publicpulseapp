@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
 import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFor, recallVideo, afterSilence } from "../../server/civic/videocast";
 import { videocastRouter } from "../../server/civic/videocast";
@@ -26,7 +26,7 @@ async function call(method: string, p: string, token?: string, body?: unknown) {
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 const NOW = new Date("2026-11-26T10:00:00Z");
 const RSS = (items: { t: string; l: string; d: string; desc?: string }[]) => `<?xml version="1.0"?><rss><channel><title>Daily</title>${items.map((i) => `<item><title><![CDATA[${i.t}]]></title><link>${i.l}</link><pubDate>${i.d}</pubDate><description>${i.desc ?? ""}</description></item>`).join("")}</channel></rss>`;
 const feedOf = (xml: string, ok = true, status = 200): Fetcher => async () => ({ ok, status, text: async () => xml });
@@ -34,7 +34,7 @@ const NEWS = { kind: "news", name_en: "Daily Telugu", site_url: "https://daily.e
 
 describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, S-234, S-236) @E2E-223", () => {
   it("a source starts switched off, needs the permission record, and a DIFFERENT admin must switch it on; any admin can switch it off", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const noPerm = await addSource(a.id, { ...NEWS, permission_note: undefined, permission_date: undefined, contact: undefined }, NOW);
     expect(noPerm.enabled).toBe(0);
     await expect((async () => await enableSource(b.id, noPerm.id, NOW))()).rejects.toThrow(/record the permission/);
@@ -45,7 +45,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("only an admin can use the admin routes; the public routes need no sign-in; report needs sign-in", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     expect((await call("GET", "/m/admin/sources", u.token)).status).toBe(403);
     expect((await call("POST", "/m/admin/sources", undefined, NEWS)).status).toBe(401);
     expect((await call("POST", "/m/admin/sources", a.token, NEWS)).status).toBe(201);
@@ -79,7 +79,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("a switched-off source is never fetched; an enabled one is read, de-duplicated, labelled, and the snippet is kept only where allowed", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW);
     let calls = 0;
     const xml = RSS([{ t: "Road repair begins", l: "https://daily.example.net/r1", d: "Thu, 26 Nov 2026 07:00:00 GMT", desc: "Short body" }]);
@@ -101,7 +101,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("switching a source off hides its news at once; old items drop off after 7 days; the digest is the last day only", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW);
     const xml = RSS([{ t: "Fresh story today", l: "https://daily.example.net/n1", d: "Thu, 26 Nov 2026 08:00:00 GMT" }, { t: "Four days old story", l: "https://daily.example.net/n2", d: "Sun, 22 Nov 2026 08:00:00 GMT" }, { t: "Ten days old story", l: "https://daily.example.net/n3", d: "Mon, 16 Nov 2026 08:00:00 GMT" }]);
     await refreshSource(s.id, feedOf(xml), NOW);
@@ -113,7 +113,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("a failing feed is recorded and the source shows as stale; refreshDue honours the 15 minute rule", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW);
     await expect(refreshSource(s.id, feedOf("", false, 503), NOW)).rejects.toThrow(/503/);
     expect((await newsFor(undefined, NOW)).sources[0].stale).toBe(true);
@@ -126,7 +126,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("live channels: listed only when enabled, with the stream health check recorded", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const ch = await addSource(a.id, { kind: "live", name_en: "Channel One", site_url: "https://one.example.net/", stream_url: "https://streams.example.org/one.m3u8", permission_note: "Confirmed in writing by the channel, 21 Nov 2026", permission_date: "2026-11-21", contact: "tech@one.example.net" }, NOW);
     expect(await liveChannels()).toEqual([]);
     await enableSource(b.id, ch.id, NOW);
@@ -139,7 +139,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("clicks are one counter per item per day with no person, hidden under the minimum, and only for items that are shown", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW);
     await refreshSource(s.id, feedOf(RSS([{ t: "Counted story here", l: "https://daily.example.net/c", d: "Thu, 26 Nov 2026 08:00:00 GMT" }])), NOW);
     const id = (await newsFor(undefined, NOW)).items[0].id;
@@ -156,7 +156,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("reports: one per person per item, plain reasons, no links; a takedown hides news, recalls a video or switches off a channel", async () => {
-    const a = admin(), b = admin(), u1 = mkPerson(), u2 = mkPerson();
+    const a = await admin(), b = await admin(), u1 = await mkPerson(), u2 = await mkPerson();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW);
     await refreshSource(s.id, feedOf(RSS([{ t: "Disputed story here", l: "https://daily.example.net/d", d: "Thu, 26 Nov 2026 08:00:00 GMT" }])), NOW);
     const nid = (await newsFor(undefined, NOW)).items[0].id;
@@ -189,7 +189,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
 
   it("every step is audited", async () => {
     const { getStore } = await import("../../server/civic/core");
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW); await disableSource(a.id, s.id);
     const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'media.%'").all() as { action: string }[]).map((r) => r.action);
     expect(acts).toEqual(expect.arrayContaining(["media.source.add", "media.source.enable", "media.source.disable"]));
@@ -199,7 +199,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
 describe("video library, silence windows and corrections (S-229, S-231) @E2E-224", () => {
   const V = { title_en: "How to read your result", media_url: "https://media.example.org/e.mp4", credit: "People Pulse 2026", confirm_neutral: true, confirm_rights: true };
   it("an explainer can be kept in the Watch library with a transcript; links in a transcript are refused", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const v = await createVideo(a.id, { ...V, library: true, transcript: "This explainer shows how a result sheet is read, row by row." }, NOW);
     await approveVideo(b.id, v.id, NOW);
     const item = (await liveFor(new Date(NOW.getTime() + 1000)))[0];
@@ -211,7 +211,7 @@ describe("video library, silence windows and corrections (S-229, S-231) @E2E-224
   });
 
   it("a silence window holds anything approved inside it until the window ends, and chained windows hold until the last", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const w = await addWindow(a.id, { label: "Polling day silence", starts_at: "2026-11-26T09:00:00Z", ends_at: "2026-11-28T09:00:00Z" }, NOW);
     const v = await createVideo(a.id, V, NOW); await approveVideo(b.id, v.id, NOW);
     expect(await liveFor(new Date("2026-11-27T10:00:00Z"))).toEqual([]); // held
@@ -222,7 +222,7 @@ describe("video library, silence windows and corrections (S-229, S-231) @E2E-224
   });
 
   it("adding a window also holds an item that is already live inside it; a bad window is refused", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const v = await createVideo(a.id, V, NOW); await approveVideo(b.id, v.id, NOW);
     expect(await liveFor(new Date("2026-11-26T10:00:05Z"))).toHaveLength(1);
     await addWindow(a.id, { label: "Sudden hold", starts_at: "2026-11-26T09:00:00Z", ends_at: "2026-11-27T09:00:00Z" }, NOW);
@@ -233,7 +233,7 @@ describe("video library, silence windows and corrections (S-229, S-231) @E2E-224
   });
 
   it("a running window can only be ended early by a different admin", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const w = await addWindow(a.id, { label: "Hold for the day", starts_at: "2026-11-26T09:00:00Z", ends_at: "2026-11-27T09:00:00Z" }, NOW);
     await expect((async () => await endWindow(a.id, w.id, NOW))()).rejects.toThrow(/different admin/);
     await endWindow(b.id, w.id, NOW);
@@ -242,7 +242,7 @@ describe("video library, silence windows and corrections (S-229, S-231) @E2E-224
   });
 
   it("window routes are admin only, and a recalled item that members could see shows as a correction for a week", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     expect((await call("POST", "/v/admin/windows", u.token, {})).status).toBe(403);
     const v = await createVideo(a.id, V, NOW); await approveVideo(b.id, v.id, NOW);
     await recallVideo(a.id, v.id, "Wrong video, a corrected one follows", new Date(NOW.getTime() + 60_000));
@@ -268,7 +268,7 @@ describe("YouTube channel news: official feed, embed id only (S-238) @E2E-227", 
     expect(youtubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ%22%3E")).toBeNull();
   });
   it("a channel id builds the official feed address itself; a bad id or a live source is refused; it still needs permission and a second admin", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     await expect((async () => await addSource(a.id, { ...NEWS, feed_url: undefined, site_url: undefined, youtube_channel_id: "UCshort" }, NOW))()).rejects.toThrow(/channel id/);
     await expect((async () => await addSource(a.id, { ...NEWS, kind: "live", youtube_channel_id: CH }, NOW))()).rejects.toThrow(/channel id/);
     const s = await addSource(a.id, { ...NEWS, feed_url: "https://evil.example.net/x", site_url: undefined, youtube_channel_id: CH }, NOW);
@@ -278,7 +278,7 @@ describe("YouTube channel news: official feed, embed id only (S-238) @E2E-227", 
     await enableSource(b.id, s.id, NOW);
   });
   it("reading the channel feed keeps title, link and date; members get the embed id and no description", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, { ...NEWS, feed_url: undefined, site_url: undefined, youtube_channel_id: CH, allow: "headline" }, NOW);
     await enableSource(b.id, s.id, NOW);
     expect((await refreshSource(s.id, feedOf(ATOM), NOW)).added).toBe(1);
@@ -293,14 +293,14 @@ describe("paste-a-link: one YouTube video (S-239) @E2E-229", () => {
   const V = { link: "https://youtu.be/dQw4w9WgXcQ", title: "Flood relief update", channel_name: "Channel TV", state: "AP", permission_note: "Channel owner confirmed in writing, 24 Nov 2026", permission_date: "2026-11-24", contact: "tv@channel.example" };
   it("only a YouTube video link is accepted, and the headline is typed by the admin", async () => {
     const { addVideoLink } = await import("../../server/civic/mediahub");
-    const a = admin();
+    const a = await admin();
     await expect((async () => await addVideoLink(a.id, { ...V, link: "https://evil.example.net/watch?v=dQw4w9WgXcQ" }, NOW))()).rejects.toThrow(/YouTube video link/);
     await expect((async () => await addVideoLink(a.id, { ...V, link: "https://www.youtube.com/@channel" }, NOW))()).rejects.toThrow(/YouTube video link/);
     await expect((async () => await addVideoLink(a.id, { ...V, title: "" }, NOW))()).rejects.toThrow(/title/);
   });
   it("starts off, needs the permission record and a different admin, then members get the embed id; it is never fetched or called stale", async () => {
     const { addVideoLink } = await import("../../server/civic/mediahub");
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addVideoLink(a.id, V, NOW);
     expect(s.enabled).toBe(0);
     expect(s.feed_url).toBeNull();
@@ -316,16 +316,16 @@ describe("paste-a-link: one YouTube video (S-239) @E2E-229", () => {
     expect((await newsFor(undefined, new Date(NOW.getTime() + 13 * 3_600_000))).items).toHaveLength(0); // outside videos last 12 hours
   });
   it("is admin-only", async () => {
-    const u = mkPerson();
+    const u = await mkPerson();
     expect((await call("POST", "/m/admin/videos", u.token, V)).status).toBe(403);
-    expect((await call("POST", "/m/admin/videos", admin().token, V)).status).toBe(201);
+    expect((await call("POST", "/m/admin/videos", (await admin()).token, V)).status).toBe(201);
   });
 });
 
 describe("live channel with a YouTube live link (S-241) @E2E-233", () => {
   const CH = { kind: "live", name_en: "Channel Live", site_url: "https://one.example.net/", stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", permission_note: "Confirmed in writing by the channel, 21 Nov 2026", permission_date: "2026-11-21", contact: "tech@one.example.net" };
   it("a YouTube live link is accepted as the stream without the host list, still needs a second admin, and cannot be health-checked by us", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const s = await addSource(a.id, CH, NOW);
     expect(s.stream_url).toContain("youtube.com/watch");
     await expect((async () => await addSource(a.id, { ...CH, stream_url: "https://elsewhere.example.net/live.m3u8" }, NOW))()).rejects.toThrow(/approved list/);
@@ -347,11 +347,11 @@ describe("candidate AP and Telangana news sources, loaded switched off (S-242) @
     expect([ap.state, tg.state]).toEqual(["AP", "TG"]);
     expect(ap.permission_note).toBeNull();
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
-    await expect((async () => await enableSource(admin().id, "cand-hindu-ap", NOW))()).rejects.toThrow(/record the permission/);
+    await expect((async () => await enableSource((await admin()).id, "cand-hindu-ap", NOW))()).rejects.toThrow(/record the permission/);
     await expect(refreshSource("cand-hindu-ap", feedOf("<rss/>"), NOW)).rejects.toThrow(/switched off/);
   });
   it("the admin who records the permission cannot switch it on; a different admin can; then the feed is read for its state only", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     await expect((async () => await recordPermission(a.id, "cand-hindu-ap", { ...PERM, permission_date: "2099-01-01" }, NOW))()).rejects.toThrow(/date/);
     await recordPermission(a.id, "cand-hindu-ap", PERM, NOW);
     await expect((async () => await enableSource(a.id, "cand-hindu-ap", NOW))()).rejects.toThrow(/different admin/);
@@ -361,7 +361,7 @@ describe("candidate AP and Telangana news sources, loaded switched off (S-242) @
     expect((await newsFor("TG", NOW)).items).toHaveLength(0); // an AP-only source is not shown to the Telangana view
   });
   it("recording a permission is admin-only and cannot change a source that is on", async () => {
-    const u = mkPerson(), a = admin(), b = admin();
+    const u = await mkPerson(), a = await admin(), b = await admin();
     expect((await call("POST", "/m/admin/sources/cand-hindu-tg/permission", u.token, PERM)).status).toBe(403);
     expect((await call("POST", "/m/admin/sources/cand-hindu-tg/permission", a.token, PERM)).status).toBe(200);
     await enableSource(b.id, "cand-hindu-tg", NOW);
@@ -378,7 +378,7 @@ describe("candidate Telugu channel feeds, loaded switched off (S-244) @E2E-239",
       expect(c.enabled).toBe(0);
       expect(c.permission_note).toBeNull();
       expect(c.name_te).toBeTruthy();
-      await expect((async () => await enableSource(admin().id, id, NOW))()).rejects.toThrow(/record the permission/);
+      await expect((async () => await enableSource((await admin()).id, id, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
   });
@@ -424,7 +424,7 @@ describe("candidate Google News topic feeds, loaded switched off (S-278) @E2E-24
       expect(c.enabled).toBe(0);
       expect(c.permission_note).toBeNull();
       expect(c.name_te).toBeTruthy();
-      await expect((async () => await enableSource(admin().id, id, NOW))()).rejects.toThrow(/record the permission/);
+      await expect((async () => await enableSource((await admin()).id, id, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
   });
@@ -439,7 +439,7 @@ describe("candidate Telugu news channels on YouTube, loaded switched off (S-279)
       expect(c.enabled).toBe(0);
       expect(c.permission_note).toBeNull();
       expect(c.name_te).toBeTruthy();
-      await expect((async () => await enableSource(admin().id, id, NOW))()).rejects.toThrow(/record the permission/);
+      await expect((async () => await enableSource((await admin()).id, id, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect((await newsFor(undefined, NOW)).items).toHaveLength(0);
   });
@@ -459,7 +459,7 @@ describe("harvested candidates: live channels, news feeds and video channels, al
         expect(CH.test(c.stream_url!.split("/")[4])).toBe(true);
       } else expect(c.stream_url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/);
       expect([c.enabled, c.permission_note, c.name_te ? 1 : 0]).toEqual([0, null, 1]);
-      await expect((async () => await enableSource(admin().id, `cand-live-${k}`, NOW))()).rejects.toThrow(/record the permission/);
+      await expect((async () => await enableSource((await admin()).id, `cand-live-${k}`, NOW))()).rejects.toThrow(/record the permission/);
     }
     expect(await liveChannels()).toEqual([]);
   });
@@ -475,7 +475,7 @@ describe("harvested candidates: live channels, news feeds and video channels, al
       const c = await getSource(`cand-feed-${k}`);
       expect(c.feed_url).toMatch(/^https:\/\//);
       expect([c.kind, c.enabled, c.permission_note]).toEqual(["news", 0, null]);
-      await expect((async () => await enableSource(admin().id, `cand-feed-${k}`, NOW))()).rejects.toThrow(/record the permission/);
+      await expect((async () => await enableSource((await admin()).id, `cand-feed-${k}`, NOW))()).rejects.toThrow(/record the permission/);
     }
     const vids = ["ddnews", "sansad", "pib", "bbc-te", "hans", "ddsaptagiri", "dw", "aljazeera"];
     for (const k of vids) {
@@ -489,7 +489,7 @@ describe("harvested candidates: live channels, news feeds and video channels, al
     const { isYoutubeLiveChannel } = await import("../../server/civic/mediahub");
     expect(isYoutubeLiveChannel("https://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live")).toBe(true);
     for (const u of ["https://www.youtube.com/channel/UCshort/live", "https://evil.example.net/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live", "http://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live"]) expect(isYoutubeLiveChannel(u)).toBe(false);
-    const a = admin();
+    const a = await admin();
     const s = await addSource(a.id, { kind: "live", name_en: "Live by channel", site_url: "https://channel-live.example.net/", stream_url: "https://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live", permission_note: "Written permission by mail, 27 Nov 2026", permission_date: "2026-11-27", contact: "desk@channel-live.example" }, NOW);
     expect(s.stream_url).toBe("https://www.youtube.com/channel/UCKwucPzHZ7zCUIf7If-Wo1g/live");
   });
@@ -521,7 +521,7 @@ describe("preview of the loaded candidates, development only (S-283) @E2E-245", 
   });
   it("leaves a source an admin switched on, or one with a real permission record, untouched", async () => {
     const { getSource } = await import("../../server/civic/mediahub");
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     await recordPermission(a.id, "cand-tv9", { permission_note: "Written permission from the channel, 27 Nov 2026", permission_date: "2026-11-27", contact: "desk@tv9.example" }, NOW);
     await enableSource(b.id, "cand-tv9", NOW);
     process.env.CIVIC_PREVIEW_SOURCES = "1";
@@ -553,7 +553,7 @@ describe("a live channel's current video link (admin)", () => {
   const LIVE = { kind: "live", name_en: "Link TV", site_url: "https://one.example.net/", stream_url: "https://www.youtube.com/channel/UCPXTXMecYqnRKNdqdVOGSFg/live", permission_note: "Confirmed in writing by the channel", permission_date: "2026-11-21", contact: "desk@one.example.net" };
 
   it("saves a video link, switches the channel off, and only a different admin can switch it on again", async () => {
-    const a = admin(), b = admin(), c = admin();
+    const a = await admin(), b = await admin(), c = await admin();
     const ch = await addSource(a.id, LIVE, NOW); await enableSource(b.id, ch.id, NOW);
     await setStreamLink(c.id, ch.id, "https://www.youtube.com/live/abcdefghijk?si=x");
     expect(await liveChannels()).toEqual([]);
@@ -563,7 +563,7 @@ describe("a live channel's current video link (admin)", () => {
   });
 
   it("refuses other addresses, news sources, channels without a permission record, and non-admins", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const ch = await addSource(a.id, LIVE, NOW);
     await expect(setStreamLink(b.id, ch.id, "https://streams.example.org/x.m3u8")).rejects.toThrow(/YouTube/);
     await expect(setStreamLink(b.id, ch.id, "https://evil.example.com/watch?v=abcdefghijk")).rejects.toThrow(/YouTube/);
@@ -571,7 +571,7 @@ describe("a live channel's current video link (admin)", () => {
     await expect(setStreamLink(b.id, news.id, "https://youtu.be/abcdefghijk")).rejects.toThrow(/live channel/);
     const bare = await addSource(a.id, { ...LIVE, name_en: "No record", permission_note: undefined, permission_date: undefined, contact: undefined }, NOW);
     await expect(setStreamLink(b.id, bare.id, "https://youtu.be/abcdefghijk")).rejects.toThrow(/permission/);
-    expect((await call("POST", "/m/admin/sources/" + ch.id + "/stream", mkPerson().token, { link: "https://youtu.be/abcdefghijk" })).status).toBe(403);
+    expect((await call("POST", "/m/admin/sources/" + ch.id + "/stream", (await mkPerson()).token, { link: "https://youtu.be/abcdefghijk" })).status).toBe(403);
     expect((await call("POST", "/m/admin/sources/" + ch.id + "/stream", b.token, { link: "https://youtu.be/abcdefghijk" })).status).toBe(200);
   });
 });

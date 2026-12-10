@@ -2,8 +2,8 @@
 import crypto from "node:crypto";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
-import { createPerson, grantVolunteer, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
+import { createSessionAsync, getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
+import { createPersonAsync, grantVolunteer, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
 import { defaultJobs, resetJobsForTests, runJob, startJobs, stopJobs } from "../../../server/civic/jobs";
 import { caller, serveIdentity, signupVia } from "./helpers";
 
@@ -15,14 +15,14 @@ afterEach(() => { resetJobsForTests(); delete process.env.CIVIC_EXPOSE_DEV_OTP; 
 
 let n = 0;
 const phone = () => "+9198765" + String(70000 + ++n);
-function volunteer(org: string | null) {
-  const p = createPerson({ phone: phone(), pin: "5827", consentVersion: "v1" });
+async function volunteer(org: string | null) {
+  const p = await createPersonAsync({ phone: phone(), pin: "5827", consentVersion: "v1" });
   grantVolunteer(p.id, org ?? undefined);
-  return { id: p.id, token: createSession(p.id) };
+  return { id: p.id, token: await createSessionAsync(p.id) };
 }
 /** An adult enrolled by `vol` and activated, as the enrolment flow leaves it. */
-function activated(vol: { id: string }, label = "Lakshmi", ref = "HH-7") {
-  const adult = createPerson({ phone: phone(), pin: "9051", label, consentVersion: "v1" });
+async function activated(vol: { id: string }, label = "Lakshmi", ref = "HH-7") {
+  const adult = await createPersonAsync({ phone: phone(), pin: "9051", label, consentVersion: "v1" });
   const eid = crypto.randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO enrolments (id, volunteer_id, context_kind, context_ref, label, person_id, status, created_at, expires_at, activated_at) VALUES (?,?,?,?,?,?, 'activated', ?,?,?)")
     .run(eid, vol.id, "household", ref, label, adult.id, now, now, now);
@@ -36,8 +36,8 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     const j = defaultJobs().find((x) => x.name === "enrolmentRecheck");
     expect(j).toBeTruthy();
     expect(j!.intervalMs).toBeGreaterThan(0);
-    const vol = volunteer("org-a");
-    activated(vol); activated(vol); activated(vol);
+    const vol = await volunteer("org-a");
+    await activated(vol); await activated(vol); await activated(vol);
     process.env.CIVIC_RECHECK_FRACTION = "0"; // sampling off
     startJobs({ force: true });
     expect(runJob("enrolmentRecheck")).toBe(true);
@@ -56,8 +56,8 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
   });
 
   it("@E2E-183 each enrolment gets ONE draw: a run that skips it does not leave it eligible for the next run", async () => {
-    const vol = volunteer("org-a");
-    for (let i = 0; i < 20; i++) activated(vol);
+    const vol = await volunteer("org-a");
+    for (let i = 0; i < 20; i++) await activated(vol);
     const first = await runRecheckSampler({ fraction: 0.2, rng: () => 0.9 }); // nobody drawn
     expect(first).toMatchObject({ sampled: 0, tasks: 0 });
     const second = await runRecheckSampler({ fraction: 1, rng: () => 0 }); // would draw everybody if they were still undecided
@@ -66,8 +66,8 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
   });
 
   it("@E2E-183 only an INDEPENDENT volunteer sees and answers a task: not the enrolling volunteer, not their organisation, not a resident", async () => {
-    const enrolling = volunteer("org-a"), colleague = volunteer("org-a"), independent = volunteer("org-b");
-    const { adult } = activated(enrolling, "Lakshmi", "HH-7");
+    const enrolling = await volunteer("org-a"), colleague = await volunteer("org-a"), independent = await volunteer("org-b");
+    const { adult } = await activated(enrolling, "Lakshmi", "HH-7");
     expect(await runRecheckSampler({ fraction: 1, rng: () => 0 })).toMatchObject({ sampled: 1, tasks: 1 });
 
     expect((await rechecks(enrolling.token)).json.rechecks).toEqual([]);
@@ -97,8 +97,8 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
   });
 
   it("@E2E-183 an unanswered task expires after CIVIC_RECHECK_DUE_DAYS and cannot be answered late; erasing the adult deletes the task", async () => {
-    const enrolling = volunteer("org-a"), reviewer = volunteer("org-b");
-    activated(enrolling);
+    const enrolling = await volunteer("org-a"), reviewer = await volunteer("org-b");
+    await activated(enrolling);
     const t0 = new Date();
     await runRecheckSampler({ fraction: 1, rng: () => 0, now: t0 });
     const id = (getDb().prepare("SELECT id FROM enrolment_rechecks").get() as { id: string }).id;
@@ -106,7 +106,7 @@ describe("re-check sampler as a scheduled job with a task queue (S-159)", () => 
     expect(late.expired).toBe(1);
     expect(getDb().prepare("SELECT status FROM enrolment_rechecks").get()).toEqual({ status: "expired" });
     expect((await call("POST", `/volunteer/rechecks/${id}/result`, { outcome: "confirmed" }, reviewer.token)).status).toBe(409);
-    const second = activated(enrolling, "Sita");
+    const second = await activated(enrolling, "Sita");
     await runRecheckSampler({ fraction: 1, rng: () => 0 });
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM enrolment_rechecks WHERE status='open'").get()).toEqual({ c: 1 });
     await deleteAccountAsync(second.adult.id);

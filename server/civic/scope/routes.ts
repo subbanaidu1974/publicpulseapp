@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { anchorStatusAsync, auditAsync, auditHeadAsync, auditPrivilegedRead, listRolesDetailedAsync, requireAuth } from "../core";
+import { anchorStatusAsync, auditAsync, auditHeadAsync, auditPrivilegedReadAsync, listRolesDetailedAsync, requireAuth } from "../core";
 import type { RoleName } from "../core";
 import { jobsStatus } from "../jobs";
 import { MIN_CELL } from "../issues/service";
@@ -189,7 +189,7 @@ scopeRouter.get("/issues/summary", requireScope(["politician", "officer", "journ
   const sc = req.scope!;
   const unit = sc.unit ? await getUnitAsync(sc.unit) : null;
   if (sc.unit && !unit) return deny(res, 400, "unknown_unit");
-  auditPrivilegedRead(req.person!.id, "scope:issues_summary:" + (sc.unit ?? "state"), "scoped dashboard read (" + sc.role + ")");
+  await auditPrivilegedReadAsync(req.person!.id, "scope:issues_summary:" + (sc.unit ?? "state"), "scoped dashboard read (" + sc.role + ")");
   const key = unit ? FILTER_KEY[unit.level] : undefined;
   const byDept = new Map<string, { total: number; open: number; resolved: number; by_status: Record<string, number> }>();
   let cursor: string | undefined, truncated = false;
@@ -240,7 +240,7 @@ scopeRouter.get("/surveys/summary", requireScope(["politician", "officer", "jour
 // audit and integrity (election commission liaison)
 // ---------------------------------------------------------------------------------------------
 scopeRouter.get("/audit/summary", requireScope(["eci_liaison", "admin"], () => null), asyncRoute(async (req, res) => {
-  auditPrivilegedRead(req.person!.id, "scope:audit_summary", "integrity dashboard read (" + req.scope!.role + ")");
+  await auditPrivilegedReadAsync(req.person!.id, "scope:audit_summary", "integrity dashboard read (" + req.scope!.role + ")");
   const head = await auditHeadAsync();
   const a = await anchorStatusAsync();
   const j = jobsStatus();

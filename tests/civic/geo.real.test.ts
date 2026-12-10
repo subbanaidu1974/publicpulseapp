@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getDb, getStore, migrate, resetDbForTests } from "../../server/civic/core";
 import { buildRealGeoDataset, hasRealGeo, lgdCode, rawLgd } from "../../server/civic/geo/real";
 import { geoRouter } from "../../server/civic/geo/routes";
-import { ancestorsAsync, electionConstituency, getUnitAsync, importGeo, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
+import { ancestorsAsync, electionConstituency, getUnitAsync, importGeoAsync, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
 import { AcLink } from "../../pipeline/geo/link";
 
 const ROOT = resolve(__dirname, "../..");
@@ -44,8 +44,8 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
 
   it("imports idempotently and resolves village -> mandal -> district -> state and village -> constituency", async () => {
     const { data } = buildRealGeoDataset(ROOT);
-    importGeo(data);
-    const again = importGeo(data);
+    await importGeoAsync(data);
+    const again = await importGeoAsync(data);
     const c = (t: string) => (getStore("issues").prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c;
     expect(c("admin_unit")).toBe(again.units);
     expect(c("village_constituency")).toBe(again.links);
@@ -60,7 +60,7 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
   });
 
   it("geo route adds the election constituency (S-102) next to the LGD constituency", async () => {
-    importGeo(buildRealGeoDataset(ROOT).data);
+    await importGeoAsync(buildRealGeoDataset(ROOT).data);
     const r = await get("/village/V-568945/constituency");
     expect(r.body.constituencies.map((c: any) => c.lgd)).toEqual(["AC-3161"]);
     expect(r.body.electionConstituencies).toEqual([expect.objectContaining({ state: "TG", acNo: 8, pcNo: 1, reservation: "ST" })]);

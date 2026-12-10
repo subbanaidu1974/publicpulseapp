@@ -38,7 +38,7 @@ const localFiles = (): string[] => ["CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", 
 
 /** Issue photos: two attached (one profile-like), one corrupted on disk, one missing, one unattached, one voice note. */
 async function seed() {
-  const p = mkPerson();
+  const p = await mkPerson();
   const mk = async (data: Buffer, mime: string, issue: string | null) => { const m = await storeMedia(p.id, data, mime, T0); if (issue) await new IssueMedia(issuesDb()).attach(m.id, issue); return m; };
   const a = await mk(jpeg("a"), "image/jpeg", "ISSUE-1");
   const b = await mk(jpeg("b"), "image/jpeg", "profile:keyed-marker");

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSession, getDb, getKeys, grantRole, migrate, resetDbForTests, smsOutbox } from "../../../server/civic/core";
+import { createSessionAsync, getDb, getKeys, grantRoleAsync, migrate, resetDbForTests, smsOutbox } from "../../../server/civic/core";
 import { base32Encode, totp } from "../../../server/civic/admin/mfa";
 import { notifyRouter, setNotifyClock, setPushTransport, setWebAuthnConfig, setMccTemplates, setNotifyCalendar, pushOutbox, DevPushTransport } from "../../../server/civic/notify";
 import * as svc from "../../../server/civic/notify/service";
@@ -79,17 +79,17 @@ export class Authn {
 }
 
 let phoneSeq = 0;
-export function mkPerson(o: { unit?: string | null; phone?: boolean } = {}): { id: string; token: string } {
+export async function mkPerson(o: { unit?: string | null; phone?: boolean } = {}): Promise<{ id: string; token: string }> {
   const id = crypto.randomUUID(), now = new Date().toISOString(), n = ++phoneSeq;
   const phone = `+91987${String(1000000 + n)}`;
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from, residence_unit, phone_hash, phone_enc) VALUES (?,?,?,?,?,?)")
     .run(id, now, now, o.unit === undefined ? "U1" : o.unit, getKeys().hmac("phone", phone), o.phone === false ? null : getKeys().encrypt("phone", phone));
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 
-export function mkAdmin() {
-  const p = mkPerson({ unit: null });
-  grantRole("system", p.id, "admin");
+export async function mkAdmin() {
+  const p = await mkPerson({ unit: null });
+  await grantRoleAsync("system", p.id, "admin");
   // An enrolled and confirmed second factor, written as the enrolment would (test setup only; the enrolment itself is async and has its own tests).
   const raw = crypto.randomBytes(20);
   const secret = raw;
@@ -97,11 +97,11 @@ export function mkAdmin() {
   let step = 0;
   return { ...p, code: () => totp(secret, Date.now() + 30_000 * ++step) };
 }
-export type Admin = ReturnType<typeof mkAdmin>;
+export type Admin = Awaited<ReturnType<typeof mkAdmin>>;
 
 /** A verified organisation (two admins), returns its id. */
 export async function mkOrg(kind = "department", name = "Revenue Department"): Promise<{ id: string; a: Admin; b: Admin }> {
-  const a = mkAdmin(), b = mkAdmin();
+  const a = await mkAdmin(), b = await mkAdmin();
   const { id } = await svc.requestOrg(a.id, { name, kind, letter_ref: "GO/2026/17", email_domain: kind === "eci_liaison" ? "ceo.nic.in" : "revenue.ap.gov.in", contact: "pio@revenue.ap.gov.in" });
   await svc.decideOrg(b.id, id, true);
   return { id, a, b };
@@ -109,7 +109,7 @@ export async function mkOrg(kind = "department", name = "Revenue Department"): P
 
 /** An active sender bound to the org with a registered authenticator. */
 export async function mkSender(org: { id: string; a: Admin; b: Admin }, role = "department_sender", alg: "es256" | "eddsa" = "es256", register = true) {
-  const p = mkPerson({ unit: null });
+  const p = await mkPerson({ unit: null });
   const r = await svc.requestSender(org.a.id, { org_id: org.id, person_id: p.id, role });
   await svc.decideSender(org.b.id, r.id, true);
   const authn = new Authn(alg);

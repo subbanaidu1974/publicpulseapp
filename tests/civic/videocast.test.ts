@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, getStore, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, getStore, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { videocastRouter, checkMediaUrl, MIN_VIEWS_SHOWN } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
 
@@ -22,14 +22,14 @@ async function call(method: string, p: string, token?: string, body?: unknown) {
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 process.env.MEDIA_VIDEO_HOSTS = "media.example.org";
 const VIDEO = { title_en: "How to read your result", note_en: "A two minute explainer.", media_url: "https://media.example.org/explainer.mp4", credit: "People Pulse, 2026", confirm_neutral: true, confirm_rights: true };
 const propose = (a: { token: string }, extra: Record<string, unknown> = {}) => call("POST", "/admin", a.token, { ...VIDEO, ...extra });
 
 describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   it("only an admin can propose, list, approve, reject or recall; anonymous gets 401", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     expect((await call("POST", "/admin", u.token, VIDEO)).status).toBe(403);
     expect((await call("GET", "/admin", u.token)).status).toBe(403);
     expect((await call("POST", "/admin", undefined, VIDEO)).status).toBe(401);
@@ -40,7 +40,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("a proposed item is invisible to members until a DIFFERENT admin approves it", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const id = (await propose(a)).json.id;
     expect((await call("GET", "/", u.token)).json.items).toEqual([]);
     const own = await call("POST", `/admin/${id}/approve`, a.token);
@@ -55,13 +55,13 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("every signed-in member sees it, however they registered, and nobody is targeted", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const id = (await propose(a)).json.id; await call("POST", `/admin/${id}/approve`, b.token);
-    for (const p of [mkPerson(), mkPerson(), a, b]) expect((await call("GET", "/", p.token)).json.items.map((x: { id: string }) => x.id)).toEqual([id]);
+    for (const p of [await mkPerson(), await mkPerson(), a, b]) expect((await call("GET", "/", p.token)).json.items.map((x: { id: string }) => x.id)).toEqual([id]);
   });
 
   it("a start time in the future keeps it hidden until then; it is listed as scheduled to admins", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const id = (await propose(a, { publish_at: at })).json.id;
     await call("POST", `/admin/${id}/approve`, b.token);
@@ -72,7 +72,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("recall takes it down at once, with an optional short note; reject refuses a pending item", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const id = (await propose(a)).json.id; await call("POST", `/admin/${id}/approve`, b.token);
     expect((await call("POST", `/admin/${id}/recall`, a.token, { note: "Wrong video, a corrected one follows" })).status).toBe(200);
     expect((await call("GET", "/", u.token)).json.items).toEqual([]);
@@ -85,7 +85,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("both safety ticks are required, and party, link or secret wording is refused", async () => {
-    const a = admin();
+    const a = await admin();
     expect((await propose(a, { confirm_neutral: false })).json.code).toBe("confirm_required");
     expect((await propose(a, { confirm_rights: undefined })).json.code).toBe("confirm_required");
     expect((await propose(a, { title_en: "Vote for the Green party this Sunday" })).json.code).toBe("party_preference_refused");
@@ -105,7 +105,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("plays are counted without a person, and the count stays hidden under the minimum", async () => {
-    const a = admin(), b = admin(), u = mkPerson();
+    const a = await admin(), b = await admin(), u = await mkPerson();
     const id = (await propose(a)).json.id; await call("POST", `/admin/${id}/approve`, b.token);
     for (let i = 0; i < MIN_VIEWS_SHOWN - 1; i++) expect((await call("POST", `/${id}/view`, u.token)).status).toBe(200);
     expect((await call("GET", "/admin", a.token)).json.items[0].views).toBeNull();
@@ -117,7 +117,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
   });
 
   it("every step is audited and at most 20 items can wait", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const id = (await propose(a)).json.id; await call("POST", `/admin/${id}/approve`, b.token); await call("POST", `/admin/${id}/recall`, b.token);
     const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'videocast.%'").all() as { action: string }[]).map((r) => r.action);
     expect(acts).toEqual(expect.arrayContaining(["videocast.propose", "videocast.approve", "videocast.recall"]));

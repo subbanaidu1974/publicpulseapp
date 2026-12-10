@@ -6,7 +6,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { getDb, migrate, resetDbForTests, runErasureHooksAsync, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
 import { sniff, stripJpeg, stripPng } from "../../server/civic/issues/media";
@@ -64,8 +64,8 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/issues`;
 });
 afterAll(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-beforeEach(() => {
-  resetDbForTests(); migrate(); loadDemoGeo();
+beforeEach(async () => {
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   clock.now = () => T0;
   for (const f of fs.readdirSync(dir)) if (f !== ".gitignore") fs.rmSync(path.join(dir, f));
 });

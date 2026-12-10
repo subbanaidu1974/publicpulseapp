@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, getStore, grantRole, migrate, resetDbForTests, setKeyProvider, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, setKeyProvider, verifyAuditChain } from "../../../server/civic/core";
 import { adminRouter, auditRouter, base32Decode, totp } from "../../../server/civic/admin/routes";
 import { setBreakGlass } from "../../../server/civic/admin/breakglass";
 import { BreakGlass } from "../../../server/civic/providers/breakglass";
@@ -40,10 +40,10 @@ beforeEach(async () => {
 });
 afterEach(() => { setBreakGlass(null); kp.destroy(); setKeyProvider(null); setProviderLogger(null); resetDbForTests(); delete process.env.CIVIC_TOTP_WINDOW; });
 
-function mk(): { id: string; token: string } {
+async function mk(): Promise<{ id: string; token: string }> {
   const id = crypto.randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}, root = base) {
   const r = await fetch(root + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -51,8 +51,8 @@ async function call(token: string | null, method: string, p: string, body?: unkn
   return { status: r.status, body: (t ? JSON.parse(t) : {}) as Record<string, any>, text: t };
 }
 async function adminWithMfa() {
-  const p = mk();
-  grantRole("system", p.id, "admin");
+  const p = await mk();
+  await grantRoleAsync("system", p.id, "admin");
   const en = await call(p.token, "POST", "/mfa/enrol");
   const secret = base32Decode(en.body.secret);
   let step = 0;
@@ -112,7 +112,7 @@ describe("break-glass through the admin API (S-163)", () => {
 
   it("@E2E-187 a request needs an admin, MFA, a known key purpose and a written reason", async () => {
     const a = await adminWithMfa();
-    const plain = mk();
+    const plain = await mk();
     expect((await call(plain.token, "POST", "/breakglass/requests", { purpose: "phone", reason: "disaster recovery drill" })).status).toBe(403);
     expect((await call(a.token, "POST", "/breakglass/requests", { purpose: "phone", reason: "disaster recovery drill" })).body.code).toBe("mfa_required");
     expect((await call(a.token, "POST", "/breakglass/requests", { purpose: "nonsense", reason: "disaster recovery drill" }, a.h())).body.code).toBe("unknown_purpose");

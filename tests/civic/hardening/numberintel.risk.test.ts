@@ -92,11 +92,11 @@ describe("number-intelligence risk in identity (S-162)", () => {
 
 describe("risk flag and the survey key class (S-162)", () => {
   let srv: Server, base: string;
-  beforeEach(async () => { freshWorld(); const s = await serveSurveys(); srv = s.s; base = s.base; });
+  beforeEach(async () => { await freshWorld(); const s = await serveSurveys(); srv = s.s; base = s.base; });
   afterEach(() => { srv.close(); });
   it("@E2E-186 number_risk_medium / high flags put the person in the *_LOW key class; number_unverified and number_ported alone do not", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const elig = (flags: string[], tier: "T1" | "T2" = "T1") => svcCall(base, "GET", `/${s.id}/credential/eligibility`, { token: mkPerson({ flags, tier }).token });
+    const elig = async (flags: string[], tier: "T1" | "T2" = "T1") => svcCall(base, "GET", `/${s.id}/credential/eligibility`, { token: (await mkPerson({ flags, tier })).token });
     expect((await elig(["number_risk_medium"])).body).toMatchObject({ eligible: true, key_class: "T1_LOW", quality: "low" });
     expect((await elig(["number_risk_medium"], "T2")).body.key_class).toBe("T2_LOW");
     expect((await elig(["number_risk_high"])).body.key_class).toBe("T1_LOW");

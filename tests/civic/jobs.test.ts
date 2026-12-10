@@ -2,8 +2,8 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { audit, createSession, getDb, grantRole, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, getStore } from "../../server/civic/core";
-import { createPerson } from "../../server/civic/identity/service";
+import { audit, createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, getStore } from "../../server/civic/core";
+import { createPersonAsync } from "../../server/civic/identity/service";
 import { createCivicRouter } from "../../server/civic/index";
 import { defaultJobs, jobsStatus, resetJobsForTests, runAllJobs, runJob, startJobs, stopJobs } from "../../server/civic/jobs";
 
@@ -135,12 +135,12 @@ describe("job scheduler (S-66)", () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/civic`;
       startJobs({ force: true });
       runAllJobs(T0);
-      const admin = createPerson({ phone: "+919876500301", pin: "4821", consentVersion: "v1" });
-      const user = createPerson({ phone: "+919876500302", pin: "4821", consentVersion: "v1" });
-      grantRole("system", admin.id, "admin");
+      const admin = await createPersonAsync({ phone: "+919876500301", pin: "4821", consentVersion: "v1" });
+      const user = await createPersonAsync({ phone: "+919876500302", pin: "4821", consentVersion: "v1" });
+      await grantRoleAsync("system", admin.id, "admin");
       expect((await fetch(base + "/ops/jobs")).status).toBe(401);
-      expect((await fetch(base + "/ops/jobs", { headers: { authorization: "Bearer " + createSession(user.id) } })).status).toBe(403);
-      const ok = await fetch(base + "/ops/jobs", { headers: { authorization: "Bearer " + createSession(admin.id) } });
+      expect((await fetch(base + "/ops/jobs", { headers: { authorization: "Bearer " + await createSessionAsync(user.id) } })).status).toBe(403);
+      const ok = await fetch(base + "/ops/jobs", { headers: { authorization: "Bearer " + await createSessionAsync(admin.id) } });
       expect(ok.status).toBe(200);
       const body = (await ok.json()) as { started: boolean; jobs: unknown[] };
       expect(body.started).toBe(true);

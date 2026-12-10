@@ -4,9 +4,9 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
-import { loadDemoGeo } from "../../server/civic/geo/service";
+import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
-import { createPerson, isLockedAnywhere } from "../../server/civic/identity/service";
+import { createPersonAsync, isLockedAnywhere } from "../../server/civic/identity/service";
 import { createChannelsRouter } from "../../server/civic/channels/routes";
 
 /** Shared SIM over IVR: which adult, then the personal PIN (5-attempt lockout shared with app sign-in). Real issues + identity modules. */
@@ -31,7 +31,7 @@ async function toWho(callId: string) {
 }
 
 beforeAll(async () => {
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   const app = express();
   app.use("/api/v1/civic/issues", express.json(), issuesRouter);
   issuesServer = app.listen(0, "127.0.0.1");
@@ -47,10 +47,10 @@ beforeEach(async () => {
   chanServer = c.listen(0, "127.0.0.1");
   await new Promise((r) => chanServer.once("listening", r));
   chan = `http://127.0.0.1:${(chanServer.address() as AddressInfo).port}/channels`;
-  resetDbForTests(); migrate(); loadDemoGeo();
+  resetDbForTests(); migrate(); await loadDemoGeoAsync();
   smsOutbox.length = 0;
-  a = createPerson({ phone: PHONE, pin: PIN_A, label: "Amma", consentVersion: "v1" });
-  b = createPerson({ phone: PHONE, pin: PIN_B, label: "Appa", consentVersion: "v1" });
+  a = await createPersonAsync({ phone: PHONE, pin: PIN_A, label: "Amma", consentVersion: "v1" });
+  b = await createPersonAsync({ phone: PHONE, pin: PIN_B, label: "Appa", consentVersion: "v1" });
   getDb().prepare("UPDATE persons SET created_at=? WHERE id=?").run("2026-01-01T00:00:00.000Z", a.id); // fixed order: Amma is adult 1
   getDb().prepare("UPDATE persons SET created_at=? WHERE id=?").run("2026-01-02T00:00:00.000Z", b.id);
   const set = getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?");
@@ -164,7 +164,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
   });
 
   it("@E2E-71 single-adult SIMs must give the PIN by default; the short flow needs CIVIC_IVR_PIN_ALWAYS=0", async () => {
-    const solo = createPerson({ phone: "+919876500777", pin: "5566", consentVersion: "v1" });
+    const solo = await createPersonAsync({ phone: "+919876500777", pin: "5566", consentVersion: "v1" });
     getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(new Date().toISOString(), solo.id);
     process.env.CIVIC_IVR_PIN_ALWAYS = "0";
     let callId = await newCall("9876500777");
