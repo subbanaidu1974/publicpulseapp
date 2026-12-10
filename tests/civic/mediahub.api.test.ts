@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { addSource, mediaRouter, resolveReport } from "../../server/civic/mediahub";
 import { closeIdempotencyStore, idempotencyStore } from "../../server/http/idempotency";
 import { mkPerson } from "./notify/helpers";
@@ -24,7 +24,7 @@ async function call(method: string, p: string, token?: string, body?: unknown, h
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {}, replayed: r.headers.get("idempotency-replayed") };
 }
-const admin = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 const when = (n: number) => new Date(Date.UTC(2026, 10, 26, 10, 0, n));
 const source = (by: string, n: number, sameTime = false) => addSource(by, { kind: "news", name_en: "Outlet " + n, site_url: `https://o${n}.example.net/`, feed_url: `https://o${n}.example.net/feed.xml`, allow: "headline", state: "AP" }, when(sameTime ? 0 : n));
 const liveChannel = (by: string, n: number) => addSource(by, { kind: "live", name_en: "Channel " + n, site_url: `https://c${n}.example.net/`, state: "AP" }, when(n));
@@ -48,7 +48,7 @@ async function walk(path_: string, field: string, token: string, limit: number):
 
 describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   it("errors say error, code, message and request_id, with the same status and code as before", async () => {
-    const a = admin();
+    const a = await admin();
     const r = await call("POST", "/m/admin/sources/nope/disable", a.token);
     expect(r.status).toBe(404);
     expect(Object.keys(r.json).sort()).toEqual(["code", "error", "message", "request_id"]);
@@ -56,7 +56,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   });
 
   it("the admin source list is unchanged without paging and pages in the same order with it, also when times are equal", async () => {
-    const a = admin();
+    const a = await admin();
     for (let n = 1; n <= 5; n++) await source(a.id, n);
     const old = await call("GET", "/m/admin/sources", a.token);
     expect(Object.keys(old.json).sort()).toEqual(["hosts", "min_shown", "sources"]);
@@ -75,11 +75,11 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   });
 
   it("the report list pages open reports first, and without paging answers as before", async () => {
-    const a = admin(), b = admin();
+    const a = await admin(), b = await admin();
     const ids: string[] = [];
     for (let n = 1; n <= 4; n++) ids.push((await liveChannel(a.id, n)).id);
     for (const [i, id] of ids.entries()) {
-      const u = mkPerson();
+      const u = await mkPerson();
       expect((await call("POST", "/m/report", u.token, { kind: "live", id, reason: "broken" })).status).toBe(201);
       getDb().prepare("UPDATE mhub_reports SET created_at = ? WHERE item_id = ?").run(when(i).toISOString(), id);
     }
@@ -92,7 +92,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   });
 
   it("bad paging values are refused, a cursor of one list is not accepted by the other, and paging does not widen who may look", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     for (let n = 1; n <= 2; n++) await source(a.id, n);
     const cursor = (await call("GET", "/m/admin/sources?limit=1", a.token)).json.next_cursor as string;
     expect(await call("GET", "/m/admin/sources?limit=201", a.token)).toMatchObject({ status: 400, json: { code: "bad_limit" } });
@@ -102,7 +102,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   });
 
   it("a report sent twice with one Idempotency-Key is one report and the same answer; without a key it is refused as before", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const id = (await liveChannel(a.id, 1)).id;
     const body = { kind: "live", id, reason: "broken" }, key = { "idempotency-key": crypto.randomUUID() };
     expect(await call("POST", "/m/report", u.token, body, key)).toEqual({ status: 201, json: { ok: true }, replayed: null });
@@ -114,7 +114,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
   });
 
   it("many copies of one report sent at once make one report and one record", async () => {
-    const a = admin(), u = mkPerson();
+    const a = await admin(), u = await mkPerson();
     const id = (await liveChannel(a.id, 1)).id;
     const key = { "idempotency-key": crypto.randomUUID() };
     const all = await Promise.all(Array.from({ length: 8 }, () => call("POST", "/m/report", u.token, { kind: "live", id, reason: "wrong" }, key)));

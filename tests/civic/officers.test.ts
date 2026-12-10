@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "officer-letters-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
 
-import { createSession, getDb, getStore, grantRole, hasRole, listRolesDetailed, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRole, listRolesDetailed, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
@@ -36,10 +36,10 @@ const crc = Buffer.alloc(4);
 const chunk = (type: string, data: Buffer) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); return Buffer.concat([l, Buffer.from(type, "latin1"), data, crc]); };
 const letterPng = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", Buffer.alloc(13)), chunk("IDAT", Buffer.alloc(20, 7)), chunk("IEND", Buffer.alloc(0))]);
 
-function mk(): { id: string; token: string } {
+async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
   const r = await fetch(base + p, {
@@ -52,8 +52,8 @@ async function call(token: string | null, method: string, p: string, body?: unkn
   return { status: r.status, body: json, headers: r.headers, text: t };
 }
 async function adminWithMfa() {
-  const p = mk();
-  grantRole("system", p.id, "admin");
+  const p = await mk();
+  await grantRoleAsync("system", p.id, "admin");
   const en = await call(p.token, "POST", "/admin/mfa/enrol");
   const secret = base32Decode(en.body.secret);
   let step = 0;
@@ -102,7 +102,7 @@ describe("official e-mail domain check (S-141, automated)", () => {
 describe("applying (S-141)", () => {
   it("needs a signed-in person; refuses an off-list domain without storing anything and audits the refusal", async () => {
     expect((await call(null, "POST", "/officers/applications", {})).status).toBe(401);
-    const p = mk();
+    const p = await mk();
     const ref = await uploadLetter(p.token);
     const bad = await call(p.token, "POST", "/officers/applications", application(ref, { official_email: "someone@gmail.com" }));
     expect(bad.status).toBe(422);
@@ -112,7 +112,7 @@ describe("applying (S-141)", () => {
   });
 
   it("validates department, letter and jurisdiction format; the letter must be the applicant's own upload", async () => {
-    const p = mk(), other = mk();
+    const p = await mk(), other = await mk();
     const ref = await uploadLetter(p.token);
     expect((await call(p.token, "POST", "/officers/applications", application(ref, { department: "Made Up" }))).body.code).toBe("unknown_department");
     expect((await call(p.token, "POST", "/officers/applications", application(ref, { full_name: "x" }))).body.code).toBe("name_required");
@@ -122,7 +122,7 @@ describe("applying (S-141)", () => {
   });
 
   it("stores name and e-mail encrypted, shows the applicant their own status, allows one open application and a withdrawal", async () => {
-    const p = mk();
+    const p = await mk();
     const ref = await uploadLetter(p.token);
     const ok = await call(p.token, "POST", "/officers/applications", application(ref, { jurisdiction: "" }));
     expect(ok.status).toBe(201);
@@ -135,12 +135,12 @@ describe("applying (S-141)", () => {
     const ref2 = await uploadLetter(p.token);
     expect((await call(p.token, "POST", "/officers/applications", application(ref2))).body.code).toBe("application_open");
     expect((await call(p.token, "POST", `/officers/applications/${ok.body.id}/withdraw`, {})).body.status).toBe("withdrawn");
-    expect((await call(mk().token, "POST", `/officers/applications/${ok.body.id}/withdraw`, {})).status).toBe(404);
+    expect((await call((await mk()).token, "POST", `/officers/applications/${ok.body.id}/withdraw`, {})).status).toBe(404);
   });
 
   it("is rate limited per person", async () => {
     process.env.CIVIC_OFFICER_APPLY_PER_30D = "2";
-    const p = mk();
+    const p = await mk();
     const r1 = await call(p.token, "POST", "/officers/applications", application(await uploadLetter(p.token)));
     await call(p.token, "POST", `/officers/applications/${r1.body.id}/withdraw`, {});
     const r2 = await call(p.token, "POST", "/officers/applications", application(await uploadLetter(p.token)));
@@ -157,7 +157,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
   const codeOf = (email = "a.officer@ap.gov.in") => /code is (\d{6})/.exec(lastMailTo(email)!.text)![1];
   const age = () => getDb().prepare("UPDATE officer_application SET email_sent_at = ?").run(new Date(Date.now() - 120_000).toISOString());
   async function apply(over: Record<string, unknown> = {}) {
-    const p = mk();
+    const p = await mk();
     const r = await call(p.token, "POST", "/officers/applications", application(await uploadLetter(p.token), over));
     expect(r.status).toBe(201);
     return { p, id: r.body.id as string, body: r.body };
@@ -173,7 +173,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     expect(JSON.stringify(getDb().prepare("SELECT * FROM officer_application").all())).not.toContain(codeOf());
     expect((await call(p.token, "GET", "/officers/applications/mine")).body.applications[0]).toMatchObject({ id, email_confirmed: false, can_confirm_email: true });
     process.env.CIVIC_EXPOSE_DEV_MAIL = "1";
-    const p2 = mk();
+    const p2 = await mk();
     const again = await call(p2.token, "POST", "/officers/applications", application(await uploadLetter(p2.token), { official_email: "b@nic.in" }));
     expect(again.body.dev_email_code).toBe(codeOf("b@nic.in")); // fetch() from 127.0.0.1 is a local host
   });
@@ -189,7 +189,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     age();
     expect((await post(p.token, id, "resend")).status).toBe(200);
     expect(mailOutbox).toHaveLength(2);
-    expect((await post(mk().token, id, "confirm", { code: codeOf() })).status).toBe(404); // another person's application
+    expect((await post((await mk()).token, id, "confirm", { code: codeOf() })).status).toBe(404); // another person's application
     expect((await post(p.token, id, "confirm", { code: codeOf() })).body).toMatchObject({ ok: true, email_confirmed: true });
     expect((await call(p.token, "GET", "/officers/applications/mine")).body.applications[0]).toMatchObject({ email_confirmed: true, can_confirm_email: false });
     expect((await post(p.token, id, "resend")).body.code).toBe("email_already_confirmed");
@@ -239,7 +239,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
 
 describe("verification queue with dual control (S-141, human letter check)", () => {
   async function submitted() {
-    const applicant = mk();
+    const applicant = await mk();
     const ref = await uploadLetter(applicant.token);
     const r = await call(applicant.token, "POST", "/officers/applications", application(ref, { jurisdiction: "DEMO-M-KLP" }));
     expect(r.status).toBe(201);

@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, migrate, resetDbForTests, setKeyProvider, smsOutbox } from "../../../server/civic/core";
+import { createSessionAsync, getDb, migrate, resetDbForTests, setKeyProvider, smsOutbox } from "../../../server/civic/core";
 import { householdRouter } from "../../../server/civic/households/routes";
 import { phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
@@ -34,11 +34,11 @@ beforeEach(async () => {
 });
 afterEach(() => { kp.destroy(); setKeyProvider(null); setProviderLogger(null); resetDbForTests(); });
 
-function person(e164?: string): { id: string; token: string } {
+async function person(e164?: string): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, phone_hash, phone_enc, created_at, eligible_from) VALUES (?,?,?,?,?)")
     .run(id, e164 ? phoneHash(e164) : null, e164 ? kp.encrypt("phone", e164) : null, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string, method: string, path: string, body?: unknown) {
   const r = await fetch(base + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -49,7 +49,7 @@ const LOCAL = "9876500031", E164 = "+919876500031";
 
 describe("household invites across a phone-key rotation (S-161)", () => {
   it("an invite issued before the rotation is still accepted by the invitee (old-hash invite, old or migrated person row)", async () => {
-    const head = person(); const spouse = person(E164);
+    const head = await person(); const spouse = await person(E164);
     await call(head.token, "POST", "/");
     const inv = await call(head.token, "POST", "/members/invite", { phone: LOCAL, relation: "spouse" });
     expect(inv.status).toBe(201);
@@ -63,7 +63,7 @@ describe("household invites across a phone-key rotation (S-161)", () => {
   });
 
   it("a different person's number is still refused after the rotation", async () => {
-    const head = person(); const other = person("+919876500099");
+    const head = await person(); const other = await person("+919876500099");
     await call(head.token, "POST", "/");
     const inv = await call(head.token, "POST", "/members/invite", { phone: LOCAL, relation: "spouse" });
     await kp.rotate("phone");
@@ -73,7 +73,7 @@ describe("household invites across a phone-key rotation (S-161)", () => {
   });
 
   it("duplicate-invite and decline-cooldown checks see old-hash rows after the rotation", async () => {
-    const head = person(); const spouse = person(E164);
+    const head = await person(); const spouse = await person(E164);
     await call(head.token, "POST", "/");
     const inv = await call(head.token, "POST", "/members/invite", { phone: LOCAL, relation: "spouse" });
     await kp.rotate("phone");

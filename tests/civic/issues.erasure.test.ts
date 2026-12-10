@@ -2,10 +2,10 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STORE_NAMES, audit, createSession, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
+import { STORE_NAMES, audit, createSessionAsync, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
 import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
-import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
+import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, grantRoleAsync, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
 import { proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
@@ -49,13 +49,13 @@ const tablesWithAny = (needles: string[], stores?: StoreName[]) => new Set(needl
 
 describe("erasure completeness (S-143)", () => {
   it("@E2E-158 dump-all-tables: after account deletion (async erasure) no table or column holds the person id or phone hash", async () => {
-    const victim = createPerson({ phone: PHONE, pin: "4821", consentVersion: "v1" });
+    const victim = await createPersonAsync({ phone: PHONE, pin: "4821", consentVersion: "v1" });
     const id = victim.id;
     const phoneHash = (getDb().prepare("SELECT phone_hash FROM persons WHERE id=?").get(id) as { phone_hash: string }).phone_hash;
     expect(phoneHash).toBeTruthy();
     getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?").run("DEMO-V-KLR", T0.toISOString(), id);
-    createSession(id);
-    createPerson({ phone: "+919876533333", pin: "4821", consentVersion: "v1" });
+    await createSessionAsync(id);
+    await createPersonAsync({ phone: "+919876533333", pin: "4821", consentVersion: "v1" });
     const bystander = "bystander";
 
     // -- the person's data in every issue table --
@@ -94,11 +94,11 @@ describe("erasure completeness (S-143)", () => {
     await forwardToGrievance(id, other.id, T0);                                                                              // grievance_link.requested_by
     setGrievanceAdapter(null);
     // S-49 assisted participation: the victim is a coordinator who formed a pair, one of its two assistants, a reviewer and an admin who asked for the kill switch
-    const mate = createPerson({ phone: "+919876544455", pin: "4821", consentVersion: "v1" }), partner = createPerson({ phone: "+919876544456", pin: "4821", consentVersion: "v1" });
+    const mate = await createPersonAsync({ phone: "+919876544455", pin: "4821", consentVersion: "v1" }), partner = await createPersonAsync({ phone: "+919876544456", pin: "4821", consentVersion: "v1" });
     for (const p of [mate, partner]) grantCoreRole("system", p.id, "volunteer");
     grantCoreRole("system", id, "assist_coordinator", ""); grantCoreRole("system", id, "assist_reviewer", ""); grantCoreRole("system", id, "volunteer", "");
     await createPair(id, { village_lgd: "DEMO-V-KLR", member_a: mate.id, member_b: partner.id }, T0);                  // assist_pair.formed_by
-    const coord2 = createPerson({ phone: "+919876544458", pin: "4821", consentVersion: "v1" }), mate2 = createPerson({ phone: "+919876544457", pin: "4821", consentVersion: "v1" });
+    const coord2 = await createPersonAsync({ phone: "+919876544458", pin: "4821", consentVersion: "v1" }), mate2 = await createPersonAsync({ phone: "+919876544457", pin: "4821", consentVersion: "v1" });
     grantCoreRole("system", coord2.id, "assist_coordinator", ""); grantCoreRole("system", mate2.id, "volunteer", "");
     await createPair(coord2.id, { village_lgd: "DEMO-V-ANM", member_a: id, member_b: mate2.id }, T0);                                  // assist_pair.member_a
     const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
@@ -157,8 +157,8 @@ describe("erasure completeness (S-143)", () => {
   });
 
   it("@E2E-158 erasing one person leaves other people's rows alone", async () => {
-    const a = createPerson({ phone: "+919876544441", pin: "4821", consentVersion: "v1" });
-    const b = createPerson({ phone: "+919876544442", pin: "4821", consentVersion: "v1" });
+    const a = await createPersonAsync({ phone: "+919876544441", pin: "4821", consentVersion: "v1" });
+    const b = await createPersonAsync({ phone: "+919876544442", pin: "4821", consentVersion: "v1" });
     for (const p of [a, b]) getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
     const ia = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
     const ib = await reportIssue(b.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);

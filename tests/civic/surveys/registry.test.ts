@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canonicalJson, createSession, getDb, getStore, grantRole, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { canonicalJson, createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { registryRouter, closeDueSurveysAsync, figuresPublishable, getSurveyAsync } from "../../../server/civic/surveys/registry";
 import { registryNow, setRegistryClock } from "../../../server/civic/surveys/types";
@@ -34,11 +34,11 @@ beforeEach(() => {
 afterEach(() => { setRegistryClock(null); for (const k of ENVS) delete process.env[k]; });
 
 interface P { id: string; token: string }
-function person(role?: RoleName, dept?: string): P {
+async function person(role?: RoleName, dept?: string): Promise<P> {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  if (role) grantRole("system", id, role, null, dept ?? null);
-  return { id, token: createSession(id) };
+  if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
+  return { id, token: await createSessionAsync(id) };
 }
 async function call(p: P | null, method: string, url: string, body?: unknown) {
   const r = await fetch(base + url, {
@@ -70,13 +70,13 @@ const electionDraft = (over: Record<string, unknown> = {}) => political({
   ...over,
 });
 
-const party = (code: string) => person("politician", code);
-const reviewer = () => person("admin");
+const party = async (code: string) => await person("politician", code);
+const reviewer = async () => await person("admin");
 async function create(p: P, d: Record<string, unknown> = draft()) { const r = await call(p, "POST", "", d); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.id as string; }
 async function submit(p: P, id: string) { return call(p, "POST", `/${id}/submit`); }
 async function approve(id: string, n = 2) {
   let last = { status: 0, body: {} as Record<string, any> };
-  for (let i = 0; i < n; i++) last = await call(reviewer(), "POST", `/${id}/panel/review`, { decision: "approve", notes: "fine" });
+  for (let i = 0; i < n; i++) last = await call(await reviewer(), "POST", `/${id}/panel/review`, { decision: "approve", notes: "fine" });
   return last;
 }
 async function approved(p: P, d: Record<string, unknown> = draft()) {
@@ -96,14 +96,14 @@ const MCC = { state: "AP", mccStart: "2026-12-10T00:00:00Z", end: "2026-12-20T00
 describe("registry: creation, public list, frozen wording (S-28)", () => {
   it("@E2E-37 only creator roles may create; drafts are private; the submitted survey is public with a disclaimer", async () => {
     expect((await call(null, "POST", "", draft())).status).toBe(401);
-    expect((await call(person(), "POST", "", draft())).status).toBe(403);
-    expect((await call(person("moderator"), "POST", "", draft())).status).toBe(403);
-    const tdp = party("TDP");
+    expect((await call(await person(), "POST", "", draft())).status).toBe(403);
+    expect((await call(await person("moderator"), "POST", "", draft())).status).toBe(403);
+    const tdp = await party("TDP");
     const id = await create(tdp);
     expect((await call(null, "GET", `/${id}`)).status).toBe(404); // draft: not public
     expect((await call(null, "GET", "")).body.surveys).toHaveLength(0);
     expect((await call(tdp, "GET", "/mine")).body.surveys[0].id).toBe(id);
-    expect((await call(party("YSRCP"), "GET", "/mine")).body.surveys).toHaveLength(0);
+    expect((await call(await party("YSRCP"), "GET", "/mine")).body.surveys).toHaveLength(0);
     expect((await submit(tdp, id)).status).toBe(200);
     const pub = await call(null, "GET", `/${id}`);
     expect(pub.status).toBe(200);
@@ -116,7 +116,7 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
   });
 
   it("@E2E-37 the creator is a keyed pseudonym, never persons.id", async () => {
-    const tdp = party("TDP");
+    const tdp = await party("TDP");
     const id = await create(tdp);
     const row = getStore("survey").prepare("SELECT creator_pseudonym FROM surveys WHERE id = ?").get(id) as { creator_pseudonym: string };
     expect(row.creator_pseudonym).not.toBe(tdp.id);
@@ -125,13 +125,13 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
   });
 
   it("@E2E-37 a politician role without a party code, and an officer without a department, cannot create", async () => {
-    expect((await call(person("politician"), "POST", "", draft())).body.code).toBe("party_scope_missing");
-    expect((await call(person("politician", "NOTAPARTY"), "POST", "", draft())).body.code).toBe("party_scope_missing");
-    expect((await call(person("officer"), "POST", "", draft({ topic_class: "bill" }))).body.code).toBe("department_required");
+    expect((await call(await person("politician"), "POST", "", draft())).body.code).toBe("party_scope_missing");
+    expect((await call(await person("politician", "NOTAPARTY"), "POST", "", draft())).body.code).toBe("party_scope_missing");
+    expect((await call(await person("officer"), "POST", "", draft({ topic_class: "bill" }))).body.code).toBe("department_required");
   });
 
   it("@E2E-37 structural validation: up to 10 questions, options 2..8, multi max_select, scale5, dates", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const q = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "single", text_en: `Question number ${i + 1} here`, options: [opt("Yes"), opt("No")] }));
     expect((await call(t, "POST", "", draft({ questions: q(11) }))).body.code).toBe("too_many_questions");
     expect((await call(t, "POST", "", draft({ questions: q(10) }))).status).toBe(201);
@@ -154,7 +154,7 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
   });
 
   it("@E2E-37 wording is FROZEN after approval: PATCH 409, SQL edits blocked, version snapshot hash verifies", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const id = await create(t);
     const p1 = await call(t, "PATCH", `/${id}`, { title_en: "Drinking water supply: a clearer title" });
     expect(p1.status).toBe(200);
@@ -182,12 +182,12 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
   });
 
   it("@E2E-37 list: filters, cursor pagination, identical payload for every caller", async () => {
-    const t = party("TDP"), y = party("YSRCP");
+    const t = await party("TDP"), y = await party("YSRCP");
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) { tick(1000); const id = await create(i % 2 ? y : t, draft({ title_en: `Water survey number ${i}`, topic_class: "issue_service", scope: { state: i < 4 ? "AP" : "TS", units: {} } })); await submit(i % 2 ? y : t, id); ids.push(id); }
     const all = await call(null, "GET", "");
     expect(all.body.surveys.map((s: any) => s.id)).toEqual([...ids].reverse());
-    expect(all.body).toEqual((await call(person("admin"), "GET", "")).body);
+    expect(all.body).toEqual((await call(await person("admin"), "GET", "")).body);
     expect((await call(null, "GET", "?state=TS")).body.surveys).toHaveLength(1);
     expect((await call(null, "GET", "?q=number 3")).body.surveys.map((s: any) => s.id)).toEqual([ids[3]]);
     expect((await call(null, "GET", "?q=100%25")).body.surveys).toHaveLength(0);
@@ -208,7 +208,7 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
 
 describe("registry: wording checks and the independent panel (S-28)", () => {
   it("@E2E-37 banned framing, leading words and double-barrelled questions block submission; Telugu text and prefer-not are mandatory", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const withQ = (text: string, over: Record<string, unknown> = {}) => draft({ questions: [{ kind: "single", text_en: text, text_te: "తెలుగు ప్రశ్న", options: [opt("Yes"), opt("No")] }], ...over });
     for (const [text, code] of [
       ["Who would you vote for in the next election?", "banned_framing"],
@@ -234,22 +234,22 @@ describe("registry: wording checks and the independent panel (S-28)", () => {
   });
 
   it("@E2E-37 needs two DISTINCT approvals; the creator and the creator's organisation cannot review; a rejection needs notes and returns the draft", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const id = await create(t);
-    expect((await call(reviewer(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(404); // draft
+    expect((await call(await reviewer(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(404); // draft
     await submit(t, id);
-    expect((await call(person(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403);
+    expect((await call(await person(), "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403);
     expect((await call(t, "POST", `/${id}/panel/review`, { decision: "approve" })).status).toBe(403); // not a panel role
-    const sameOrg = person("survey_panel", "TDP");
+    const sameOrg = await person("survey_panel", "TDP");
     const c1 = await call(sameOrg, "POST", `/${id}/panel/review`, { decision: "approve" });
     expect(c1.status).toBe(403);
     expect(c1.body.code).toBe("reviewer_conflict");
-    const adminCreator = person("admin");
+    const adminCreator = await person("admin");
     const aid = await create(adminCreator, draft({ topic_class: "issue_service" }));
     await submit(adminCreator, aid);
     expect((await call(adminCreator, "POST", `/${aid}/panel/review`, { decision: "approve" })).body.reason).toBe("creator");
-    const civil = person("survey_panel", "civil_society");
-    const opp = person("survey_panel", "YSRCP");
+    const civil = await person("survey_panel", "civil_society");
+    const opp = await person("survey_panel", "YSRCP");
     const a1 = await call(civil, "POST", `/${id}/panel/review`, { decision: "approve", notes: "balanced wording" });
     expect(a1.status).toBe(200);
     expect(a1.body.status).toBe("in_review");
@@ -264,7 +264,7 @@ describe("registry: wording checks and the independent panel (S-28)", () => {
     const r2 = await call(civil, "POST", `/${id}/panel/review`, { decision: "approve" });
     expect(r2.body.panel.approvals).toBe(1);
     expect(r2.body.status).toBe("in_review");
-    const r3 = await call(person("survey_panel", "media"), "POST", `/${id}/panel/review`, { decision: "approve" });
+    const r3 = await call(await person("survey_panel", "media"), "POST", `/${id}/panel/review`, { decision: "approve" });
     expect(r3.body.status).toBe("approved");
     const pub = (await call(null, "GET", `/${id}`)).body;
     expect(pub.panel.required_approvals).toBe(2);
@@ -276,7 +276,7 @@ describe("registry: wording checks and the independent panel (S-28)", () => {
 
 describe("registry: equal-access quotas (S-28, A2)", () => {
   it("@E2E-37 each party gets the same political quota: party A cannot exceed while party B is under", async () => {
-    const a = party("TDP"), a2 = party("TDP"), b = party("YSRCP");
+    const a = await party("TDP"), a2 = await party("TDP"), b = await party("YSRCP");
     const pol = (n: number) => political({ title_en: `Opinion on road policy number ${n}` });
     const q0 = await call(a, "GET", "/quota?topic_class=political");
     expect(q0.body).toMatchObject({ org_kind: "party", org_code: "TDP", limit: 2, used: 0, allowed: true });
@@ -298,29 +298,29 @@ describe("registry: equal-access quotas (S-28, A2)", () => {
   });
 
   it("@E2E-37 quota is consumed at submission, once per survey: drafts, rejections and resubmits are free or counted once", async () => {
-    const a = party("TDP");
+    const a = await party("TDP");
     for (let i = 0; i < 5; i++) await create(a, political({ title_en: `Draft number ${i} on roads` })); // drafts consume nothing
     expect((await call(a, "GET", "/quota?topic_class=political")).body.used).toBe(0);
     const id = await create(a, political());
     await submit(a, id);
-    await call(person("survey_panel", "civil_society"), "POST", `/${id}/panel/review`, { decision: "reject", notes: "Please reword the title." });
+    await call(await person("survey_panel", "civil_society"), "POST", `/${id}/panel/review`, { decision: "reject", notes: "Please reword the title." });
     expect((await submit(a, id)).status).toBe(200); // resubmit unchanged
     expect((await call(a, "GET", "/quota?topic_class=political")).body.used).toBe(1);
   });
 
   it("@E2E-37 government: unlimited 'bill' surveys but each needs a department; media and academic: one per month; admin cannot be a party", async () => {
-    const officer = person("officer", "Roads and Buildings");
+    const officer = await person("officer", "Roads and Buildings");
     for (let i = 0; i < 4; i++) { const id = await create(officer, draft({ topic_class: "bill", title_en: `Draft road bill consultation ${i}` })); expect((await submit(officer, id)).status).toBe(200); }
     expect((await call(officer, "GET", "/quota?topic_class=bill")).body).toMatchObject({ org_kind: "government", department: "Roads and Buildings", limit: null, allowed: true });
     expect((await call(officer, "POST", "", political())).body.code).toBe("topic_not_allowed_for_org");
-    const j = person("journalist", "The Daily");
+    const j = await person("journalist", "The Daily");
     expect((await submit(j, await create(j, draft()))).status).toBe(200);
     const second = await submit(j, await create(j, draft({ title_en: "A second water survey" })));
     expect(second.status).toBe(429);
     tick(31 * DAY);
     const again = await create(j, draft({ opens_at: clock.toISOString(), closes_at: new Date(clock.getTime() + DAY).toISOString() }));
     expect((await submit(j, again)).status).toBe(200);
-    const admin = person("admin");
+    const admin = await person("admin");
     const acad = await call(admin, "POST", "", draft({ org_kind: "academic", org_code: "IIIT-H" }));
     expect(acad.body.creator).toEqual({ org_kind: "academic", org_code: "IIIT-H", department: null });
     expect((await call(admin, "POST", "", draft({ org_kind: "party", org_code: "TDP" }))).status).toBe(403);
@@ -329,13 +329,13 @@ describe("registry: equal-access quotas (S-28, A2)", () => {
 
 describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
   it("@E2E-37 cancelling needs a public reason; cancelled surveys stay in the registry and the public log", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const id = await approved(t);
     expect((await call(t, "POST", `/${id}/cancel`, {})).status).toBe(400);
     expect((await call(t, "POST", `/${id}/cancel`, { reason_code: "other" })).status).toBe(400);
     expect((await call(t, "POST", `/${id}/cancel`, { reason_code: "made_up", reason_text: "Not a listed reason code" })).status).toBe(400);
     expect((await call(t, "POST", `/${id}/cancel`, { reason_code: "other", reason_text: "short" })).status).toBe(400);
-    expect((await call(party("YSRCP"), "POST", `/${id}/cancel`, { reason_code: "other", reason_text: "Not my survey to cancel" })).status).toBe(403);
+    expect((await call(await party("YSRCP"), "POST", `/${id}/cancel`, { reason_code: "other", reason_text: "Not my survey to cancel" })).status).toBe(403);
     const c = await call(t, "POST", `/${id}/cancel`, { reason_code: "wording_dispute", reason_text: "The panel and we agree the wording needs a new survey." });
     expect(c.status).toBe(200);
     expect((await call(t, "POST", `/${id}/cancel`, { reason_code: "other", reason_text: "Cancelling a second time" })).status).toBe(409);
@@ -353,27 +353,27 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     const d = getStore("survey");
     expect(() => d.prepare("DELETE FROM cancellations").run()).toThrow(/append_only/);
     expect(() => d.prepare("UPDATE survey_registry_log SET kind = 'x'").run()).toThrow(/append_only/);
-    expect((await call(person("admin"), "POST", `/${id}/open`)).status).toBe(403);
+    expect((await call(await person("admin"), "POST", `/${id}/open`)).status).toBe(403);
   });
 
   it("@E2E-37 an admin may cancel anyone's registered survey (with a reason); drafts cannot be cancelled", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const dr = await create(t);
     expect((await call(t, "POST", `/${dr}/cancel`, { reason_code: "duplicate", reason_text: "This is a duplicate survey." })).status).toBe(409);
     await submit(t, dr);
-    expect((await call(person("admin"), "POST", `/${dr}/cancel`, { reason_code: "legal_advice", reason_text: "Withdrawn after legal advice was received." })).status).toBe(200);
-    expect((await call(person("moderator"), "POST", `/${dr}/cancel`, { reason_code: "other", reason_text: "A moderator cannot cancel" })).status).toBe(403);
+    expect((await call(await person("admin"), "POST", `/${dr}/cancel`, { reason_code: "legal_advice", reason_text: "Withdrawn after legal advice was received." })).status).toBe(200);
+    expect((await call(await person("moderator"), "POST", `/${dr}/cancel`, { reason_code: "other", reason_text: "A moderator cannot cancel" })).status).toBe(403);
   });
 
   it("@E2E-37 open only when approved and inside the window; manual close; the job closes at closes_at", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     const id = await create(t, draft({ opens_at: new Date(clock.getTime() + DAY).toISOString(), closes_at: new Date(clock.getTime() + 3 * DAY).toISOString() }));
     expect((await call(t, "POST", `/${id}/open`)).status).toBe(409); // draft
     await submit(t, id);
     expect((await call(t, "POST", `/${id}/open`)).body.code).toBe("not_approved");
     await approve(id);
     expect((await call(t, "POST", `/${id}/open`)).body.code).toBe("not_yet_open");
-    expect((await call(party("YSRCP"), "POST", `/${id}/open`)).status).toBe(403);
+    expect((await call(await party("YSRCP"), "POST", `/${id}/open`)).status).toBe(403);
     tick(DAY);
     const o = await call(t, "POST", `/${id}/open`);
     expect(o.status).toBe(200);
@@ -402,7 +402,7 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
 
 describe("election-choice surveys: off by default, fail closed (S-34)", () => {
   it("@E2E-43 creation is 403 election_choice_disabled by default, with the flag down, and when the calendar is unknown or blackout", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     // flag down (default) even though the calendar says open
     process.env.ELECTION_CALENDAR_FILE = calendar([MCC]);
     const r0 = await call(t, "POST", "", electionDraft());
@@ -434,7 +434,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
   });
 
   it("@E2E-43 a different state's blackout does not affect an open state; FORECAST_BLACKOUT=1 forces blackout", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     process.env.CIVIC_ELECTION_CHOICE_SURVEYS = "1";
     process.env.ELECTION_CALENDAR_FILE = calendar([{ ...MCC, state: "TS", mccStart: "2026-11-30T00:00:00Z" }]);
     expect((await call(t, "POST", "", electionDraft())).status).toBe(201); // AP is open
@@ -444,7 +444,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
   });
 
   it("@E2E-43 an open election-choice survey auto-hides in blackout/unknown (registry says why) and cannot be opened or answered; boundary instants", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     process.env.CIVIC_ELECTION_CHOICE_SURVEYS = "1";
     process.env.ELECTION_CALENDAR_FILE = calendar([MCC]); // blackout [2026-12-10T00:00Z, 2026-12-20T00:00Z)
     const id = await approved(t, electionDraft({ closes_at: new Date("2027-01-15T00:00:00Z").toISOString() }));
@@ -499,7 +499,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
   });
 
   it("@E2E-43 an approved election-choice survey cannot be opened in blackout or unknown, and opens in an open window", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     process.env.CIVIC_ELECTION_CHOICE_SURVEYS = "1";
     process.env.ELECTION_CALENDAR_FILE = calendar([MCC]);
     const id = await approved(t, electionDraft({ closes_at: new Date("2027-01-15T00:00:00Z").toISOString() }));
@@ -518,7 +518,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
   });
 
   it("@E2E-43 election-choice counts against the political quota and is audited without wording", async () => {
-    const t = party("TDP");
+    const t = await party("TDP");
     process.env.CIVIC_ELECTION_CHOICE_SURVEYS = "1";
     process.env.ELECTION_CALENDAR_FILE = calendar([MCC]);
     for (let i = 0; i < 2; i++) { const id = await create(t, electionDraft({ title_en: `Preference survey number ${i}` })); expect((await submit(t, id)).status).toBe(200); }

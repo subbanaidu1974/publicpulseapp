@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { defaultJobs } from "../../server/civic/jobs";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { publicUrl, cdnBase } from "../../server/media/delivery";
@@ -59,11 +59,11 @@ async function publishLogo(admin: { token: string }): Promise<string> {
   expect((await call("POST", `/uploads/${t.upload_id}/complete`, admin.token)).status).toBe(200);
   return t.upload_id;
 }
-const adminP = () => { const p = mkPerson(); grantRole("system", p.id, "admin"); return p; };
+const adminP = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
 
 describe("public delivery and cache rules (S-261) @E2E-398", () => {
   it("a public object has a signed link that works without a session, caches as immutable, and ends with a takedown", async () => {
-    const admin = adminP(), other = mkPerson();
+    const admin = await adminP(), other = await mkPerson();
     const id = await publishLogo(admin);
     const meta = (await call("GET", `/${id}`, other.token)).json;
     expect(meta.url).toMatch(/^\/api\/v1\/civic\/media\/blob\?/);
@@ -99,7 +99,7 @@ describe("public delivery and cache rules (S-261) @E2E-398", () => {
   });
 
   it("with MEDIA_PUBLIC_BASE_URL the object is reached at <base>/<key>, and only then does the page policy name that host", async () => {
-    const admin = adminP();
+    const admin = await adminP();
     const id = await publishLogo(admin);
     const key = (await new MediaRepo(await contentDb()).get(id))!.object_key!;
     expect(buildCsp(false)).not.toContain("cdn.example.org");
@@ -115,7 +115,7 @@ describe("public delivery and cache rules (S-261) @E2E-398", () => {
 
 describe("usage report and budget alerts (S-261) @E2E-398", () => {
   it("counts what is stored per purpose, and shows every cost that needs an input nobody gave as not set", async () => {
-    const admin = adminP();
+    const admin = await adminP();
     await publishLogo(admin);
     const u = await usageReport(new Date("2026-12-05T10:00:00Z"));
     expect(u.totals).toMatchObject({ ready_objects: 1, ready_bytes: png().length, public_bytes: png().length, private_bytes: 0 });
@@ -149,7 +149,7 @@ describe("usage report and budget alerts (S-261) @E2E-398", () => {
   });
 
   it("only an administrator reads the report over HTTP, and the daily check is a registered job", async () => {
-    const admin = adminP(), me = mkPerson();
+    const admin = await adminP(), me = await mkPerson();
     expect((await call("GET", "/admin/usage")).status).toBe(401);
     expect((await call("GET", "/admin/usage", me.token)).status).toBe(403);
     const ok = await call("GET", "/admin/usage", admin.token);

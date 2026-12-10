@@ -53,7 +53,7 @@ describe("WebAuthn (in-house) @E2E-46", () => {
 
 describe("sender onboarding by admin dual control @E2E-46", () => {
   it("one admin cannot verify an organisation they filed; evidence fields and government domain are required", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const base = { name: "Revenue Department", kind: "department", letter_ref: "GO/1", email_domain: "x.ap.gov.in", contact: "pio@x.ap.gov.in" };
     expect(await code(svc.requestOrg(a.id, { ...base, letter_ref: "" }))).toBe("letter_ref_required");
     expect(await code(svc.requestOrg(a.id, { ...base, email_domain: "gmail.com" }))).toBe("email_domain_not_government");
@@ -62,9 +62,9 @@ describe("sender onboarding by admin dual control @E2E-46", () => {
     expect(await svc.decideOrg(b.id, id, true)).toMatchObject({ status: "verified" });
   });
   it("sender binding needs a verified org, dual control, no self-grant; blocked without FIDO2 or when unverified", async () => {
-    const a = mkAdmin(), b = mkAdmin();
+    const a = await mkAdmin(), b = await mkAdmin();
     const pending = await svc.requestOrg(a.id, { name: "Dept", kind: "department", letter_ref: "GO/9", email_domain: "d.gov.in", contact: "c@d.gov.in" });
-    const p = mkPerson({ unit: null });
+    const p = await mkPerson({ unit: null });
     expect(await code(svc.requestSender(a.id, { org_id: pending.id, person_id: p.id, role: "department_sender" }))).toBe("org_not_verified");
     await svc.decideOrg(b.id, pending.id, true);
     expect(await code(svc.requestSender(a.id, { org_id: pending.id, person_id: a.id, role: "department_sender" }))).toBe("self_grant");
@@ -76,7 +76,7 @@ describe("sender onboarding by admin dual control @E2E-46", () => {
     await svc.decideSender(b.id, r.id, true);
     // approved but no FIDO2 key yet
     expect(await code(svc.createMessage(p.id, MSG))).toBe("fido2_required");
-    const stranger = mkPerson();
+    const stranger = await mkPerson();
     expect(await code(svc.createMessage(stranger.id, MSG))).toBe("sender_unverified");
     expect(await code(svc.registrationOptions(stranger.id))).toBe("not_a_sender");
   });
@@ -127,7 +127,7 @@ describe("two-person approval, signing, kill switch @E2E-46", () => {
     expect((await svc.sendMessage(a.id, id, await assertFor(a, id, "send"))).status).toBe("sent");
   });
   it("kill switch: instant per-org and global suspension, audited, release needs a different admin", async () => {
-    const org = await mkOrg(), a = await mkSender(org), b = await mkSender(org), admin = mkAdmin(), admin2 = mkAdmin();
+    const org = await mkOrg(), a = await mkSender(org), b = await mkSender(org), admin = await mkAdmin(), admin2 = await mkAdmin();
     const k = await svc.engageKill(admin.id, { scope: "org", org_id: org.id, reason: "suspected hijack" });
     expect(await code(svc.createMessage(a.id, MSG))).toBe("kill_switch");
     expect((await svc.publicBlockLog()).some((r) => r.reason_code === "kill_switch")).toBe(true);
@@ -145,14 +145,14 @@ describe("two-person approval, signing, kill switch @E2E-46", () => {
   it("admin HTTP routes: TOTP required, dual control enforced", async () => {
     const { s, base } = await serve();
     try {
-      const a = mkAdmin(), b = mkAdmin();
+      const a = await mkAdmin(), b = await mkAdmin();
       const body = { name: "Health Department", kind: "department", letter_ref: "GO/55", email_domain: "health.ap.gov.in", contact: "pio@health.ap.gov.in" };
       expect((await call(base, "POST", "/admin/orgs", { token: a.token, body })).body.code).toBe("mfa_required");
       const r = await call(base, "POST", "/admin/orgs", { token: a.token, body, totp: a.code() });
       expect(r.status).toBe(201);
       expect((await call(base, "POST", `/admin/orgs/${r.body.id}/verify`, { token: a.token, totp: a.code() })).body.code).toBe("dual_control");
       expect((await call(base, "POST", `/admin/orgs/${r.body.id}/verify`, { token: b.token, totp: b.code() })).status).toBe(200);
-      expect((await call(base, "GET", "/admin/orgs", { token: mkPerson().token })).status).toBe(403);
+      expect((await call(base, "GET", "/admin/orgs", { token: (await mkPerson()).token })).status).toBe(403);
       const keys = await call(base, "GET", "/keys");
       expect(keys.body.keys[0]).toMatchObject({ alg: "Ed25519" });
       void opt; void Authn; void crypto;

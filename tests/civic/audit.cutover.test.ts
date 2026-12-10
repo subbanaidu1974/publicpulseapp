@@ -1,7 +1,7 @@
 /**
  * S-253: the flows moved to auditAsync, run with the audit writer switched to the data layer. From the switch on, the synchronous audit()
  * throws, so a flow that still calls it either fails here or (where the caller swallows the error) leaves its action missing from the new log.
- * Fixtures are made BEFORE the switch: createPerson, createSession and grantRole are still synchronous writers.
+ * Fixtures are made BEFORE the switch.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  audit, auditPrivilegedReadAsync, createSession, getDb, getKeys, getStore, grantRole, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests,
+  audit, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getStore, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests,
   revokeRoleAsync, setAnchorSink, useAuditWriter,
 } from "../../server/civic/core";
 import { SqliteDb, migrate as migrateData } from "../../server/data";
@@ -25,7 +25,7 @@ import { decideSwitch, requestSwitch } from "../../server/civic/assisted/switch"
 import { loadDemoGeoAsync, listHamlets, reviewHamlet } from "../../server/civic/geo/service";
 import { householdRouter } from "../../server/civic/households/routes";
 import { identityRouter } from "../../server/civic/identity/routes";
-import { createPerson, deleteAccountAsync } from "../../server/civic/identity/service";
+import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, confirm, grantRoleAsync as grantOfficer, meToo, moderate, rebuttal, reportIssue, sweep, transition } from "../../server/civic/issues/service";
 import { heldQueue as moderationQueue, proposeChange, reviewChange } from "../../server/civic/issues/curation";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
@@ -68,10 +68,10 @@ beforeEach(async () => {
 });
 afterEach(async () => { stopJobs(); resetJobsForTests(); setAnchorSink(null); useAuditWriter(null); clock.now = () => new Date(); await log.close(); });
 
-const person = (): { id: string; token: string } => {
+const person = async (): Promise<{ id: string; token: string }> => {
   const id = randomUUID(), now = new Date().toISOString();
   getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-  return { id, token: createSession(id) };
+  return { id, token: await createSessionAsync(id) };
 };
 const oldCount = (): number => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
 const actions = async (): Promise<string[]> => (await log.all<{ action: string }>("SELECT action FROM audit_log ORDER BY seq")).map((r) => r.action);
@@ -90,9 +90,9 @@ async function proven(before: number, expected: string[]): Promise<void> {
 
 describe("moved audit callers with the writer switched to the data layer (S-253)", () => {
   it("@E2E-410 core, admin, identity, household, notify, officer and representative flows, then account erasure", async () => {
-    const admin = person(), head = person(), volunteer = person(), moderator = person();
-    grantRole("system", admin.id, "admin");
-    grantRole("system", volunteer.id, "volunteer");
+    const admin = await person(), head = await person(), volunteer = await person(), moderator = await person();
+    await grantRoleAsync("system", admin.id, "admin");
+    await grantRoleAsync("system", volunteer.id, "volunteer");
     await grantOfficer(moderator.id, "moderator", null, null, "Mod");
     const before = switchWriter();
 
@@ -115,8 +115,8 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
   });
 
   it("@E2E-411 issue, media, lexicon and hamlet flows", async () => {
-    const reporter = createPerson({ phone: "+919876511111", pin: "4821", consentVersion: "v1" });
-    const other = createPerson({ phone: "+919876511112", pin: "4821", consentVersion: "v1" });
+    const reporter = await createPersonAsync({ phone: "+919876511111", pin: "4821", consentVersion: "v1" });
+    const other = await createPersonAsync({ phone: "+919876511112", pin: "4821", consentVersion: "v1" });
     for (const p of [reporter, other]) getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
     await grantOfficer("off-1", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 1");
     await grantOfficer("mod-1", "moderator", null, null, "Mod 1");
@@ -150,11 +150,11 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
   });
 
   it("@E2E-412 assisted participation flows", async () => {
-    const coordinator = person(), reviewer = person(), admin = person(), admin2 = person(), a = person(), b = person();
-    grantRole("system", coordinator.id, "assist_coordinator", "");
-    grantRole("system", reviewer.id, "assist_reviewer", "");
-    for (const p of [admin, admin2]) grantRole("system", p.id, "admin");
-    for (const p of [a, b]) grantRole("system", p.id, "volunteer");
+    const coordinator = await person(), reviewer = await person(), admin = await person(), admin2 = await person(), a = await person(), b = await person();
+    await grantRoleAsync("system", coordinator.id, "assist_coordinator", "");
+    await grantRoleAsync("system", reviewer.id, "assist_reviewer", "");
+    for (const p of [admin, admin2]) await grantRoleAsync("system", p.id, "admin");
+    for (const p of [a, b]) await grantRoleAsync("system", p.id, "volunteer");
     const before = switchWriter();
     const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
     const record = (text: string) => pairs.recordIssue(a.id, b.id, { category: "water", description_en: text, adult_attested: true, consent_a: ticks, consent_b: ticks }, T0);

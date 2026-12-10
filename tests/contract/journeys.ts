@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createSession, getDb, smsOutbox } from "../../server/civic/core";
+import { createSessionAsync, getDb, smsOutbox } from "../../server/civic/core";
 import { base32Decode, totp } from "../../server/civic/admin/routes";
 import { setBreakGlass } from "../../server/civic/admin/breakglass";
 import { BreakGlass } from "../../server/civic/providers/breakglass";
@@ -15,7 +15,7 @@ import { setSmsGateway } from "../../server/civic/providers/sms";
 import { webhookSignature } from "../../server/civic/channels/webhook";
 import { importGeoAsync } from "../../server/civic/geo/service";
 import { grantRoleAsync as grantIssueRole } from "../../server/civic/issues/service";
-import { createPerson } from "../../server/civic/identity/service";
+import { createPersonAsync } from "../../server/civic/identity/service";
 import { runRecheckSampler } from "../../server/civic/identity/enrolment";
 import { setNotifyClock, setWebAuthnConfig } from "../../server/civic/notify";
 import * as client from "../../src/lib/blind";
@@ -32,7 +32,7 @@ const PIN = "482915", PIN2 = "739182";
 let numbers = 0;
 /** Invented numbers from a block no other fixture uses. */
 const phone = () => `+91976${String(5_000_000 + ++numbers)}`;
-const person = (o: { phone?: string } = {}) => createPerson({ phone: o.phone ?? phone(), pin: PIN, consentVersion: "v1" });
+const person = async (o: { phone?: string } = {}) => await createPersonAsync({ phone: o.phone ?? phone(), pin: PIN, consentVersion: "v1" });
 const jpegBytes = () => {
   const seg = (marker: number, body: Buffer) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
   return Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0, Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0")), seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), Buffer.alloc(100, 0x11), Buffer.from([0xff, 0xd9])]);
@@ -73,9 +73,9 @@ export async function identityJourney(ask: Asker): Promise<void> {
   await ask(`POST ${I}/phone/add`, { token: String(again.json.token ?? byMail.json.token), body: { phone: added, otp: String(addCode.json.dev_otp) } });
 
   /* volunteers: attestation, enrolment, activation, re-check */
-  const volunteer = holder("volunteer"), checker = holder("volunteer");
-  const resident = person();
-  await ask(`POST ${I}/residence`, { token: createSession(resident.id), body: { residence: "Invented street", unit_id: VILLAGE } });
+  const volunteer = await holder("volunteer"), checker = await holder("volunteer");
+  const resident = await person();
+  await ask(`POST ${I}/residence`, { token: await createSessionAsync(resident.id), body: { residence: "Invented street", unit_id: VILLAGE } });
   await ask(`GET ${I}/attest/requests`, { token: volunteer.token });
   await ask(`POST ${I}/attest`, { token: volunteer.token, body: { person_id: resident.id } });
 
@@ -104,8 +104,8 @@ async function activate(ask: Asker, number: string): Promise<void> {
 }
 
 export async function householdWritesJourney(ask: Asker): Promise<void> {
-  const adult = () => { const number = phone(); const p = person({ phone: number }); return { id: p.id, token: createSession(p.id), phone: number }; };
-  const head = adult(), spouse = adult(), brother = adult(), cousin = adult();
+  const adult = async () => { const number = phone(); const p = await person({ phone: number }); return { id: p.id, token: await createSessionAsync(p.id), phone: number }; };
+  const head = await adult(), spouse = await adult(), brother = await adult(), cousin = await adult();
   await ask(`POST ${H}/consents`, { token: head.token, body: { purpose: "signup", version: "v1" } });
   await ask(`POST ${H}`, { token: head.token, body: {} });
   const invite = async (who: { phone: string }, relation: string) => String((await ask(`POST ${H}/members/invite`, { token: head.token, body: { phone: who.phone, relation } })).json.inviteId);
@@ -127,7 +127,7 @@ export async function householdWritesJourney(ask: Asker): Promise<void> {
 export async function moderationJourney(ask: Asker): Promise<void> {
   const G = `${C}/geo`, S = `${C}/issues`;
   await importGeoAsync({ units: [], hamlets: [{ id: "DEMO-H-CT1", en: "Contract test hamlet one", village: VILLAGE }, { id: "DEMO-H-CT2", en: "Contract test hamlet two", village: VILLAGE }], villageConstituency: [] });
-  const mod = holder("moderator"), other = holder("moderator"), admin = mkAdmin();
+  const mod = await holder("moderator"), other = await holder("moderator"), admin = await mkAdmin();
   await ask(`GET ${G}/hamlets/review`, { token: mod.token });
   await ask(`POST ${G}/hamlets/:id/approve`, { token: mod.token, params: { id: "DEMO-H-CT1" }, body: { note: "invented" } });
   await ask(`POST ${G}/hamlets/:id/reject`, { token: mod.token, params: { id: "DEMO-H-CT2" }, body: { note: "invented" } });
@@ -139,7 +139,7 @@ export async function moderationJourney(ask: Asker): Promise<void> {
   await ask(`POST ${L}/changes/:id/review`, { token: other.token, params: { id: String(change.json.id) }, body: { decision: "reject" } });
   await ask(`GET ${L}/changes`, { token: mod.token });
 
-  const report = async (text: string) => { const who = holder(); const r = await ask(`POST ${S}`, { token: who.token, body: { category: "water", village_lgd: VILLAGE, description_en: text } }); return { who, id: String(r.json.id) }; };
+  const report = async (text: string) => { const who = await holder(); const r = await ask(`POST ${S}`, { token: who.token, body: { category: "water", village_lgd: VILLAGE, description_en: text } }); return { who, id: String(r.json.id) }; };
   const held = await report("Mr Ramesh Kumar took a bribe for the water line");
   await ask(`GET ${S}/moderation/queue`, { token: mod.token });
   await ask(`POST ${S}/:id/appeal`, { token: held.who.token, params: { id: held.id }, body: { reason: "I describe a service failure" } });
@@ -149,7 +149,7 @@ export async function moderationJourney(ask: Asker): Promise<void> {
   await ask(`GET ${S}/moderation/metrics`, { token: admin.token });
 
   const broken = await report("The overhead tank near the temple has been dry for a week");
-  const officer = holder();
+  const officer = await holder();
   await grantIssueRole(officer.id, "officer", null, VILLAGE, "Invented officer");
   const at = { id: broken.id };
   const move = async (to: string) => await ask(`POST ${S}/:id/transition`, { token: officer.token, params: at, body: { to } });
@@ -158,7 +158,7 @@ export async function moderationJourney(ask: Asker): Promise<void> {
   await ask(`POST ${S}/:id/confirm`, { token: broken.who.token, params: at, body: { vote: "confirm" } });
 
   /* a representative's reply, revised, and a held reply reviewed */
-  const rep = holder("politician");
+  const rep = await holder("politician");
   const R = `${C}/representatives`;
   await ask(`POST ${R}/issues/:id/reply`, { token: rep.token, params: at, body: { text: "We have asked the department to look at the tank this week.", scheme_tags: ["jal_jeevan"] } });
   await ask(`POST ${R}/issues/:id/reply/revise`, { token: rep.token, params: at, body: { text: "The department says the tank was refilled; we will check again.", scheme_tags: ["jal_jeevan"] } });
@@ -171,13 +171,13 @@ export async function moderationJourney(ask: Asker): Promise<void> {
 
 export async function adminJourney(ask: Asker): Promise<void> {
   const A = `${C}/admin`;
-  const joining = holder("admin");
+  const joining = await holder("admin");
   const enrolled = await ask(`POST ${A}/mfa/enrol`, { token: joining.token, body: {} });
   const secret = base32Decode(String(enrolled.json.secret));
   await ask(`POST ${A}/mfa/confirm`, { token: joining.token, body: { code: totp(secret, Date.now()) } });
   await ask(`POST ${A}/mfa/verify`, { token: joining.token, body: { code: totp(secret, Date.now() + 30_000) } });
 
-  const a = mkAdmin(), b = mkAdmin(), c = mkAdmin(), subject = holder();
+  const a = await mkAdmin(), b = await mkAdmin(), c = await mkAdmin(), subject = await holder();
   const code = (who: typeof a) => ({ "x-totp-code": who.code() });
   for (const [base, role, decision] of [["/roles/requests", "journalist", "approve"], ["/role-requests", "geo_reviewer", "approve"], ["/roles/requests", "moderator", "reject"], ["/role-requests", "eci_liaison", "reject"]] as const) {
     const r = await ask(`POST ${A}${base}`, { token: a.token, headers: code(a), body: { action: "grant", person_id: subject.id, role, reason: "invented reason for a contract test" } });
@@ -200,7 +200,7 @@ export async function adminJourney(ask: Asker): Promise<void> {
   /* officer onboarding */
   const O = `${C}/officers`;
   const apply = async () => {
-    const who = holder();
+    const who = await holder();
     const media = await ask(`POST ${C}/issues/media`, { token: who.token, body: { data_base64: jpegBytes().toString("base64") } });
     const r = await ask(`POST ${O}/applications`, { token: who.token, body: { full_name: "Invented Applicant", department: "Rural Water Supply", designation: "Assistant", official_email: `invented.${crypto.randomBytes(3).toString("hex")}@ap.gov.in`, letter_ref: "media:" + media.json.id } });
     return { who, id: String(r.json.id), code: r.json.dev_email_code };
@@ -218,7 +218,7 @@ export async function adminJourney(ask: Asker): Promise<void> {
 }
 
 export async function broadcastJourney(ask: Asker): Promise<void> {
-  const a = mkAdmin(), b = mkAdmin(), viewer = holder();
+  const a = await mkAdmin(), b = await mkAdmin(), viewer = await holder();
   const B = `${C}/broadcast`, V = `${C}/videocast`, M = `${C}/media`;
   const poll = await ask(`POST ${B}/admin`, { token: a.token, body: { title_en: "Second contract test poll", title_te: "పరీక్ష పోల్ రెండు", questions: [{ kind: "single", text_en: "Is the road repaired?", text_te: "రోడ్డు మరమ్మతు అయిందా?", options: [{ label_en: "Yes", label_te: "అవును" }, { label_en: "No", label_te: "కాదు" }] }] } });
   const pending = await ask(`GET ${B}/pending`, { token: viewer.token });
@@ -250,7 +250,7 @@ export async function broadcastJourney(ask: Asker): Promise<void> {
   await ask(`POST ${M}/admin/sources/:id/stream`, { token: a.token, params: lid, body: { stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } });
 
   const E = `${C}/eci`;
-  const liaison = holder("eci_liaison");
+  const liaison = await holder("eci_liaison");
   const need = await ask(`POST ${E}/requirements`, { token: liaison.token, body: { scope: "central", title: "Invented requirement", detail: "For a contract test" } });
   await ask(`PATCH ${E}/requirements/:id`, { token: liaison.token, params: { id: String(need.json.id) }, body: { status: "done" } });
   const line = await ask(`POST ${E}/budget`, { token: liaison.token, body: { scope: "state", state: "AP", label: "Invented budget line", planned_inr: 1000 } });
@@ -268,7 +268,7 @@ export async function notifyWritesJourney(ask: Asker): Promise<void> {
   setNotifyClock(() => NOON);
   setWebAuthnConfig({ rpId: "localhost", rpName: "contract test", origins: [ORIGIN] });
   try {
-    const citizen = mkPerson();
+    const citizen = await mkPerson();
     await ask(`PUT ${N}/prefs`, { token: citizen.token, body: { categories: { service: true } } });
     await ask(`PUT ${N}/antiphish`, { token: citizen.token, body: { word: "mango tree" } });
     await ask(`GET ${N}/antiphish`, { token: citizen.token });
@@ -283,7 +283,7 @@ export async function notifyWritesJourney(ask: Asker): Promise<void> {
     await ask(`POST ${A}/orgs/:id/verify`, { token: b.token, headers: code(b), params: { id: await requested("Invented Department One") }, body: {} });
     await ask(`POST ${A}/orgs/:id/reject`, { token: b.token, headers: code(b), params: { id: await requested("Invented Department Two") }, body: {} });
 
-    const requestSender = async () => String((await ask(`POST ${A}/senders`, { token: a.token, headers: code(a), body: { org_id: org.id, person_id: mkPerson({ unit: null }).id, role: "department_sender" } })).json.id);
+    const requestSender = async () => String((await ask(`POST ${A}/senders`, { token: a.token, headers: code(a), body: { org_id: org.id, person_id: (await mkPerson({ unit: null })).id, role: "department_sender" } })).json.id);
     const joined = await requestSender();
     await ask(`POST ${A}/senders/:id/approve`, { token: b.token, headers: code(b), params: { id: joined }, body: {} });
     await ask(`POST ${A}/senders/:id/reject`, { token: b.token, headers: code(b), params: { id: await requestSender() }, body: {} });
@@ -321,8 +321,8 @@ export async function notifyWritesJourney(ask: Asker): Promise<void> {
 
 export async function assistedJourney(ask: Asker): Promise<void> {
   const S = `${C}/assisted`;
-  const coordinator = holder("assist_coordinator"), reviewer = holder("assist_reviewer");
-  const a = holder("volunteer"), b = holder("volunteer");
+  const coordinator = await holder("assist_coordinator"), reviewer = await holder("assist_reviewer");
+  const a = await holder("volunteer"), b = await holder("volunteer");
   const pair = await ask(`POST ${S}/pairs`, { token: coordinator.token, body: { village_lgd: VILLAGE, member_a: a.id, member_b: b.id, label: "Contract test pair" } });
   const pid = { id: String(pair.json.id) };
   await ask(`GET ${S}/my-pair`, { token: a.token });
@@ -339,10 +339,10 @@ export async function assistedJourney(ask: Asker): Promise<void> {
   await ask(`GET ${S}/pairs/:id/records`, { token: coordinator.token, params: pid });
   const ask1 = await ask(`POST ${S}/delete-requests`, { token: coordinator.token, body: { record_id: String(three.id), reason: "the person lost the paper receipt" } });
   await ask(`GET ${S}/delete-requests`, { token: coordinator.token });
-  await ask(`POST ${S}/delete-requests/:id/approve`, { token: holder("assist_reviewer").token, params: { id: String(ask1.json.id) }, body: {} });
+  await ask(`POST ${S}/delete-requests/:id/approve`, { token: (await holder("assist_reviewer")).token, params: { id: String(ask1.json.id) }, body: {} });
   const four = await record("The notice board lamp at the bus shelter is broken");
   const ask2 = await ask(`POST ${S}/delete-requests`, { token: coordinator.token, body: { record_id: String(four.id), reason: "the person lost the paper receipt" } });
-  await ask(`POST ${S}/delete-requests/:id/reject`, { token: holder("assist_reviewer").token, params: { id: String(ask2.json.id) }, body: {} });
+  await ask(`POST ${S}/delete-requests/:id/reject`, { token: (await holder("assist_reviewer")).token, params: { id: String(ask2.json.id) }, body: {} });
   await ask(`POST ${S}/pairs/:id/suspend`, { token: coordinator.token, params: pid, body: { reason: "invented complaint" } });
   await ask(`POST ${S}/pairs/:id/reinstate`, { token: coordinator.token, params: pid, body: { reason: "invented complaint closed" } });
   await ask(`POST ${S}/areas/:lgd/suspend`, { token: coordinator.token, params: { lgd: VILLAGE }, body: { reason: "invented hold" } });
@@ -351,7 +351,7 @@ export async function assistedJourney(ask: Asker): Promise<void> {
   await ask(`GET ${S}/alerts`, { token: coordinator.token });
   await ask(`GET ${S}/pairs`, { token: coordinator.token });
 
-  const x = mkAdmin(), y = mkAdmin();
+  const x = await mkAdmin(), y = await mkAdmin();
   const code = (who: typeof x) => ({ "x-totp-code": who.code() });
   await ask(`POST ${S}/pairs/:id/suspend`, { token: coordinator.token, params: pid, body: { reason: "invented second complaint" } });
   await ask(`POST ${S}/pairs/:id/reinstate-request`, { token: x.token, headers: code(x), params: pid, body: { reason: "invented review done" } });
@@ -367,20 +367,20 @@ export async function assistedJourney(ask: Asker): Promise<void> {
 
 export async function staffJourney(ask: Asker): Promise<void> {
   const Q = `${C}/consultations`;
-  const officer = holder("officer"), admin = holder("admin"), mod = holder("moderator");
+  const officer = await holder("officer"), admin = await holder("admin"), mod = await holder("moderator");
   const d = draft({ opens_at: new Date(Date.now() - 3_600_000).toISOString(), closes_at: day(20) }) as { clauses: Record<string, unknown>[] } & Record<string, unknown>;
   d.clauses[0].audio = [{ group: "farmers", file_id: "aud-contract", duration_s: 4, status: "recorded" }];
   const made = await ask(`POST ${Q}`, { token: officer.token, body: d });
   const id = { id: String(made.json.id) };
   await ask(`PATCH ${Q}/:id`, { token: officer.token, params: id, body: d });
   await ask(`POST ${Q}/:id/submit`, { token: officer.token, params: id, body: {} });
-  for (let i = 0; i < 2; i++) await ask(`POST ${Q}/:id/panel/review`, { token: holder("admin").token, params: id, body: { decision: "approve", notes: "plain language ok" } });
+  for (let i = 0; i < 2; i++) await ask(`POST ${Q}/:id/panel/review`, { token: (await holder("admin")).token, params: id, body: { decision: "approve", notes: "plain language ok" } });
   await ask(`POST ${Q}/:id/publish`, { token: officer.token, params: id, body: {} });
   const ogg = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(3996, 1)]);
   await ask(`POST ${Q}/:id/audio/upload`, { token: officer.token, params: id, query: "clause=1&group=farmers", raw: { type: "audio/ogg", bytes: ogg } });
   await ask(`POST ${Q}/:id/audio/review`, { token: admin.token, params: id, body: { clause: 1, group: "farmers" } });
   await ask(`GET ${Q}/:id/clauses/:n/audio/:group`, { params: { ...id, n: "1", group: "farmers" } });
-  const comment = async (text: string) => { const p = holder(); getDb().prepare("UPDATE persons SET tier = 'T1' WHERE id = ?").run(p.id); return await ask(`POST ${Q}/:id/feedback`, { token: p.token, params: id, body: { clause: 1, stance: "support", comment: text } }); };
+  const comment = async (text: string) => { const p = await holder(); getDb().prepare("UPDATE persons SET tier = 'T1' WHERE id = ?").run(p.id); return await ask(`POST ${Q}/:id/feedback`, { token: p.token, params: id, body: { clause: 1, stance: "support", comment: text } }); };
   await comment("The yard fee should be lower for small farmers.");
   await comment("Mr Ramesh Kumar took a bribe over this yard fee.");
   const held = await ask(`GET ${Q}/:id/comments/held`, { token: mod.token, params: id });
@@ -400,12 +400,12 @@ export async function staffJourney(ask: Asker): Promise<void> {
   await ask(`POST ${Q}/:id/close`, { token: officer.token, params: id, body: {} });
   await ask(`GET ${Q}/:id/closing-report/preview`, { token: officer.token, params: id });
   for (const clause of [1, 2]) await ask(`POST ${Q}/:id/closing-report/responses`, { token: officer.token, params: id, body: { clause, kind: "response", text_en: "We will look at this clause again before the final text." } });
-  await ask(`POST ${Q}/:id/closing-report/publish`, { token: holder("admin").token, params: id, body: {} });
+  await ask(`POST ${Q}/:id/closing-report/publish`, { token: (await holder("admin")).token, params: id, body: {} });
   await ask(`POST ${Q}/:id/complete`, { token: officer.token, params: id, body: {} });
 
   /* surveys: edit, cancel, one anonymous answer through the blind credential */
   const V = `${C}/surveys`;
-  const creator = holder("admin");
+  const creator = await holder("admin");
   const opt = (en: string) => ({ label_en: en, label_te: "ఎంపిక " + en, prefer_not: false });
   const body = { topic_class: "issue_service", title_en: "Street lighting in your village", title_te: "మీ గ్రామంలో వీధి దీపాలు", scope: { state: "AP", units: {} }, opens_at: new Date().toISOString(), closes_at: day(7),
     questions: [{ kind: "single", text_en: "Do the street lamps work at night in your village?", text_te: "మీ గ్రామంలో వీధి దీపాలు రాత్రి వెలుగుతున్నాయా?", options: [opt("Yes"), opt("No")] }] };
@@ -416,11 +416,11 @@ export async function staffJourney(ask: Asker): Promise<void> {
   await ask(`POST ${V}/:id/cancel`, { token: creator.token, params: dropped, body: { reason_code: "creator_withdrew", reason_text: "Invented cancellation of this survey for a contract test of the response shape." } });
   const open = await survey();
   await ask(`POST ${V}/:id/submit`, { token: creator.token, params: open, body: {} });
-  for (let i = 0; i < 2; i++) await ask(`POST ${V}/:id/panel/review`, { token: holder("admin").token, params: open, body: { decision: "approve", notes: "fine" } });
+  for (let i = 0; i < 2; i++) await ask(`POST ${V}/:id/panel/review`, { token: (await holder("admin")).token, params: open, body: { decision: "approve", notes: "fine" } });
   await ask(`POST ${V}/:id/open`, { token: creator.token, params: open, body: {} });
-  const voter = person();
+  const voter = await person();
   getDb().prepare("UPDATE persons SET tier = 'T1', residence_unit = ?, eligible_from = ? WHERE id = ?").run(VILLAGE, day(-40), voter.id);
-  const token = createSession(voter.id);
+  const token = await createSessionAsync(voter.id);
   const eligible = await ask(`GET ${V}/:id/credential/eligibility`, { token, params: open });
   const keyClass = String(eligible.json.key_class ?? "T1");
   const keyRes = await ask(`GET ${V}/:id/credential/key`, { params: open, query: "class=" + keyClass });
@@ -442,7 +442,7 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
   const review = path.join(countdayDir, "AP", "review");
   fs.mkdirSync(review, { recursive: true });
   fs.writeFileSync(path.join(review, "pending.json"), JSON.stringify(Object.fromEntries(["ct-1", "ct-2"].map((id) => [id, { id, acNo: 1, kind: "anomaly", reasons: ["invented"] }]))));
-  const a = mkAdmin(), b = mkAdmin();
+  const a = await mkAdmin(), b = await mkAdmin();
   const R = "/api/v1/countday/:state/review";
   await ask(`GET ${R}`, { token: a.token });
   await ask(`POST ${R}/:id/approve`, { token: a.token, params: { id: "ct-1" }, body: { note: "invented" } });
@@ -464,7 +464,7 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
   await signed(`POST ${CH}/ivr`, { callId: String(call.json.callId) });
   await signed(`POST ${CH}/ivr`, { callId: String(call.json.callId), digits: "2" });
   const caller = phone();
-  const p = person({ phone: caller });
+  const p = await person({ phone: caller });
   getDb().prepare("UPDATE persons SET residence_unit = ? WHERE id = ?").run(VILLAGE, p.id);
   const base = process.env.CIVIC_INTERNAL_BASE;
   process.env.CIVIC_INTERNAL_BASE = ask.base;
@@ -485,7 +485,7 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
  */
 export async function mediaStoreJourney(ask: Asker): Promise<void> {
   const M = `${C}/media`;
-  const a = mkAdmin(), b = mkAdmin(), member = holder();
+  const a = await mkAdmin(), b = await mkAdmin(), member = await holder();
   const mp4 = (n: number) => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2", "latin1"), Buffer.alloc(3000, n)]);
   const seg = (marker: number, body: Buffer) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
   const poster = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, Buffer.from([8, 0, 16, 0, 16, 1, 1, 0x11, 0])), seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0])), Buffer.from("contract-poster"), Buffer.from([0xff, 0xd9])]);

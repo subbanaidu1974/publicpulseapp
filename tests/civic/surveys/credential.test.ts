@@ -28,14 +28,14 @@ describe("eligibility is decided on the server (S-29)", () => {
 
   it("@E2E-38 an eligible T1 resident gets key class T1 and the mandal to use as a stratum", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const r = await eligibility(s.id, mkPerson().token);
+    const r = await eligibility(s.id, (await mkPerson()).token);
     expect(r.body).toMatchObject({ eligible: true, key_class: "T1", tier: "T1", quality: "normal", mandal: "DEMO-M-KLP", channel: "app" });
   });
 
   it("@E2E-38 account age defaults to 14 days, is configurable, and the response says when the person becomes eligible", async () => {
     expect(minAccountDays()).toBe(14);
     const s = mkSurvey(); useSurveys(s);
-    const young = mkPerson({ ageDays: 3 });
+    const young = await mkPerson({ ageDays: 3 });
     const r = await eligibility(s.id, young.token);
     expect(r.body).toMatchObject({ eligible: false, code: "account_too_new" });
     expect(new Date(r.body.eligible_from).getTime()).toBe(T0.getTime() + 11 * 86_400_000);
@@ -43,19 +43,19 @@ describe("eligibility is decided on the server (S-29)", () => {
     process.env.CIVIC_SURVEY_MIN_ACCOUNT_DAYS = "2";
     expect((await eligibility(s.id, young.token)).body.eligible).toBe(true);
     process.env.CIVIC_SURVEY_MIN_ACCOUNT_DAYS = "40";
-    expect((await eligibility(s.id, mkPerson({ ageDays: 30 }).token)).body.code).toBe("account_too_new");
+    expect((await eligibility(s.id, (await mkPerson({ ageDays: 30 })).token)).body.code).toBe("account_too_new");
   });
 
   it("@E2E-38 tier below T1, a missing residence and a pending enrolment are refused", async () => {
     const s = mkSurvey(); useSurveys(s);
-    expect((await eligibility(s.id, mkPerson({ tier: "T0", village: null }).token)).body.code).toBe("tier_too_low");
-    expect((await eligibility(s.id, mkPerson({ tier: "T1", village: null }).token)).body.code).toBe("residence_missing");
-    expect((await eligibility(s.id, mkPerson({ flags: ["pending_activation"] }).token)).body.code).toBe("pending_enrolment");
-    expect((await eligibility(s.id, mkPerson({ tier: "T2" }).token)).body).toMatchObject({ eligible: true, key_class: "T2" });
+    expect((await eligibility(s.id, (await mkPerson({ tier: "T0", village: null })).token)).body.code).toBe("tier_too_low");
+    expect((await eligibility(s.id, (await mkPerson({ tier: "T1", village: null })).token)).body.code).toBe("residence_missing");
+    expect((await eligibility(s.id, (await mkPerson({ flags: ["pending_activation"] })).token)).body.code).toBe("pending_enrolment");
+    expect((await eligibility(s.id, (await mkPerson({ tier: "T2" })).token)).body).toMatchObject({ eligible: true, key_class: "T2" });
   });
 
   it("@E2E-38 residence must be inside the scope: state, district, mandal, village and constituency (incl. boundary versions)", async () => {
-    const klr = mkPerson({ village: "DEMO-V-KLR" }), hnk = mkPerson({ village: "DEMO-V-HNK" }), anm = mkPerson({ village: "DEMO-V-ANM" });
+    const klr = await mkPerson({ village: "DEMO-V-KLR" }), hnk = await mkPerson({ village: "DEMO-V-HNK" }), anm = await mkPerson({ village: "DEMO-V-ANM" });
     const ok = async (units: any, who: { token: string }, state = "AP") => { const s = mkSurvey({ scope: { state, units } }); useSurveys(s); return (await eligibility(s.id, who.token)).body; };
     expect((await ok({}, klr)).eligible).toBe(true);
     expect((await ok({}, hnk)).code).toBe("outside_scope"); // Telangana village, AP survey
@@ -76,23 +76,23 @@ describe("eligibility is decided on the server (S-29)", () => {
 
   it("@E2E-38 a recycled number is excluded; a VoIP number is admitted at reduced trust with its own key class", async () => {
     const s = mkSurvey(); useSurveys(s);
-    expect((await eligibility(s.id, mkPerson({ flags: ["recently_reissued"] }).token)).body.code).toBe("number_recycled");
-    const v = await eligibility(s.id, mkPerson({ flags: ["voip"] }).token);
+    expect((await eligibility(s.id, (await mkPerson({ flags: ["recently_reissued"] })).token)).body.code).toBe("number_recycled");
+    const v = await eligibility(s.id, (await mkPerson({ flags: ["voip"] })).token);
     expect(v.body).toMatchObject({ eligible: true, key_class: "T1_LOW", quality: "low" });
-    expect((await eligibility(s.id, mkPerson({ tier: "T2", flags: ["voip"] }).token)).body.key_class).toBe("T2_LOW");
+    expect((await eligibility(s.id, (await mkPerson({ tier: "T2", flags: ["voip"] })).token)).body.key_class).toBe("T2_LOW");
   });
 
   it("@E2E-38 unknown, closed, not-yet-open and held surveys are refused", async () => {
     const closed = mkSurvey({ status: "closed" }), future = mkSurvey({ opens_at: "2026-09-01T00:00:00.000Z", closes_at: "2026-10-01T00:00:00.000Z" }), held = mkSurvey({ status: "election_window_hold" });
     useSurveys(closed, future, held);
-    const who = mkPerson();
+    const who = await mkPerson();
     expect((await eligibility(crypto.randomUUID(), who.token)).body.code).toBe("survey_not_found");
     for (const s of [closed, future, held]) expect((await eligibility(s.id, who.token)).body.code).toBe("survey_not_open");
     expect((await checkEligibilityAsync(who.id, null)).ok).toBe(false);
   });
 
   it("@E2E-38 a deleted person is not eligible", async () => {
-    const s = mkSurvey(); const who = mkPerson();
+    const s = mkSurvey(); const who = await mkPerson();
     await deleteAccountAsync(who.id);
     expect(((await checkEligibilityAsync(who.id, s, T0)) as any).code).toBe("person_not_found");
   });
@@ -101,7 +101,7 @@ describe("eligibility is decided on the server (S-29)", () => {
 describe("single shot: one response per person per survey, final (S-29)", () => {
   it("@E2E-38 the credential is issued once; a second request is 409 already_responded and never reissues", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const a = await getCredential(base, who, s.id);
     expect(a.req.status).toBe(200);
     const b = await getCredential(base, who, s.id); // a NEW nonce and a new blinding: a different attempt
@@ -115,7 +115,7 @@ describe("single shot: one response per person per survey, final (S-29)", () => 
 
   it("@E2E-38 the has_responded row is written in the same request, and a failed signature rolls it back (atomic)", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const bad = await call(base, "POST", `/${s.id}/credential/request`, { token: who.token, body: { blinded: Buffer.alloc(256).toString("base64url"), nonce: "n".repeat(20), key_class: "T1" } });
     expect(bad.status).toBe(400); // zero is out of range -> signing refused
     expect(getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?").get(who.id)).toMatchObject({ c: 0 });
@@ -125,7 +125,7 @@ describe("single shot: one response per person per survey, final (S-29)", () => 
 
   it("@E2E-38 two people each get one; the same person may answer a different survey", async () => {
     const s1 = mkSurvey(), s2 = mkSurvey(); useSurveys(s1, s2);
-    const a = mkPerson(), b = mkPerson();
+    const a = await mkPerson(), b = await mkPerson();
     expect((await getCredential(base, a, s1.id)).req.status).toBe(200);
     expect((await getCredential(base, b, s1.id)).req.status).toBe(200);
     expect((await getCredential(base, a, s2.id)).req.status).toBe(200);
@@ -133,7 +133,7 @@ describe("single shot: one response per person per survey, final (S-29)", () => 
 
   it("@E2E-38 the key class must be the server-assigned one", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson({ tier: "T2" });
+    const who = await mkPerson({ tier: "T2" });
     const r = await call(base, "POST", `/${s.id}/credential/request`, { token: who.token, body: { blinded: "A".repeat(342), nonce: "n".repeat(20), key_class: "T1" } });
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ error: "key_class_mismatch", key_class: "T2" });
@@ -148,7 +148,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
 
   it("@E2E-38 a dropped response can be retried with the same nonce and blinded value: same signature, still ONE has_responded row", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const key = client.keyFromJwk((await call(base, "GET", `/${s.id}/credential/key?class=T1`)).body.key);
     const st = await client.blind(key);
     const body = { blinded: st.blindedB64, nonce: "retry-nonce-0123456789", key_class: "T1" };
@@ -164,7 +164,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
 
   it("@E2E-38 the same nonce with a DIFFERENT blinded value is refused (no second credential through the window)", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const key = client.keyFromJwk((await call(base, "GET", `/${s.id}/credential/key?class=T1`)).body.key);
     const [a, b] = [await client.blind(key), await client.blind(key)];
     expect((await send(s, who, { blinded: a.blindedB64, nonce: "same-nonce-0123456789", key_class: "T1" })).status).toBe(200);
@@ -175,7 +175,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
 
   it("@E2E-38 after the window the stored signature is gone and the retry is 409 already_responded; the stored value is encrypted and keyed by a nonce hash", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const key = client.keyFromJwk((await call(base, "GET", `/${s.id}/credential/key?class=T1`)).body.key);
     const st = await client.blind(key);
     const body = { blinded: st.blindedB64, nonce: "window-nonce-0123456789", key_class: "T1" };
@@ -195,7 +195,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
 
   it("@E2E-38 account deletion removes the retry-window rows", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     expect((await getCredential(base, who, s.id)).req.status).toBe(200);
     expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(1);
     await deleteAccountAsync(who.id);
@@ -228,7 +228,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
 
   it("@E2E-39 full flow: eligibility -> blind -> credential -> anonymous respond (no auth, no cookies) -> stored after flush", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const c = await getCredential(base, who, s.id);
     expect(c.req.status).toBe(200);
     const r = await call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } });
@@ -245,7 +245,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
 
   it("@E2E-39 a replayed token is rejected, and a token cannot be redeemed at another survey", async () => {
     const s1 = mkSurvey(), s2 = mkSurvey(); useSurveys(s1, s2);
-    const c = await getCredential(base, mkPerson(), s1.id);
+    const c = await getCredential(base, await mkPerson(), s1.id);
     const body = { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA };
     expect((await call(base, "POST", `/${s1.id}/respond`, { body })).status).toBe(201);
     const replay = await call(base, "POST", `/${s1.id}/respond`, { body });
@@ -259,7 +259,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
 
   it("@E2E-39 forged or altered credentials are rejected", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const c = await getCredential(base, mkPerson(), s.id);
+    const c = await getCredential(base, await mkPerson(), s.id);
     const post = (b: object) => call(base, "POST", `/${s.id}/respond`, { body: { answers: GOOD_ANSWERS, strata: GOOD_STRATA, ...b } });
     const flip = Buffer.from(c.redeem!.signature, "base64url"); flip[5] ^= 1;
     expect((await post({ ...c.redeem, signature: flip.toString("base64url") })).status).toBe(401);
@@ -277,7 +277,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
 
   it("@E2E-39 answers that do not match the frozen question set are 422 and do not spend the credential", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const c = await getCredential(base, mkPerson(), s.id);
+    const c = await getCredential(base, await mkPerson(), s.id);
     const post = (answers: unknown, strata: unknown = GOOD_STRATA) => call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers, strata } });
     for (const bad of [
       { ...GOOD_ANSWERS, q1: "zzz" }, { ...GOOD_ANSWERS, q2: 6 }, { ...GOOD_ANSWERS, q2: 2.5 }, { ...GOOD_ANSWERS, q3: ["x", "y", "z"] }, { ...GOOD_ANSWERS, q3: ["x", "x"] },
@@ -295,15 +295,15 @@ describe("anonymous credential over HTTP (S-30)", () => {
 
   it("@E2E-39 a T2 credential is stored as tier T2 and a VoIP one as quality low; a closed survey refuses responses", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const t2 = await getCredential(base, mkPerson({ tier: "T2" }), s.id);
-    const lo = await getCredential(base, mkPerson({ flags: ["voip"] }), s.id);
+    const t2 = await getCredential(base, await mkPerson({ tier: "T2" }), s.id);
+    const lo = await getCredential(base, await mkPerson({ flags: ["voip"] }), s.id);
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...t2.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...lo.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
     await flushResponsesAsync();
     const rows = getStore("survey").prepare("SELECT tier, quality FROM survey_response").all() as any[];
     expect(rows.map((r) => `${r.tier}:${r.quality}`).sort()).toEqual(["T1:low", "T2:normal"]);
     const late = mkSurvey(); useSurveys(late);
-    const c = await getCredential(base, mkPerson(), late.id);
+    const c = await getCredential(base, await mkPerson(), late.id);
     setSurveySource(() => ({ ...late, status: "closed" }));
     expect((await call(base, "POST", `/${late.id}/respond`, { body: { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(409);
   }, 60_000);

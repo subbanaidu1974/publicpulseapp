@@ -52,7 +52,7 @@ describe("schema: nothing in a response row can join it to a person or a time", 
 
   it("@E2E-39 after a real flow no value in the survey store contains the person id, the token, the prefix or the signature", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const who = mkPerson();
+    const who = await mkPerson();
     const c = await getCredential(base, who, s.id);
     await call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } });
     await flushResponsesAsync();
@@ -69,7 +69,7 @@ describe("schema: nothing in a response row can join it to a person or a time", 
 
   it("@E2E-39 the spent-token table holds only a hash of prefix||token, never the token", async () => {
     const s = mkSurvey(); useSurveys(s);
-    const c = await getCredential(base, mkPerson(), s.id);
+    const c = await getCredential(base, await mkPerson(), s.id);
     await call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } });
     const row = getStore("survey").prepare("SELECT * FROM spent_token").get() as { survey_id: string; token_hash: string };
     expect(row.token_hash).toMatch(/^[0-9a-f]{64}$/);

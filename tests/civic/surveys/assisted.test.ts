@@ -9,7 +9,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
-import { createPerson } from "../../../server/civic/identity/service";
+import { createPersonAsync } from "../../../server/civic/identity/service";
 import { createChannelsRouter, PROMPTS } from "../../../server/civic/channels/routes";
 import { ASSISTED_TOPICS, AssistedRefused, ivrReadable, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync, topicAllowedAssisted } from "../../../server/civic/surveys/assisted";
 import { flushResponsesAsync, responseCounts, setBatching, stopResponseTimer } from "../../../server/civic/surveys/responses";
@@ -40,7 +40,7 @@ beforeEach(async () => {
   chanServer = c.listen(0, "127.0.0.1");
   await new Promise((r) => chanServer.once("listening", r));
   chan = `http://127.0.0.1:${(chanServer.address() as AddressInfo).port}/channels`;
-  person = createPerson({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
+  person = await createPersonAsync({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
   getDb().prepare("UPDATE persons SET tier='T1', residence_unit='DEMO-V-KLR', created_at='2026-01-01T00:00:00.000Z' WHERE id=?").run(person.id);
 });
 afterEach(() => { chanServer.close(); stopResponseTimer(); setBatching(null); setSurveySource(null); setOpenSurveyList(null); });
@@ -88,7 +88,7 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
     expect(responseCounts(s.id).assisted).toBe(1);
     const { s: srv, base } = await serve();
     try {
-      const login = await getCredential(base, { id: person.id, token: (await import("../../../server/civic/core")).createSession(person.id) }, s.id);
+      const login = await getCredential(base, { id: person.id, token: await (await import("../../../server/civic/core")).createSessionAsync(person.id) }, s.id);
       expect(login.req.status).toBe(409);
     } finally { srv.close(); }
   }, 60_000);
@@ -108,7 +108,7 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
     const s = phoneSurvey(); useSurveys(s);
     const { s: srv, base } = await serve();
     try {
-      const other = mkPerson();
+      const other = await mkPerson();
       const c = await getCredential(base, other, s.id);
       const r = await call(base, "POST", `/${s.id}/respond`, { body: { ...c.redeem, answers: { q1: "a", q2: 3 }, strata: { age_band: "35-44", gender: "M", mandal: "DEMO-M-KLP" } } });
       expect(r.status).toBe(201);

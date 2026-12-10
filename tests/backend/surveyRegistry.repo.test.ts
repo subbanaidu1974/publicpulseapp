@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSession, getDb, grantRole, migrate, resetDbForTests } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
 import { setSurveyDb } from "../../server/civic/surveys/db";
 import { closeDueSurveysAsync, registryRouter } from "../../server/civic/surveys/registry";
@@ -33,11 +33,11 @@ function suite(label: string, make: () => Promise<Handle>): void {
     beforeEach(async () => { resetDbForTests(); migrate(); setRegistryClock(() => NOW); setFigureSource(null); h = await make(); setSurveyDb(h.db); });
     afterEach(async () => { setSurveyDb(null); setRegistryClock(null); setFigureSource(null); await h.done(); });
 
-    const person = (role?: RoleName, dept?: string): P => {
+    const person = async (role?: RoleName, dept?: string): Promise<P> => {
       const id = randomUUID(), now = new Date().toISOString();
       getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
-      if (role) grantRole("system", id, role, null, dept ?? null);
-      return { id, token: createSession(id) };
+      if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
+      return { id, token: await createSessionAsync(id) };
     };
     const call = async (p: P | null, method: string, url: string, body?: unknown) => {
       const r = await fetch(base + url, { method, headers: { "content-type": "application/json", ...(p ? { authorization: "Bearer " + p.token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -59,14 +59,14 @@ function suite(label: string, make: () => Promise<Handle>): void {
     const toReview = async (p: P, d?: Record<string, unknown>) => { const id = await create(p, d); const s = await call(p, "POST", `/${id}/submit`); expect(s.status, JSON.stringify(s.body)).toBe(200); return id; };
 
     it("create, submit, two approvals, open and close; the public record, the versions and the log agree", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       const id = await create(tdp);
       expect((await call(null, "GET", `/${id}`)).status).toBe(404); // a draft is private
       expect((await call(tdp, "GET", "/mine")).body.surveys[0].id).toBe(id);
       expect((await call(tdp, "POST", `/${id}/submit`)).status).toBe(200);
       expect((await call(null, "GET", `/${id}`)).body.status).toBe("in_review");
-      expect((await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })).body.status).toBe("in_review");
-      expect((await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })).body.status).toBe("approved");
+      expect((await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })).body.status).toBe("in_review");
+      expect((await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })).body.status).toBe("approved");
       expect((await call(tdp, "POST", `/${id}/open`)).status).toBe(200);
       const pub = (await call(null, "GET", `/${id}`)).body;
       expect(pub.status).toBe("open");
@@ -83,7 +83,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("the creator's draft can be edited until it is submitted, and a frozen wording cannot be changed behind the API", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       const id = await create(tdp);
       expect((await call(tdp, "PATCH", `/${id}`, { title_en: "A changed water supply title" })).body.version).toBe(2);
       await call(tdp, "POST", `/${id}/submit`);
@@ -95,7 +95,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("the last quota place goes to one submit: four submits of one organisation at once, two places", async () => {
-      const people = Array.from({ length: 4 }, () => person("politician", "TDP")); // one party code: one shared quota (political: 2 in 30 days)
+      const people = await Promise.all(Array.from({ length: 4 }, () => person("politician", "TDP"))); // one party code: one shared quota (political: 2 in 30 days)
       const ids: string[] = [];
       for (let i = 0; i < 4; i++) ids.push(await create(people[i], political(i)));
       const r = await Promise.all(ids.map((id, i) => call(people[i], "POST", `/${id}/submit`)));
@@ -108,17 +108,17 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("a survey sent back and submitted again is not counted twice", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       const id = await toReview(tdp, political(1));
-      expect((await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "reject", notes: "needs a clearer question please" })).body.status).toBe("draft");
+      expect((await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "reject", notes: "needs a clearer question please" })).body.status).toBe("draft");
       expect((await call(tdp, "POST", `/${id}/submit`)).status).toBe(200);
       expect((await call(tdp, "GET", "/quota?topic_class=political")).body.used).toBe(1);
       expect((await h.db.all("SELECT 1 FROM survey_versions")).length).toBe(1); // the wording did not change: one registered version
     });
 
     it("two panel decisions at the same moment are counted once each and the approval happens once", async () => {
-      const id = await toReview(person("politician", "TDP"));
-      const a = person("admin"), b = person("admin"), c = person("admin");
+      const id = await toReview(await person("politician", "TDP"));
+      const a = await person("admin"), b = await person("admin"), c = await person("admin");
       const r = await Promise.all([a, b, c].map((p) => call(p, "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })));
       expect(r.every((x) => x.status === 200 || x.status === 409)).toBe(true);
       expect(r.filter((x) => x.status === 200).length).toBeGreaterThanOrEqual(2);
@@ -128,18 +128,18 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("one reviewer pressing approve twice at once counts once", async () => {
-      const id = await toReview(person("politician", "TDP"));
-      const a = person("admin");
+      const id = await toReview(await person("politician", "TDP"));
+      const a = await person("admin");
       const r = await Promise.all([1, 2, 3].map(() => call(a, "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" })));
       expect(r.map((x) => x.status).sort()).toEqual([200, 409, 409]);
       expect(await h.db.all("SELECT 1 FROM panel_reviews WHERE survey_id = ?", [id])).toHaveLength(1);
     });
 
     it("cancel and close at the same moment: one of them wins and the record shows one ending", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       const id = await toReview(tdp);
-      await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
-      await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
+      await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
+      await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
       await call(tdp, "POST", `/${id}/open`);
       const r = await Promise.all([
         call(tdp, "POST", `/${id}/close`),
@@ -155,7 +155,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
 
     it("an edit racing a submit never leaves a registered version that differs from the survey", async () => {
       for (let round = 0; round < 3; round++) {
-        const tdp = person("politician", "TDP"), id = await create(tdp);
+        const tdp = await person("politician", "TDP"), id = await create(tdp);
         const [patch] = await Promise.all([call(tdp, "PATCH", `/${id}`, { title_en: `A changed water supply title ${round}` }), call(tdp, "POST", `/${id}/submit`)]);
         expect([200, 409]).toContain(patch.status);
         const s = (await h.db.get<{ wording_hash: string; version: number; status: string }>("SELECT wording_hash, version, status FROM surveys WHERE id = ?", [id]))!;
@@ -169,7 +169,7 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("two servers running the close job at once close each survey once and log it once", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       for (let i = 0; i < 3; i++) await toReview(tdp, issue(`Water supply survey number ${i}`)); // in review, window ends in 7 days
       const later = new Date(NOW.getTime() + 10 * DAY);
       const r = await Promise.all([closeDueSurveysAsync(later, h.db), closeDueSurveysAsync(later, h.db), closeDueSurveysAsync(later, h.db)]);
@@ -179,10 +179,10 @@ function suite(label: string, make: () => Promise<Handle>): void {
     });
 
     it("published figures are stored once, however many servers publish at the same moment", async () => {
-      const tdp = person("politician", "TDP");
+      const tdp = await person("politician", "TDP");
       const id = await toReview(tdp);
-      await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
-      await call(person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
+      await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
+      await call(await person("admin"), "POST", `/${id}/panel/review`, { decision: "approve", notes: "ok" });
       await call(tdp, "POST", `/${id}/open`);
       await call(tdp, "POST", `/${id}/close`);
       const after = new Date(NOW.getTime() + 30 * DAY);

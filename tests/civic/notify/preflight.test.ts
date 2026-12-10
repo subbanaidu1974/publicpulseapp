@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getDb, getStore, grantRole } from "../../../server/civic/core";
+import { getDb, getStore, grantRoleAsync } from "../../../server/civic/core";
 import { setNotifyCalendar } from "../../../server/civic/notify";
 import * as d from "../../../server/civic/notify/delivery";
 import * as svc from "../../../server/civic/notify/service";
@@ -17,7 +17,7 @@ describe("sender pre-flight: lint, public status (S-155)", () => {
       const before = (getDb().prepare("SELECT COUNT(*) AS c FROM notify_messages").get() as { c: number }).c;
       const blocksBefore = (await svc.publicBlockLog()).length;
       expect((await call(base, "POST", "/messages/lint", { body: MSG })).status).toBe(401);
-      expect((await call(base, "POST", "/messages/lint", { token: mkPerson().token, body: MSG })).body.code).toBe("not_a_sender");
+      expect((await call(base, "POST", "/messages/lint", { token: (await mkPerson()).token, body: MSG })).body.code).toBe("not_a_sender");
       const clean = await call(base, "POST", "/messages/lint", { token: a.token, body: { text_en: MSG.text_en, text_te: MSG.text_te, state: "AP" } });
       expect(clean.status).toBe(200);
       expect(clean.body).toMatchObject({ clean: true, findings: [], rules: [], mcc: { state: "AP", window: "open" } });
@@ -46,7 +46,7 @@ describe("sender pre-flight: lint, public status (S-155)", () => {
       expect(open.body.kill).toMatchObject({ engaged: false, scope: null, since: null });
       expect(open.body.window).toMatchObject({ state: "AP", status: "open", declaration_needed: false });
       expect((await call(base, "GET", "/status?state=1x")).body.code).toBe("bad_state");
-      const admin = mkAdmin();
+      const admin = await mkAdmin();
       await svc.engageKill(admin.id, { scope: "org", org_id: org.id, reason: "suspected hijack of a sender" });
       const orgKill = await call(base, "GET", `/status?state=AP&org_id=${org.id}`);
       expect(orgKill.body.kill).toMatchObject({ engaged: true, scope: "org", orgs_suspended: 1 });
@@ -75,7 +75,7 @@ describe("own devices (S-155)", () => {
   it("@E2E-170 GET /devices lists the caller's devices and never a token", async () => {
     const { s, base } = await serve();
     try {
-      const p = mkPerson(), q = mkPerson();
+      const p = await mkPerson(), q = await mkPerson();
       expect((await call(base, "GET", "/devices")).status).toBe(401);
       expect((await call(base, "GET", "/devices", { token: p.token })).body).toEqual({ devices: [], count: 0 });
       await d.registerDevice(p.id, "token-abcdefghij-1", "android");
@@ -97,12 +97,12 @@ describe("admin lookups (S-155)", () => {
   it("@E2E-170 people lookup: a phone is a query only; the answer is an opaque id, masked tail and roles, audited", async () => {
     const { s, base } = await serve();
     try {
-      const admin = mkAdmin(), cand = mkPerson({ unit: null });
+      const admin = await mkAdmin(), cand = await mkPerson({ unit: null });
       getDb().prepare("UPDATE persons SET label = ? WHERE id = ?").run("Sita Rao (volunteer)", cand.id);
-      grantRole("system", cand.id, "officer", null, "Revenue");
+      await grantRoleAsync("system", cand.id, "officer", null, "Revenue");
       const phone = (getDb().prepare("SELECT phone_enc FROM persons WHERE id = ?").get(cand.id) as { phone_enc: string }).phone_enc;
       expect(phone).toBeTruthy();
-      expect((await call(base, "GET", "/admin/people?q=abc", { token: mkPerson().token })).status).toBe(403);
+      expect((await call(base, "GET", "/admin/people?q=abc", { token: (await mkPerson()).token })).status).toBe(403);
       expect((await call(base, "GET", "/admin/people?q=ab", { token: admin.token })).body.code).toBe("query_too_short");
       const num = (await import("../../../server/civic/core")).getKeys().decrypt("phone", phone);
       const byPhone = await call(base, "GET", `/admin/people?q=${encodeURIComponent(num)}`, { token: admin.token });
@@ -129,7 +129,7 @@ describe("admin lookups (S-155)", () => {
   it("@E2E-170 credential lookup by sender: ids for revocation, no key material, admin only", async () => {
     const { s, base } = await serve();
     try {
-      const org = await mkOrg(), a = await mkSender(org), admin = mkAdmin();
+      const org = await mkOrg(), a = await mkSender(org), admin = await mkAdmin();
       expect((await call(base, "GET", `/admin/credentials?sender=${a.senderId}`, { token: a.token })).status).toBe(403);
       expect((await call(base, "GET", "/admin/credentials", { token: admin.token })).body.code).toBe("sender_required");
       expect((await call(base, "GET", "/admin/credentials?sender=nope", { token: admin.token })).status).toBe(404);
