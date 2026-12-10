@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
-import { personsOnPhone, phoneHash } from "../../../server/civic/identity/service";
+import { personsOnPhoneAsync, phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { PHONE_REHASH, phoneHashCandidates, rehashTable } from "../../../server/civic/providers/rehash";
 import { setProviderLogger } from "../../../server/civic/providers/util";
@@ -101,7 +101,7 @@ describe("online phone-key rotation (S-161)", () => {
       const r = await call("POST", "/login", { phone: ph, pin });
       expect(r.status, ph).toBe(200);
       expect(r.json.person.id).toBe(ids[ph]);
-      expect(personsOnPhone(ph)).toHaveLength(1);
+      expect(await personsOnPhoneAsync(ph)).toHaveLength(1);
     }
   });
 });

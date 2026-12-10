@@ -2,7 +2,7 @@
  * The survey store on the async data layer (S-252): the handle, a transaction helper under which an action and its audit entries stand or fall
  * together, and the one new table the port needs (a lock row, so counted limits cannot be passed by two servers at once).
  */
-import { auditAsync, registerMigration, type audit } from "../core";
+import { auditAsync, registerMigration } from "../core";
 import { surveyDb } from "../core/asyncBridge";
 import { DbError, type Db } from "../../data";
 
@@ -14,7 +14,7 @@ export function setSurveyDb(db: Db | null): void { override = db; }
 /** The survey store. Until the cutover (S-256) this is the same SQLite connection the remaining synchronous code uses. */
 export const sdb = (): Db => override ?? surveyDb();
 
-export type AuditFn = typeof audit;
+export type AuditFn = (actor: string, action: string, object: string, meta?: Record<string, unknown>) => void;
 /**
  * One survey-store transaction. Audit entries handed to `log` are written with auditAsync as the LAST step before the commit, so an action
  * never commits without its audit row: a failing audit write rolls the action back, and a refused or failed action writes none. The audit log

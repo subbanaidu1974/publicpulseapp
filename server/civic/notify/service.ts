@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { auditAsync, canonicalJson, getKeys, hasRoleAsync, listRolesDetailedAsync } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { NotifyStore, type Row } from "../../data/repos/notify";
-import { E164_IN, personsOnPhone } from "../identity/service";
+import { E164_IN, personsOnPhoneAsync } from "../identity/service";
 import { findTemplate, lintContent, mccGate, notifyPolicy, notifyWindow, renderTemplate, type Declaration } from "./content";
 import { deliverTo, nowFn, type DeliverableMessage } from "./delivery";
 import { signPayload } from "./sign";
@@ -465,7 +465,7 @@ export async function lookupPeople(q: string): Promise<Row> {
   const phone = asPhone(query);
   const s = st();
   const rows: Row[] = phone
-    ? (personsOnPhone(phone) as unknown as Row[])
+    ? ((await personsOnPhoneAsync(phone)) as unknown as Row[])
     : await s.personsByLabel("%" + query.toLowerCase().replace(/[!%_]/g, "!$&") + "%");
   const people = await Promise.all(rows.slice(0, 10).map(async (r) => {
     let tail: string | null = phone ? maskTail(phone) : null;

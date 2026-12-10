@@ -4,8 +4,8 @@
  */
 import crypto from "node:crypto";
 import {
-  audit, auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration,
-  runIdentityErasureHooksAsync, runInTransaction,
+  auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration,
+  runIdentityErasureHooksAsync,
 } from "../core";
 import type { Tier } from "../core";
 import { phoneHashCandidates } from "../providers/rehash";
@@ -250,7 +250,6 @@ export type OtpPurpose = "signup" | "recovery" | "enrol";
 export const OTP_PURPOSES: OtpPurpose[] = ["signup", "recovery", "enrol"];
 export const OTP_MAX_ATTEMPTS = 5;
 
-const inList = (n: number) => Array.from({ length: n }, () => "?").join(",");
 const otps = (): OtpStore => new OtpStore(identityDb());
 /** Milliseconds left on a still-usable code for (phone, purpose), or 0. A code with 5 failed tries counts as burned (0). */
 export async function otpRemainingMs(phone: string, purpose: OtpPurpose, now = Date.now()): Promise<number> {
@@ -369,36 +368,16 @@ export interface PersonRow {
   email_hash: string | null; email_enc: string | null;
 }
 
-/** The WRITE hash of a number (current key version). Lookups must go through personsOnPhone / phoneHashCandidates, which also see older versions during a rotation (S-161). */
+/** The WRITE hash of a number (current key version). Lookups must go through personsOnPhoneAsync / phoneHashCandidates, which also see older versions during a rotation (S-161). */
 export const phoneHash = (e164: string) => getKeys().hmac("phone", e164);
 export function getPerson(id: string): PersonRow | undefined {
   return getDb().prepare("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL").get(id) as unknown as PersonRow | undefined;
-}
-/**
- * (S-161) Every live account on a number, under ANY active key version, so a key rotation locks nobody out while the rehash runs. Single-write,
- * lazy migration: a row found under an older hash is rewritten to the current hash (and its encrypted phone re-encrypted) right here, so
- * logging in is itself part of the migration. With one active version this is the same query as personsOnSimAsync(phoneHash(e164)).
- */
-export function personsOnPhone(e164: string): PersonRow[] {
-  const cands = phoneHashCandidates(e164);
-  const d = getDb();
-  const rows = d.prepare(`SELECT * FROM persons WHERE phone_hash IN (${inList(cands.length)}) AND deleted_at IS NULL ORDER BY created_at`).all(...cands) as unknown as PersonRow[];
-  if (cands.length > 1) {
-    const stale = rows.filter((r) => r.phone_hash !== cands[0]);
-    if (stale.length) {
-      const enc = getKeys().encrypt("phone", e164);
-      runInTransaction(() => { for (const r of stale) d.prepare("UPDATE persons SET phone_hash = ?, phone_enc = ? WHERE id = ?").run(cands[0], enc, r.id); });
-      for (const r of stale) { r.phone_hash = cands[0]; r.phone_enc = enc; }
-      audit("system", "phone.rehash_lazy", "identity", { rows: stale.length });
-    }
-  }
-  return rows;
 }
 /** Same as getPerson on the async data layer. */
 export async function getPersonAsync(id: string): Promise<PersonRow | undefined> { return (await new CoreStore(identityDb()).person(id)) as PersonRow | undefined; }
 /** Every live account stored under this phone hash. */
 export async function personsOnSimAsync(hash: string): Promise<PersonRow[]> { return (await new CoreStore(identityDb()).onPhoneHash(hash)) as PersonRow[]; }
-/** Same as personsOnPhone on the async data layer, including the lazy move to the current key version (the moves and their audit entry go together). */
+/** Every live account on a number, under ANY active key version (S-161), including the lazy move to the current key version (the moves and their audit entry go together). */
 export async function personsOnPhoneAsync(e164: string): Promise<PersonRow[]> {
   const cands = phoneHashCandidates(e164);
   const rows = (await new CoreStore(identityDb()).onPhoneHashes(cands)) as PersonRow[];
@@ -450,9 +429,11 @@ const eligible = (p: PersonRow | undefined, now: Date): boolean => {
 export async function isSurveyEligibleAsync(personId: string, now: Date = new Date()): Promise<boolean> { return eligible(await getPersonAsync(personId), now); }
 
 /** Admin/ops operation (no HTTP route): enrol a volunteer, optionally with an organisation id for independence checks. */
-export function grantVolunteer(personId: string, org?: string): void {
-  getDb().prepare("UPDATE persons SET role = 'volunteer', org = ? WHERE id = ? AND deleted_at IS NULL").run(org ?? null, personId);
-  audit("system", "role.grant_volunteer", "person:" + personId, {});
+export async function grantVolunteerAsync(personId: string, org?: string): Promise<void> {
+  await identityDb().tx(async (t) => {
+    await new CoreStore(t).markVolunteer(personId, org ?? null);
+    await auditAsync("system", "role.grant_volunteer", "person:" + personId, {}); // last step: a failed audit write rolls the change back
+  });
 }
 
 export function publicPerson(p: PersonRow, now = new Date()) {
