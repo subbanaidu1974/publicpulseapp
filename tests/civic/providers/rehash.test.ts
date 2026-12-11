@@ -3,7 +3,7 @@ import "../../../server/civic/issues/media";
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getDb, getKeys, getStore, grantRoleAsync, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
-import { actorPseudonym, linkPerson, myIssueIds, reporterPseudonym, mediaOwnerPseudonym } from "../../../server/civic/core/pseudonyms";
+import { actorPseudonym, linkPersonAsync, myIssueIdsAsync, reporterPseudonym, mediaOwnerPseudonym } from "../../../server/civic/core/pseudonyms";
 import { createPersonAsync, phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { PHONE_REHASH, clearEphemeral, hashCandidates, phoneHashCandidates, rehashPseudonyms, rehashTable } from "../../../server/civic/providers/rehash";
@@ -97,10 +97,10 @@ describe("dual-hash rotation helper (S-64)", () => {
     const [a, b] = await people();
     const idb = getStore("issues");
     const mkIssue = (id: string, reporter: string) => idb.prepare("INSERT INTO issue (id, category, village_lgd, department, status, reporter_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").run(id, "water", "V1", "RWS", "open", reporter, "2026-01-01", "2026-01-01");
-    mkIssue("ISS-1", reporterPseudonym("ISS-1", a.id)); linkPerson(a.id, "issue", "ISS-1", "V1");
-    idb.prepare("INSERT INTO issue_me_too (issue_id, person_id, at, self) VALUES (?,?,?,0)").run("ISS-1", reporterPseudonym("ISS-1", b.id), "2026-01-02"); linkPerson(b.id, "issue", "ISS-1", "V1");
+    mkIssue("ISS-1", reporterPseudonym("ISS-1", a.id)); await linkPersonAsync(a.id, "issue", "ISS-1", "V1");
+    idb.prepare("INSERT INTO issue_me_too (issue_id, person_id, at, self) VALUES (?,?,?,0)").run("ISS-1", reporterPseudonym("ISS-1", b.id), "2026-01-02"); await linkPersonAsync(b.id, "issue", "ISS-1", "V1");
     idb.prepare("INSERT INTO issue_media (id, owner_id, kind, mime, bytes, file, created_at, retain_until) VALUES (?,?,?,?,?,?,?,?)").run("M-1", mediaOwnerPseudonym("M-1", a.id), "photo", "image/jpeg", 10, "f", "2026-01-01", "2027-01-01");
-    linkPerson(a.id, "media", "M-1", null);
+    await linkPersonAsync(a.id, "media", "M-1", null);
     await grantRoleAsync("system", a.id, "moderator");
     idb.prepare("INSERT INTO moderation_action (id, issue_id, actor_id, decision, at) VALUES (?,?,?,?,?)").run("MA-1", "ISS-1", actorPseudonym(a.id), "approve", "2026-01-03");
 
@@ -118,11 +118,11 @@ describe("dual-hash rotation helper (S-64)", () => {
     expect((idb.prepare("SELECT person_id p FROM issue_me_too").get() as { p: string }).p).toBe(reporterPseudonym("ISS-1", b.id));
     expect((idb.prepare("SELECT owner_id o FROM issue_media WHERE id='M-1'").get() as { o: string }).o).toBe(mediaOwnerPseudonym("M-1", a.id));
     expect((idb.prepare("SELECT actor_id o FROM moderation_action").get() as { o: string }).o).toBe(actorPseudonym(a.id));
-    expect(myIssueIds(a.id)).toEqual(["ISS-1"]); // the link ledger still resolves
+    expect(await myIssueIdsAsync(a.id)).toEqual(["ISS-1"]); // the link ledger still resolves
     expect((await rehashPseudonyms())).toMatchObject({ stalePseudonymRows: 0, staleLinkKeys: 0 });
     // old pseudonyms are gone, so the old key versions can be retired
     await kp.retire("reporter-pseudonym", 1); await kp.retire("actor-pseudonym", 1); await kp.retire("issue-link", 1);
-    expect(myIssueIds(b.id)).toEqual(["ISS-1"]);
+    expect(await myIssueIdsAsync(b.id)).toEqual(["ISS-1"]);
   });
 
   it("@E2E-79 ephemeral keyed values (OTPs, sessions...) are cleared, not migrated; dry-run counts first", async () => {

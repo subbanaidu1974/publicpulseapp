@@ -5,7 +5,6 @@
     "server/civic/channels/callstore.ts",
     "server/civic/core/index.ts",
     "server/civic/core/legacy.ts",
-    "server/civic/core/pseudonyms.ts",
     "server/civic/core/stores.ts",
     "server/obs.ts"
   ]

@@ -10,7 +10,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { auditAsync, getKeys } from "../civic/core";
-import { linkPerson, mediaOwnerPseudonym } from "../civic/core/pseudonyms";
+import { linkPersonAsync, mediaOwnerPseudonym } from "../civic/core/pseudonyms";
 import { rateAllowAsync } from "../civic/identity/service";
 import { decryptMedia, encryptMedia, getMediaScanner, MediaError, mediaPerDay, type ScanVerdict } from "../civic/issues/media";
 import type { Db } from "../data";
@@ -81,7 +81,7 @@ export async function createUpload(actor: Actor, body: Record<string, unknown>, 
   const signed = await store.presignPut(quarantineKey(id), { size, contentType: type, expiresInSeconds: UPLOAD_TTL_SECONDS, now });
   await (await repo()).insert({ id, owner_id: mediaOwnerPseudonym(id, actor.id), purpose, content_type: type, size_bytes: size, sha256: hash, owner_item: (item as string | undefined) ?? null, created_at: now.toISOString(), upload_expires_at: signed.expiresAt });
   // A member's own files are linked to them (in the identity store) so that account erasure can find them. Published material is not.
-  if (rule.who === "member") linkPerson(actor.id, "media", id, null, now);
+  if (rule.who === "member") await linkPersonAsync(actor.id, "media", id, null, now);
   await auditAsync(actor.id, "media.upload_start", "media:" + id, { purpose, bytes: size });
   return { upload_id: id, method: "PUT", url: signed.url, headers: signed.headers, expires_at: signed.expiresAt };
 }

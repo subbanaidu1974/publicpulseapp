@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { STORE_NAMES, audit, createSessionAsync, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
-import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
+import { pseudonymsOfAsync, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, grantRoleAsync, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
@@ -113,7 +113,7 @@ describe("erasure completeness (S-143)", () => {
     // S-74: the issues store holds NO person id, only keyed pseudonyms; the identity store keeps the roles and the encrypted way back.
     expect(scanAll(id, ["issues", "audit", "survey"]).filter((h) => !h.startsWith("audit_log.")), "issues/survey stores must not contain the person id").toEqual([]);
     expect(tablesWith(id, ["identity"])).toContain("officer_role");
-    const pseudonyms = pseudonymsOf(id);
+    const pseudonyms = await pseudonymsOfAsync(id);
     expect(pseudonyms.length).toBeGreaterThan(4);
     const before = tablesWithAny(pseudonyms, ["issues"]);
     const personTables = ["issue", "issue_me_too", "issue_sample", "issue_appeal", "issue_media", "officer_rebuttal", "moderation_action", "lexicon_change", "ivr_call", "rep_reply", "grievance_link", "assist_pair", "assisted_record", "assist_recheck", "assisted_switch_request"];
@@ -166,7 +166,7 @@ describe("erasure completeness (S-143)", () => {
     await deleteAccountAsync(a.id);
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ib.id)).toMatchObject({ reporter_id: reporterPseudonym(ib.id, b.id) });
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ia.id)).toMatchObject({ reporter_id: "erased" });
-    expect(tablesWithAny(pseudonymsOf(b.id), ["issues"])).toContain("issue");
+    expect(tablesWithAny(await pseudonymsOfAsync(b.id), ["issues"])).toContain("issue");
     expect(tablesWith(b.id, ["issues"]).size).toBe(0); // and still no person id in the issues store
   });
 });

@@ -13,7 +13,7 @@ import {
   STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHookAsync,
   registerStoreErasureHookAsync, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
 } from "../../server/civic/core";
-import { myIssueIds, pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
+import { myIssueIdsAsync, pseudonymsOfAsync, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import "../../server/civic/identity/service";
 import "../../server/civic/households/routes";
 import "../../server/civic/admin/mfa";
@@ -180,9 +180,9 @@ describe("pseudonymous reporter link", () => {
     const links = getDb().prepare("SELECT person_id, link_key, kind, ref_enc FROM issue_links").all() as { person_id: string; link_key: string; kind: string; ref_enc: string }[];
     expect(links.length).toBe(3);
     for (const l of links) { expect(l.ref_enc.startsWith("v1.")).toBe(true); expect(JSON.stringify(l)).not.toContain(r.id); expect(JSON.stringify(l)).not.toContain(second.id); }
-    expect(new Set(myIssueIds(a.id))).toEqual(new Set([r.id, second.id]));
-    expect(myIssueIds(b.id)).toEqual([r.id]);
-    expect(pseudonymsOf(a.id)).toContain(row.reporter_id);
+    expect(new Set(await myIssueIdsAsync(a.id))).toEqual(new Set([r.id, second.id]));
+    expect(await myIssueIdsAsync(b.id)).toEqual([r.id]);
+    expect(await pseudonymsOfAsync(a.id)).toContain(row.reporter_id);
     // and the identity store has no issue content
     expect(scan("drinking water", ["identity", "audit", "survey"])).toEqual([]);
   });
@@ -297,8 +297,8 @@ describe("one-time import of the pre-split single database", () => {
     expect(iss.prepare("SELECT person_keys FROM ivr_call").get()).toMatchObject({ person_keys: expect.stringContaining(" ") });
     for (const id of ["p-old-1", "p-old-2", "mod-old"]) expect(scan(id, ["issues", "survey"]), id).toEqual([]);
     // the way back exists in identity only
-    expect(new Set(myIssueIds("p-old-1"))).toEqual(new Set(["i-old-1"]));
-    expect(pseudonymsOf("p-old-1")).toContain(reporterPseudonym("i-old-1", "p-old-1"));
+    expect(new Set(await myIssueIdsAsync("p-old-1"))).toEqual(new Set(["i-old-1"]));
+    expect(await pseudonymsOfAsync("p-old-1")).toContain(reporterPseudonym("i-old-1", "p-old-1"));
     // audit: chain copied verbatim, still verifies, plus the import entry
     expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE seq <= 2 AND redacted=0").get()).toMatchObject({ c: 2 });
     expect(verifyAuditChain()).toMatchObject({ ok: true, checked: 3 });

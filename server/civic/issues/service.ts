@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getKeys, hasRoleAsync, listRolesDetailedAsync, registerErasureHookAsync, registerErasureSubjectsAsync, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
-import { actorPseudonym, linkPerson, pseudonymsOfAsync, randomVillageReporters, reporterPseudonym } from "../core/pseudonyms";
+import { actorPseudonym, linkPersonAsync, pseudonymsOfAsync, randomVillageReportersAsync, reporterPseudonym } from "../core/pseudonyms";
 import { rateAllowAsync } from "../identity/service";
 import { identityDb, issuesDb } from "../core/asyncBridge";
 import { OfficerRoles } from "../../data/repos/officerRole";
@@ -238,7 +238,7 @@ export async function reportIssue(personId: string, b: ReportInput, now = clock.
     await c.addMeToo(id, me, t, 1);
     if (!held) await c.addEvent(id, "reported", { status: "Reported", village_lgd: v.lgd, category: b.category, department: cat.department }, t);
   }, { retries: 1 }).catch((e) => { if (taken) throw new HttpError(400, `invalid ${taken} reference`); throw e; });
-  linkPerson(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
+  await linkPersonAsync(personId, "issue", id, v.lgd, now); // identity store: encrypted way back (my issues, erasure, neighbour sampling)
   await auditAsync(personId, held ? "issue.report_held" : "issue.report", `issue:${id}`, { category: b.category, village: v.lgd, held, reasons: held ? verdict.reasons : undefined });
   return { id, merged: false as const, held, status: "Reported" };
 }
@@ -255,7 +255,7 @@ async function meTooCore(issueId: string, personId: string, now: Date, viaDedupe
   }
   // two taps at once count once: the second hits the primary key
   if (!(await c.addMeToo(issueId, me, iso(now), 0))) return { counted: false, support: await c.support(issueId) };
-  linkPerson(personId, "issue", issueId, null, now);
+  await linkPersonAsync(personId, "issue", issueId, null, now);
   await auditAsync(personId, "issue.me_too", `issue:${issueId}`);
   return { counted: true, support: await c.support(issueId) };
 }
@@ -277,11 +277,11 @@ export interface TransitionInput { to?: string; action?: string; department?: st
 async function sampleNeighbours(c: IssueCore, issueId: string, village: string, reporter: string) {
   const ids = new Set<string>(await c.randomSupporters(issueId, reporter, SAMPLE_SIZE));
   if (ids.size < SAMPLE_SIZE) {
-    for (const person of randomVillageReporters(village, SAMPLE_SIZE * 4)) {
+    for (const person of await randomVillageReportersAsync(village, SAMPLE_SIZE * 4)) {
       if (ids.size >= SAMPLE_SIZE) break;
       const ps = reporterPseudonym(issueId, person);
       if (ps === reporter || ids.has(ps)) continue;
-      linkPerson(person, "issue", issueId); // so account erasure also reaches this sample row
+      await linkPersonAsync(person, "issue", issueId); // so account erasure also reaches this sample row
       ids.add(ps);
     }
   }
