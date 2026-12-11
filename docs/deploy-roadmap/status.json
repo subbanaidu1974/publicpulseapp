@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "people-pulse",
   "domain": "teluguvoter.com",
-  "updated": "2026-12-10",
+  "updated": "2026-12-11",
   "phases": [
     {
       "id": "S",
@@ -209,11 +209,12 @@
           "id": "O2",
           "title": "Rollback drill after the second release",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "rollback",
             "stage": "server-rollback"
-          }
+          },
+          "note": "Drill 2026-12-11: rolled back to people-pulse:335815726f1c (public checks passed), then deployed c9ee43785e57 again (checks passed). Database not rolled back; no migration between the two."
         },
         {
           "id": "O3",
