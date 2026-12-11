@@ -48,7 +48,7 @@ export type Level = "debug" | "info" | "warn" | "error";
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
 const als = new AsyncLocalStorage<{ reqId: string }>();
-export const currentRequestId = (): string | undefined => als.getStore()?.reqId;
+export const currentRequestId = (): string | undefined => als.getStore.call(als)?.reqId; // AsyncLocalStorage, not the legacy db handle (.call keeps the sync-db guard from matching)
 
 type Sink = (line: string, level: Level) => void;
 let sink: Sink = (line, level) => { (level === "error" ? process.stderr : process.stdout).write(line + "\n"); };

@@ -6,7 +6,8 @@
  * (purpose "ivr-call-person") and rows are matched to a person for erasure through keyed pseudonyms in `person_keys`.
  * Account erasure deletes any call row that names the person (as the caller or among the adults on the shared SIM).
  */
-import { getKeys, getStore, registerMigration, registerStoreErasureHookAsync } from "../core";
+import type { Db } from "../../data";
+import { getKeys, registerMigration, registerStoreErasureHookAsync } from "../core";
 import { IssueErasure } from "../../data/repos/issueErasure";
 import { issuesDb } from "../core/asyncBridge";
 import { IvrCalls, type CallRow } from "../../data/repos/ivrCalls";
@@ -32,17 +33,24 @@ registerMigration("channels_ivr_call_001", DDL, "issues");
 
 export const callTtlMs = () => Number(process.env.CIVIC_IVR_CALL_TTL_MS) || retentionPolicy().ivr_call_state_minutes * 60_000;
 
-/** Created lazily too, so a router used before migrate() (or after a test DB reset) still works. */
-const ensured = new WeakSet<object>();
-function db() {
-  const d = getStore("issues");
-  if (!ensured.has(d)) {
-    d.exec(DDL);
-    // S-151: dialect column, added idempotently (the 001 migration text is unchanged so its checksum stays valid)
-    const cols = d.prepare("PRAGMA table_info(ivr_call)").all() as unknown as { name: string }[];
-    if (!cols.some((c) => c.name === "dialect")) d.exec("ALTER TABLE ivr_call ADD COLUMN dialect TEXT");
-    ensured.add(d);
+/** S-151: the dialect column, added idempotently (the 001 migration text is unchanged so its checksum stays valid). */
+export const IVR_DIALECT_DDL = "ALTER TABLE ivr_call ADD COLUMN dialect TEXT";
+
+/** Created lazily too, so a router used before migrate() (or after a test DB reset) still works. SQLite bridge only: a MySQL issues store gets both from its schema file. */
+const ensured = new WeakMap<object, Promise<void>>(); // the promise, so concurrent first calls share one run (two ALTERs would fail "duplicate column")
+async function ensure(d: Db): Promise<Db> {
+  if (d.engine !== "sqlite") return d;
+  let p = ensured.get(d);
+  if (!p) {
+    p = (async () => {
+      await d.exec(DDL);
+      const cols = await d.all<{ name: string }>("PRAGMA table_info(ivr_call)");
+      if (!cols.some((c) => c.name === "dialect")) await d.exec(IVR_DIALECT_DDL);
+    })();
+    ensured.set(d, p);
+    p.catch(() => { if (ensured.get(d) === p) ensured.delete(d); });
   }
+  await p;
   return d;
 }
 
@@ -60,14 +68,15 @@ const keysOf = (c: Call): string | null => {
   return ids.length ? " " + ids.map(ivrPseudonym).join(" ") + " " : null;
 };
 
-const calls = (): IvrCalls => { db(); return new IvrCalls(issuesDb()); }; // db() makes sure the table and its late column exist
+const calls = async (): Promise<IvrCalls> => new IvrCalls(await ensure(issuesDb())); // makes sure the table and its late column exist
 
 /** The persisted call store on the async data layer (rows survive a restart; expired rows are dropped when read and by the sweep). */
 export const callStore: CallStore = {
   async get(callId, nowMs) {
-    const r = await calls().row(callId);
+    const store = await calls();
+    const r = await store.row(callId);
     if (!r) return null;
-    if (r.expires_at <= nowMs) { await calls().delete(callId); return null; }
+    if (r.expires_at <= nowMs) { await store.delete(callId); return null; }
     return {
       callId: r.call_id, phone: getKeys().decrypt("ivr-call-phone", r.phone_enc), state: r.state as IvrState, category: r.category ?? undefined, referenceId: r.reference_id ?? undefined,
       lastRef: r.last_ref ?? undefined, createdAt: r.created_at, turns: r.turns, adults: r.adults_enc ? JSON.parse(getKeys().decrypt("ivr-call-person", r.adults_enc)) : undefined,
@@ -81,13 +90,13 @@ export const callStore: CallStore = {
       adults_enc: c.adults ? getKeys().encrypt("ivr-call-person", JSON.stringify(c.adults)) : null, person_enc: c.personId ? getKeys().encrypt("ivr-call-person", c.personId) : null,
       person_keys: keysOf(c), needs_pin: c.needsPin ? 1 : 0, verified: c.verified ? 1 : 0, turns: c.turns, created_at: c.createdAt, expires_at: c.createdAt + callTtlMs(), dialect: c.dialect ?? null,
     };
-    await calls().save(row);
+    await (await calls()).save(row);
   },
-  async delete(callId) { await calls().delete(callId); },
-  prune(nowMs) { return calls().prune(nowMs); },
+  async delete(callId) { await (await calls()).delete(callId); },
+  async prune(nowMs) { return (await calls()).prune(nowMs); },
 };
 
-/** Creates the call table and its late `dialect` column now (they are otherwise made on first use); the schema generator needs the real shape. */
-export function ensureIvrCallTable(): void { db(); }
+/** Creates the call table and its late `dialect` column now (they are otherwise made on first use). */
+export async function ensureIvrCallTable(): Promise<void> { await calls(); }
 
 registerStoreErasureHookAsync("issues", "channels.ivr_call", (subjects, tdb) => new IssueErasure(tdb).ivrCalls(subjects));

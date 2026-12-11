@@ -2,12 +2,10 @@
   "note": "Server files that still use the synchronous database handle. Only ever shrinks (tests/backend/syncDbGuard.test.ts).",
   "files": [
     "server/civic/backup.ts",
-    "server/civic/channels/callstore.ts",
     "server/civic/core/index.ts",
     "server/civic/core/legacy.ts",
     "server/civic/core/pseudonyms.ts",
     "server/civic/core/stores.ts",
-    "server/civic/identity/service.ts",
-    "server/obs.ts"
+    "server/civic/identity/service.ts"
   ]
 }
