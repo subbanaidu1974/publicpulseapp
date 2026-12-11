@@ -11,8 +11,8 @@ const rec = (n: number, kind: "app" | "assisted" = "app"): ResponseRecord => ({ 
 function suite(label: string, make: () => Promise<Handle>): void {
   describe(`survey responses on ${label} @E2E-342`, { timeout: 120_000 }, () => {
     let h: Handle;
-    beforeEach(async () => { resetDbForTests(); migrate(); setBatching({ flushMs: 3_600_000, flushItems: 10_000 }); h = await make(); setSurveyDb(h.db); });
-    afterEach(async () => { setSurveyDb(null); stopResponseTimer(); setBatching(null); await h.done(); });
+    beforeEach(async () => { resetDbForTests(); migrate(); setBatching({ flushMs: 3_600_000, flushItems: 10_000 }); h = await make(); setSurveyDb(h.db); }, 60_000);
+    afterEach(async () => { setSurveyDb(null); stopResponseTimer(); setBatching(null); await h.done(); }, 60_000);
     const store = () => new SurveyResponseStore(h.db);
 
     it("one token spent many times at once records exactly one answer", async () => {
