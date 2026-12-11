@@ -321,6 +321,34 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     expect((await send("POST", `/${a.body.id}/me-too`, "key-fan")).body.counted).toBe(false);
   });
 
+  it("S-277: a confirmation vote retried with its key gets the first answer and is counted once; a new key keeps the one-vote rule; another person is its own request", async () => {
+    const a = await send("POST", "/", "key-rep", mk());
+    const id = a.body.id as string;
+    for (const n of ["kn1", "kn2"]) await send("POST", `/${id}/me-too`, n);
+    for (const to of ["Verified", "Assigned", "InProgress", "Resolved"]) expect((await send("POST", `/${id}/transition`, "off-kolluru", { to })).status).toBe(200);
+    const votes = () => getStore("issues").prepare("SELECT person_id, vote FROM issue_sample WHERE issue_id=? AND vote IS NOT NULL").all(id) as any[];
+    const key = crypto.randomUUID();
+    const first = await send("POST", `/${id}/confirm`, "kn1", { vote: "confirm" }, key);
+    expect(first).toMatchObject({ status: 200, replayed: null, body: { recorded: true } });
+    const retry = await send("POST", `/${id}/confirm`, "kn1", { vote: "confirm" }, key);
+    expect(retry).toMatchObject({ status: 200, replayed: "true" });
+    expect(retry.body).toEqual(first.body);
+    expect(votes()).toHaveLength(1);
+    // same key, a different vote: refused, nothing changes
+    expect((await send("POST", `/${id}/confirm`, "kn1", { vote: "reopen" }, key)).body).toMatchObject({ code: "idempotency_key_reused" });
+    expect(votes()).toEqual([{ person_id: reporterPseudonym(id, "kn1"), vote: "confirm" }]);
+    // a new key by the same person is a new request: the vote already given is not replaced
+    const other = await send("POST", `/${id}/confirm`, "kn1", { vote: "reopen" }, crypto.randomUUID());
+    expect(other.replayed).toBeNull();
+    expect(votes().filter((v) => v.person_id === reporterPseudonym(id, "kn1"))).toHaveLength(1);
+    // the same key from another person is its own request (not a replay of kn1's answer), and a stranger is still refused
+    expect(await send("POST", `/${id}/confirm`, "kn2", { vote: "confirm" }, key)).toMatchObject({ status: 200, replayed: null });
+    expect(await send("POST", `/${id}/confirm`, "stranger", { vote: "confirm" }, key)).toMatchObject({ status: 403, replayed: null });
+    // without a key: as before
+    expect((await send("POST", `/${id}/confirm`, "stranger", { vote: "confirm" })).status).toBe(403);
+    expect((await send("POST", `/${id}/confirm`, "kn1", { vote: "confirm" }, "not-a-uuid")).body.code).toBe("bad_idempotency_key");
+  });
+
   it("refusals keep their old text in `error` and gain code, message and the request id of the response", async () => {
     const r = await send("POST", "/nope/me-too", "key-fan");
     expect(r.status).toBe(404);

@@ -118,11 +118,11 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     res.send(buf);
   }));
 
-  // S-265: both writes take an optional Idempotency-Key (a retry after a lost answer gets the saved answer, not a second report or me-too).
+  // S-265/S-277: report, me-too and confirm take an optional Idempotency-Key (a retry after a lost answer gets the saved answer, not a second report, me-too or vote).
   r.post("/", auth, idempotent(), wrap(async (req, res) => { const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
   r.post("/:id/me-too", auth, idempotent(), wrap(req => svc.meToo(req.params.id, pid(req))));
   r.post("/:id/transition", auth, wrap(req => svc.transition(req.params.id, pid(req), req.body ?? {})));
-  r.post("/:id/confirm", auth, wrap(req => svc.confirm(req.params.id, pid(req), String(req.body?.vote))));
+  r.post("/:id/confirm", auth, idempotent(), wrap(req => svc.confirm(req.params.id, pid(req), String(req.body?.vote))));
   r.post("/:id/appeal", auth, wrap((req, res) => { res.status(201); return svc.appeal(req.params.id, pid(req), req.body?.reason); }));
   r.post("/:id/moderate", auth, wrap(req => svc.moderate(req.params.id, pid(req), String(req.body?.decision), svc.clock.now(), typeof req.body?.note === "string" ? req.body.note : undefined)));
   r.post("/:id/rebuttal", auth, wrap((req, res) => { res.status(201); return svc.rebuttal(req.params.id, pid(req), req.body?.text); }));
