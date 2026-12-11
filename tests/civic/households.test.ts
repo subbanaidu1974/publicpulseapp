@@ -6,8 +6,8 @@ import { randomUUID } from "node:crypto";
 import { createSessionAsync, getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { eraseDependentsAt18, householdRouter, INVITE_TTL_MS } from "../../server/civic/households/routes";
-import { attest, grantVolunteer, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";
-import { expirePendingEnrolments, getEnrolmentContext, sampleEnrolmentsForRecheck } from "../../server/civic/identity/enrolment";
+import { attest, grantVolunteerAsync, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";
+import { expirePendingEnrolmentsAsync, getEnrolmentContext, sampleEnrolmentsForRecheck } from "../../server/civic/identity/enrolment";
 
 let server: Server;
 let base: string;
@@ -247,7 +247,7 @@ describe("households: volunteer enrolment (S-136)", () => {
 
   it("@E2E-151 only volunteers; the notice must be shown; a volunteer-chosen PIN is refused; nothing is stored before validation", async () => {
     const res = await person("9111111110"); const vol = await person("9111111111");
-    grantVolunteer(vol.id, "orgA");
+    await grantVolunteerAsync(vol.id, "orgA");
     expect((await call(res.token, "POST", "/volunteer/enrol", body("9222222221"))).status).toBe(403);
     expect((await call(vol.token, "POST", "/volunteer/enrol", body("9222222221", { noticeShown: false }))).status).toBe(400);
     expect((await call(vol.token, "POST", "/volunteer/enrol", body("9222222221", { noticeVersion: "v9" }))).status).toBe(400);
@@ -259,7 +259,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 enrolment creates a PENDING person with no PIN; the adult activates with code + OTP and their own PIN", async () => {
-    const vol = await person("9111111112"); grantVolunteer(vol.id, "orgA");
+    const vol = await person("9111111112"); await grantVolunteerAsync(vol.id, "orgA");
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9222222222", { label: "Lakshmi" }));
     expect(r.status).toBe(201);
     expect(r.body.status).toBe("pending");
@@ -295,11 +295,11 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 pending enrolments expire after 72 hours and are deleted; the number is free again", async () => {
-    const vol = await person("9111111114"); grantVolunteer(vol.id);
+    const vol = await person("9111111114"); await grantVolunteerAsync(vol.id);
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9444444441"));
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
-    expect(expirePendingEnrolments(new Date(Date.now() + 71 * 3600_000))).toBe(0);
-    expect(expirePendingEnrolments(new Date(Date.now() + 73 * 3600_000))).toBe(1);
+    expect(await expirePendingEnrolmentsAsync(new Date(Date.now() + 71 * 3600_000))).toBe(0);
+    expect(await expirePendingEnrolmentsAsync(new Date(Date.now() + 73 * 3600_000))).toBe(1);
     expect(getDb().prepare("SELECT COUNT(*) AS c FROM persons WHERE id=?").get(r.body.personId)).toEqual({ c: 0 });
     expect(getDb().prepare("SELECT status FROM enrolments WHERE id=?").get(r.body.enrolmentId)).toEqual({ status: "expired" });
     expect((await activate(code, otp, "4821")).status).toBe(400);
@@ -307,7 +307,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   });
 
   it("@E2E-151 the T2 independence check refuses the enrolling volunteer, and the re-check sampler returns activated enrolments", async () => {
-    const vol = await person("9111111115"); grantVolunteer(vol.id, "orgZ");
+    const vol = await person("9111111115"); await grantVolunteerAsync(vol.id, "orgZ");
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9444444442", { contextRef: "shg-7" }));
     const { code, otp } = codesFrom(smsOutbox.at(-1)!.text);
     await activate(code, otp, "4821");
@@ -322,7 +322,7 @@ describe("households: volunteer enrolment (S-136)", () => {
   it("enforces the per-volunteer daily quota", async () => {
     process.env.CIVIC_ENROL_DAILY_QUOTA = "2";
     try {
-      const vol = await person("9111111113"); grantVolunteer(vol.id);
+      const vol = await person("9111111113"); await grantVolunteerAsync(vol.id);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333331"))).status).toBe(201);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333332"))).status).toBe(201);
       expect((await call(vol.token, "POST", "/volunteer/enrol", body("9333333333"))).status).toBe(429);

@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, verifyAuditChain, getStore } from "../../server/civic/core";
-import { identityRouter, grantVolunteer, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
+import { identityRouter, grantVolunteerAsync, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
 
 let server: Server;
 let base = "";
@@ -229,7 +229,7 @@ describe("identity: trust tiers (S-20)", () => {
     expect((await call("GET", "/me", undefined, res.token)).json.person.tier).toBe("T1");
     const v1 = await signup("+919876543221"); const v2 = await signup("+919876543222"); const v3 = await signup("+919876543223");
     expect((await call("POST", "/attest", { person_id: res.id }, v1.token)).status).toBe(403); // not a volunteer yet
-    grantVolunteer(v1.id, "shg-a"); grantVolunteer(v2.id, "shg-b"); grantVolunteer(v3.id, "shg-a");
+    await grantVolunteerAsync(v1.id, "shg-a"); await grantVolunteerAsync(v2.id, "shg-b"); await grantVolunteerAsync(v3.id, "shg-a");
 
     const r1 = await call("POST", "/attest", { person_id: res.id }, v1.token);
     expect(r1.status).toBe(200); expect(r1.json.tier).toBe("T1");
@@ -258,10 +258,10 @@ describe("identity: trust tiers (S-20)", () => {
   it("attestation needs a declared residence and cannot come from the same SIM", async () => {
     const a = await signup(PHONE);
     const link = await call("POST", "/sim/link", { pin: "7345", consent_version: "v1" }, a.token);
-    grantVolunteer(a.id);
+    await grantVolunteerAsync(a.id);
     await call("POST", "/residence", { residence: "Somewhere" }, (await call("POST", "/login", { phone: PHONE, pin: "7345", person_id: link.json.person.id })).json.token);
     expect((await call("POST", "/attest", { person_id: link.json.person.id }, a.token)).status).toBe(403); // same SIM
-    const v = await signup(PHONE2); grantVolunteer(v.id, "x");
+    const v = await signup(PHONE2); await grantVolunteerAsync(v.id, "x");
     const nores = await signup("+919876543225");
     expect((await call("POST", "/attest", { person_id: nores.id }, v.token)).status).toBe(409);
   });
