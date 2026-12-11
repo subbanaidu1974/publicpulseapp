@@ -35,7 +35,7 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 |---|---|---|
 | Every route has an authorisation entry; a route without one cannot be mounted | partly | `server/authz/table.ts` and its tests pass; the tech lead must add entries for routes merged from other branches. Several access findings are open (see the handover). |
 | Growing lists page by cursor | partly | Issue lists, role requests and audit entries page (`server/http/paging.ts`). Feed, news, videos, reports: not checked here. |
-| Retryable writes accept an idempotency key | partly | Issue report, me-too and upload completion do (S-265). Vote: not checked. Limits: the stored answer is not written in the same transaction as the work, and a 4xx answer is replayed too. |
+| Retryable writes accept an idempotency key | met | Issue report, me-too, upload completion (S-265) and the issue confirmation vote `POST /issues/:id/confirm` (S-277) take an optional `Idempotency-Key`; `tests/civic/issues.test.ts` ("S-277: a confirmation vote retried with its key...") shows a retry replays the first answer with one vote stored, a different vote under the same key gets 422, a new key still obeys the one-vote rule, and another person with the same key is a separate request. Anonymous survey and broadcast answers take no key by design (a person-scoped record would tie a person to an answer built to have none). Limits: the stored answer is not written in the same transaction as the work, and a 4xx answer is replayed too. |
 
 ## B4
 
