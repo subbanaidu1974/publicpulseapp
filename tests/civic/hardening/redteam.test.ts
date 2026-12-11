@@ -206,7 +206,7 @@ describe("IDOR on issues and media @E2E-RT", () => {
 describe("IDOR and role gates on consultations and surveys @E2E-RT", () => {
   it("feedback is private to its author; citizens cannot reach held comments, analyst data, panel review or staff audio upload", async () => {
     const { id } = await openConsultation();
-    const a = citizen(), b = citizen();
+    const a = await citizen(), b = await citizen();
     expect((await consultCall(a, "POST", `/${id}/feedback`, { clause: 1, stance: "oppose", comment: "The yard fee is too high for small farmers." })).status).toBeLessThan(300);
     const bMine = await consultCall(b, "GET", `/${id}/mine`);
     expect(bMine.body.feedback).toEqual([]);
@@ -224,7 +224,7 @@ describe("IDOR and role gates on consultations and surveys @E2E-RT", () => {
       expect([401, 403, 404, 409, 400, 422], `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`).toContain(r.status);
     }
     // an officer from another department cannot edit this consultation either
-    const other = officer("Revenue");
+    const other = await officer("Revenue");
     expect((await consultCall(other, "PATCH", `/${id}`, { title_en: "hijack" })).status).toBeGreaterThanOrEqual(400);
     // path-like group / clause parameters on the audio route never touch the filesystem
     for (const g of ["..%2F..%2Fpackage.json", "farmers%00.wav", "..%5C..%5Cpackage.json"]) {
@@ -273,7 +273,7 @@ describe("role escalation @E2E-RT", () => {
   });
 
   it("an admin cannot grant roles (even to themselves) without MFA and a second admin", async () => {
-    const a1 = admin();
+    const a1 = await admin();
     const r = await civic("POST", "/admin/roles/requests", { token: a1.token, body: { action: "grant", person_id: a1.id, role: "politician", reason: "self" } });
     expect(r.status, r.text).toBeGreaterThanOrEqual(400); // MFA is required before any dual-control request: no silent grant
     expect(getDb().prepare("SELECT COUNT(*) c FROM roles WHERE person_id = ? AND role = 'politician'").get(a1.id)).toMatchObject({ c: 0 });
