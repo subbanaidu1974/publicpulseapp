@@ -39,7 +39,7 @@ import { CoreStore, type SessionInfo } from "../../data/repos/core";
 import { auditDb, identityDb, otherStoreDb } from "./asyncBridge";
 import type { Db } from "../../data";
 import { scrubAuditMeta } from "./auditscrub";
-import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../../data/auditChain";
+import { AUDIT_GENESIS, AUDIT_REDACTED, AUDIT_REDACTED_FROZEN, auditRowHash, canonicalJson } from "../../data/auditChain";
 import { AuditStore } from "../../data/repos/audit";
 
 export { SCRUBBED, auditScrubCount, findAuditViolations, maskPhones, resetAuditScrubCount, scrubAuditMeta } from "./auditscrub";
@@ -430,8 +430,15 @@ export async function auditAsync(actor: string, action: string, object: string, 
 }
 let auditWriter: AuditStore | null = null;
 let auditWriterDb: Db | null = null;
-/** Cutover switch (S-253, S-256): append through this data-layer handle from now on (`null` goes back to the synchronous writer; tests only). */
-export function useAuditWriter(db: Db | null): void { auditWriterDb = db; auditWriter = db ? new AuditStore(db, { hmac: (purpose, value) => getKeys().hmac(purpose, value) }) : null; }
+/**
+ * Cutover switch (S-253, S-256): append through this data-layer handle from now on (`null` goes back to the synchronous writer; tests only).
+ * `redactor` is the separate handle erasure redaction (`redactFor`) runs on; on MySQL it is a different database user, because the application
+ * user may not UPDATE log rows (server/data/grants.ts). Without one, redaction uses `db`.
+ */
+export function useAuditWriter(db: Db | null, redactor?: Db): void {
+  auditWriterDb = db;
+  auditWriter = db ? new AuditStore(db, { hmac: (purpose, value) => getKeys().hmac(purpose, value) }, () => new Date(), redactor ?? db) : null;
+}
 export const auditWriterActive = (): boolean => auditWriter !== null;
 /** The data-layer handle of the audit log once `useAuditWriter` switched it, else null (the async bridge over the SQLite store is used then). */
 export const activeAuditDb = (): Db | null => auditWriterDb;
@@ -468,6 +475,33 @@ export function redactAuditFor(subjectId: string): number {
   return hit.length;
 }
 
+/**
+ * (S-253) Erasure in the SQLite audit log left behind by the cutover. That file is frozen at the cutover head: appending an `audit.redact` entry to
+ * it would fork it from the live chain (the next start would refuse), and `audit()` refuses to run. So the rows are blanked WITHOUT a new entry and
+ * marked redacted = AUDIT_REDACTED_FROZEN (2), whose record is the `audit.redact` entry the live log wrote for the same seq (the live log holds a
+ * copy of every row). The hashes cover only the digests, so the frozen chain still verifies; verifyAuditChain() accepts a 2 and checks nothing of
+ * the cleared columns. A row is blanked only after the live copy of that seq is confirmed redacted (so a record exists); otherwise this throws and
+ * the erasure outbox retries. Returns the number of rows blanked.
+ */
+export async function redactFrozenAuditFor(subjectId: string): Promise<number> {
+  const live = auditWriterDb;
+  if (!live) throw new Error("redactFrozenAuditFor is for a log that has moved to the data layer (useAuditWriter)");
+  const d = getStore("audit");
+  const rows = d.prepare("SELECT seq, actor, object FROM audit_log WHERE redacted = 0").all() as { seq: number; actor: string; object: string }[];
+  const hit = rows.filter((r) => r.actor === subjectId || r.object === subjectId || r.actor.endsWith(":" + subjectId) || r.object.endsWith(":" + subjectId)).map((r) => r.seq);
+  if (hit.length === 0) return 0;
+  const recorded = new Set<number>();
+  for (let i = 0; i < hit.length; i += 500) {
+    const part = hit.slice(i, i + 500);
+    for (const r of await live.all<{ seq: number | string }>(`SELECT seq FROM audit_log WHERE redacted <> 0 AND seq IN (${part.map(() => "?").join(",")})`, part)) recorded.add(Number(r.seq));
+  }
+  const missing = hit.filter((s) => !recorded.has(s));
+  if (missing.length) throw new Error(`frozen audit rows not yet redacted in the live log (${missing.length}, first seq ${missing[0]}); not blanked`);
+  const upd = d.prepare("UPDATE audit_log SET actor = ?, object = ?, meta = ?, redacted = ? WHERE seq = ? AND redacted = 0");
+  runInStore("audit", () => { for (const s of hit) upd.run(REDACTED, REDACTED, "{}", AUDIT_REDACTED_FROZEN, s); }); // no audit() here: the frozen chain takes no new entry
+  return hit.length;
+}
+
 export interface AnchorRecord { seq: number; hash: string; ts: string }
 /** External anchoring: publish the chain head to a store the DB operator cannot rewrite (WORM bucket, transparency log, notary). */
 export interface AnchorSink {
@@ -481,6 +515,10 @@ export interface AnchorSink {
   kind?: string;
   /** Network sinks: re-send anchors that were not acknowledged yet. */
   retryPending?(): Promise<number>;
+  /** Network sinks on the data layer: store the anchor in the local ledger as pending. Rejects when it could not be stored (then nothing is sent). */
+  record?(rec: AnchorRecord): Promise<void>;
+  /** Network sinks: send a recorded anchor, with retries. Resolves true once acknowledged; never throws. */
+  deliver?(rec: AnchorRecord): Promise<boolean>;
   /** Network sinks: ask the witness for the latest anchor it holds (independent of the local database). */
   fetchLast?(): Promise<AnchorRecord | null>;
 }
@@ -515,9 +553,15 @@ export class HttpWitnessAnchorSink implements AnchorSink {
   private sign(body: string, ts: string): string {
     return "sha256=" + crypto.createHmac("sha256", this.secret).update(ts + "." + body).digest("hex");
   }
-  publish(rec: AnchorRecord): Promise<void> {
+  /** After the cutover the ledger lives with the log: insert the pending row there. Rejects when the insert fails. On the SQLite store the insert is part of publish(). */
+  async record(rec: AnchorRecord): Promise<void> {
     const w = activeAuditDb();
-    if (w) return new AuditStore(w, getKeys()).addPendingAnchor(rec).then(() => this.deliver(rec)).then(() => undefined, () => undefined); // after the cutover the ledger lives with the log
+    if (!w) throw new Error("the anchor ledger is recorded by publish() until the audit log moves to the data layer (useAuditWriter)");
+    await new AuditStore(w, getKeys()).addPendingAnchor(rec);
+  }
+  publish(rec: AnchorRecord): Promise<void> {
+    // Switched: a ledger insert that fails REJECTS (the anchor is neither stored nor sent); a delivery that fails stays pending and is retried.
+    if (activeAuditDb()) return this.record(rec).then(() => this.deliver(rec)).then(() => undefined);
     getStore("audit").prepare("INSERT OR IGNORE INTO audit_anchors (seq, hash, ts, status, attempts) VALUES (?,?,?,'pending',0)").run(rec.seq, rec.hash, rec.ts);
     return this.deliver(rec).then(() => undefined, () => undefined);
   }
@@ -597,18 +641,27 @@ export function anchorAuditHead(): AnchorRecord | null {
   if (!last) return null;
   return publishHead(last);
 }
-function publishHead(last: AnchorRecord): AnchorRecord {
-  const rec = { seq: last.seq, hash: last.hash, ts: new Date().toISOString() };
+function publishHead(last: AnchorRecord, recorded = false): AnchorRecord {
+  const rec = recorded ? last : { seq: last.seq, hash: last.hash, ts: new Date().toISOString() }; // `recorded`: the ledger row already carries this ts
   const sink = getAnchorSink();
   if (sink.retryPending) sink.retryPending().catch(() => { /* retried next run */ }); // older unacknowledged anchors first
-  const p = sink.publish(rec);
+  const p = recorded && sink.deliver ? sink.deliver(rec) : sink.publish(rec);
   if (p && typeof (p as Promise<void>).catch === "function") (p as Promise<void>).catch(() => { /* delivery failures stay "pending" and are retried */ });
   return rec;
 }
 /** The same on the data layer: the head comes from the log the application is writing (the SQLite store until useAuditWriter switches it). */
 export async function anchorAuditHeadAsync(db: Db = auditDb()): Promise<AnchorRecord | null> {
   const head = await auditReads(db).head();
-  return head ? publishHead({ seq: head.seq, hash: head.hash, ts: head.ts }) : null;
+  if (!head) return null;
+  const sink = getAnchorSink();
+  // A sink with a ledger on the data layer records the anchor first and this job FAILS if that does not work (a lost anchor must not look like a success).
+  // Only a delivery failure is left to the retries.
+  if (activeAuditDb() && sink.record && sink.deliver) {
+    const rec = { seq: head.seq, hash: head.hash, ts: new Date().toISOString() };
+    await sink.record(rec);
+    return publishHead(rec, true);
+  }
+  return publishHead({ seq: head.seq, hash: head.hash, ts: head.ts });
 }
 
 // Reads of the log through the data layer (S-250). They never open a transaction on the audit handle, which the synchronous writer shares.
@@ -683,7 +736,9 @@ export function verifyAuditChain(): AuditVerification {
     if (r.seq !== n) return { ok: false, checked: n - 1, brokenAt: n, reason: "sequence gap (row deleted or inserted)" };
     if (r.prev_hash !== prev) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "prev_hash mismatch" };
     if (rowHash(prev, r) !== r.hash) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row hash mismatch" };
-    if (r.redacted) {
+    if (r.redacted === AUDIT_REDACTED_FROZEN) {
+      // blanked after the log moved to the data layer; its record is in the live log (redactFrozenAuditFor)
+    } else if (r.redacted) {
       if (!redactedSeqs.has(r.seq)) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row marked redacted without an audit.redact record" };
     } else if (k.hmac("audit", r.actor) !== r.actor_d || k.hmac("audit", r.object) !== r.object_d || k.hmac("audit", r.meta) !== r.meta_d) {
       return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row content does not match its digest (edited)" };
@@ -790,8 +845,18 @@ export interface OutboxOptions {
   /** Audit redaction. Default: the log the application is writing (the synchronous store until useAuditWriter switches it). */
   redactAudit?: (personId: string) => number | Promise<number>;
 }
-/** Redacts the log the application is writing now, so an erasure after the cutover does not miss the new log. */
-const redactCurrentAudit = (personId: string): number | Promise<number> => (auditWriter ? auditWriter.redactFor(personId) : redactAuditFor(personId));
+/**
+ * Redacts the log the application is writing now, so an erasure after the cutover does not miss the new log. Once switched it also blanks the
+ * person in the frozen SQLite copy (redactFrozenAuditFor), so the outbox row is not finished while ids remain in that file. Returns the rows
+ * redacted in the live log.
+ */
+async function redactCurrentAudit(personId: string): Promise<number> {
+  const w = auditWriter;
+  if (!w) return redactAuditFor(personId);
+  const n = await w.redactFor(personId);
+  await redactFrozenAuditFor(personId);
+  return n;
+}
 /** Rows being worked by this process, so a request and the retry job never run the same row at the same time. */
 const erasing = new Set<string>();
 /**
