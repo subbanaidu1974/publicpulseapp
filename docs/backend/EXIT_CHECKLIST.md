@@ -16,7 +16,7 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Every table in MySQL under the right schema, placement test | partly | Generated baselines exist (`server/data/schema/*.mysql.sql`); `issues.mysql.sql` is stale after S-268 until regenerated. |
+| Every table in MySQL under the right schema, placement test | partly | Generated baselines exist (`server/data/schema/*.mysql.sql`); regenerated 2026-12-11 with `npm run backend:schema`: no content change, so identity, issues and survey are current; each has a drift test (`identitySchema`, `issuesSchema`, `surveySchema` under `tests/backend`, no MySQL needed). |
 | No statement joins across schemas | met (static) | `tests/backend/storeJoins.test.ts`: no SQL string literal in `server/data/repos` or `server/data/schema` names tables of two stores, no foreign key in the three MySQL baselines leaves its store, and the table placement lists agree with the baselines. It reuses the `STORE_TABLES` lists of `tests/civic/stores.test.ts` (@E2E-89, which scans `server/civic` and still covers SQLite `ATTACH`) rather than copying that test. Limit: it reads one string literal at a time; SQL built from several literals or a table name in a variable is not seen, and the media hub and video tables are in no store list. A run against live MySQL schemas is not done. |
 | Full vitest and Playwright pass against MySQL | not met | Not run by me. |
 | One-time SQLite to MySQL copy with row counts and checksums; rollback rehearsed (S-256) | not met | Not done; the app stays single-replica until that cutover (`docs/DEPLOYMENT.md` section 8). |
