@@ -139,6 +139,7 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/degraded.ts": "per process: this process's OTP send queue",
     "server/civic/core/index.ts": "per call: back-off sleep between retries",
     "server/civic/providers/awskms.ts": "per call: request deadline",
+    "server/civic/providers/stsCredentials.ts": "per call: request deadline on one STS credential refresh",
     "server/civic/providers/mailgeneric.ts": "per call: request deadline",
     "server/civic/providers/numberintel.ts": "per call: request deadline",
     "server/civic/providers/smsgeneric.ts": "per call: request deadline",
