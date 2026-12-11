@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "people-pulse",
   "domain": "teluguvoter.com",
-  "updated": "2026-12-08",
+  "updated": "2026-12-11",
   "phases": [
     {
       "id": "S",
@@ -25,28 +25,30 @@
           "id": "S3",
           "title": "IONOS firewall allows 22, 80, 443; take a snapshot",
           "owner": "owner",
-          "status": "todo",
-          "note": "Ports 80 and 443 answer. IONOS snapshot not confirmed."
+          "status": "done",
+          "note": "Ports 80 and 443 answer; IONOS snapshot taken (confirmed in chat 2026-12-10)."
         },
         {
           "id": "S4",
           "title": "Server check and plan",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "server-plan",
             "stage": "server-setup"
-          }
+          },
+          "note": "server-check and server-plan passed, 0 missing (2026-12-10)."
         },
         {
           "id": "S5",
           "title": "Server apply",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "server-apply",
             "stage": "server-setup"
-          }
+          },
+          "note": "Server already matches the plan (nothing to apply), confirmed by server-plan on 2026-12-10; server-apply not run."
         }
       ]
     },
@@ -70,21 +72,23 @@
           "id": "P3",
           "title": "Build and smoke test main",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "smoke"
-          }
+          },
+          "note": "Dry run 2026-12-10: built people-pulse:c9ee43785e57, smoke test healthy, 3 paths 200, 79 MiB. Nothing sent to the server."
         },
         {
           "id": "P4",
           "title": "Check GitHub CI for the commit",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "ci"
-          }
+          },
+          "note": "ci.yml green for origin/dev c9ee43785e57 (2026-12-10)."
         }
       ]
     },
@@ -103,21 +107,23 @@
           "id": "F2",
           "title": "Send the image and release files",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "upload"
-          }
+          },
+          "note": "Image people-pulse:c9ee43785e57 and release files on the server (2026-12-10)."
         },
         {
           "id": "F3",
           "title": "Start the app on the server",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "server-deploy"
-          }
+          },
+          "note": "Started on 127.0.0.1:3200; healthz answers. It was an update: secrets already existed and were kept (2026-12-10)."
         },
         {
           "id": "F4",
@@ -149,11 +155,12 @@
           "id": "H3",
           "title": "nginx site and certificate",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "server-deploy"
-          }
+          },
+          "note": "nginx site live; certificate was already present (2026-12-10)."
         }
       ]
     },
@@ -165,11 +172,12 @@
           "id": "V1",
           "title": "HTTPS, redirects and blocked paths",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "deploy",
             "stage": "verify"
-          }
+          },
+          "note": "https://teluguvoter.com/healthz 200, http 301, www 308, /metrics 404, 2 assets downloaded (2026-12-10)."
         },
         {
           "id": "V2",
@@ -201,11 +209,12 @@
           "id": "O2",
           "title": "Rollback drill after the second release",
           "owner": "pipeline",
-          "status": "todo",
+          "status": "done",
           "link": {
             "command": "rollback",
             "stage": "server-rollback"
-          }
+          },
+          "note": "Drill 2026-12-11: rolled back to people-pulse:335815726f1c (public checks passed), then deployed c9ee43785e57 again (checks passed). Database not rolled back; no migration between the two."
         },
         {
           "id": "O3",
