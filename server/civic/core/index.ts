@@ -105,6 +105,7 @@ export function resetDbForTests(): void {
   smsProvider = null;
   smsOutbox.length = 0;
   auditWriter = null;
+  auditWriterDb = null;
   anchorSink = null; // erasure hooks are registered at module load, so they are kept
 }
 
@@ -428,9 +429,12 @@ export async function auditAsync(actor: string, action: string, object: string, 
   audit(actor, action, object, meta);
 }
 let auditWriter: AuditStore | null = null;
+let auditWriterDb: Db | null = null;
 /** Cutover switch (S-253, S-256): append through this data-layer handle from now on (`null` goes back to the synchronous writer; tests only). */
-export function useAuditWriter(db: Db | null): void { auditWriter = db ? new AuditStore(db, { hmac: (purpose, value) => getKeys().hmac(purpose, value) }) : null; }
+export function useAuditWriter(db: Db | null): void { auditWriterDb = db; auditWriter = db ? new AuditStore(db, { hmac: (purpose, value) => getKeys().hmac(purpose, value) }) : null; }
 export const auditWriterActive = (): boolean => auditWriter !== null;
+/** The data-layer handle of the audit log once `useAuditWriter` switched it, else null (the async bridge over the SQLite store is used then). */
+export const activeAuditDb = (): Db | null => auditWriterDb;
 
 function writeAudit(actor: string, action: string, object: string, metaJson: string, ts: string): void {
   const d = getStore("audit");
@@ -512,8 +516,21 @@ export class HttpWitnessAnchorSink implements AnchorSink {
     return "sha256=" + crypto.createHmac("sha256", this.secret).update(ts + "." + body).digest("hex");
   }
   publish(rec: AnchorRecord): Promise<void> {
+    const w = activeAuditDb();
+    if (w) return new AuditStore(w, getKeys()).addPendingAnchor(rec).then(() => this.deliver(rec)).then(() => undefined, () => undefined); // after the cutover the ledger lives with the log
     getStore("audit").prepare("INSERT OR IGNORE INTO audit_anchors (seq, hash, ts, status, attempts) VALUES (?,?,?,'pending',0)").run(rec.seq, rec.hash, rec.ts);
     return this.deliver(rec).then(() => undefined, () => undefined);
+  }
+  private async markAcked(rec: AnchorRecord): Promise<void> {
+    const at = new Date().toISOString();
+    const w = activeAuditDb();
+    if (w) await new AuditStore(w, getKeys()).ackAnchor(rec, at);
+    else getStore("audit").prepare("UPDATE audit_anchors SET status='acked', attempts = attempts + 1, last_error = NULL, acked_at = ? WHERE seq = ? AND hash = ?").run(at, rec.seq, rec.hash);
+  }
+  private async markFailed(rec: AnchorRecord, err: string): Promise<void> {
+    const w = activeAuditDb();
+    if (w) await new AuditStore(w, getKeys()).failAnchor(rec, err);
+    else getStore("audit").prepare("UPDATE audit_anchors SET attempts = attempts + 1, last_error = ? WHERE seq = ? AND hash = ?").run(err, rec.seq, rec.hash);
   }
   /** Deliver one anchor with retries. Resolves true once acknowledged. Never throws. */
   async deliver(rec: AnchorRecord): Promise<boolean> {
@@ -527,29 +544,33 @@ export class HttpWitnessAnchorSink implements AnchorSink {
           headers: { "content-type": "application/json", "x-civic-signature": this.sign(body, stamp), "x-civic-timestamp": stamp }, body,
         });
         if (r.ok) {
-          try { getStore("audit").prepare("UPDATE audit_anchors SET status='acked', attempts = attempts + 1, last_error = NULL, acked_at = ? WHERE seq = ? AND hash = ?").run(new Date().toISOString(), rec.seq, rec.hash); } catch { /* db closed (tests) */ }
+          try { await this.markAcked(rec); } catch { /* db closed (tests) */ }
           return true;
         }
         err = "http " + r.status;
       } catch (e) { err = ((e as Error).message || "error").slice(0, 120); }
-      try { getStore("audit").prepare("UPDATE audit_anchors SET attempts = attempts + 1, last_error = ? WHERE seq = ? AND hash = ?").run(err, rec.seq, rec.hash); } catch { return false; }
+      try { await this.markFailed(rec, err); } catch { return false; }
       if (attempt < this.opts.retries) await new Promise((res) => { const t = setTimeout(res, this.opts.baseDelayMs * 2 ** (attempt - 1)); t.unref?.(); });
     }
     return false;
   }
   async retryPending(): Promise<number> {
-    const rows = getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'pending' ORDER BY seq").all() as unknown as AnchorRecord[];
+    const w = activeAuditDb();
+    const rows = w ? await new AuditStore(w, getKeys()).pendingAnchors() : getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'pending' ORDER BY seq").all() as unknown as AnchorRecord[];
     let ok = 0;
     for (const r of rows) if (await this.deliver(r)) ok++;
     return ok;
   }
   list(): AnchorRecord[] {
+    if (activeAuditDb()) throw new Error("the anchor ledger moved with the audit log (useAuditWriter): use listAsync");
     return getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'acked' ORDER BY seq").all() as unknown as AnchorRecord[];
   }
   listAsync(db: Db = auditDb()): Promise<AnchorRecord[]> { return auditReads(db).ackedAnchors(); }
   pendingCount(): number {
+    if (activeAuditDb()) throw new Error("the anchor ledger moved with the audit log (useAuditWriter): use pendingCountAsync");
     return (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_anchors WHERE status = 'pending'").get() as { c: number }).c;
   }
+  async pendingCountAsync(): Promise<number> { const w = activeAuditDb(); return w ? (await new AuditStore(w, getKeys()).pendingAnchors()).length : this.pendingCount(); }
   async fetchLast(): Promise<AnchorRecord | null> {
     const r = await this.opts.fetchFn(this.url, { method: "GET", signal: AbortSignal.timeout(this.opts.timeoutMs), headers: { accept: "application/json" } });
     if (!r.ok) return null;
@@ -571,14 +592,23 @@ export function setAnchorSink(s: AnchorSink | null): void { anchorSink = s; }
 
 /** (addition) Publish the current chain head to the anchor sink. Run periodically (e.g. hourly). Returns the record or null if empty. */
 export function anchorAuditHead(): AnchorRecord | null {
+  if (auditWriter) throw new Error("the audit log has moved to the data layer (useAuditWriter): use anchorAuditHeadAsync");
   const last = getStore("audit").prepare("SELECT seq, hash, ts FROM audit_log ORDER BY seq DESC LIMIT 1").get() as unknown as AnchorRecord | undefined;
   if (!last) return null;
+  return publishHead(last);
+}
+function publishHead(last: AnchorRecord): AnchorRecord {
   const rec = { seq: last.seq, hash: last.hash, ts: new Date().toISOString() };
   const sink = getAnchorSink();
   if (sink.retryPending) sink.retryPending().catch(() => { /* retried next run */ }); // older unacknowledged anchors first
   const p = sink.publish(rec);
   if (p && typeof (p as Promise<void>).catch === "function") (p as Promise<void>).catch(() => { /* delivery failures stay "pending" and are retried */ });
   return rec;
+}
+/** The same on the data layer: the head comes from the log the application is writing (the SQLite store until useAuditWriter switches it). */
+export async function anchorAuditHeadAsync(db: Db = auditDb()): Promise<AnchorRecord | null> {
+  const head = await auditReads(db).head();
+  return head ? publishHead({ seq: head.seq, hash: head.hash, ts: head.ts }) : null;
 }
 
 // Reads of the log through the data layer (S-250). They never open a transaction on the audit handle, which the synchronous writer shares.
@@ -606,7 +636,10 @@ export interface AnchorStatus {
 }
 const sinkAnchors = async (db: Db): Promise<AnchorRecord[]> => { const sink = getAnchorSink(); return sink.listAsync ? sink.listAsync(db) : sink.list(); };
 /** Same as verifyAuditChain on the async data layer: the same checks against the same anchors. */
-export async function verifyAuditChainAsync(db: Db = auditDb()): Promise<AuditVerification> { return auditReads(db).verifyWithoutHead(await sinkAnchors(db)); }
+export async function verifyAuditChainAsync(db: Db = auditDb()): Promise<AuditVerification> {
+  // The switched log has a head row and is paged; the SQLite store the synchronous writer shares has neither and must not be held in a transaction.
+  return db === auditWriterDb ? auditReads(db).verify(await sinkAnchors(db)) : auditReads(db).verifyWithoutHead(await sinkAnchors(db));
+}
 /** (addition, S-144) Compare the local head with the last anchored value (local ledger). Async witness comparison: see admin/audit routes. */
 export async function anchorStatusAsync(db: Db = auditDb()): Promise<AnchorStatus> {
   const sink = getAnchorSink();
@@ -630,6 +663,7 @@ export interface AuditVerification {
 
 /** (addition) Verify the whole chain, the clear-field digests, redaction records and any external anchors. */
 export function verifyAuditChain(): AuditVerification {
+  if (auditWriter) throw new Error("the audit log has moved to the data layer (useAuditWriter): use verifyAuditChainAsync");
   const d = getStore("audit");
   const k = getKeys();
   const rows = d.prepare("SELECT * FROM audit_log ORDER BY seq ASC").all() as unknown as {

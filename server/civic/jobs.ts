@@ -8,7 +8,7 @@
  * interval; if the lease store cannot be reached the job is not run and is recorded as failed. Jobs in PER_PROCESS report on the process
  * itself and run everywhere. Without a shared store nothing changes. tests/civic/jobs.lease.test.ts lists every timer in server/.
  */
-import { anchorAuditHead, auditAsync, drainErasureOutboxAsync, pendingErasureCountAsync, verifyAuditChain } from "./core";
+import { anchorAuditHead, anchorAuditHeadAsync, auditAsync, auditWriterActive, drainErasureOutboxAsync, pendingErasureCountAsync, verifyAuditChain, verifyAuditChainAsync, type AuditVerification } from "./core";
 import { purgeExpiredAsync } from "./identity/service";
 import { expirePendingEnrolmentsAsync } from "./identity/enrolment";
 import { eraseDependentsAt18, expireInvites } from "./households/routes";
@@ -72,18 +72,26 @@ function baseJobs(): JobDef[] {
     { name: "expireInvites", intervalMs: HOUR, run: async (now) => { await expireInvites(now.getTime()); return { pendingEnrolmentsExpired: await expirePendingEnrolmentsAsync(now) }; } },
     // S-74: the second step of account erasure (issue-store unlinking, audit redaction) is retried until it succeeds.
     { name: "retryErasureOutbox", intervalMs: 5 * MIN, run: async (now) => { if (sharedConfigured()) return drainClaimed(now); const r = await drainErasureOutboxAsync(); return { done: r.done, failed: r.failed, pending: await pendingErasureCountAsync() }; } },
-    { name: "anchorAuditHead", intervalMs: HOUR, run: () => { const a = anchorAuditHead(); return a ? { seq: a.seq } : { seq: null }; } },
+    {
+      name: "anchorAuditHead", intervalMs: HOUR, run: () => {
+        const seqOf = (a: { seq: number } | null) => (a ? { seq: a.seq } : { seq: null });
+        // After the audit cutover (S-253) the head is read from the data layer; the synchronous form refuses to run.
+        return auditWriterActive() ? anchorAuditHeadAsync().then(seqOf) : seqOf(anchorAuditHead());
+      },
+    },
     {
       name: "verifyAuditChain", intervalMs: HOUR, run: (now) => {
-        const v = verifyAuditChain();
-        if (!v.ok) {
-          const detail = short(`${v.reason ?? "chain verification failed"} at seq ${v.brokenAt ?? v.anchorMismatch ?? "?"}`);
-          alarm = { kind: "audit_chain_broken", at: now.toISOString(), detail };
-          void auditAsync("system", "alarm.audit_chain_broken", "audit_log", { detail }).catch(() => { /* the alarm stays in the status */ });
-          throw new Error(detail);
-        }
-        alarm = null;
-        return { checked: v.checked };
+        const done = (v: AuditVerification) => {
+          if (!v.ok) {
+            const detail = short(`${v.reason ?? "chain verification failed"} at seq ${v.brokenAt ?? v.anchorMismatch ?? "?"}`);
+            alarm = { kind: "audit_chain_broken", at: now.toISOString(), detail };
+            void auditAsync("system", "alarm.audit_chain_broken", "audit_log", { detail }).catch(() => { /* the alarm stays in the status */ });
+            throw new Error(detail);
+          }
+          alarm = null;
+          return { checked: v.checked };
+        };
+        return auditWriterActive() ? verifyAuditChainAsync().then(done) : done(verifyAuditChain());
       },
     },
     { name: "closeDueSurveys", intervalMs: MIN, run: (now) => closeDueSurveysAsync(now) }, // Pulse Surveys close at closes_at
