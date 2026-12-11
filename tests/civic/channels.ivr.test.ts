@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
-import { createPersonAsync, checkPin, getPerson, pinCeiling } from "../../server/civic/identity/service";
+import { createPersonAsync, checkPin, getPersonAsync, pinCeiling } from "../../server/civic/identity/service";
 import { CATEGORY_LIST } from "../../server/civic/issues/categories";
 import { getMediaAsync, readMediaFile, setMediaScanner } from "../../server/civic/issues/media";
 import {
@@ -220,7 +220,7 @@ describe("aggregator recordings go through the media route (S-146)", () => {
 
 describe("one lockout with the web sign-in (S-146)", () => {
   it("@E2E-161 IVR PIN checks use identity checkPin: web guesses from rotating sources hit the same per-person ceiling", async () => {
-    const p = getPerson(person.id)!;
+    const p = (await getPersonAsync(person.id))!;
     for (let i = 0; i < pinCeiling(); i++) expect(await checkPin(p, "0001", new Date(), `web-ip-${i}|device`)).toBe("wrong");
     const { body } = await post("/missed-call", { from: LOCAL });
     await post("/ivr", { callId: body.callId });
@@ -237,7 +237,7 @@ describe("one lockout with the web sign-in (S-146)", () => {
     const rows = getDb().prepare("SELECT failed, locked_until FROM pin_failures WHERE person_id=?").all(person.id) as any[];
     expect(rows).toHaveLength(1);
     expect(rows[0].locked_until).toBeTruthy();
-    const p = getPerson(person.id)!;
+    const p = (await getPersonAsync(person.id))!;
     expect(await checkPin(p, PIN, new Date(), "web-ip|device")).toBe("ok"); // owner on the web is not locked out by a stranger on the phone line
     // a second call from the same number is still locked for its source
     const again = await post("/missed-call", { from: LOCAL });

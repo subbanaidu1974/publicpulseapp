@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "officer-letters-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
 
-import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRole, listRolesDetailed, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRole, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
@@ -283,7 +283,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const ok = await call(a2.token, "POST", `/admin/roles/requests/${v.body.role_request_id}/approve`, {}, a2.mfa());
     expect(ok.status).toBe(200);
     expect(hasRole(applicant.id, "officer", "DEMO-M-KLP")).toBe(true);
-    expect(listRolesDetailed(applicant.id).find((r) => r.role === "officer")).toMatchObject({ jurisdiction: "DEMO-M-KLP", department: "Rural Water Supply" });
+    expect((await listRolesDetailedAsync(applicant.id)).find((r) => r.role === "officer")).toMatchObject({ jurisdiction: "DEMO-M-KLP", department: "Rural Water Supply" });
     expect(await roleOfAsync(applicant.id, "officer")).toMatchObject({ department: "Rural Water Supply", jurisdiction_lgd: "DEMO-M-KLP" }); // the issue workflow honours the department
     const mine = await call(applicant.token, "GET", "/officers/applications/mine");
     expect(mine.body.applications[0]).toMatchObject({ status: "approved", letter_checked: true });

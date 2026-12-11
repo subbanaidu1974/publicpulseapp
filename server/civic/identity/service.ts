@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import {
-  auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration,
+  auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration,
   runIdentityErasureHooksAsync,
 } from "../core";
 import type { Tier } from "../core";
@@ -195,19 +195,8 @@ export const riskCapFactor = (): number => { const f = Number(process.env.CIVIC_
 // Rate limiting (persisted so it survives restarts)
 // ---------------------------------------------------------------------------------------------
 
-/** Returns true if allowed (and records the event). */
-export function rateAllow(rawKey: string, limit: number, windowMs: number, now = Date.now()): boolean {
-  const d = getDb();
-  const key = getKeys().hmac("rate", rawKey);
-  d.prepare("DELETE FROM rate_events WHERE key = ? AND ts < ?").run(key, now - windowMs);
-  const c = (d.prepare("SELECT COUNT(*) AS c FROM rate_events WHERE key = ?").get(key) as { c: number }).c;
-  if (c >= limit) return false;
-  d.prepare("INSERT INTO rate_events (key, ts) VALUES (?, ?)").run(key, now);
-  return true;
-}
-
 const rates = (): RateStore => new RateStore(identityDb());
-/** Same as rateAllow on the async data layer (the same table and the same keys). The caller waits for the answer; use it wherever the caller can. */
+/** Returns true if allowed (and records the event). The caller waits for the answer. */
 export function rateAllowAsync(rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> { return rates().allow(getKeys().hmac("rate", rawKey), limit, windowMs, now); }
 /** Count events in the window without recording one. */
 export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> { return rates().count(getKeys().hmac("rate", rawKey), windowMs, now); }
@@ -370,10 +359,7 @@ export interface PersonRow {
 
 /** The WRITE hash of a number (current key version). Lookups must go through personsOnPhoneAsync / phoneHashCandidates, which also see older versions during a rotation (S-161). */
 export const phoneHash = (e164: string) => getKeys().hmac("phone", e164);
-export function getPerson(id: string): PersonRow | undefined {
-  return getDb().prepare("SELECT * FROM persons WHERE id = ? AND deleted_at IS NULL").get(id) as unknown as PersonRow | undefined;
-}
-/** Same as getPerson on the async data layer. */
+/** The live person with this id, if any. */
 export async function getPersonAsync(id: string): Promise<PersonRow | undefined> { return (await new CoreStore(identityDb()).person(id)) as PersonRow | undefined; }
 /** Every live account stored under this phone hash. */
 export async function personsOnSimAsync(hash: string): Promise<PersonRow[]> { return (await new CoreStore(identityDb()).onPhoneHash(hash)) as PersonRow[]; }

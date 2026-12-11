@@ -17,7 +17,7 @@
  *              listSessions(personId) / revokeSessionById(personId, id) / revokeSessions(personId) (all); req.sessionId set by requireAuth.
  *   Roles      RoleName now: admin officer moderator politician journalist eci_liaison geo_reviewer volunteer (ROLE_NAMES exported).
  *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
- *              listRolesDetailed(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
+ *              listRolesDetailedAsync(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
  *   Audit      auditHeadAsync(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
  *              env CIVIC_ANCHOR_URL (+ CIVIC_ANCHOR_SECRET) selects the HTTP witness; CIVIC_AUDIT_ANCHOR_FILE the file sink.
@@ -867,13 +867,6 @@ export function listRoles(personId: string): { role: RoleName; jurisdiction: str
   const out = rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null }));
   if (!out.some((r) => r.role === "volunteer") && isPersonVolunteer(personId)) out.push({ role: "volunteer", jurisdiction: null });
   return out;
-}
-
-/** (addition) Like listRoles, with the department and grant metadata. */
-export function listRolesDetailed(personId: string): { role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[] {
-  const rows = getDb().prepare("SELECT role, jurisdiction, department, granted_by, granted_at FROM roles WHERE person_id = ? ORDER BY role, jurisdiction").all(personId) as unknown as
-    { role: RoleName; jurisdiction: string; department: string; granted_by: string; granted_at: string }[];
-  return rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }
 
 /** Same as hasRole on the async data layer. */
