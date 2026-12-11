@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createSessionAsync, getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
-import { createPersonAsync, grantVolunteer, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
+import { createPersonAsync, grantVolunteerAsync, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
 import { defaultJobs, resetJobsForTests, runJob, startJobs, stopJobs } from "../../../server/civic/jobs";
 import { caller, serveIdentity, signupVia } from "./helpers";
 
@@ -17,7 +17,7 @@ let n = 0;
 const phone = () => "+9198765" + String(70000 + ++n);
 async function volunteer(org: string | null) {
   const p = await createPersonAsync({ phone: phone(), pin: "5827", consentVersion: "v1" });
-  grantVolunteer(p.id, org ?? undefined);
+  await grantVolunteerAsync(p.id, org ?? undefined);
   return { id: p.id, token: await createSessionAsync(p.id) };
 }
 /** An adult enrolled by `vol` and activated, as the enrolment flow leaves it. */

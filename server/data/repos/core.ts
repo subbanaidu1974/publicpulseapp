@@ -182,6 +182,8 @@ export class CoreStore {
     await this.db.upsert("roles", { person_id: personId, role, jurisdiction, department, granted_by: grantedBy, granted_at: atIso }, ["person_id", "role", "jurisdiction"], ["department", "granted_by", "granted_at"]);
     if (role === "volunteer") await this.db.run("UPDATE persons SET role = 'volunteer' WHERE id = ?", [personId]);
   }
+  /** Flags a live person as a volunteer, with an optional organisation id for independence checks. */
+  async setVolunteer(personId: string, org: string | null): Promise<void> { await this.db.run("UPDATE persons SET role = 'volunteer', org = ? WHERE id = ? AND deleted_at IS NULL", [org, personId]); }
   /** Revokes a role at every scope; revoking volunteer clears the flag. */
   async revoke(personId: string, role: string): Promise<void> {
     await this.db.run("DELETE FROM roles WHERE person_id = ? AND role = ?", [personId, role]);

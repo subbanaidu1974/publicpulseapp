@@ -7,7 +7,7 @@
  * deleted outright. The enrolment context (volunteer, kind, ref) stays on the row for the T2 independence check and the re-check sampler.
  */
 import crypto from "node:crypto";
-import { audit, auditAsync, createSessionAsync, getDb, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration, runInTransaction } from "../core";
+import { auditAsync, createSessionAsync, getKeys, getSms, recordConsentAsync, registerErasureHookAsync, registerMigration } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { CoreStore } from "../../data/repos/core";
 import { EnrolmentStore } from "../../data/repos/enrolment";
@@ -36,27 +36,7 @@ const showCode = (c: string): string => c.slice(0, 4) + "-" + c.slice(4);
 const codeHash = (c: string): string => getKeys().hmac("enrolcode", normCode(c));
 const store = (): EnrolmentStore => new EnrolmentStore(identityDb());
 
-/** Delete pending enrolments past their expiry (the pending person row and its OTP go with them). Returns how many. */
-export function expirePendingEnrolments(now: Date = new Date()): number {
-  const d = getDb();
-  const rows = d.prepare("SELECT id, person_id FROM enrolments WHERE status = 'pending' AND expires_at <= ?").all(now.toISOString()) as { id: string; person_id: string | null }[];
-  for (const r of rows) {
-    runInTransaction(() => {
-      if (r.person_id) {
-        const p = d.prepare("SELECT phone_hash, flags FROM persons WHERE id = ?").get(r.person_id) as { phone_hash: string | null; flags: string } | undefined;
-        if (p && (JSON.parse(p.flags) as string[]).includes(PENDING_FLAG)) {
-          if (p.phone_hash) d.prepare("DELETE FROM otps WHERE phone_hash = ? AND purpose = 'enrol'").run(p.phone_hash);
-          d.prepare("DELETE FROM persons WHERE id = ?").run(r.person_id);
-        }
-      }
-      d.prepare("UPDATE enrolments SET status = 'expired', person_id = NULL, code_hash = NULL WHERE id = ?").run(r.id);
-    });
-    audit("system", "enrolment.expired", "enrolment:" + r.id, {});
-  }
-  return rows.length;
-}
-
-/** Same as expirePendingEnrolments on the async data layer. Each enrolment is ended in its own transaction, once. */
+/** Delete pending enrolments past their expiry (the pending person row and its OTP go with them). Returns how many. Each enrolment is ended in its own transaction, once. */
 export async function expirePendingEnrolmentsAsync(now: Date = new Date()): Promise<number> {
   let n = 0;
   for (const id of await store().overdue(now.toISOString())) {
