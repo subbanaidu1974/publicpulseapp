@@ -1,4 +1,4 @@
-﻿# Backend exit checklist (S-277), DRAFT
+# Backend exit checklist (S-277), DRAFT
 
 **Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. **Updated 2026-12-08 for three rows only** (S-246, the CI MySQL job, object storage) and for the owner's answers below, and on 2026-12-11 for three B1/B3 rows (cross-store statements, list paging, idempotency key on vote); every other row is still as of 2026-12-05 and was not rechecked. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
 
@@ -54,5 +54,3 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 3. Who signs and on what date, once the "not met" rows are closed.
 
 Signed by: ____________________   Date: ____________
-
-
