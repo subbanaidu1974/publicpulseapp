@@ -317,7 +317,7 @@ describe("one-time import of the pre-split single database", () => {
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id='i-old-1'").get()).toEqual({ reporter_id: "erased" });
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM ivr_call").get()).toMatchObject({ c: 0 });
     expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media").get()).toMatchObject({ c: 0 });
-  });
+  }, 60_000); // heavy one-time import: about 20 s on a slow Windows runner, right at the 20 s default
 
   it("@E2E-89 refuses a legacy file that predates the split release's schema", () => {
     const legacy = path.join(dir, "civic.db");

@@ -66,6 +66,14 @@ beforeAll(async () => {
   });
 }, 120_000);
 
+// A signed link's max-age is the time left until it expires, so the HEAD asked a moment after the GET may read one second less. Everything else must be equal.
+const sameCaching = (x: string, y: string): boolean => {
+  const age = (v: string): number | null => { const m = /max-age=(\d+)/.exec(v); return m ? Number(m[1]) : null; };
+  const [ax, ay] = [age(x), age(y)];
+  if (ax === null || ay === null) return x === y;
+  return Math.abs(ax - ay) <= 2 && x.replace(/max-age=\d+/, "") === y.replace(/max-age=\d+/, "");
+};
+
 describe("public reads (S-268) @E2E-378", () => {
   it("every public read says who may keep it, and one that may be kept carries an ETag", () => {
     const bad = reads().filter((s) => label.get(s.key) === "public").filter((s) => !s.cache || (kept(s.cache) && !s.etag)).map((s) => `${s.key} cache=${s.cache} etag=${s.etag}`);
@@ -106,7 +114,7 @@ describe("public reads (S-268) @E2E-378", () => {
   });
 
   it("HEAD answers with the validator and the caching of GET", () => {
-    const bad = again.filter((a) => a.head !== 200 || a.headEtag !== a.etag || a.headCache !== a.cache).map((a) => `${a.url} head=${a.head} etag ${a.etag} / ${a.headEtag} cache ${a.cache} / ${a.headCache}`);
+    const bad = again.filter((a) => a.head !== 200 || a.headEtag !== a.etag || !sameCaching(a.headCache, a.cache)).map((a) => `${a.url} head=${a.head} etag ${a.etag} / ${a.headEtag} cache ${a.cache} / ${a.headCache}`);
     expect(bad).toEqual([]);
   });
 
