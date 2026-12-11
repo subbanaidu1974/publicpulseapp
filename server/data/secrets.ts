@@ -21,9 +21,10 @@ export type StoreSchema = "identity" | "issues" | "survey" | "audit";
  *   PP_DB_<STORE>_URL       mysql://user@host:port/database   (a password may be in the URL, but is better kept apart)
  *   PP_DB_<STORE>_PASSWORD  replaces the password of the URL
  *   PP_DB_TLS_CA            path of the PEM file with the certificate authority of the database server
- * Each store has its own user, so there is deliberately no shared fallback. The running application still uses SQLite.
+ * `audit_redact` (PP_DB_AUDIT_REDACT_URL, PP_DB_AUDIT_REDACT_PASSWORD) is the audit schema's erasure user, a different user from `audit`
+ * (server/data/grants.ts). Each store has its own user, so there is deliberately no shared fallback. The running application still uses SQLite.
  */
-export function mysqlConfigFromEnv(store: StoreSchema, env: SecretEnv = process.env): MysqlConfig | null {
+export function mysqlConfigFromEnv(store: StoreSchema | "audit_redact", env: SecretEnv = process.env): MysqlConfig | null {
   const key = `PP_DB_${store.toUpperCase()}`;
   const url = readSecret(`${key}_URL`, env);
   if (!url) return null;

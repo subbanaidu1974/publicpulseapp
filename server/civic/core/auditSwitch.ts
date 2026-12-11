@@ -1,4 +1,4 @@
-import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv, type Db, type SecretEnv } from "../../data";
+import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv, type Db, type MysqlConfig, type SecretEnv } from "../../data";
 import { observeDb } from "../../data/observe";
 import { auditDb } from "./asyncBridge";
 import { auditWriterActive, useAuditWriter } from "./index";
@@ -10,7 +10,7 @@ import { auditWriterActive, useAuditWriter } from "./index";
  *   PP_AUDIT_STORE=data                       audit entries go to the database named by PP_DB_AUDIT_URL (MySQL), through AuditStore
  *   anything else                             the server refuses to start (a typo must not leave the log on the wrong side)
  *
- * With "data" the server starts only if the target is ready AND continues the chain the SQLite store ends with. Every refusal names what to do;
+ * With "data" the server starts only if the targets are ready AND continues the chain the SQLite store ends with. Every refusal names what to do;
  * none of them changes a row. Checks, in order:
  *   1. PP_DB_AUDIT_URL is set (there is deliberately no fallback), the connection works, and the audit tables and head row exist. The
  *      application user cannot create tables, so the migrations are run beforehand by the migrator (see docs/backend/AUDIT_STORE.md).
@@ -18,7 +18,8 @@ import { auditWriterActive, useAuditWriter } from "./index";
  *   3. The SQLite store's last entry (seq, hash) is in the target at the same seq with the same hash. That is no gap (the target is not
  *      behind) and no fork (the target is not a different history). The target may be AHEAD: that is a restart after the switch, when the
  *      SQLite store is frozen at the cutover head. An empty SQLite log needs nothing.
- * Only after all three does it call useAuditWriter, from which point the synchronous audit() refuses to run.
+ * 4. The redaction user (PP_DB_AUDIT_REDACT_URL, a different user from PP_DB_AUDIT_URL) is set, connects, and may read the head and UPDATE audit rows.
+ * Only after all four does it call useAuditWriter, from which point the synchronous audit() refuses to run.
  *
  * The target is checked cheaply (one row), not re-verified from the start: running `AuditStore.verify()` is the verifier's job (docs).
  */
@@ -56,6 +57,7 @@ export async function checkAuditTarget(db: Db, from: Head): Promise<Head> {
     throw new AuditSwitchRefused(`the audit database cannot be read (${((e as Error).message || "error").slice(0, 120)}); check PP_DB_AUDIT_URL and that the audit migrations were run`);
   }
   if (!head) throw new AuditSwitchRefused("audit_head has no row: run the audit migrations on the target first");
+  if (head.seq === 0 && head.hash !== AUDIT_GENESIS) throw new AuditSwitchRefused("audit_head of an empty log does not hold the genesis hash: repair the head row (AuditStore.adoptHead() on a verified copy) before switching");
   const at = async (seq: number) => (await db.get<{ hash: string }>("SELECT hash FROM audit_log WHERE seq = ?", [seq]))?.hash ?? null;
   if (head.seq > 0 && (await at(head.seq)) !== head.hash) throw new AuditSwitchRefused(`audit_head (seq ${head.seq}) does not match the log; run AuditStore.verify() and repair the head before switching`);
   const beyond = await db.get<{ s: number | string | null }>("SELECT MAX(seq) AS s FROM audit_log");
@@ -66,29 +68,60 @@ export async function checkAuditTarget(db: Db, from: Head): Promise<Head> {
 }
 
 /**
- * Does the switch for `env`. `db` is for tests (an already open data-layer handle); a real start builds the MySQL handle from PP_DB_AUDIT_URL.
- * Returns what it did; throws AuditSwitchRefused (after closing a handle it opened itself) when the target is not safe to switch to.
+ * Opens a handle from `PP_DB_AUDIT_<which>_URL`. Refusals name the variable, never its value.
  */
-export async function enableAuditStore(opts: { env?: SecretEnv; db?: Db } = {}): Promise<AuditSwitchResult> {
+function openFromEnv(which: "audit" | "audit_redact", env: SecretEnv): { db: Db; cfg: MysqlConfig } {
+  const url = which === "audit" ? "PP_DB_AUDIT_URL" : "PP_DB_AUDIT_REDACT_URL";
+  let cfg;
+  try { cfg = mysqlConfigFromEnv(which, env); } catch (e) { throw new AuditSwitchRefused((e as Error).message); }
+  if (!cfg) {
+    throw new AuditSwitchRefused(which === "audit" ? `${url} is not set`
+      : `${url} is not set: erasure redaction needs its own database user (the application user cannot UPDATE audit rows, see docs/backend/AUDIT_STORE.md and DB_SECURITY.md). Set ${url} (and PP_DB_AUDIT_REDACT_PASSWORD) to the pp_audit_redact user`);
+  }
+  return { db: observeDb(new MysqlDb(cfg), { store: "audit" }), cfg };
+}
+
+/** Throws AuditSwitchRefused unless `redactor` can do what `redactFor` does to the target. Changes no row (an UPDATE that matches none still needs the privilege). */
+export async function checkRedactorHandle(redactor: Db): Promise<void> {
+  try {
+    await redactor.get("SELECT seq FROM audit_head WHERE id = 1");
+    await redactor.run("UPDATE audit_log SET redacted = redacted WHERE seq = 0");
+  } catch (e) {
+    throw new AuditSwitchRefused(`the audit redaction user cannot read the head and update audit rows (${((e as Error).message || "error").slice(0, 120)}); check PP_DB_AUDIT_REDACT_URL and its grants (scripts/audit-grants.ts)`);
+  }
+}
+
+/**
+ * Does the switch for `env`. `db` and `redactDb` are for tests (already open data-layer handles); a real start builds the MySQL handles from
+ * PP_DB_AUDIT_URL (the application user) and PP_DB_AUDIT_REDACT_URL (the erasure user, a different user: the application user may only SELECT and
+ * INSERT audit rows). Both are required: without the second one every erasure would fail on the missing UPDATE privilege and be retried forever.
+ * Returns what it did; throws AuditSwitchRefused (after closing every handle it opened itself) when the target is not safe to switch to.
+ */
+export async function enableAuditStore(opts: { env?: SecretEnv; db?: Db; redactDb?: Db } = {}): Promise<AuditSwitchResult> {
   const env = opts.env ?? process.env;
   const mode = auditStoreModeFromEnv(env);
   if (mode === "sqlite") return { mode };
   if (auditWriterActive()) throw new AuditSwitchRefused("the audit writer is already switched in this process");
-  let db = opts.db ?? null;
-  const opened = !db;
-  if (!db) {
-    let cfg;
-    try { cfg = mysqlConfigFromEnv("audit", env); } catch (e) { throw new AuditSwitchRefused((e as Error).message); }
-    if (!cfg) throw new AuditSwitchRefused("PP_DB_AUDIT_URL is not set");
-    db = observeDb(new MysqlDb(cfg), { store: "audit" });
-  }
+  const opened: Db[] = [];
   try {
+    let db = opts.db ?? null;
+    let appCfg: MysqlConfig | undefined;
+    if (!db) { const o = openFromEnv("audit", env); db = o.db; appCfg = o.cfg; opened.push(db); }
+    let redactor = opts.redactDb ?? null;
+    if (!redactor) {
+      const o = openFromEnv("audit_redact", env);
+      redactor = o.db; opened.push(redactor);
+      if (appCfg && appCfg.user === o.cfg.user && appCfg.host === o.cfg.host && (appCfg.port ?? 3306) === (o.cfg.port ?? 3306) && appCfg.database === o.cfg.database) {
+        throw new AuditSwitchRefused("PP_DB_AUDIT_REDACT_URL names the same database user as PP_DB_AUDIT_URL: the redaction user must be a different user that alone may UPDATE audit rows");
+      }
+    }
     const from = await legacyHead(); // also settles the SQLite store and its pre-split import, which still writes through audit(), before the writer changes
     const head = await checkAuditTarget(db, from);
-    useAuditWriter(db);
+    await checkRedactorHandle(redactor);
+    useAuditWriter(db, redactor);
     return { mode, engine: db.engine, head, legacyHead: from };
   } catch (e) {
-    if (opened) await db.close().catch(() => undefined);
+    for (const h of opened) await h.close().catch(() => undefined);
     throw e;
   }
 }
