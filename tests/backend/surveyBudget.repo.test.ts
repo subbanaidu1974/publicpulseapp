@@ -11,8 +11,8 @@ const NOW = new Date("2026-12-01T10:00:00.000Z");
 function suite(label: string, make: () => Promise<Handle>): void {
   describe(`survey query budget on ${label} @E2E-343`, { timeout: 120_000 }, () => {
     let h: Handle;
-    beforeEach(async () => { resetDbForTests(); migrate(); h = await make(); setSurveyDb(h.db); });
-    afterEach(async () => { setSurveyDb(null); await h.done(); });
+    beforeEach(async () => { resetDbForTests(); migrate(); h = await make(); setSurveyDb(h.db); }, 60_000);
+    afterEach(async () => { setSurveyDb(null); await h.done(); }, 60_000);
     const global = () => new SurveyBudgetStore(h.db).used("2026-12-01", "s1", "global");
 
     it("simultaneous queries of one caller stop exactly at the caller limit, and refused ones are not counted", async () => {

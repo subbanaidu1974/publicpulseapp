@@ -20,8 +20,8 @@ const nonce = () => crypto.randomBytes(16).toString("base64url");
 function suite(label: string, make: () => Promise<TestDb>): void {
   describe(`credential issuing on ${label} @E2E-348`, { timeout: 120_000 }, () => {
     let h: TestDb;
-    beforeEach(async () => { resetDbForTests(); migrate(); credentialClock.now = () => T0; h = await make(); });
-    afterEach(async () => { credentialClock.now = () => new Date(); await h.done(); });
+    beforeEach(async () => { resetDbForTests(); migrate(); credentialClock.now = () => T0; h = await make(); }, 60_000);
+    afterEach(async () => { credentialClock.now = () => new Date(); await h.done(); }, 60_000);
     const issue = (who: string, survey: string, b: Buffer, n: string, at = T0) => issueCredential(who, survey, sk, b, n, at, h.db);
 
     it("issues once; the same request again inside the window replays the same signature", async () => {

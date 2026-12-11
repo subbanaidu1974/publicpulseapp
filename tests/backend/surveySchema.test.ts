@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { surveyMysqlDdl, surveySqliteObjects } from "../../scripts/survey-schema-lib";
 import { type Db } from "../../server/data";
@@ -7,6 +9,9 @@ import { mysqlSurvey, MYSQL_URL, sqliteSurvey } from "./surveyDbHelper";
 
 /** S-252: the MySQL schema of the survey store is derived from the SQLite migrations, with the same tables, columns, keys, indexes and refusals. */
 describe("survey store MySQL schema is derived from the SQLite store @E2E-340", () => {
+  it("server/data/schema/survey.mysql.sql matches what the migrations produce (npm run backend:schema)", () => {
+    expect(fs.readFileSync(path.resolve(__dirname, "../../server/data/schema/survey.mysql.sql"), "utf8").replace(/\r\n/g, "\n")).toBe(surveyMysqlDdl());
+  });
   it("covers every survey table, every table the store registry says it owns, and every trigger", () => {
     const objects = surveySqliteObjects();
     const tables = objects.filter((o) => o.type === "table" && o.name !== "migrations" && !o.name.startsWith("sqlite_")).map((o) => o.name).sort();
