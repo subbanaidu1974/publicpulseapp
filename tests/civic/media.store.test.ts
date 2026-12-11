@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
-import { pseudonymsOf } from "../../server/civic/core/pseudonyms";
+import { pseudonymsOfAsync } from "../../server/civic/core/pseudonyms";
 import { HeuristicScanner, setMediaScanner } from "../../server/civic/issues/media";
 import { mediaRouter } from "../../server/civic/mediahub";
 import { contentDb, setContentDb } from "../../server/media/db";
@@ -113,7 +113,7 @@ describe("two-step media uploads (S-258) @E2E-395", () => {
     expect((await call("GET", `/${t.upload_id}`, other.token)).status).toBe(404);
     const row = (await new MediaRepo(await contentDb()).get(t.upload_id))!;
     expect(row.owner_id).not.toContain(me.id);
-    expect(pseudonymsOf(me.id)).toContain(row.owner_id);
+    expect(await pseudonymsOfAsync(me.id)).toContain(row.owner_id);
     expect(Date.parse(row.retention_until!) - Date.parse(row.completed_at!)).toBe(180 * 86_400_000);
   });
 

@@ -16,7 +16,7 @@ import { Router } from "express";
 import express from "express";
 import { auditAsync, canonicalJson, hasRoleAsync, requireAuth, requireRole } from "../core";
 import { surveyTx } from "../surveys/db";
-import { reviewerConflict } from "../surveys/panel";
+import { reviewerConflictAsync } from "../surveys/panel";
 import { registryNow } from "../surveys/types";
 import { antiAstroturf, buildReport, commentClusters, reviewCoverage, runReviewer, suggestSample, themesOf } from "./analysis";
 import { consultations, currentContent, getConsultation, isOwner, logEvent, officerDepartment, reportRow, reportState, staffRole, visible } from "./registry";
@@ -147,7 +147,7 @@ reportRouter.post("/:id/closing-report/publish", requireRole("admin", "survey_pa
   if (!visible(c)) return fail(res, 404, "not_found");
   if (c.status !== "closed") return fail(res, 409, "not_closed", { status: c.status });
   if (await reportRow(c.id)) return fail(res, 409, "report_published");
-  const conflict = reviewerConflict(me, consultActor(me), c.creator_pseudonym, "government", null, c.department);
+  const conflict = await reviewerConflictAsync(me, consultActor(me), c.creator_pseudonym, "government", null, c.department);
   if (conflict) return fail(res, 403, "reviewer_conflict", { reason: conflict });
   // Built and stored under the lock of the consultation: what a department or a reviewer adds at the same moment is in the report or refused.
   const out = await surveyTx(async (tx, log) => {

@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getKeys, registerMigration, registerStoreErasureHookAsync, auditAsync } from "../core";
 import { issuesDb } from "../core/asyncBridge";
-import { linkPerson, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
+import { linkPersonAsync, mediaOwnerPseudonym, profilePhotoKey } from "../core/pseudonyms";
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { rateAllowAsync, rateCountAsync } from "../identity/service";
 
@@ -311,7 +311,7 @@ export async function storeMedia(ownerId: string, data: Buffer, declaredMime: st
   const retain = new Date(now.getTime() + mediaRetentionDays() * 86400_000).toISOString();
   await media().insert({ id, owner_id: mediaOwnerPseudonym(id, ownerId), kind: s.kind, mime: s.mime, bytes: clean.length, file, created_at: now.toISOString(), retain_until: retain });
   (await rateAllowAsync("media:" + ownerId, Number.MAX_SAFE_INTEGER, dayWindowMs, now.getTime())); // record the upload against the daily quota
-  linkPerson(ownerId, "media", id, null, now);
+  await linkPersonAsync(ownerId, "media", id, null, now);
   await auditAsync(ownerId, "issue.media_upload", `media:${id}`, { kind: s.kind, bytes: clean.length, scanner: sc.name });
   return { id, ref: `media:${id}`, kind: s.kind, mime: s.mime, bytes: clean.length, retain_until: retain };
 }

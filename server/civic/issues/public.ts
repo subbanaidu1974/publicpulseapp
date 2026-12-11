@@ -3,7 +3,7 @@
  * and the bulk export. Everything here is identical for every caller, never carries the reporter id or any personal field, and only
  * covers issues whose moderation state is "ok". Free text is sanitised again on the way out (defence in depth behind moderation).
  */
-import { myIssueIds, reporterPseudonym } from "../core/pseudonyms";
+import { myIssueIdsAsync, reporterPseudonym } from "../core/pseudonyms";
 import { ancestorsAsync, electionConstituency, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { issuesDb } from "../core/asyncBridge";
 import { IssueCore, type IssueRow } from "../../data/repos/issueCore";
@@ -289,7 +289,7 @@ export function moderationClasses(reasons: string | null | undefined): Moderatio
 
 type PlaceResolver = ReturnType<typeof createPlaceResolverAsync>;
 async function ownedRows(personId: string, only?: string): Promise<IssueRow[]> {
-  const ids = [...new Set(myIssueIds(personId))].filter(id => !only || id === only);
+  const ids = [...new Set(await myIssueIdsAsync(personId))].filter(id => !only || id === only);
   const core = new IssueCore(issuesDb());
   const out: IssueRow[] = [];
   for (const id of ids) {

@@ -23,7 +23,7 @@ const withAudio = () => {
 describe("consultation list items (S-154)", () => {
   it("@E2E-169 list items carry affected groups and the clause count; state is a server-side filter", async () => {
     const { id } = await openConsultation();
-    const tg = await call(officer("Revenue"), "POST", "", draft({ scope: { state: "TG", units: {} } }));
+    const tg = await call(await officer("Revenue"), "POST", "", draft({ scope: { state: "TG", units: {} } }));
     expect(tg.status).toBe(201);
     const list = await call(null, "GET", "");
     const item = list.body.consultations.find((x: any) => x.id === id);
@@ -43,7 +43,7 @@ describe("reviewed audio (S-154)", () => {
     const { id, creator } = await openConsultation(withAudio() as any);
     const url = `/${id}/audio/upload?clause=1&group=farmers`;
     const play = `/${id}/clauses/1/audio/farmers`;
-    expect((await callRaw(citizen(), "POST", url, ogg(), { "content-type": "audio/ogg" })).status).toBe(403);
+    expect((await callRaw(await citizen(), "POST", url, ogg(), { "content-type": "audio/ogg" })).status).toBe(403);
     expect((await callRaw(null, "POST", url, ogg(), { "content-type": "audio/ogg" })).status).toBe(401);
     expect((await callRaw(creator, "POST", url, Buffer.from("{\"not\":\"audio\"} padding padding"), { "content-type": "audio/ogg" })).json().code).toBe("audio_type_unsupported");
     expect((await callRaw(creator, "POST", url, ogg(), { "content-type": "text/html" })).json().code).toBe("audio_type_unsupported");
@@ -63,7 +63,7 @@ describe("reviewed audio (S-154)", () => {
     expect(early.json().code).toBe("audio_not_reviewed");
     expect(early.headers.get("cache-control")).toBe("no-store");
     expect((await call(creator, "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(403);
-    expect((await call(admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(200);
+    expect((await call(await admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(200);
     const ok = await callRaw(null, "GET", play);
     expect(ok.status).toBe(200);
     expect(ok.headers.get("content-type")).toBe("audio/ogg");
@@ -103,9 +103,9 @@ describe("staff views (S-154)", () => {
     const fix = { reason_en: "Corrected the payment period in clause 2", clauses: [{ n: 2, summary_en: "Traders must pay farmers within five days of a sale.", summary_te: "అమ్మకం జరిగిన ఐదు రోజుల్లోగా వ్యాపారులు రైతులకు చెల్లించాలి." }] };
     const corr = await call(creator, "POST", `/${id}/corrections`, fix);
     expect((await call(null, "GET", `/${id}/corrections`)).status).toBe(401);
-    expect((await call(citizen(), "GET", `/${id}/corrections`)).status).toBe(403);
-    expect((await call(officer("Revenue"), "GET", `/${id}/corrections`)).status).toBe(403);
-    for (const who of [creator, admin(), person({ role: "survey_panel" })]) {
+    expect((await call(await citizen(), "GET", `/${id}/corrections`)).status).toBe(403);
+    expect((await call(await officer("Revenue"), "GET", `/${id}/corrections`)).status).toBe(403);
+    for (const who of [creator, await admin(), await person({ role: "survey_panel" })]) {
       const r = await call(who, "GET", `/${id}/corrections?status=pending`);
       expect(r.status).toBe(200);
       expect(r.body.corrections).toHaveLength(1);
@@ -113,23 +113,23 @@ describe("staff views (S-154)", () => {
       expect(r.body.corrections[0].diff).toEqual(expect.arrayContaining([expect.objectContaining({ clause: 2, field: "summary_en", before: expect.stringContaining("seven days"), after: expect.stringContaining("five days") })]));
       expect(r.body.corrections[0].diff.every((d: any) => d.clause === 2)).toBe(true);
     }
-    await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
     expect((await call(creator, "GET", `/${id}/corrections`)).body.corrections[0]).toMatchObject({ status: "pending", approvals: 1 });
-    await call(admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
+    await call(await admin(), "POST", `/${id}/panel/review`, { decision: "approve", correction_id: corr.body.id });
     expect((await call(creator, "GET", `/${id}/corrections?status=pending`)).body.corrections).toHaveLength(0);
     expect((await call(creator, "GET", `/${id}/corrections`)).body.corrections[0]).toMatchObject({ status: "applied" });
   });
 
   it("@E2E-169 held comments are listed to moderators with feedback ids; release or reject through the moderate route", async () => {
     const { id } = await openConsultation();
-    const p = citizen();
+    const p = await citizen();
     const held = await call(p, "POST", `/${id}/feedback`, { clause: 2, stance: "oppose", comment: "call me on 9876543210 about this", public_ok: true });
     expect(held.body.comment_status).toBe("held");
-    await call(citizen(), "POST", `/${id}/feedback`, { clause: 1, stance: "support", comment: "fine as written", public_ok: true });
+    await call(await citizen(), "POST", `/${id}/feedback`, { clause: 1, stance: "support", comment: "fine as written", public_ok: true });
     expect((await call(null, "GET", `/${id}/comments/held`)).status).toBe(401);
-    expect((await call(citizen(), "GET", `/${id}/comments/held`)).status).toBe(403);
-    expect((await call(officer("Agriculture"), "GET", `/${id}/comments/held`)).status).toBe(403);
-    const mod = person({ role: "moderator" });
+    expect((await call(await citizen(), "GET", `/${id}/comments/held`)).status).toBe(403);
+    expect((await call(await officer("Agriculture"), "GET", `/${id}/comments/held`)).status).toBe(403);
+    const mod = await person({ role: "moderator" });
     const q = await call(mod, "GET", `/${id}/comments/held`);
     expect(q.status).toBe(200);
     expect(q.body.comments).toHaveLength(1);

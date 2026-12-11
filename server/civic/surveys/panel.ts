@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { listRolesDetailed, listRolesDetailedAsync } from "../core";
+import { listRolesDetailedAsync } from "../core";
 import { surveyPolicy } from "./types";
 import type { Finding, OrgKind, QuestionInput, TopicClass, WordingSnapshot } from "./types";
 
@@ -106,8 +106,6 @@ const tagsOfRoles = (roles: { role: string; department: string | null }[]): stri
 };
 
 /** Organisation tags of a person (roles held), used for the creator/reviewer conflict rule. Tag = "kind:code". */
-export function orgTagsOf(personId: string): string[] { return tagsOfRoles(listRolesDetailed(personId)); }
-/** Same as orgTagsOf on the async data layer. */
 export async function orgTagsOfAsync(personId: string): Promise<string[]> { return tagsOfRoles(await listRolesDetailedAsync(personId)); }
 
 export const orgTag = (kind: OrgKind, code: string | null): string => {
@@ -116,11 +114,6 @@ export const orgTag = (kind: OrgKind, code: string | null): string => {
 };
 
 /** Reviewer conflict: the creator themself, or anyone sharing the creator's organisation. */
-export function reviewerConflict(reviewerId: string, reviewerPseudonym: string, creatorPseudonym: string, creatorKind: OrgKind, creatorCode: string | null, creatorDepartment: string | null): string | null {
-  if (reviewerPseudonym === creatorPseudonym) return "creator";
-  return conflictOf(orgTagsOf(reviewerId), creatorKind, creatorCode, creatorDepartment);
-}
-/** Same as reviewerConflict on the async data layer. */
 export async function reviewerConflictAsync(reviewerId: string, reviewerPseudonym: string, creatorPseudonym: string, creatorKind: OrgKind, creatorCode: string | null, creatorDepartment: string | null): Promise<string | null> {
   if (reviewerPseudonym === creatorPseudonym) return "creator";
   return conflictOf(await orgTagsOfAsync(reviewerId), creatorKind, creatorCode, creatorDepartment);

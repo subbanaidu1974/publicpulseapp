@@ -1,6 +1,6 @@
 # Backend exit checklist (S-277), DRAFT
 
-**Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. **Updated 2026-12-08 for three rows only** (S-246, the CI MySQL job, object storage) and for the owner's answers below; every other row is still as of 2026-12-05 and was not rechecked. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
+**Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. **Updated 2026-12-08 for three rows only** (S-246, the CI MySQL job, object storage) and for the owner's answers below, and on 2026-12-11 for three B1/B3 rows (cross-store statements, list paging, idempotency key on vote); every other row is still as of 2026-12-05 and was not rechecked. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
 
 Meaning: **met** = a test or a command run in this branch shows it; **partly** = built, with a stated gap; **not met**; **unknown** = not checked here.
 
@@ -16,8 +16,8 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Every table in MySQL under the right schema, placement test | partly | Generated baselines exist (`server/data/schema/*.mysql.sql`); `issues.mysql.sql` is stale after S-268 until regenerated. |
-| No statement joins across schemas | unknown | Not checked here. |
+| Every table in MySQL under the right schema, placement test | partly | Generated baselines exist (`server/data/schema/*.mysql.sql`); regenerated 2026-12-11 with `npm run backend:schema`: no content change, so identity, issues and survey are current; each has a drift test (`identitySchema`, `issuesSchema`, `surveySchema` under `tests/backend`, no MySQL needed). |
+| No statement joins across schemas | met (static) | `tests/backend/storeJoins.test.ts`: no SQL string literal in `server/data/repos` or `server/data/schema` names tables of two stores, no foreign key in the three MySQL baselines leaves its store, and the table placement lists agree with the baselines. It reuses the `STORE_TABLES` lists of `tests/civic/stores.test.ts` (@E2E-89, which scans `server/civic` and still covers SQLite `ATTACH`) rather than copying that test. Limit: it reads one string literal at a time; SQL built from several literals or a table name in a variable is not seen, and the media hub and video tables are in no store list. A run against live MySQL schemas is not done. |
 | Full vitest and Playwright pass against MySQL | not met | Not run by me. |
 | One-time SQLite to MySQL copy with row counts and checksums; rollback rehearsed (S-256) | not met | Not done; the app stays single-replica until that cutover (`docs/DEPLOYMENT.md` section 8). |
 
@@ -34,8 +34,8 @@ Meaning: **met** = a test or a command run in this branch shows it; **partly** =
 | Criterion | State | Evidence or gap |
 |---|---|---|
 | Every route has an authorisation entry; a route without one cannot be mounted | partly | `server/authz/table.ts` and its tests pass; the tech lead must add entries for routes merged from other branches. Several access findings are open (see the handover). |
-| Growing lists page by cursor | partly | Issue lists, role requests and audit entries page (`server/http/paging.ts`). Feed, news, videos, reports: not checked here. |
-| Retryable writes accept an idempotency key | partly | Issue report, me-too and upload completion do (S-265). Vote: not checked. Limits: the stored answer is not written in the same transaction as the work, and a 4xx answer is replayed too. |
+| Growing lists page by cursor | partly | Checked 2026-12-11 (`tests/backend/listPaging.test.ts`, which keeps the paged ones paged and the 1 to 200 limit cap). Paged with `next_cursor`: issue list (default 50, most 100), issue feed (most 500), export, moderation queue (most 200), role requests, audit entries, news, video library, admin sources and reports (the shared helper, `server/http/paging.ts`, most 200), admin library videos. **Not paged (findings):** the officer queue (limit only, most 200), admin people requests (fixed 200, no cursor), role requests without `limit` (newest 200), admin sources without `limit` (all rows), videocast admin list (all rows), `GET /issues/mine` (all of one person's reports), lexicon changes (all). Paging on the shared routes is opt-in, so a client that sends no `limit` is not paged. Route behaviour was not changed. |
+| Retryable writes accept an idempotency key | partly | Issue report, me-too and upload completion do (S-265). **Vote: not met.** There is no route named vote. The nearest are broadcast `POST /:id/answer` and survey `POST /:id/respond`, which are anonymous and must not take a person-scoped key (`server/http/idempotency.ts` header), and `POST /issues/:id/confirm` (body `vote`), which has no key; `tests/backend/listPaging.test.ts` pins the four routes that use `idempotent()`. Production code unchanged. Limits: the stored answer is not written in the same transaction as the work, and a 4xx answer is replayed too. |
 
 ## B4
 

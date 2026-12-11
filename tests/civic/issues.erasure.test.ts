@@ -2,8 +2,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STORE_NAMES, audit, createSessionAsync, grantRole as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
-import { pseudonymsOf, reporterPseudonym } from "../../server/civic/core/pseudonyms";
+import { STORE_NAMES, audit, createSessionAsync, grantRoleAsync as grantCoreRole, getDb, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
+import { pseudonymsOfAsync, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { appeal, clock, grantRoleAsync, meToo, moderate, rebuttal, reportIssue, transition } from "../../server/civic/issues/service";
@@ -88,18 +88,18 @@ describe("erasure completeness (S-143)", () => {
     // IVR call state naming the person (and a shared-SIM neighbour)
     await callStore.put({ callId: "call-erase-1", phone: "9876522222", state: "pin", createdAt: Date.now(), turns: 1, adults: [id, "someone-else"], personId: id, needsPin: true });
     // S-145: the victim is also a representative who replied on an issue and forwarded it to the (mock) grievance system
-    grantCoreRole("system", id, "politician", "DEMO-C-TNL");
+    await grantCoreRole("system", id, "politician", "DEMO-C-TNL");
     await postReply(id, other.id, { text: "We have asked the department to look into the transformer problem this week." }, T0);   // rep_reply.author_id
     setGrievanceAdapter(new MockGrievanceAdapter());
     await forwardToGrievance(id, other.id, T0);                                                                              // grievance_link.requested_by
     setGrievanceAdapter(null);
     // S-49 assisted participation: the victim is a coordinator who formed a pair, one of its two assistants, a reviewer and an admin who asked for the kill switch
     const mate = await createPersonAsync({ phone: "+919876544455", pin: "4821", consentVersion: "v1" }), partner = await createPersonAsync({ phone: "+919876544456", pin: "4821", consentVersion: "v1" });
-    for (const p of [mate, partner]) grantCoreRole("system", p.id, "volunteer");
-    grantCoreRole("system", id, "assist_coordinator", ""); grantCoreRole("system", id, "assist_reviewer", ""); grantCoreRole("system", id, "volunteer", "");
+    for (const p of [mate, partner]) await grantCoreRole("system", p.id, "volunteer");
+    await grantCoreRole("system", id, "assist_coordinator", ""); await grantCoreRole("system", id, "assist_reviewer", ""); await grantCoreRole("system", id, "volunteer", "");
     await createPair(id, { village_lgd: "DEMO-V-KLR", member_a: mate.id, member_b: partner.id }, T0);                  // assist_pair.formed_by
     const coord2 = await createPersonAsync({ phone: "+919876544458", pin: "4821", consentVersion: "v1" }), mate2 = await createPersonAsync({ phone: "+919876544457", pin: "4821", consentVersion: "v1" });
-    grantCoreRole("system", coord2.id, "assist_coordinator", ""); grantCoreRole("system", mate2.id, "volunteer", "");
+    await grantCoreRole("system", coord2.id, "assist_coordinator", ""); await grantCoreRole("system", mate2.id, "volunteer", "");
     await createPair(coord2.id, { village_lgd: "DEMO-V-ANM", member_a: id, member_b: mate2.id }, T0);                                  // assist_pair.member_a
     const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
     await recordIssue(id, mate2.id, { category: "roads", description_en: "Culvert near the market is broken", adult_attested: true, consent_a: { adult: true, explained: true, willing_self: true, deletion_known: true }, consent_b: { adult: true, explained: true, willing_self: true, deletion_known: true } }, T0); // assisted_record.consent_by_a
@@ -113,7 +113,7 @@ describe("erasure completeness (S-143)", () => {
     // S-74: the issues store holds NO person id, only keyed pseudonyms; the identity store keeps the roles and the encrypted way back.
     expect(scanAll(id, ["issues", "audit", "survey"]).filter((h) => !h.startsWith("audit_log.")), "issues/survey stores must not contain the person id").toEqual([]);
     expect(tablesWith(id, ["identity"])).toContain("officer_role");
-    const pseudonyms = pseudonymsOf(id);
+    const pseudonyms = await pseudonymsOfAsync(id);
     expect(pseudonyms.length).toBeGreaterThan(4);
     const before = tablesWithAny(pseudonyms, ["issues"]);
     const personTables = ["issue", "issue_me_too", "issue_sample", "issue_appeal", "issue_media", "officer_rebuttal", "moderation_action", "lexicon_change", "ivr_call", "rep_reply", "grievance_link", "assist_pair", "assisted_record", "assist_recheck", "assisted_switch_request"];
@@ -166,7 +166,7 @@ describe("erasure completeness (S-143)", () => {
     await deleteAccountAsync(a.id);
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ib.id)).toMatchObject({ reporter_id: reporterPseudonym(ib.id, b.id) });
     expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(ia.id)).toMatchObject({ reporter_id: "erased" });
-    expect(tablesWithAny(pseudonymsOf(b.id), ["issues"])).toContain("issue");
+    expect(tablesWithAny(await pseudonymsOfAsync(b.id), ["issues"])).toContain("issue");
     expect(tablesWith(b.id, ["issues"]).size).toBe(0); // and still no person id in the issues store
   });
 });

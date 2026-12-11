@@ -5,7 +5,7 @@ import {
   resetDbForTests, setAnchorSink, verifyAuditChain, verifyAuditChainAsync, type AnchorRecord,
 } from "../../server/civic/core";
 import {
-  linkPerson, linkPersonAsync, myIssueIds, myIssueIdsAsync, pseudonymsOf, pseudonymsOfAsync, randomVillageReporters, randomVillageReportersAsync,
+  linkPersonAsync, myIssueIdsAsync, pseudonymsOfAsync, randomVillageReportersAsync,
 } from "../../server/civic/core/pseudonyms";
 import type { Db } from "../../server/data";
 import { AuditStore } from "../../server/data/repos/audit";
@@ -96,21 +96,18 @@ const mysqlAudit = async (url: string): Promise<TestDb> => {
 };
 
 describe("issue links and pseudonyms on the data layer (S-250) @E2E-314", () => {
-  it("the synchronous and async versions read each other's links and give the same answers", async () => {
+  it("links are written once, read back as issue ids and pseudonyms, and sampled by village", async () => {
     const people = ["person-a", "person-b", "person-c"];
-    linkPerson(people[0], "issue", "ISS-1", "village-1");
+    await linkPersonAsync(people[0], "issue", "ISS-1", "village-1");
     await linkPersonAsync(people[0], "issue", "ISS-1", "village-1"); // a repeat changes nothing
     await linkPersonAsync(people[0], "issue", "ISS-2", "village-1");
     await linkPersonAsync(people[0], "media", "ISS-1");
-    linkPerson(people[1], "issue", "ISS-3", "village-1");
+    await linkPersonAsync(people[1], "issue", "ISS-3", "village-1");
     await linkPersonAsync(people[2], "issue", "ISS-4", "village-2");
     expect((await myIssueIdsAsync(people[0])).sort()).toEqual(["ISS-1", "ISS-2"]);
-    for (const p of people) {
-      expect((await myIssueIdsAsync(p)).sort()).toEqual(myIssueIds(p).sort());
-      expect((await pseudonymsOfAsync(p)).sort()).toEqual(pseudonymsOf(p).sort());
-    }
+    expect((await myIssueIdsAsync(people[1])).sort()).toEqual(["ISS-3"]);
+    expect(await myIssueIdsAsync(people[2])).toEqual(["ISS-4"]);
     expect(await pseudonymsOfAsync(people[0])).toHaveLength(5); // actor, IVR, two issues, one media object
-    expect((await randomVillageReportersAsync("village-1", 10)).sort()).toEqual(randomVillageReporters("village-1", 10).sort());
     expect((await randomVillageReportersAsync("village-1", 10)).sort()).toEqual([people[0], people[1]]);
     expect(await randomVillageReportersAsync("village-1", 1)).toHaveLength(1);
     expect(await randomVillageReportersAsync("village-1", 0)).toEqual([]);

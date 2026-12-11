@@ -3,7 +3,7 @@
  * Exported signatures that existed in the frozen contract are unchanged; additions are marked "(addition)".
  *
  * ROLES (addition; for the issues agent and other modules): roles live in the `roles` table keyed to person_id.
- *   grantRole(grantedBy, personId, role, jurisdiction?)  grantedBy = an admin person id or "system" (ops); throws otherwise; audited.
+ *   grantRoleAsync(grantedBy, personId, role, jurisdiction?)  grantedBy = an admin person id or "system" (ops); throws otherwise; audited.
  *   revokeRoleAsync(revokedBy, personId, role)           audited.
  *   hasRole(personId, role, jurisdiction?)               role = "admin" | "officer" | "moderator". A grant with a null jurisdiction covers
  *                                                        every jurisdiction; a scoped grant covers only that exact scope string.
@@ -16,8 +16,8 @@
  *   Sessions   createSession(personId, {label?}) (TTL CIVIC_SESSION_TTL_DAYS, default 7, sliding refresh, hard cap CIVIC_SESSION_MAX_DAYS=30)
  *              listSessions(personId) / revokeSessionById(personId, id) / revokeSessions(personId) (all); req.sessionId set by requireAuth.
  *   Roles      RoleName now: admin officer moderator politician journalist eci_liaison geo_reviewer volunteer (ROLE_NAMES exported).
- *              grantRole(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
- *              listRolesDetailed(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
+ *              grantRoleAsync(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
+ *              listRolesDetailedAsync(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
  *   Audit      auditHeadAsync(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
  *              env CIVIC_ANCHOR_URL (+ CIVIC_ANCHOR_SECRET) selects the HTTP witness; CIVIC_AUDIT_ANCHOR_FILE the file sink.
@@ -446,10 +446,6 @@ function writeAudit(actor: string, action: string, object: string, metaJson: str
 }
 
 /** (addition) Log a privileged/sensitive read (who, what, why). Call this wherever an operator reads personal data. */
-export function auditPrivilegedRead(actor: string, object: string, purpose: string): void {
-  audit(actor, "read.sensitive", object, { purpose });
-}
-/** (S-253) The async form of auditPrivilegedRead. */
 export function auditPrivilegedReadAsync(actor: string, object: string, purpose: string): Promise<void> {
   return auditAsync(actor, "read.sensitive", object, { purpose });
 }
@@ -833,23 +829,6 @@ CREATE UNIQUE INDEX idx_persons_email_hash ON persons(email_hash) WHERE email_ha
 // Erasing a person removes the roles they hold.
 registerErasureHookAsync("core.roles", (personId, db) => new CoreStore(db).eraseRoles(personId));
 
-/**
- * Grant a role. `grantedBy` must be "system" (ops tooling) or a person holding the admin role. Always audited.
- * jurisdiction = optional scope (e.g. an LGD code); department = optional department (officers).
- */
-export function grantRole(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null): void {
-  if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
-  if (grantedBy !== "system" && !hasRole(grantedBy, "admin")) throw new Error("only an admin can grant roles");
-  const d = getDb();
-  if (!d.prepare("SELECT 1 AS x FROM persons WHERE id = ? AND deleted_at IS NULL").get(personId)) throw new Error("person not found");
-  runInTransaction(() => {
-    d.prepare("INSERT OR REPLACE INTO roles (person_id, role, jurisdiction, department, granted_by, granted_at) VALUES (?,?,?,?,?,?)")
-      .run(personId, role, jurisdiction ?? "", department ?? "", grantedBy, new Date().toISOString());
-    if (role === "volunteer") d.prepare("UPDATE persons SET role = 'volunteer' WHERE id = ?").run(personId);
-    audit(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
-  });
-}
-
 const isPersonVolunteer = (personId: string): boolean =>
   !!getDb().prepare("SELECT 1 AS x FROM persons WHERE id = ? AND role = 'volunteer' AND deleted_at IS NULL").get(personId);
 
@@ -869,13 +848,6 @@ export function listRoles(personId: string): { role: RoleName; jurisdiction: str
   return out;
 }
 
-/** (addition) Like listRoles, with the department and grant metadata. */
-export function listRolesDetailed(personId: string): { role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[] {
-  const rows = getDb().prepare("SELECT role, jurisdiction, department, granted_by, granted_at FROM roles WHERE person_id = ? ORDER BY role, jurisdiction").all(personId) as unknown as
-    { role: RoleName; jurisdiction: string; department: string; granted_by: string; granted_at: string }[];
-  return rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
-}
-
 /** Same as hasRole on the async data layer. */
 export function hasRoleAsync(personId: string, role: RoleName, jurisdiction?: string | null): Promise<boolean> { return core().holds(personId, role, jurisdiction); }
 /** Same as listRoles on the async data layer. */
@@ -888,7 +860,10 @@ export async function listRolesAsync(personId: string): Promise<{ role: RoleName
 export async function listRolesDetailedAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[]> {
   return (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }
-/** Same as grantRole on the async data layer; pass a transaction handle to grant together with other writes. A failed audit write rolls the grant back. */
+/**
+ * Grant a role. `grantedBy` must be "system" (ops tooling) or a person holding the admin role. Always audited.
+ * jurisdiction = optional scope (e.g. an LGD code); department = optional department (officers). Pass a transaction handle to grant together with other writes. A failed audit write rolls the grant back.
+ */
 export async function grantRoleAsync(grantedBy: string, personId: string, role: RoleName, jurisdiction?: string | null, department?: string | null, db?: Db): Promise<void> {
   if (!ROLE_NAMES.includes(role)) throw new Error("unknown role");
   if (grantedBy !== "system" && !(await hasRoleOn(db, grantedBy, "admin"))) throw new Error("only an admin can grant roles");
@@ -899,7 +874,7 @@ export async function grantRoleAsync(grantedBy: string, personId: string, role: 
     await auditAsync(grantedBy, "role.grant", "person:" + personId, { role, jurisdiction: jurisdiction ?? "", ...(department ? { department } : {}) });
   });
 }
-/** Revoke a role (all scopes of it). Same authority rule as grantRole. */
+/** Revoke a role (all scopes of it). Same authority rule as grantRoleAsync. */
 export async function revokeRoleAsync(revokedBy: string, personId: string, role: RoleName, db?: Db): Promise<void> {
   if (revokedBy !== "system" && !(await hasRoleOn(db, revokedBy, "admin"))) throw new Error("only an admin can revoke roles");
   await (db ?? identityDb()).tx(async (t) => {

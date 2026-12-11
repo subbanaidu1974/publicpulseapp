@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  FileAnchorSink, anchorAuditHead, audit, auditPrivilegedRead, createSessionAsync, getDb, getKeys, getSms, migrate, registerMigration,
+  FileAnchorSink, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getSms, migrate, registerMigration,
   requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsentAsync, redactAuditFor, getStore } from "../../server/civic/core";
 
 beforeEach(() => { resetDbForTests(); migrate(); });
@@ -84,8 +84,8 @@ describe("core: audit log (S-42)", () => {
     expect(verifyAuditChain()).toMatchObject({ ok: false, brokenAt: 2 });
   });
 
-  it("@E2E-51 a privileged read is itself logged", () => {
-    auditPrivilegedRead("officer-7", "person:abc", "grievance review");
+  it("@E2E-51 a privileged read is itself logged", async () => {
+    await auditPrivilegedReadAsync("officer-7", "person:abc", "grievance review");
     const row = getStore("audit").prepare("SELECT actor, action, object, meta FROM audit_log WHERE action = 'read.sensitive'").get() as { actor: string; object: string; meta: string };
     expect(row.actor).toBe("officer-7");
     expect(row.object).toBe("person:abc");

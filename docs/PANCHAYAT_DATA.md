@@ -156,3 +156,12 @@ $env:PANCHAYAT_UNITS_DIR = (Resolve-Path e2e/fixtures/panchayat).Path; npm run d
 - **Browsing.** Lists are paged at 200 rows. The view (election, district, mandal, search, page) is kept in the address after `#/analytics/panchayat?` and can be shared.
 - **Constituency pages** list the seat's mandals (from `ac-units.json`) and the gram panchayats the directory puts under them. A mandal shared between seats is marked and listed whole under each. A panchayat shows a result only when a row of the newest loaded gram panchayat election was matched to it; otherwise "not loaded". API: `GET /api/v1/analytics/panchayat/:state/constituency/:acNo`.
 - **Telugu** strings of these screens are machine-drafted and need review by a native speaker. Server notes under the tables are in English only.
+
+## Native review
+
+The Telugu text on the panchayat screens is machine-drafted and has not been read by a native speaker (story S-218). To make that review easy:
+
+1. `npx tsx scripts/panchayat-telugu-review.ts` lists every English and Telugu string pair used by the panchayat screens and writes `docs/data/panchayat-telugu-review.csv` (opens in Excel with Telugu intact) and `docs/data/panchayat-telugu-review.md` (the same table for reading). Run it again after any wording change; a test fails if the committed CSV is out of date.
+2. The reviewer opens the CSV and reads the columns key, where it appears, English and Telugu (machine-drafted). Where the draft is wrong or unnatural, they type the correct Telugu in "Reviewer's Telugu" and may add a reason in "Notes". Rows that are right are left empty. Keep any `{n}` or similar placeholder exactly as written.
+3. The reviewer sends the corrected CSV back to the developers. The developers copy each non-empty "Reviewer's Telugu" into the matching key of `src/components/analytics/analyticsText.ts`, rerun the script and the tests, and record the review on S-218. Nothing is applied automatically, and a string is never changed without a reviewer's text.
+4. Any string with no Telugu is listed with an empty Telugu cell and a note. At the time of writing every panchayat string has a draft. Notes that the server sends with the data (the caveats inside each results file) are English only and are not part of this sheet.
