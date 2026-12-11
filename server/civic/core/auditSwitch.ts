@@ -1,0 +1,94 @@
+import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv, type Db, type SecretEnv } from "../../data";
+import { observeDb } from "../../data/observe";
+import { auditDb } from "./asyncBridge";
+import { auditWriterActive, useAuditWriter } from "./index";
+
+/**
+ * Start-up switch of the audit log from the SQLite store to the data layer (S-253, S-256). Off unless the owner opts in:
+ *
+ *   PP_AUDIT_STORE unset, empty or "sqlite"   today's behaviour, nothing here runs a statement
+ *   PP_AUDIT_STORE=data                       audit entries go to the database named by PP_DB_AUDIT_URL (MySQL), through AuditStore
+ *   anything else                             the server refuses to start (a typo must not leave the log on the wrong side)
+ *
+ * With "data" the server starts only if the target is ready AND continues the chain the SQLite store ends with. Every refusal names what to do;
+ * none of them changes a row. Checks, in order:
+ *   1. PP_DB_AUDIT_URL is set (there is deliberately no fallback), the connection works, and the audit tables and head row exist. The
+ *      application user cannot create tables, so the migrations are run beforehand by the migrator (see docs/backend/AUDIT_STORE.md).
+ *   2. The head row agrees with the log: the row at head.seq has head.hash and no row lies beyond it.
+ *   3. The SQLite store's last entry (seq, hash) is in the target at the same seq with the same hash. That is no gap (the target is not
+ *      behind) and no fork (the target is not a different history). The target may be AHEAD: that is a restart after the switch, when the
+ *      SQLite store is frozen at the cutover head. An empty SQLite log needs nothing.
+ * Only after all three does it call useAuditWriter, from which point the synchronous audit() refuses to run.
+ *
+ * The target is checked cheaply (one row), not re-verified from the start: running `AuditStore.verify()` is the verifier's job (docs).
+ */
+export type AuditStoreMode = "sqlite" | "data";
+
+export class AuditSwitchRefused extends Error {
+  constructor(message: string) { super(`audit store switch refused: ${message}. The server does not start; unset PP_AUDIT_STORE to stay on the SQLite audit store.`); this.name = "AuditSwitchRefused"; }
+}
+
+/** The mode asked for by PP_AUDIT_STORE. Throws AuditSwitchRefused for a value that is neither a known mode nor empty. */
+export function auditStoreModeFromEnv(env: SecretEnv = process.env): AuditStoreMode {
+  const v = (env.PP_AUDIT_STORE ?? "").trim().toLowerCase();
+  if (v === "" || v === "sqlite") return "sqlite";
+  if (v === "data") return "data";
+  throw new AuditSwitchRefused(`PP_AUDIT_STORE must be "data" or "sqlite" (or unset), not "${v.slice(0, 20)}"`);
+}
+
+export interface AuditSwitchResult { mode: AuditStoreMode; engine?: "mysql" | "sqlite"; head?: { seq: number; hash: string }; legacyHead?: { seq: number; hash: string } }
+
+interface Head { seq: number; hash: string }
+
+/** Last entry of the SQLite audit store (what the synchronous writer chained from), or the start of a chain when it is empty. */
+async function legacyHead(): Promise<Head> {
+  const r = await auditDb().get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1"); // runs the store migrations first
+  return r ? { seq: Number(r.seq), hash: r.hash } : { seq: 0, hash: AUDIT_GENESIS };
+}
+
+/** Throws AuditSwitchRefused unless the target is ready and continues `from`. Reads only. Returns the target head. */
+export async function checkAuditTarget(db: Db, from: Head): Promise<Head> {
+  let head: Head | undefined;
+  try {
+    const h = await db.get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_head WHERE id = 1");
+    if (h) head = { seq: Number(h.seq), hash: h.hash };
+  } catch (e) {
+    throw new AuditSwitchRefused(`the audit database cannot be read (${((e as Error).message || "error").slice(0, 120)}); check PP_DB_AUDIT_URL and that the audit migrations were run`);
+  }
+  if (!head) throw new AuditSwitchRefused("audit_head has no row: run the audit migrations on the target first");
+  const at = async (seq: number) => (await db.get<{ hash: string }>("SELECT hash FROM audit_log WHERE seq = ?", [seq]))?.hash ?? null;
+  if (head.seq > 0 && (await at(head.seq)) !== head.hash) throw new AuditSwitchRefused(`audit_head (seq ${head.seq}) does not match the log; run AuditStore.verify() and repair the head before switching`);
+  const beyond = await db.get<{ s: number | string | null }>("SELECT MAX(seq) AS s FROM audit_log");
+  if (beyond && beyond.s !== null && Number(beyond.s) > head.seq) throw new AuditSwitchRefused(`the log has entries beyond audit_head (seq ${head.seq}); run AuditStore.adoptHead() after checking the copy`);
+  if (head.seq < from.seq) throw new AuditSwitchRefused(`the target holds ${head.seq} entries but the SQLite audit store holds ${from.seq}: copy the log first (npm run cutover) and call AuditStore.adoptHead()`);
+  if (from.seq > 0 && (await at(from.seq)) !== from.hash) throw new AuditSwitchRefused(`entry ${from.seq} of the target is not the entry ${from.seq} of the SQLite audit store: the chains have forked; do not switch until the owner has explained why`);
+  return head;
+}
+
+/**
+ * Does the switch for `env`. `db` is for tests (an already open data-layer handle); a real start builds the MySQL handle from PP_DB_AUDIT_URL.
+ * Returns what it did; throws AuditSwitchRefused (after closing a handle it opened itself) when the target is not safe to switch to.
+ */
+export async function enableAuditStore(opts: { env?: SecretEnv; db?: Db } = {}): Promise<AuditSwitchResult> {
+  const env = opts.env ?? process.env;
+  const mode = auditStoreModeFromEnv(env);
+  if (mode === "sqlite") return { mode };
+  if (auditWriterActive()) throw new AuditSwitchRefused("the audit writer is already switched in this process");
+  let db = opts.db ?? null;
+  const opened = !db;
+  if (!db) {
+    let cfg;
+    try { cfg = mysqlConfigFromEnv("audit", env); } catch (e) { throw new AuditSwitchRefused((e as Error).message); }
+    if (!cfg) throw new AuditSwitchRefused("PP_DB_AUDIT_URL is not set");
+    db = observeDb(new MysqlDb(cfg), { store: "audit" });
+  }
+  try {
+    const from = await legacyHead(); // also settles the SQLite store and its pre-split import, which still writes through audit(), before the writer changes
+    const head = await checkAuditTarget(db, from);
+    useAuditWriter(db);
+    return { mode, engine: db.engine, head, legacyHead: from };
+  } catch (e) {
+    if (opened) await db.close().catch(() => undefined);
+    throw e;
+  }
+}

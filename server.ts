@@ -7,6 +7,7 @@ import { basemapRouter } from "./server/basemap";
 import { buildApiApp } from "./server/security";
 import { installConsole, log, obsRouter, requestContext } from "./server/obs";
 import { migrationStatus, pingStores } from "./server/civic/core";
+import { enableAuditStore } from "./server/civic/core/auditSwitch";
 import { demoProvenance, isProductionEnv } from "./server/civic/guards";
 import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
@@ -20,6 +21,11 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   // SERVE_BUILT=1 serves dist/ without Vite even when NODE_ENV is not "production" (smoke-testing the built bundle, see e2e/ops.spec.ts).
   const dev = process.env.NODE_ENV !== "production" && process.env.SERVE_BUILT !== "1";
+
+  // S-253: PP_AUDIT_STORE=data moves the audit log to the database named by PP_DB_AUDIT_URL. Off by default; a wrong setting or an unready
+  // or diverging target stops the start here, before any request can write an entry (docs/backend/AUDIT_STORE.md).
+  const auditSwitch = await enableAuditStore();
+  if (auditSwitch.mode === "data") log.info("audit store: data layer", { engine: auditSwitch.engine, head: auditSwitch.head?.seq });
 
   // Civic router is mounted before any global body parser inside buildApiApp (S-57).
   const api = buildApiApp({
