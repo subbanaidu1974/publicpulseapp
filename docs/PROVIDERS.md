@@ -157,7 +157,11 @@ Selection: set `CIVIC_AWS_KMS_KEY_ID` (and not `CIVIC_KMS_URL`). `installProvide
 | `CIVIC_AWS_KMS_REGION` (or `AWS_REGION`) | region |
 | `CIVIC_AWS_KMS_ENDPOINT` | optional override (VPC/FIPS endpoint); https in production |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | static credentials. No instance-role / SSO / web-identity chain is implemented; a deployment that needs one passes a `credentials` function to `AwsKmsKeyProvider` from its own module and calls `setKeyProvider` |
+| `CIVIC_AWS_ROLE_ARN`, `CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE` | opt-in short-lived role credentials (S-174), both required together, instead of the static keys. Default off |
+| `CIVIC_AWS_ROLE_SESSION_NAME`, `CIVIC_AWS_STS_ENDPOINT` | optional: CloudTrail session name (default `civic-kms`); STS endpoint override (https in production) |
 | `CIVIC_KMS_TIMEOUT_MS`, `CIVIC_KMS_CACHE_TTL_MS` | shared with the neutral KMS |
+
+Role credentials (S-174): with `CIVIC_AWS_ROLE_ARN` and `CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE` the adapter calls STS `AssumeRoleWithWebIdentity` with the token read from that file on every refresh, caches the answer until 5 minutes before expiry, and shares one refresh among concurrent callers. Startup is refused (fail closed, in `installProvidersFromEnv` and in the production guard) when the role is set together with any static `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN`, when only one of the role and the token file is set, or when the token file does not exist. Messages name variables, never values; the token and credentials are never logged. Plain `AssumeRole` signed with source keys exists in code (`assumeRole` option) but is not switchable from the environment, since it would need static keys next to the role. Tested only against fake STS and the KMS simulator.
 
 Errors: `ThrottlingException`/`LimitExceededException` map to HTTP 429 (retryable, counts toward the 3-failure circuit breaker), `KMSInternalException`/`DependencyTimeoutException`/5xx to 5xx (same), `AccessDeniedException`, `DisabledException`, `NotFoundException`, `InvalidCiphertextException` and other 4xx are permanent and do not trip the breaker. Credentials, key material and numbers are never logged.
 
