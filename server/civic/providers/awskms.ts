@@ -6,8 +6,9 @@
  * (EncryptionContext {"aad": "<purpose/version aad>"} so a wrapped key replayed under another purpose fails), unwraps with `Decrypt`.
  * `generateDataKey` (KMS GenerateDataKey) is also available for adopters who prefer KMS-generated keys.
  *
- * Requests are signed with SigV4 implemented on node:crypto (no AWS SDK). Static credentials only (env); an instance-role / SSO
- * credential chain is deliberately not implemented: pass `credentials` as a function to plug one in.
+ * Requests are signed with SigV4 implemented on node:crypto (no AWS SDK). Default: static credentials (env). Optional `assumeRole`
+ * swaps them for short-lived role credentials from STS (./stsCredentials.ts: cached, refreshed once under concurrency, fail closed).
+ * An instance-role / SSO credential chain is deliberately not implemented: `credentials` may also be a (sync or async) function.
  *
  * ERRORS: KMS answers 4xx/5xx with {"__type":"ThrottlingException","message":...}. Mapped to ProviderError:
  *   ThrottlingException / LimitExceededException -> http 429 (retryable, trips the breaker)
@@ -16,6 +17,7 @@
  */
 import crypto from "node:crypto";
 import { EnvelopeKeyProvider, type EnvelopeOpts, type KmsBackend } from "./keys";
+import { AssumeRoleCredentials, type AssumeRoleOpts } from "./stsCredentials";
 import { CircuitBreaker, ProviderError, assertSecureUrl, providerLog, type FetchLike } from "./util";
 
 export interface AwsCredentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
@@ -24,7 +26,10 @@ export interface AwsKmsOpts extends EnvelopeOpts {
   region: string;
   /** Override for tests / VPC endpoints / FIPS. Default https://kms.{region}.amazonaws.com */
   endpoint?: string;
-  credentials: AwsCredentials | (() => AwsCredentials);
+  /** Static credentials, or a function returning them. Required unless `assumeRole` is set; with `assumeRole` they sign the AssumeRole call. */
+  credentials?: AwsCredentials | (() => AwsCredentials | Promise<AwsCredentials>);
+  /** Opt-in short-lived role credentials. Omit to keep the default static-credential behaviour. */
+  assumeRole?: Omit<AssumeRoleOpts, "region" | "sourceCredentials" | "now">;
   timeoutMs?: number;
   fetchImpl?: FetchLike;
   breaker?: CircuitBreaker;
@@ -60,29 +65,44 @@ export class AwsKmsBackend implements KmsBackend {
   readonly name = "aws-kms";
   readonly breaker: CircuitBreaker;
   private endpoint: URL;
+  /** Present only when `assumeRole` is configured. */
+  readonly role?: AssumeRoleCredentials;
   constructor(private c: Omit<AwsKmsOpts, "kekId">) {
     if (!c.region) throw new ProviderError("CIVIC_AWS_KMS_REGION is required", "config");
     const ep = c.endpoint || `https://kms.${c.region}.amazonaws.com`;
     assertSecureUrl(ep, "CIVIC_AWS_KMS_ENDPOINT");
     this.endpoint = new URL(ep);
     this.breaker = c.breaker ?? new CircuitBreaker(3, 30_000, c.now);
+    if (c.assumeRole) {
+      this.role = new AssumeRoleCredentials({ ...c.assumeRole, region: c.region, sourceCredentials: c.credentials, now: c.now, fetchImpl: c.assumeRole.fetchImpl ?? c.fetchImpl, timeoutMs: c.assumeRole.timeoutMs ?? c.timeoutMs });
+      return;
+    }
     const creds = typeof c.credentials === "function" ? c.credentials() : c.credentials;
+    if (creds instanceof Promise) return; // async function: validated on first use
     if (!creds?.accessKeyId || !creds?.secretAccessKey) throw new ProviderError("AWS credentials are required (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)", "config");
+  }
+
+  private async creds(): Promise<AwsCredentials> {
+    if (this.role) return this.role.get();
+    const c = this.c.credentials;
+    const v = await (typeof c === "function" ? c() : c);
+    if (!v?.accessKeyId || !v?.secretAccessKey) throw new ProviderError("AWS credentials are required (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)", "config");
+    return v;
   }
 
   private async call<T>(target: string, payload: Record<string, unknown>): Promise<T> {
     if (!this.breaker.allow()) throw new ProviderError("KMS circuit open", "circuit_open");
     const timeoutMs = this.c.timeoutMs ?? 3000;
     const body = JSON.stringify(payload);
-    const creds = typeof this.c.credentials === "function" ? this.c.credentials() : this.c.credentials;
-    const headers = signV4({
-      method: "POST", url: this.endpoint, body, region: this.c.region, service: "kms", creds, now: new Date(this.c.now ? this.c.now() : Date.now()),
-      headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": `TrentService.${target}` },
-    });
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     const f: FetchLike = this.c.fetchImpl ?? ((u, i) => fetch(u, i) as never);
     try {
+      const creds = await this.creds();
+      const headers = signV4({
+        method: "POST", url: this.endpoint, body, region: this.c.region, service: "kms", creds, now: new Date(this.c.now ? this.c.now() : Date.now()),
+        headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": `TrentService.${target}` },
+      });
       let status: number, text: string;
       try {
         const res = await f(this.endpoint.toString(), { method: "POST", headers, body, signal: ac.signal });
@@ -94,6 +114,7 @@ export class AwsKmsBackend implements KmsBackend {
         let type = "";
         try { type = String((JSON.parse(text) as { __type?: string }).__type ?? "").split("#").pop() ?? ""; } catch { /* not JSON */ }
         const mapped = THROTTLE.has(type) ? 429 : (SERVER.has(type) || status >= 500) ? Math.max(500, status) : status;
+        if (type === "ExpiredTokenException" || type === "ExpiredToken") this.role?.invalidate();
         providerLog("kms", "aws_error", { op: target, type, status });
         throw new ProviderError(`KMS ${target} failed: ${type || "HTTP " + status}`, "http", mapped);
       }
