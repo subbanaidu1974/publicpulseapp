@@ -26,6 +26,9 @@ describe("panchayat Telugu review pack (S-218)", () => {
   it("writes a BOM-prefixed CSV and keeps the committed files current", () => {
     expect(renderCsv(rows).charCodeAt(0)).toBe(0xfeff);
     const committed = fs.readFileSync("docs/data/panchayat-telugu-review.csv", "utf8");
-    expect(committed).toBe(renderCsv(rows));
+    const eol = (t: string) => t.replace(/
+/g, "
+"); // a Windows checkout may turn LF into CRLF
+    expect(eol(committed)).toBe(eol(renderCsv(rows)));
   });
 });
