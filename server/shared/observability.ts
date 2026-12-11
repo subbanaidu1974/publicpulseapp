@@ -1,11 +1,14 @@
 /**
  * Wires the operational checks and counters into /readyz and /metrics (S-267). server.ts calls installObservability() once.
  *   - one readiness check per civic store (identity, issues, survey, audit): it answers a query and has no pending or drifted migration;
+ *   - after the audit log moved to the data layer (PP_AUDIT_STORE=data, S-253): the audit database it now writes to, with its head row. The
+ *     per-store check above then only covers the frozen SQLite file. Registered only when switched, so /readyz is unchanged otherwise;
  *   - the shared operations store when one is configured. It is NOT required for readiness: without it the API limiter falls back to each
  *     server's own bucket and leased jobs wait, so taking every server out of service for it would turn a late job into an outage;
  *   - database timings (server/data/observe.ts), lease skips and shared limiter fallbacks as metrics.
  * Another module adds its own store with registerReadyCheck (server/obs.ts), for example an object store.
  */
+import { activeAuditDb } from "../civic/core";
 import { storeMigrationStatus, STORE_NAMES } from "../civic/core/stores";
 import { dbMetricLines } from "../data/observe";
 import { registerMediaChecks } from "../media/health";
@@ -29,6 +32,8 @@ export function installObservability(env: NodeJS.ProcessEnv = process.env): void
       if (s.pending.length || s.drift.length) throw new Error(`${store} store: ${s.pending.length} pending and ${s.drift.length} changed migration(s)`);
     });
   }
+  const auditData = activeAuditDb(); // the switch runs before installObservability (server.ts)
+  if (auditData) registerReadyCheck("auditDataStore", async () => { if (!(await auditData.get("SELECT seq FROM audit_head WHERE id = 1"))) throw new Error("audit_head has no row"); });
   if (sharedConfigured(env)) {
     registerReadyCheck("sharedStore", async () => { await (await sharedDb(env)).get("SELECT COUNT(*) AS n FROM migrations"); }, { required: false });
   }

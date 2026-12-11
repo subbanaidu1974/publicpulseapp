@@ -80,15 +80,15 @@ describe("Idempotency-Key coverage (S-277 B3)", () => {
   const walk = (d: string) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (e.name.endsWith(".ts") && p !== "server/http/idempotency.ts") { const n = (read(p).match(/\bidempotent\(\)/g) ?? []).length; if (n) using[p] = n; } } };
   walk("server");
 
-  it("exactly four writes use the middleware: issue report, me-too, media report, upload completion", () => {
-    expect(using).toEqual({ "server/civic/issues/routes.ts": 2, "server/civic/mediahub/index.ts": 1, "server/media/router.ts": 1 });
+  it("exactly five writes use the middleware: issue report, me-too, issue confirm vote, media report, upload completion", () => {
+    expect(using).toEqual({ "server/civic/issues/routes.ts": 3, "server/civic/mediahub/index.ts": 1, "server/media/router.ts": 1 });
   });
 
-  it("FINDING: no vote-like route takes a key. Broadcast answer and survey respond are anonymous by design (the middleware refuses to be mounted there), issue confirm is not covered", () => {
+  it("the person-scoped vote (issue confirm) takes a key; broadcast answer and survey respond are anonymous by design (the middleware refuses to be mounted there)", () => {
     expect(hasRoute("POST", "/:id/answer", "server/civic/broadcast/index.ts")).toBe(true);
     expect(hasRoute("POST", "/:id/respond", "server/civic/surveys/credential.ts")).toBe(true);
     expect(hasRoute("POST", "/:id/confirm", "server/civic/issues/routes.ts")).toBe(true);
-    expect(read("server/civic/issues/routes.ts")).toMatch(/r\.post\("\/:id\/confirm", auth, wrap\(/); // no idempotent() here
+    expect(read("server/civic/issues/routes.ts")).toMatch(/r\.post\("\/:id\/confirm", auth, idempotent\(\), wrap\(/);
     expect(read("server/http/idempotency.ts")).toMatch(/Do NOT\s+\*? ?mount this\s+\*? ?on anonymous survey or broadcast answers/);
   });
 });

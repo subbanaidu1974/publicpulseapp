@@ -4,6 +4,8 @@
  *
  *   CIVIC_KMS_URL    -> RemoteKmsKeyProvider (needs CIVIC_KMS_SECRET + CIVIC_KMS_KEK_ID). Keys are unwrapped asynchronously after migrate():
  *                       until that finishes the civic router answers 503 "keys_warming" (fail closed) instead of touching any key.
+ *   CIVIC_AWS_KMS_KEY_ID -> AwsKmsKeyProvider (S-64). Static AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY by default; or, opt-in (S-174),
+ *                       CIVIC_AWS_ROLE_ARN + CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE for short-lived role credentials (see awsRoleConfigProblems).
  *   CIVIC_SMS_URL    -> HttpSmsProvider (needs CIVIC_SMS_SECRET), templates from CIVIC_SMS_TEMPLATES_FILE.
  *   CIVIC_NUMINTEL_URL -> HttpNumberIntel (needs CIVIC_NUMINTEL_SECRET).
  * A vendor adapter replaces any of these by calling the setter in its own module before createCivicRouter() runs.
@@ -20,11 +22,34 @@ import { isDevMailProvider, setMailProvider } from "./mail";
 import { GenericHttpMailProvider, genericMailConfigFromEnv } from "./mailgeneric";
 import { GenericHttpSmsProvider, genericSmsConfigFromEnv } from "./smsgeneric";
 import { HttpSmsProvider, loadTemplateRegistry, setSmsGateway, startSmsRetryLoop } from "./sms";
-import { providerLog } from "./util";
+import { ProviderError, providerLog } from "./util";
+
+/**
+ * Role-credential switch (S-174). Default off. Setting CIVIC_AWS_ROLE_ARN selects AssumeRoleWithWebIdentity and then REQUIRES
+ * CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE and forbids static AWS keys (mixing them would make it unclear which identity KMS sees).
+ * Returns problems (never values) so the production guard and the installer share one rule set.
+ */
+export function awsRoleConfigProblems(env: NodeJS.ProcessEnv): string[] {
+  const p: string[] = [];
+  const role = !!env.CIVIC_AWS_ROLE_ARN, file = !!env.CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE;
+  if (!role && !file && !env.CIVIC_AWS_ROLE_SESSION_NAME && !env.CIVIC_AWS_STS_ENDPOINT) return p;
+  if (!role) p.push("CIVIC_AWS_ROLE_SESSION_NAME / CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE / CIVIC_AWS_STS_ENDPOINT are set but CIVIC_AWS_ROLE_ARN is missing (role credentials half-configured)");
+  if (role && !file) p.push("CIVIC_AWS_ROLE_ARN is set but CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE is missing (role credentials half-configured; only the web-identity variant is switchable from the environment)");
+  if (role && (env.AWS_ACCESS_KEY_ID || env.AWS_SECRET_ACCESS_KEY || env.AWS_SESSION_TOKEN)) p.push("CIVIC_AWS_ROLE_ARN is set together with static AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN (use one credential source, not both)");
+  return p;
+}
 
 export interface InstalledProviders { keys: boolean; sms: boolean; numberIntel: boolean }
 
 const n = (v: string | undefined): number | undefined => (v === undefined || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+/** Read on every STS refresh because projected tokens rotate. Errors name no path content and never the token. */
+function readWebIdentityToken(file: string): string {
+  let t: string;
+  try { t = fs.readFileSync(file, "utf8").trim(); } catch { throw new ProviderError("web identity token file is not readable", "config"); }
+  if (!t) throw new ProviderError("web identity token file is empty", "config");
+  return t;
+}
 
 export function installProvidersFromEnv(env: NodeJS.ProcessEnv = process.env): InstalledProviders {
   const out: InstalledProviders = { keys: false, sms: false, numberIntel: false };
@@ -33,10 +58,17 @@ export function installProvidersFromEnv(env: NodeJS.ProcessEnv = process.env): I
     setKeyProvider(new RemoteKmsKeyProvider({ url: env.CIVIC_KMS_URL, secret: env.CIVIC_KMS_SECRET ?? "", kekId: env.CIVIC_KMS_KEK_ID, registry: new SqlKeyRegistry(), timeoutMs: n(env.CIVIC_KMS_TIMEOUT_MS), cacheTtlMs: n(env.CIVIC_KMS_CACHE_TTL_MS) }));
     warmState = "cold"; out.keys = true;
   } else if (env.CIVIC_AWS_KMS_KEY_ID && !env.CIVIC_KMS_URL && isDevKeyProvider()) {
-    // AWS KMS (S-64). Static credentials from the environment; see docs/PROVIDERS.md (not yet run against real AWS).
+    // AWS KMS (S-64). Static credentials from the environment by default; opt-in role credentials (S-174). See docs/PROVIDERS.md (not yet run against real AWS).
+    const rp = awsRoleConfigProblems(env);
+    if (rp.length) throw new Error(`AWS role credentials: ${rp.join("; ")}`);
+    const region = env.CIVIC_AWS_KMS_REGION || env.AWS_REGION || "";
+    const tokenFile = env.CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE;
+    if (env.CIVIC_AWS_ROLE_ARN && tokenFile && !fs.existsSync(tokenFile)) throw new Error("CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE does not exist or is not readable");
     setKeyProvider(new AwsKmsKeyProvider({
-      region: env.CIVIC_AWS_KMS_REGION || env.AWS_REGION || "", endpoint: env.CIVIC_AWS_KMS_ENDPOINT || undefined, kekId: env.CIVIC_AWS_KMS_KEY_ID,
-      credentials: () => ({ accessKeyId: env.AWS_ACCESS_KEY_ID ?? "", secretAccessKey: env.AWS_SECRET_ACCESS_KEY ?? "", sessionToken: env.AWS_SESSION_TOKEN || undefined }),
+      region, endpoint: env.CIVIC_AWS_KMS_ENDPOINT || undefined, kekId: env.CIVIC_AWS_KMS_KEY_ID,
+      ...(env.CIVIC_AWS_ROLE_ARN && tokenFile
+        ? { assumeRole: { roleArn: env.CIVIC_AWS_ROLE_ARN, sessionName: env.CIVIC_AWS_ROLE_SESSION_NAME || undefined, endpoint: env.CIVIC_AWS_STS_ENDPOINT || undefined, webIdentityToken: () => readWebIdentityToken(tokenFile) } }
+        : { credentials: () => ({ accessKeyId: env.AWS_ACCESS_KEY_ID ?? "", secretAccessKey: env.AWS_SECRET_ACCESS_KEY ?? "", sessionToken: env.AWS_SESSION_TOKEN || undefined }) }),
       registry: new SqlKeyRegistry(), timeoutMs: n(env.CIVIC_KMS_TIMEOUT_MS), cacheTtlMs: n(env.CIVIC_KMS_CACHE_TTL_MS),
     }));
     warmState = "cold"; out.keys = true;

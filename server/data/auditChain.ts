@@ -8,6 +8,12 @@ import crypto from "node:crypto";
 
 export const AUDIT_GENESIS = "0".repeat(64);
 export const AUDIT_REDACTED = "[redacted]";
+/**
+ * `redacted` value of a row of the FROZEN SQLite audit log that was blanked by an erasure after the log moved to the data layer. That file can no
+ * longer take an `audit.redact` entry (appending would fork it from the live chain), so the record of such a row is the `audit.redact` entry of
+ * the live log. 1 keeps meaning "recorded in this same chain".
+ */
+export const AUDIT_REDACTED_FROZEN = 2;
 
 export function canonicalJson(v: unknown): string {
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";

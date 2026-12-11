@@ -11,6 +11,7 @@ import { isDevNumberIntelligence } from "./identity/service";
 import { isDevAttestationVerifier } from "./identity/network";
 import { getSmsGateway } from "./providers/sms";
 import { isDevMailProvider } from "./providers/mail";
+import { awsRoleConfigProblems } from "./providers/install";
 
 export const isProductionEnv = (): boolean => process.env.NODE_ENV === "production" || process.env.CIVIC_ENV === "production";
 
@@ -49,7 +50,10 @@ export function productionProblems(): string[] {
   if (process.env.CIVIC_AWS_KMS_KEY_ID) {
     if (process.env.CIVIC_KMS_URL) p.push("CIVIC_AWS_KMS_KEY_ID and CIVIC_KMS_URL are both set (pick one KMS)");
     if (!(process.env.CIVIC_AWS_KMS_REGION || process.env.AWS_REGION)) p.push("CIVIC_AWS_KMS_KEY_ID is set but CIVIC_AWS_KMS_REGION is missing");
-    if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) p.push("CIVIC_AWS_KMS_KEY_ID is set but AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are missing");
+    const roleCfg = !!process.env.CIVIC_AWS_ROLE_ARN; // role credentials (S-174) replace the static keys
+    p.push(...awsRoleConfigProblems(process.env));
+    if (process.env.CIVIC_AWS_STS_ENDPOINT && !/^https:\/\//i.test(process.env.CIVIC_AWS_STS_ENDPOINT)) p.push("CIVIC_AWS_STS_ENDPOINT must be https");
+    if (!roleCfg && (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY)) p.push("CIVIC_AWS_KMS_KEY_ID is set but AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are missing");
     if (process.env.CIVIC_AWS_KMS_ENDPOINT && !/^https:\/\//i.test(process.env.CIVIC_AWS_KMS_ENDPOINT)) p.push("CIVIC_AWS_KMS_ENDPOINT must be https");
   }
   if (process.env.CIVIC_SMS_URL) {

@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  audit, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getStore, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests,
+  audit, auditAsync, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getStore, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests,
   revokeRoleAsync, setAnchorSink, useAuditWriter,
 } from "../../server/civic/core";
 import { SqliteDb, migrate as migrateData } from "../../server/data";
@@ -188,12 +188,18 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
 
   it("@E2E-413 the job scheduler records its runs and the chain alarm in the log in use", async () => {
     audit("system", "a.one", "o"); audit("system", "a.two", "o");
-    getStore("audit").prepare("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 1").run();
     const before = switchWriter();
+    await auditAsync("system", "b.one", "o");
+    await auditAsync("system", "b.two", "o");
+    // The job verifies the log in use, so it is the NEW log that is damaged here (the frozen SQLite one is not looked at any more).
+    await log.run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 1");
     startJobs({ force: true });
     runJob("verifyAuditChain", T0);
     runJob("expireInvites", T0);
     await expect.poll(async () => (await actions()).filter((a) => a === "job.run").length).toBe(2);
-    await proven(before, ["alarm.audit_chain_broken", "job.run"]);
+    const got = await actions();
+    expect(got).toContain("alarm.audit_chain_broken");
+    expect(oldCount()).toBe(before);
+    expect((await new AuditStore(log, getKeys()).verify()).ok).toBe(false);
   });
 });

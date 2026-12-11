@@ -1,6 +1,6 @@
 import { SqliteDb, type Db } from "../../data";
 import { observeDb } from "../../data/observe";
-import { migrate } from "./index";
+import { activeAuditDb, migrate } from "./index";
 import { getStore } from "./stores";
 
 /**
@@ -36,6 +36,8 @@ export function issuesDb(): Db {
 let cachedAudit: { handle: unknown; db: Db } | null = null;
 /** The same bridge for the AUDIT store. */
 export function auditDb(): Db {
+  const switched = activeAuditDb(); // after useAuditWriter every read of the log goes where the writes go (S-253)
+  if (switched) return switched;
   migrate();
   const handle = getStore("audit");
   if (!cachedAudit || cachedAudit.handle !== handle) cachedAudit = { handle, db: observeDb(new SqliteDb(handle, false), { store: "audit" }) };

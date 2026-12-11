@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const LIST = path.join(__dirname, "legacy-sync-db-files.json");
 /** The bridge between legacy sync code and the async layer is the one allowed exception (see its header). */
 const BRIDGE = ["server/civic/core/asyncBridge.ts"];
-const PATTERN = /node:sqlite|\.prepare\(|\bgetDb\(|\bgetStore\(/;
+const PATTERN = /node:sqlite|\.prepare\(|\bgetDb\(|(?<!\bals\.)\bgetStore\(/; // als.getStore() is AsyncLocalStorage (server/obs.ts), not the database
 
 export function scan(): string[] {
   const out: string[] = [];

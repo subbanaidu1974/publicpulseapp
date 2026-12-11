@@ -11,7 +11,7 @@
  * `useAuditWriter(db)` switches it to this store, which also makes the synchronous `audit()` refuse to run (the cutover, S-256).
  */
 import { scrubAuditMeta } from "../../civic/core/auditscrub";
-import { AUDIT_GENESIS, AUDIT_REDACTED, auditRowHash, canonicalJson } from "../auditChain";
+import { AUDIT_GENESIS, AUDIT_REDACTED, AUDIT_REDACTED_FROZEN, auditRowHash, canonicalJson } from "../auditChain";
 import { DbError, type Db } from "../types";
 
 export interface AuditKeys { hmac(purpose: string, value: string): string }
@@ -23,7 +23,8 @@ const PAGE = 1000;
 const refersTo = (value: string, subject: string): boolean => value === subject || value.endsWith(":" + subject);
 
 export class AuditStore {
-  constructor(private db: Db, private keys: AuditKeys, private now: () => Date = () => new Date()) {}
+  /** `redactor` is the handle `redactFor` runs on when it differs from `db`: on MySQL the application user cannot UPDATE log rows, a separate user can (grants.ts). */
+  constructor(private db: Db, private keys: AuditKeys, private now: () => Date = () => new Date(), private redactor: Db = db) {}
 
   /** Adds one entry at the end of the chain. Metadata is scrubbed exactly as the synchronous `audit()` does it. */
   append(actor: string, action: string, object: string, meta?: Record<string, unknown>): Promise<{ seq: number; hash: string }> {
@@ -52,10 +53,11 @@ export class AuditStore {
 
   /**
    * Erasure: blanks actor, object and meta of every row that refers to `subjectId` (bare id or "kind:<id>") and records the redaction as an
-   * `audit.redact` entry in the same transaction. The digests and hashes stay, so the chain still verifies. Needs the redaction user.
+   * `audit.redact` entry in the same transaction. The digests and hashes stay, so the chain still verifies. Runs on the redaction user's handle
+   * (the constructor's `redactor`), the one that may update the clear columns.
    */
   redactFor(subjectId: string): Promise<number> {
-    return this.db.tx(async (t) => {
+    return this.redactor.tx(async (t) => {
       await this.lockHead(t);
       const like = "%:" + subjectId.replace(/[\\%_]/g, (c) => "\\" + c);
       const escape = t.engine === "mysql" ? "'\\\\'" : "'\\'";
@@ -88,11 +90,14 @@ export class AuditStore {
    */
   async verifyWithoutHead(anchors: AuditAnchor[] = []): Promise<AuditCheck> {
     const all = await this.db.all<AuditLogRow>("SELECT * FROM audit_log ORDER BY seq ASC");
-    return (await this.verifyRows(this.db, anchors, all)).result;
+    return (await this.verifyRows(this.db, anchors, all, true)).result;
   }
 
-  /** Checks the rows page by page, or exactly the `snapshot` rows when given. */
-  private async verifyRows(t: Db, anchors: AuditAnchor[], snapshot?: AuditLogRow[]): Promise<{ result: AuditCheck; last: string }> {
+  /**
+   * Checks the rows page by page, or exactly the `snapshot` rows when given. `frozen` is the SQLite copy left behind by the cutover: an erasure after
+   * the switch marks its rows `redacted = 2` (AUDIT_REDACTED_FROZEN), whose record is the `audit.redact` entry of the live log, not of this file.
+   */
+  private async verifyRows(t: Db, anchors: AuditAnchor[], snapshot?: AuditLogRow[], frozen = false): Promise<{ result: AuditCheck; last: string }> {
     const redactedSeqs = new Set<number>();
     const records = snapshot ? snapshot.filter((r) => r.action === "audit.redact" && !Number(r.redacted))
       : await t.all<{ meta: string }>("SELECT meta FROM audit_log WHERE action = 'audit.redact' AND redacted = 0");
@@ -113,7 +118,9 @@ export class AuditStore {
         if (r.seq !== n) return bad({ ok: false, checked: n - 1, brokenAt: n, reason: "sequence gap (row deleted or inserted)" });
         if (r.prev_hash !== prev) return bad({ ok: false, checked: n - 1, brokenAt: r.seq, reason: "prev_hash mismatch" });
         if (auditRowHash(prev, r) !== r.hash) return bad({ ok: false, checked: n - 1, brokenAt: r.seq, reason: "row hash mismatch" });
-        if (r.redacted) {
+        if (frozen && r.redacted === AUDIT_REDACTED_FROZEN) {
+          // blanked after the cutover; the clear columns are no longer checkable and the hash already covers the digests
+        } else if (r.redacted) {
           if (!redactedSeqs.has(r.seq)) return bad({ ok: false, checked: n - 1, brokenAt: r.seq, reason: "row marked redacted without an audit.redact record" });
         } else if (this.keys.hmac("audit", r.actor) !== r.actor_d || this.keys.hmac("audit", r.object) !== r.object_d || this.keys.hmac("audit", r.meta) !== r.meta_d) {
           return bad({ ok: false, checked: n - 1, brokenAt: r.seq, reason: "row content does not match its digest (edited)" });
