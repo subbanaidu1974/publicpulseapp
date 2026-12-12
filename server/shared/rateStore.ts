@@ -6,9 +6,10 @@
  *   redis   SEAM ONLY, waits on S-246 (Redis or MySQL). No Redis dependency is added; see REDIS SEAM below.
  *
  * Selected by CIVIC_RATE_STORE=memory|mysql|redis (unset = memory). Existing limits and windows are the CALLERS' and are not changed here: a
- * caller passes its own limit and window to `hit`. A window is a counter that starts at the first hit and is reset once the window has passed
- * (tumbling, anchored at the first event), so a store never admits more than `limit` hits inside one window, and a refused hit is not counted.
- * Keys are keyed hashes the caller computes (never a phone, address or person id).
+ * caller passes its own limit and window to `hit`. The window SLIDES, exactly like the identity store's rate_events limiter (server/data/repos/rate.ts):
+ * a hit is counted while its time is at least `now - windowMs`, a hit is allowed while fewer than `limit` are counted, and a refused hit is not counted.
+ * So no stretch of `windowMs` ever holds more than `limit` allowed hits, with no burst at a window edge. Keys are keyed hashes the caller computes
+ * (never a phone, address or person id).
  *
  * If the shared store cannot answer, `resilientRateStore` judges the hit by this server's own counters and logs, as the shared edge limiter does.
  *
@@ -26,51 +27,57 @@ export interface RateHit {
   allowed: boolean;
   /** hits counted in the current window, this one included when it was allowed */
   count: number;
-  /** epoch ms at which the window ends and the count starts again */
+  /** epoch ms at which the oldest counted hit leaves the window, freeing one slot */
   resetAtMs: number;
-  /** 0 when allowed; else whole seconds until the window ends (at least 1) */
+  /** 0 when allowed; else whole seconds until a slot frees (at least 1) */
   retryAfterSeconds: number;
 }
 
 export interface RateStore {
   readonly kind: "memory" | "mysql" | "redis";
-  /** Counts one hit of `key` inside a window of `windowMs`; allowed while fewer than `limit` hits are counted. Atomic across callers of one store. */
+  /** Counts one hit of `key` against the hits of the last `windowMs`; allowed while fewer than `limit` are counted. Atomic across callers of one store. */
   hit(scope: string, key: string, limit: number, windowMs: number, now: number): Promise<RateHit>;
-  /** Hits counted in the current window, without recording one. */
-  peek(scope: string, key: string, now: number): Promise<number>;
+  /** Hits counted in the last `windowMs`, without recording one. */
+  peek(scope: string, key: string, windowMs: number, now: number): Promise<number>;
   /** Forgets one key's counter (an owner proved control, a session ended). */
   reset(scope: string, key: string): Promise<void>;
-  /** Removes counters whose window ended before `now`; returns how many. Stores with native expiry return 0. */
+  /** Removes keys whose last counted hit has left its window before `now`; returns how many keys. Stores with native expiry return 0. */
   sweep(now: number): Promise<number>;
 }
 
-/** The default: counters in this process. */
+/** The default: counters in this process. Keeps the times of the counted hits per key (at most `limit` of them). */
 export class MemoryRateStore implements RateStore {
   readonly kind = "memory" as const;
-  private rows = new Map<string, { start: number; cnt: number; end: number }>();
+  private rows = new Map<string, { hits: number[]; windowMs: number }>();
   private k = (scope: string, key: string): string => `${scope}\u0000${key}`;
 
   async hit(scope: string, key: string, limit: number, windowMs: number, now: number): Promise<RateHit> {
     const id = this.k(scope, key);
-    let r = this.rows.get(id);
-    if (!r || now >= r.end) { r = { start: now, cnt: 0, end: now + windowMs }; this.rows.set(id, r); }
-    const allowed = r.cnt < limit;
-    if (allowed) r.cnt++;
-    return { allowed, count: r.cnt, resetAtMs: r.end, retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((r.end - now) / 1000)) };
+    const r = this.rows.get(id) ?? { hits: [], windowMs };
+    r.windowMs = windowMs;
+    r.hits = r.hits.filter((ts) => ts >= now - windowMs); // same edge as the table store: a hit counts while ts >= now - windowMs
+    const allowed = r.hits.length < limit;
+    if (allowed) r.hits.push(now);
+    this.rows.set(id, r);
+    const resetAtMs = Math.min(...r.hits, now) + windowMs + 1;
+    return { allowed, count: r.hits.length, resetAtMs, retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAtMs - now) / 1000)) };
   }
-  async peek(scope: string, key: string, now: number): Promise<number> {
-    const r = this.rows.get(this.k(scope, key));
-    return r && now < r.end ? r.cnt : 0;
+  async peek(scope: string, key: string, windowMs: number, now: number): Promise<number> {
+    return (this.rows.get(this.k(scope, key))?.hits ?? []).filter((ts) => ts >= now - windowMs).length;
   }
   async reset(scope: string, key: string): Promise<void> { this.rows.delete(this.k(scope, key)); }
   async sweep(now: number): Promise<number> {
     let n = 0;
-    for (const [id, r] of this.rows) if (now >= r.end) { this.rows.delete(id); n++; }
+    for (const [id, r] of this.rows) if (!r.hits.some((ts) => ts >= now - r.windowMs)) { this.rows.delete(id); n++; }
     return n;
   }
 }
 
-/** Counters in the shared store's `rate_counter` table (SQLite file or MySQL, the same SQL). */
+/**
+ * Counters in the shared store (SQLite file or MySQL, the same SQL). `rate_counter` holds one lock row per key; `rate_hit` holds one row per
+ * allowed hit. A hit locks the key's row, drops the hits that left the window, counts what is left and records itself when there is room, so
+ * two servers can never take the same last slot.
+ */
 export class DbRateStore implements RateStore {
   readonly kind = "mysql" as const;
   constructor(private open: () => Promise<Db>) {}
@@ -78,27 +85,55 @@ export class DbRateStore implements RateStore {
   async hit(scope: string, key: string, limit: number, windowMs: number, now: number): Promise<RateHit> {
     const db = await this.open();
     for (;;) {
-      // make sure the row exists in its own short statement (an insert inside the locking transaction could deadlock), then count under its lock
+      // make sure the lock row exists in its own short statement (an insert inside the locking transaction could deadlock), then count under its lock
       await db.upsert("rate_counter", { key_hash: key, scope, win_start: now, cnt: 0, expires_at: now + windowMs }, ["key_hash"], "none");
       const done = await db.tx(async (t): Promise<RateHit | null> => {
-        const row = await t.get<{ win_start: number; cnt: number }>(t.forUpdate("SELECT win_start, cnt FROM rate_counter WHERE key_hash = ?"), [key]);
-        if (!row) return null; // swept between the two statements: create it again
-        let start = Number(row.win_start), cnt = Number(row.cnt);
-        if (now >= start + windowMs) { start = now; cnt = 0; } // the window has passed (a server whose clock is behind never reopens one)
-        const allowed = cnt < limit;
-        if (allowed) cnt++;
-        await t.run("UPDATE rate_counter SET win_start = ?, cnt = ?, expires_at = ? WHERE key_hash = ?", [start, cnt, start + windowMs, key]);
-        return { allowed, count: cnt, resetAtMs: start + windowMs, retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((start + windowMs - now) / 1000)) };
+        const lock = await t.get<{ expires_at: number }>(t.forUpdate("SELECT expires_at FROM rate_counter WHERE key_hash = ?"), [key]);
+        if (!lock) return null; // swept between the two statements: create it again
+        await t.run("DELETE FROM rate_hit WHERE key_hash = ? AND ts < ?", [key, now - windowMs]);
+        const agg = (await t.get<{ c: number; oldest: number | null }>(t.forUpdate("SELECT COUNT(*) AS c, MIN(ts) AS oldest FROM rate_hit WHERE key_hash = ?"), [key]))!;
+        let count = Number(agg.c);
+        const oldest = agg.oldest === null || agg.oldest === undefined ? null : Number(agg.oldest);
+        const allowed = count < limit;
+        if (allowed) { await t.run("INSERT INTO rate_hit (key_hash, ts) VALUES (?, ?)", [key, now]); count++; }
+        const expires = Math.max(Number(lock.expires_at), allowed ? now + windowMs : 0);
+        await t.run("UPDATE rate_counter SET cnt = ?, expires_at = ? WHERE key_hash = ?", [count, expires, key]);
+        const resetAtMs = Math.min(oldest ?? now, now) + windowMs + 1;
+        return { allowed, count, resetAtMs, retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAtMs - now) / 1000)) };
       });
       if (done) return done;
     }
   }
-  async peek(_scope: string, key: string, now: number): Promise<number> {
-    const row = await (await this.open()).get<{ cnt: number }>("SELECT cnt FROM rate_counter WHERE key_hash = ? AND expires_at > ?", [key, now]);
-    return row ? Number(row.cnt) : 0;
+  async peek(_scope: string, key: string, windowMs: number, now: number): Promise<number> {
+    const row = await (await this.open()).get<{ c: number }>("SELECT COUNT(*) AS c FROM rate_hit WHERE key_hash = ? AND ts >= ?", [key, now - windowMs]);
+    return row ? Number(row.c) : 0;
   }
-  async reset(_scope: string, key: string): Promise<void> { await (await this.open()).run("DELETE FROM rate_counter WHERE key_hash = ?", [key]); }
-  async sweep(now: number): Promise<number> { return Number((await (await this.open()).run("DELETE FROM rate_counter WHERE expires_at < ?", [now])).changes); }
+  async reset(_scope: string, key: string): Promise<void> {
+    await (await this.open()).tx(async (t) => {
+      await t.get(t.forUpdate("SELECT key_hash FROM rate_counter WHERE key_hash = ?"), [key]); // wait for a hit in progress on this key
+      await t.run("DELETE FROM rate_hit WHERE key_hash = ?", [key]);
+      await t.run("DELETE FROM rate_counter WHERE key_hash = ?", [key]);
+    });
+  }
+  async sweep(now: number): Promise<number> {
+    const db = await this.open();
+    let removed = 0;
+    for (;;) {
+      const keys = await db.all<{ key_hash: string }>("SELECT key_hash FROM rate_counter WHERE expires_at < ? LIMIT 200", [now]);
+      let batch = 0;
+      for (const { key_hash } of keys) {
+        batch += await db.tx(async (t) => {
+          const lock = await t.get<{ expires_at: number }>(t.forUpdate("SELECT expires_at FROM rate_counter WHERE key_hash = ?"), [key_hash]);
+          if (!lock || Number(lock.expires_at) >= now) return 0; // a hit arrived meanwhile
+          await t.run("DELETE FROM rate_hit WHERE key_hash = ?", [key_hash]);
+          await t.run("DELETE FROM rate_counter WHERE key_hash = ?", [key_hash]);
+          return 1;
+        });
+      }
+      removed += batch;
+      if (batch === 0 || keys.length < 200) return removed;
+    }
+  }
 }
 
 const FAILURES_TO_PAUSE = 3, PAUSE_MS = 5000, LOG_EVERY_MS = 60_000, SWEEP_EVERY_MS = 60_000;
@@ -136,7 +171,7 @@ export function resilientRateStore(primary: RateStore, local: RateStore = new Me
       if (now - sweptAt >= SWEEP_EVERY_MS) { sweptAt = now; void guard((s) => s.sweep(now)).catch(() => undefined); }
       return guard((s) => s.hit(scope, key, limit, windowMs, now));
     },
-    peek: (scope, key, now) => guard((s) => s.peek(scope, key, now)),
+    peek: (scope, key, windowMs, now) => guard((s) => s.peek(scope, key, windowMs, now)),
     reset: (scope, key) => guard((s) => s.reset(scope, key)),
     sweep: (now) => guard((s) => s.sweep(now)),
   };
