@@ -24,6 +24,12 @@ jobs:
       - run: npm ci
       - name: Unit and API tests
         run: npx vitest run
+      # S-271: SQLite-only (no MYSQL_TEST_URL here). Fails only on a 5xx, a connection error or a timeout. The 250 ms p95 in
+      # scripts/load/civic-hot.ts is PROPOSED, NOT AGREED: it is printed for information and never fails this step. Do not turn it into a gate
+      # until it is agreed and measured on a production-like machine. One OS is enough; the figures are not comparable across runners.
+      - name: Civic load smoke (informational latency, no agreed budget)
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run load:civic -- --smoke
 
   # S-248/S-249: the data layer and migration runner against a real MySQL 8.4 (SQLite alone would hide MySQL-only behaviour).
   mysql:

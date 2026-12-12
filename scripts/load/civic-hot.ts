@@ -31,10 +31,13 @@ export async function runCivicHot(opts: { smoke?: boolean } = {}): Promise<HotRe
   return out;
 }
 
+/** Process exit code: 0 only when every path is ok (no 5xx, no connection error, no timeout). The p95 figure is informational and never counts. */
+export const exitCode = (rs: HotResult[]): number => (rs.every((r) => r.ok) ? 0 : 1);
+
 export const report = (rs: HotResult[]): string => rs.map((r) => `${r.ok ? "PASS" : "FAIL"}  GET ${r.path}\n  ${fmt(r.stats)}\n  proposed p95 budget ${PROPOSED_P95_MS} ms (not agreed): ${r.withinProposedBudget ? "within" : "OVER"}`).join("\n");
 
 if (isMain(import.meta.url)) {
   const rs = await runCivicHot({ smoke: process.argv.includes("--smoke") });
   console.log(report(rs));
-  process.exit(rs.every((r) => r.ok) ? 0 : 1);
+  process.exit(exitCode(rs));
 }
