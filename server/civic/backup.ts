@@ -32,6 +32,8 @@ export interface Manifest {
   createdAt: string;
   stores: Record<StoreName, StoreBackup>;
   auditHead: { seq: number; hash: string } | null;
+  /** "moved": the audit log lives in the data layer (S-253), so the audit file in this set is FROZEN and its head is stale; the live log is dumped beside it with the MySQL tools. Absent: the audit file is the live log. */
+  auditStore?: "moved";
 }
 
 const isProd = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production" || env.CIVIC_ENV === "production";
@@ -93,7 +95,7 @@ const ENC_RE = /^civic-(\d{8}T\d{6}Z)\.(?:(identity|issues|survey|audit)\.)?db\.
 const manifestName = (stamp: string) => `civic-${stamp}.manifest.json`;
 
 /** Snapshot every store (via getStore) into encrypted files + one manifest in `dir`, then rotate to the `keep` newest sets. */
-export function createBackup(opts: { dir: string; key: Buffer; keep?: number; now?: Date }): {
+export function createBackup(opts: { dir: string; key: Buffer; keep?: number; now?: Date; auditMoved?: boolean }): {
   file: string; files: Record<StoreName, string>; manifestFile: string; manifest: Manifest; rotated: string[];
 } {
   const now = opts.now ?? new Date();
@@ -116,7 +118,7 @@ export function createBackup(opts: { dir: string; key: Buffer; keep?: number; no
       files[store] = path.join(opts.dir, name);
       stores[store] = { file: name, bytes: blob.length, sha256: sha256(blob), plainBytes: plain.length, tables };
     }
-    const manifest: Manifest = { version: 2, createdAt: now.toISOString(), stores, auditHead };
+    const manifest: Manifest = { version: 2, createdAt: now.toISOString(), stores, auditHead, ...(opts.auditMoved ? { auditStore: "moved" as const } : {}) };
     const manifestFile = path.join(opts.dir, manifestName(stamp));
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
     const rotated = rotateBackups(opts.dir, opts.keep ?? 14);
@@ -206,7 +208,7 @@ export function restoreBackupSet(opts: { file: string; key: Buffer; destDir: str
   return { manifest, files };
 }
 
-export interface DrillReport { ok: boolean; problems: string[]; audit: AuditVerification | null; tables: Record<string, number>; manifest: Manifest | null }
+export interface DrillReport { ok: boolean; problems: string[]; audit: AuditVerification | null; tables: Record<string, number>; manifest: Manifest | null; /** things to know that are not failures */ notes: string[] }
 
 const STORE_ENV: Record<StoreName, string> = { identity: "CIVIC_IDENTITY_DB", issues: "CIVIC_ISSUES_DB", survey: "CIVIC_SURVEY_DB", audit: "CIVIC_AUDIT_DB" };
 
@@ -221,12 +223,14 @@ export function restoreDrill(opts: { file: string; key: Buffer }): DrillReport {
   const prev: Record<string, string | undefined> = {};
   for (const v of Object.values(STORE_ENV)) prev[v] = process.env[v];
   const problems: string[] = [];
+  const notes: string[] = [];
   let audit: AuditVerification | null = null;
   const tables: Record<string, number> = {};
   let manifest: Manifest | null = null;
   try {
     const restored = restoreBackupSet({ file: opts.file, key: opts.key, destDir: path.join(tmpDir, "restored") });
     manifest = restored.manifest;
+    if (manifest.auditStore === "moved") notes.push(`the audit log had moved to the data layer when this set was taken: the audit file here is FROZEN (head seq ${manifest.auditHead?.seq ?? "none"}) and only its own chain is checked; the live log is in the MySQL dump taken beside it (verify it with: npm run backup:mysql -- verify --file <manifest>; restore drill: scripts/audit-restore-drill.ts)`);
     for (const store of STORE_NAMES) {
       const counted = countTables(restored.files[store]);
       const want = manifest.stores[store].tables;
@@ -248,5 +252,5 @@ export function restoreDrill(opts: { file: string; key: Buffer }): DrillReport {
     for (const [v, val] of Object.entries(prev)) if (val === undefined) delete process.env[v]; else process.env[v] = val;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-  return { ok: problems.length === 0, problems, audit, tables, manifest };
+  return { ok: problems.length === 0, problems, audit, tables, manifest, notes };
 }

@@ -20,6 +20,7 @@ try {
   const r = restoreDrill({ file, key: resolveBackupKey() });
   if (r.ok) {
     console.log(`restore-drill: OK ${path.basename(file)} stores=${Object.keys(r.manifest?.stores ?? {}).length} tables=${Object.keys(r.tables).length} auditChecked=${r.audit?.checked ?? 0}`);
+    r.notes.forEach((n) => console.log("  note: " + n));
   } else {
     console.error(`restore-drill: FAILED ${path.basename(file)}`);
     r.problems.forEach((p) => console.error("  - " + p));

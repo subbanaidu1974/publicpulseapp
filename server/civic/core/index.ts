@@ -5,18 +5,18 @@
  * ROLES (addition; for the issues agent and other modules): roles live in the `roles` table keyed to person_id.
  *   grantRoleAsync(grantedBy, personId, role, jurisdiction?)  grantedBy = an admin person id or "system" (ops); throws otherwise; audited.
  *   revokeRoleAsync(revokedBy, personId, role)           audited.
- *   hasRole(personId, role, jurisdiction?)               role = "admin" | "officer" | "moderator". A grant with a null jurisdiction covers
+ *   hasRoleAsync(personId, role, jurisdiction?)          role = "admin" | "officer" | "moderator". A grant with a null jurisdiction covers
  *                                                        every jurisdiction; a scoped grant covers only that exact scope string.
- *   listRoles(personId)                                  [{role, jurisdiction}]
+ *   listRolesAsync(personId)                             [{role, jurisdiction}]
  *   requireRole(role)                                    Express middleware (does requireAuth itself, then 403 if the role is missing).
  *   runInTransaction(fn)                                 one DB transaction (nests via savepoints); audit() joins it.
  * req.person.roles (set by requireAuth) lists the caller's role names.
  *
  * WAVE-4 ADDITIONS (E2E-74/75/76/88/151/155/159; owner: auth/roles agent):
- *   Sessions   createSession(personId, {label?}) (TTL CIVIC_SESSION_TTL_DAYS, default 7, sliding refresh, hard cap CIVIC_SESSION_MAX_DAYS=30)
+ *   Sessions   createSessionAsync(personId, {label?}) (TTL CIVIC_SESSION_TTL_DAYS, default 7, sliding refresh, hard cap CIVIC_SESSION_MAX_DAYS=30)
  *              listSessions(personId) / revokeSessionById(personId, id) / revokeSessions(personId) (all); req.sessionId set by requireAuth.
  *   Roles      RoleName now: admin officer moderator politician journalist eci_liaison geo_reviewer volunteer (ROLE_NAMES exported).
- *              grantRoleAsync(by, person, role, jurisdiction?, department?)  hasRole(person, role, scope?)
+ *              grantRoleAsync(by, person, role, jurisdiction?, department?)  hasRoleAsync(person, role, scope?)
  *              listRolesDetailedAsync(person) -> [{role, jurisdiction, department}]   requireRole(...roles) (any-of; one arg still works).
  *              "volunteer" is bridged to persons.role=volunteer both ways. Admin API: server/civic/admin (dual control + TOTP MFA).
  *   Audit      auditHeadAsync(), auditPublicEntriesAsync(from, limit), anchorStatusAsync(), HttpWitnessAnchorSink, setAnchorSink/getAnchorSink,
@@ -335,16 +335,6 @@ CREATE INDEX idx_sessions_person ON sessions(person_id);
 `);
 
 /** (addition) Create a session token for a person. Only a keyed hash of the token is stored. Lifetime: sessionTtlDays(), sliding. */
-export function createSession(personId: string, opts: { label?: string } = {}): string {
-  const token = crypto.randomBytes(32).toString("base64url");
-  const now = Date.now();
-  const iso = new Date(now).toISOString();
-  getDb().prepare("INSERT INTO sessions (token_hash, person_id, created_at, expires_at, id, last_seen_at, label) VALUES (?,?,?,?,?,?,?)").run(
-    getKeys().hmac("session", token), personId, iso, new Date(now + sessionTtlDays() * 86400000).toISOString(),
-    crypto.randomBytes(8).toString("hex"), iso, opts.label ? String(opts.label).slice(0, 60) : null);
-  return token;
-}
-/** Same as createSession on the async data layer (the same token, hash, lifetime and label rules). */
 export async function createSessionAsync(personId: string, opts: { label?: string } = {}): Promise<string> {
   const token = crypto.randomBytes(32).toString("base64url");
   const now = Date.now();
@@ -928,34 +918,15 @@ CREATE UNIQUE INDEX idx_persons_email_hash ON persons(email_hash) WHERE email_ha
 // Erasing a person removes the roles they hold.
 registerErasureHookAsync("core.roles", (personId, db) => new CoreStore(db).eraseRoles(personId));
 
-const isPersonVolunteer = (personId: string): boolean =>
-  !!getDb().prepare("SELECT 1 AS x FROM persons WHERE id = ? AND role = 'volunteer' AND deleted_at IS NULL").get(personId);
-
 /** Does the person hold `role`? With `jurisdiction`, an unscoped grant or an exact-scope grant qualifies. "volunteer" also honours persons.role. */
-export function hasRole(personId: string, role: RoleName, jurisdiction?: string | null): boolean {
-  const rows = getDb().prepare(
-    "SELECT r.jurisdiction AS j FROM roles r JOIN persons p ON p.id = r.person_id WHERE r.person_id = ? AND r.role = ? AND p.deleted_at IS NULL").all(personId, role) as { j: string }[];
-  if (rows.length === 0) return role === "volunteer" && isPersonVolunteer(personId);
-  if (jurisdiction == null || jurisdiction === "") return true;
-  return rows.some((r) => r.j === "" || r.j === jurisdiction);
-}
-
-export function listRoles(personId: string): { role: RoleName; jurisdiction: string | null }[] {
-  const rows = getDb().prepare("SELECT role, jurisdiction FROM roles WHERE person_id = ? ORDER BY role, jurisdiction").all(personId) as { role: RoleName; jurisdiction: string }[];
-  const out = rows.map((r) => ({ role: r.role, jurisdiction: r.jurisdiction || null }));
-  if (!out.some((r) => r.role === "volunteer") && isPersonVolunteer(personId)) out.push({ role: "volunteer", jurisdiction: null });
-  return out;
-}
-
-/** Same as hasRole on the async data layer. */
 export function hasRoleAsync(personId: string, role: RoleName, jurisdiction?: string | null): Promise<boolean> { return core().holds(personId, role, jurisdiction); }
-/** Same as listRoles on the async data layer. */
+/** Roles of a person as [{role, jurisdiction}]; "volunteer" is added when the person row carries the flag. */
 export async function listRolesAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null }[]> {
   const out = (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null }));
   if (!out.some((r) => r.role === "volunteer") && await core().holds(personId, "volunteer")) out.push({ role: "volunteer", jurisdiction: null });
   return out;
 }
-/** Same as listRolesDetailed on the async data layer. */
+/** Roles of a person with department, granter and time. */
 export async function listRolesDetailedAsync(personId: string): Promise<{ role: RoleName; jurisdiction: string | null; department: string | null; granted_by: string; granted_at: string }[]> {
   return (await core().grants(personId)).map((r) => ({ role: r.role as RoleName, jurisdiction: r.jurisdiction || null, department: r.department || null, granted_by: r.granted_by, granted_at: r.granted_at }));
 }

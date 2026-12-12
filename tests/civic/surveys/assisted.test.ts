@@ -147,7 +147,7 @@ describe("IVR: the survey branch of the voice menu (S-31)", () => {
     expect(JSON.parse(row.answers)).toEqual({ q1: "c", q2: 4 });
     // the PIN and the keys never appear in the persisted call row once the call is over
     const rows = getStore("issues").prepare("SELECT * FROM ivr_call").all();
-    expect(JSON.stringify(rows)).not.toContain(PIN);
+    expect(JSON.stringify(rows)).not.toMatch(new RegExp(`(?<![0-9])${PIN}(?![0-9])`)); // a timestamp may contain the same digits inside a longer number
   }, 60_000);
 
   it("@E2E-40 a wrong PIN never reaches a survey question", async () => {

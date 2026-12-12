@@ -31,6 +31,9 @@ COPY --from=build /app/server/data/schema/*.mysql.sql ./dist/scripts/
 COPY --from=build /app/data/generated ./data/generated
 COPY --from=build /app/data/civic ./data/civic
 COPY package.json ./
+# Names the release inside the container (docker inspect, the rollback rehearsal); the code does not read it.
+ARG RELEASE=dev
+LABEL org.opencontainers.image.version=$RELEASE
 # State lives only under /var/lib/pulse (civic DB, media, audit anchors, backups): mount ONE volume there.
 RUN mkdir -p /var/lib/pulse/media /var/lib/pulse/anchors /var/lib/pulse/backups && chown -R node:node /var/lib/pulse /app
 VOLUME ["/var/lib/pulse"]

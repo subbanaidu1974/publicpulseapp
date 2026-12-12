@@ -19,6 +19,7 @@ import fs from "node:fs";
 import { MysqlDb, parseMysqlUrl, type Db } from "../server/data";
 import { JOB_SCHEMAS, formatJob, runMigrationJob, type JobTarget } from "../server/data/migrateJob";
 import { readSecret, type SecretEnv } from "../server/data/secrets";
+import { assertDbTls } from "../server/data/tlsPolicy";
 
 export async function main(argv: string[], env: SecretEnv = process.env, log: (s: string) => void = console.log): Promise<number> {
   const statusOnly = argv.includes("--status");
@@ -31,6 +32,7 @@ export async function main(argv: string[], env: SecretEnv = process.env, log: (s
   const opened: Db[] = [];
   const targets: JobTarget[] = [];
   try {
+    assertDbTls(env); // S-272: TLS settings are checked before any connection is opened
     for (const s of JOB_SCHEMAS) {
       if (only && !only.includes(s.name)) continue;
       const key = `PP_MIGRATE_${s.name.toUpperCase()}`;

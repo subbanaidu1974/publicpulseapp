@@ -18,8 +18,9 @@ import { contentDb } from "./db";
 import { publicUrl } from "./delivery";
 import { LocalObjectStore, type ObjectStore, type SignedRequest } from "./objectStore";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
-import { MediaRepo, type MediaObjectRow } from "./repo";
+import { MediaRepo, type MediaObjectRow, type MediaVariantRow } from "./repo";
 import { scanContent } from "./scan";
+import { getThumbnailer, thumbnailEdge } from "../civic/media/thumbnails";
 
 export const UPLOAD_TTL_SECONDS = 600;
 const DAY = 86_400_000;
@@ -117,14 +118,16 @@ export async function completeUpload(personId: string, id: string, now: Date = n
   const row = await r.get(id);
   if (!row || !owns(row, personId)) throw notFound();
   if (row.state !== "pending") throw bad(409, "already_completed", "this upload has already been completed", { state: row.state });
-  if (!row.put_at) throw bad(409, "not_uploaded", "no file has arrived on the upload URL yet");
+  const store = objectStore();
+  // An S3-compatible store receives the file itself, so the server learns of it only by finding it in quarantine.
+  if (!row.put_at && !(store.kind === "s3" && (await store.head(quarantineKey(id))) && (await r.observePut(id, now.toISOString())))) throw bad(409, "not_uploaded", "no file has arrived on the upload URL yet");
   if (!(await r.claimScan(id))) throw bad(409, "already_completed", "this upload is already being completed");
   const rule = RULES[row.purpose as Purpose];
-  const store = objectStore();
   try {
     const raw = await store.get(quarantineKey(id));
     if (!raw) throw refuse("missing_file", "the uploaded file is no longer there");
-    const data = rule.appEncrypt ? openSealed(raw, id) : raw;
+    // The local store encrypts a private file on arrival; with an S3-compatible store the client sends it to the bucket directly, so quarantine holds the plain file (briefly, until the scan).
+    const data = rule.appEncrypt && store.kind === "local" ? openSealed(raw, id) : raw;
     if (data.length !== row.size_bytes) throw refuse("size_mismatch", "the file size differs from the declared size");
     if (sha256(data) !== row.sha256) throw refuse("hash_mismatch", "the file differs from the declared sha256");
     if (!contentMatches(data, row.content_type)) throw refuse("type_mismatch", "the content is not of the declared type");
@@ -141,12 +144,15 @@ export async function completeUpload(personId: string, id: string, now: Date = n
     const digest = sha256(clean);
     const key = rule.visibility === "public" ? `public/${digest}-${id}.${extFor(row.content_type)}` : `private/${id}`;
     await store.put(key, rule.appEncrypt ? encryptMedia(clean, id) : clean, { contentType: row.content_type });
+    const thumb = await makeThumb(store, id, rule, clean, row.content_type);
     const days = rule.retentionDays();
     const retention = days === null ? null : new Date(now.getTime() + days * DAY).toISOString();
     if (!(await r.ready(id, { object_key: key, stored_bytes: clean.length, stored_sha256: digest, completed_at: now.toISOString(), retention_until: retention }))) {
       await store.delete(key);
+      if (thumb) await store.delete(thumb.object_key);
       throw bad(409, "deleted", "the upload was removed while it was being processed");
     }
+    if (thumb) await r.addVariant(thumb).catch(() => store.delete(thumb.object_key).catch(() => undefined)); // a thumbnail is a convenience
     await store.delete(quarantineKey(id)).catch(() => undefined); // the sweeper removes anything left behind
     await auditAsync(personId, "media.ready", "media:" + id, { purpose: row.purpose, bytes: clean.length, scanner: getMediaScanner().name });
     return { media_id: id, state: "ready" };
@@ -159,6 +165,20 @@ export async function completeUpload(personId: string, id: string, now: Date = n
     }
     throw e;
   }
+}
+
+/** A small copy of a cleaned image, stored beside it (variant `thumb`). Any failure means no thumbnail, never a failed upload. */
+async function makeThumb(store: ObjectStore, id: string, rule: (typeof RULES)[Purpose], clean: Buffer, mime: string): Promise<MediaVariantRow | null> {
+  const maker = getThumbnailer();
+  if (!maker || !mime.startsWith("image/")) return null;
+  try {
+    const t = await maker.make(clean, mime, thumbnailEdge());
+    if (!t) return null;
+    const digest = sha256(t.data);
+    const key = rule.visibility === "public" ? `public/${digest}-${id}.thumb.${extFor(t.contentType)}` : `private/${id}.thumb`;
+    await store.put(key, rule.appEncrypt ? encryptMedia(t.data, id + ".thumb") : t.data, { contentType: t.contentType });
+    return { media_id: id, variant: "thumb", object_key: key, content_type: t.contentType, width: t.width, height: t.height, size_bytes: t.data.length, sha256: digest };
+  } catch { return null; }
 }
 
 export interface MediaView { id: string; purpose: string; state: string; content_type: string; size_bytes: number; url: string | null; variants: { variant: string; width: number | null; height: number | null; url: string | null }[]; created_at: string }

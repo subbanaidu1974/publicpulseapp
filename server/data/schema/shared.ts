@@ -20,4 +20,20 @@ export const sharedMigrations = (): Migration[] => [
       mysql: "CREATE TABLE IF NOT EXISTS edge_bucket (key_hash VARCHAR(190) NOT NULL PRIMARY KEY, scope VARCHAR(64) NOT NULL, tokens DOUBLE NOT NULL, at_ms BIGINT NOT NULL, KEY edge_bucket_idle (scope, at_ms)) ENGINE=InnoDB",
     },
   },
+  {
+    // S-264: one lock row per limiter+key for the RateStore seam (server/shared/rateStore.ts); `expires_at` says when its last counted hit leaves the window (for the sweep). The hits themselves are in rate_hit (shared_004).
+    id: "shared_003_rate_counter",
+    sql: {
+      sqlite: "CREATE TABLE IF NOT EXISTS rate_counter (key_hash TEXT NOT NULL PRIMARY KEY, scope TEXT NOT NULL, win_start INTEGER NOT NULL, cnt INTEGER NOT NULL, expires_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS rate_counter_expiry ON rate_counter(expires_at)",
+      mysql: "CREATE TABLE IF NOT EXISTS rate_counter (key_hash VARCHAR(190) NOT NULL PRIMARY KEY, scope VARCHAR(64) NOT NULL, win_start BIGINT NOT NULL, cnt INT NOT NULL, expires_at BIGINT NOT NULL, KEY rate_counter_expiry (expires_at)) ENGINE=InnoDB",
+    },
+  },
+  {
+    // S-264: the counted hits of the sliding-window RateStore, one row per allowed hit (same shape as the identity store's rate_events). Rows are removed when they leave the window.
+    id: "shared_004_rate_hit",
+    sql: {
+      sqlite: "CREATE TABLE IF NOT EXISTS rate_hit (key_hash TEXT NOT NULL, ts INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS rate_hit_key_ts ON rate_hit(key_hash, ts)",
+      mysql: "CREATE TABLE IF NOT EXISTS rate_hit (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, key_hash VARCHAR(190) NOT NULL, ts BIGINT NOT NULL, KEY rate_hit_key_ts (key_hash, ts)) ENGINE=InnoDB",
+    },
+  },
 ];
