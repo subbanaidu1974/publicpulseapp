@@ -20,4 +20,12 @@ export const sharedMigrations = (): Migration[] => [
       mysql: "CREATE TABLE IF NOT EXISTS edge_bucket (key_hash VARCHAR(190) NOT NULL PRIMARY KEY, scope VARCHAR(64) NOT NULL, tokens DOUBLE NOT NULL, at_ms BIGINT NOT NULL, KEY edge_bucket_idle (scope, at_ms)) ENGINE=InnoDB",
     },
   },
+  {
+    // S-264: fixed-window counters for the RateStore seam (server/shared/rateStore.ts). One row per limiter+key; the row is reset in place when its window has passed.
+    id: "shared_003_rate_counter",
+    sql: {
+      sqlite: "CREATE TABLE IF NOT EXISTS rate_counter (key_hash TEXT NOT NULL PRIMARY KEY, scope TEXT NOT NULL, win_start INTEGER NOT NULL, cnt INTEGER NOT NULL, expires_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS rate_counter_expiry ON rate_counter(expires_at)",
+      mysql: "CREATE TABLE IF NOT EXISTS rate_counter (key_hash VARCHAR(190) NOT NULL PRIMARY KEY, scope VARCHAR(64) NOT NULL, win_start BIGINT NOT NULL, cnt INT NOT NULL, expires_at BIGINT NOT NULL, KEY rate_counter_expiry (expires_at)) ENGINE=InnoDB",
+    },
+  },
 ];

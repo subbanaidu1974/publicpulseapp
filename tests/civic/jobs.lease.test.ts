@@ -132,6 +132,7 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/civic/providers/sms.ts": "leased: the SMS retry loop; its other timer is a per-call deadline",
     "server/shared/lease.ts": "the lease heartbeat",
     "server/shared/rate.ts": "the time limit on one shared rate-limit lookup",
+    "server/shared/rateStore.ts": "the time limit on one shared counter-store lookup",
     "server/obs.ts": "per process: the time limit on one readiness check of this server's own probe",
     "server/civic/providers/keys.ts": "per process: refreshes this process's key cache",
     "server/civic/providers/install.ts": "per process: retries this process's key warm-up",
