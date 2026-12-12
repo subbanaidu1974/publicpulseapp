@@ -72,3 +72,11 @@ No source, licence or provenance value changes, and no response shape changes.
 ## When to look again
 
 Measure again if the election data grows enough that startup parsing or resident memory becomes a problem, if a read needs a join the files cannot answer cheaply, or if a CDN is put in front of the app.
+
+## Tools for the next decision (December 2026, second pass)
+
+Nothing above changed. What was added so the next dataset is decided on the same footing:
+
+- `docs/backend/DATASET_DECISION_TEMPLATE.md`: the per-dataset record (what it is, how it is read, options with measured latency and size, the questions numbers cannot answer, the decision, the switch, how to roll back). The default answer is no change.
+- `npx tsx scripts/dataset-inventory.ts`: size, gzip size, rows and read pattern for every JSON file under `data/generated` and `data/reference`, with the datasets worth measuring marked (keyed or range reads of at least 500 KB). The read-pattern table is in `scripts/dataset-inventory-lib.ts`, tested in `tests/ops/datasetInventory.test.ts`. On 2026-12-11: 64 files, 46.8 MB; candidates beyond the history tables already measured: `census-units.json` (5.7 MB), `census-subdistricts.json`, the `lgd-*`, `village-*` lists beside the geometry. None of these has been measured against MySQL, and none moves.
+- The history tables are already loaded into MySQL behind a switch that defaults to today's behaviour: `HISTORY_DB_URL` unset means the SQLite file (`server/history/store.ts`, tests in `tests/backend/history.repo.test.ts` and `tests/history/history.test.ts`). The loader is idempotent. The switch was not changed.

@@ -7,7 +7,10 @@ import { basemapRouter } from "./server/basemap";
 import { buildApiApp } from "./server/security";
 import { installConsole, log, obsRouter, requestContext } from "./server/obs";
 import { migrationStatus, pingStores } from "./server/civic/core";
-import { enableAuditStore } from "./server/civic/core/auditSwitch";
+import { auditStoreModeFromEnv, enableAuditStore } from "./server/civic/core/auditSwitch";
+import { auditDb } from "./server/civic/core/asyncBridge";
+import { assertAuditNotCutOver, probeAuditHead, recordAuditCutover } from "./server/data/auditCutoverGuard";
+import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv } from "./server/data";
 import { demoProvenance, isProductionEnv } from "./server/civic/guards";
 import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
@@ -24,8 +27,17 @@ async function startServer() {
 
   // S-253: PP_AUDIT_STORE=data moves the audit log to the database named by PP_DB_AUDIT_URL. Off by default; a wrong setting or an unready
   // or diverging target stops the start here, before any request can write an entry (docs/backend/AUDIT_STORE.md).
+  // A start with the setting dropped AFTER the cutover would write into the frozen SQLite file and fork the chain: refused (server/data/auditCutoverGuard.ts).
+  await assertAuditNotCutOver({
+    mode: auditStoreModeFromEnv(),
+    legacyHead: async () => { const r = await auditDb().get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1"); return r ? { seq: Number(r.seq), hash: r.hash } : { seq: 0, hash: AUDIT_GENESIS }; },
+    probe: async () => { const cfg = mysqlConfigFromEnv("audit", process.env); if (!cfg) return null; const db = new MysqlDb({ ...cfg, poolSize: 1 }); try { return await probeAuditHead(db); } finally { await db.close().catch(() => undefined); } },
+  });
   const auditSwitch = await enableAuditStore();
-  if (auditSwitch.mode === "data") log.info("audit store: data layer", { engine: auditSwitch.engine, head: auditSwitch.head?.seq });
+  if (auditSwitch.mode === "data") {
+    log.info("audit store: data layer", { engine: auditSwitch.engine, head: auditSwitch.head?.seq });
+    if (auditSwitch.head) recordAuditCutover(auditSwitch.head);
+  }
 
   // Civic router is mounted before any global body parser inside buildApiApp (S-57).
   const api = buildApiApp({
