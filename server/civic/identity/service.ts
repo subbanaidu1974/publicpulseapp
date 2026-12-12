@@ -13,6 +13,7 @@ import { OtpStore } from "../../data/repos/otp";
 import { IdentityStore } from "../../data/repos/identity";
 import { PinFailureStore, settlePinAttempt } from "../../data/repos/pinFailures";
 import { RateStore } from "../../data/repos/rate";
+import { rateStore as sharedRateStore, rateStoreKind, type RateStore as SharedRateStore } from "../../shared/rateStore";
 import { CoreStore } from "../../data/repos/core";
 import { identityDb } from "../core/asyncBridge";
 import type { Db } from "../../data";
@@ -196,12 +197,38 @@ export const riskCapFactor = (): number => { const f = Number(process.env.CIVIC_
 // ---------------------------------------------------------------------------------------------
 
 const rates = (): RateStore => new RateStore(identityDb());
+
+/**
+ * Where a limiter's events live (S-264). Today, and whenever CIVIC_RATE_STORE is unset or anything but "mysql": in this store's rate_events table
+ * (persisted, and shared between servers only once the identity store itself is on MySQL). With CIVIC_RATE_STORE=mysql and a shared operations store
+ * configured (CIVIC_SHARED_DB or CIVIC_SHARED_DB_URL): in the shared store's sliding-window counters (server/shared/rateStore.ts), so several servers
+ * share one count. Both use the same window edge, so a limit decides the same way in either place.
+ * Keys under "pin:" never move: the per-person PIN ceiling is counted and recorded inside the sign-in lockout transaction
+ * (settlePinAttempt, which writes rate_events itself) and has to stay beside it.
+ */
+function sharedRates(rawKey: string): SharedRateStore | null {
+  if (rawKey.startsWith("pin:") || rateStoreKind() !== "mysql") return null;
+  const s = sharedRateStore();
+  return s.kind === "mysql" ? s : null; // no shared store configured: rateStoreFor logged it and fell back to counting in memory, which is not what a limiter here means
+}
+/** The part of a raw key before its first colon names the limiter ("login", "otp", "invite", ...). It is stored beside the keyed hash and never holds a phone, address or id. */
+const rateScope = (rawKey: string): string => { const i = rawKey.indexOf(":"); return (i > 0 ? rawKey.slice(0, i) : "rate").slice(0, 64); };
+
 /** Returns true if allowed (and records the event). The caller waits for the answer. */
-export function rateAllowAsync(rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> { return rates().allow(getKeys().hmac("rate", rawKey), limit, windowMs, now); }
+export function rateAllowAsync(rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> {
+  const key = getKeys().hmac("rate", rawKey), shared = sharedRates(rawKey);
+  return shared ? shared.hit(rateScope(rawKey), key, limit, windowMs, now).then((r) => r.allowed) : rates().allow(key, limit, windowMs, now);
+}
 /** Count events in the window without recording one. */
-export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> { return rates().count(getKeys().hmac("rate", rawKey), windowMs, now); }
+export function rateCountAsync(rawKey: string, windowMs: number, now = Date.now()): Promise<number> {
+  const key = getKeys().hmac("rate", rawKey), shared = sharedRates(rawKey);
+  return shared ? shared.peek(rateScope(rawKey), key, windowMs, now) : rates().count(key, windowMs, now);
+}
 /** Forget the events of a rate key (used when the owner proves control of the number). */
-export function rateResetAsync(rawKey: string): Promise<void> { return rates().reset(getKeys().hmac("rate", rawKey)); }
+export function rateResetAsync(rawKey: string): Promise<void> {
+  const key = getKeys().hmac("rate", rawKey), shared = sharedRates(rawKey);
+  return shared ? shared.reset(rateScope(rawKey), key) : rates().reset(key);
+}
 
 /**
  * ASN proxy: the network prefix of an address (/24 for IPv4, /48 for IPv6). Real ASN lookup needs a database; the
