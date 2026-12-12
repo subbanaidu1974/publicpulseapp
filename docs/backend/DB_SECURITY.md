@@ -36,6 +36,13 @@ What was tried on the local container `pp-mysql` (MySQL 8.4.13, TLS 1.3):
 
 So **host name verification has not been exercised against a real server.** It must be tried against the production server before cutover. A server with only an automatic certificate (for example a MySQL container reached by another container) is not accepted from another machine: it needs a certificate that names the host. Set `require_secure_transport=ON` on the production server as well.
 
+### Startup validation
+`server/data/tlsPolicy.ts` (`dbTlsProblems`, `assertDbTls`) checks the settings before any connection is opened; it is called by `mysqlConfigFromEnv` and by the migration job (`scripts/db-migrate.ts`). With `NODE_ENV` or `CIVIC_ENV` set to `production`:
+- every database connection uses TLS, **also one to this machine**: `tlsOptions` turns TLS on by default there and refuses `ssl: false`, and a loopback URL without `PP_DB_TLS_CA` is refused at startup;
+- `PP_DB_TLS_CA` must be readable and contain a PEM certificate;
+- always (any environment): a URL with `?ssl=false` (or `tls`, `sslmode` off), or a remote host given as an IP address, is refused. There is no switch that skips certificate checks.
+The message names the variable and never a value. Tests: `tests/backend/tlsPolicy.test.ts`. The grants are also tested against the audit schema (`tests/backend/grantsFromSchema.test.ts`): the audit application user holds SELECT and INSERT on `audit_log` and nothing that changes or deletes a row; no runtime user holds DDL.
+
 ## Secrets
 Database secrets are environment variables read in one place, `server/data/secrets.ts` (`readSecret`, `mysqlConfigFromEnv`): one URL per store (`PP_DB_<STORE>_URL`) and optionally its password apart (`PP_DB_<STORE>_PASSWORD`). There is no shared fallback, so one store cannot be configured with another's user by omission. No secrets manager is integrated; a managed one is put behind `readSecret` when a provider is chosen (S-246). Until then the host's own protected environment holds them, and `.env` files are for development only. The application's other secrets (key provider, SMS, anchor signing) are still read where they are used.
 

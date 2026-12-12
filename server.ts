@@ -13,6 +13,7 @@ import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
 import { installObservability } from "./server/shared/observability";
 import { readOnlyWindow } from "./server/data/readOnlyWindow";
+import { installGracefulShutdown } from "./server/shutdown";
 
 dotenv.config();
 installConsole(); // structured, redacted JSON logs for every console.* call (S-67)
@@ -86,6 +87,7 @@ async function startServer() {
   // connections longer than any proxy in front does (60 s is the usual figure); headersTimeout must stay above keepAliveTimeout.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  installGracefulShutdown(server, { timeoutMs: Number(process.env.SHUTDOWN_GRACE_MS) || 25_000, log: (m) => log.info(m) }); // S-275: finish requests in flight on SIGTERM
 }
 
 startServer().catch((error) => {

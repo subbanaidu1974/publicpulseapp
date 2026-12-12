@@ -21,9 +21,11 @@ export const isLoopbackHost = (host: string): boolean => host === "localhost" ||
  */
 export function tlsOptions(cfg: Pick<MysqlConfig, "host" | "ssl" | "ca">): { rejectUnauthorized: true; verifyIdentity?: true; ca?: string } | undefined {
   const local = isLoopbackHost(cfg.host);
+  const prod = process.env.NODE_ENV === "production" || process.env.CIVIC_ENV === "production"; // S-272: no unencrypted connection in production, even to this machine
+  if (prod && cfg.ssl === false) throw new Error(`TLS cannot be switched off in production (database host ${cfg.host})`);
   if (!local && cfg.ssl === false) throw new Error(`TLS cannot be switched off for the database host ${cfg.host}`);
   if (!local && isIP(cfg.host)) throw new Error(`name the database host ${cfg.host} by its host name: the server certificate cannot be checked against an address`);
-  if (!(cfg.ssl ?? !local)) return undefined;
+  if (!(cfg.ssl ?? (!local || prod))) return undefined;
   return { rejectUnauthorized: true, ...(local ? {} : { verifyIdentity: true as const }), ...(cfg.ca ? { ca: cfg.ca } : {}) };
 }
 

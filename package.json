@@ -37,6 +37,8 @@
     "test:backend": "vitest run tests/backend --no-file-parallelism",
     "backend:contract": "tsx scripts/route-inventory.ts",
     "backend:reference": "tsx scripts/api-reference.ts",
+    "backend:openapi": "tsx scripts/openapi-validate.ts",
+    "deploy:rehearse": "bash scripts/deploy-rehearsal.sh",
     "db:drift": "tsx scripts/db-drift.ts",
     "cutover": "tsx scripts/cutover.ts",
     "backend:schema": "tsx scripts/identity-mysql-schema.ts && tsx scripts/issues-mysql-schema.ts && tsx scripts/survey-mysql-schema.ts",

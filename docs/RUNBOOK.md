@@ -103,10 +103,10 @@ The stores held a handful of rows, so this proves the commands work and says not
 
 ## 10. Failover
 
-**Not rehearsed. Nothing below has been run.** Today there is one app server and SQLite files on one volume, so failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
+**Not rehearsed on real infrastructure. Nothing below has been run against a real host.** Today there is one app server and SQLite files on one volume, so failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
 
-- App server lost, state intact: start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz`, move the proxy. With several servers (docs/DEPLOYMENT.md section 8, not yet the live setup) the proxy skips a server that fails `/readyz`; replace it and do nothing else.
-- Database server lost (once on MySQL): restore the newest set into a NEW database (section 8), check it, then point the `*_URL` settings at it and restart. Binary-log recovery (`pitr`) is untested and needs the logs off the lost host (section 8).
+- App server lost, state intact: start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz` (200 only when the database is reachable, no migration is pending or drifted and the audit chain is not alarming; `docs/DEPLOYMENT.md` section 11), move the proxy. With several servers (`docker-compose.replicas.yml`, not yet the live setup) the proxy skips a server that fails `/readyz` (`proxy_next_upstream`); replace it and do nothing else.
+- Database server lost (once on MySQL): restore the newest set into a NEW database (section 8), check it, then point the `PP_DB_<STORE>_URL` settings at it (its certificate must name the host you use: the app refuses an IP address and refuses to start without TLS in production, `docs/backend/DB_SECURITY.md`) and restart one server at a time. Binary-log recovery (`pitr`) is untested and needs the logs off the lost host (section 8).
 - Read replica lost: public issue lists read `CIVIC_ISSUES_READ_DB_URL` and fall back to the primary if the replica errors (docs/backend/READ_PERFORMANCE.md). Unset the variable to stop trying it. **Open decision for the owner:** a replica can show an issue for a short time after a moderator took it down; the detail page reads the primary, the list pages do not.
 - Recovery targets (lose under 5 minutes, recover in under 1 hour) are proposals the owner has not confirmed.
 
@@ -114,9 +114,17 @@ The stores held a handful of rows, so this proves the commands work and says not
 
 - Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out).
 - Phone hash, pseudonyms, session and other per-purpose keys: `docs/PROVIDERS.md` section "Rotation" lists what each costs and the online procedure (`rotate`, dry run of `rehashTable`, real run, `retire`). The `audit` purpose is not rotated. Tested in `tests/civic/hardening/rotation.test.ts`; never done on production data.
-- Database passwords: a store user can hold two passwords while services restart (`RETAIN CURRENT PASSWORD`, then `DISCARD OLD PASSWORD`); the test is in `tests/backend/dbSecurity.test.ts` and needs `MYSQL_TEST_URL`. Update `PP_MIGRATE_<NAME>_PASSWORD` for the migration job at the same time (docs/DEPLOYMENT.md section 10).
+- Database passwords (one user per store, `npx tsx scripts/db-grants.ts` prints them): `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`; set the new `PP_DB_<STORE>_PASSWORD` and restart servers one at a time (`docs/DEPLOYMENT.md` section 9 loop; `/readyz` 200 before the next); then `ALTER USER u DISCARD OLD PASSWORD`. Update `PP_MIGRATE_<NAME>_PASSWORD` of the migration job at the same time. The `RETAIN CURRENT PASSWORD` test is in `tests/backend/dbSecurity.test.ts` and needs `MYSQL_TEST_URL`. A leaked password: change it without `RETAIN`, end that user's sessions (`KILL`), redeploy, read the audit log for the window.
+- Database certificate authority: put old and new authority in the `PP_DB_TLS_CA` file, restart servers one at a time, change the server certificate, later drop the old authority. Not tried.
+- The audit key is never rotated (it would break verification of the chain).
 - After any rotation: take a backup, run `npm run restore-drill`, record who and when in the access register.
 
 ## 12. Incident
 
-First response is the table in section 6. A suspected breach, an `auditChain` alarm or exposed key goes to `docs/BREACH_RUNBOOK.md` (its legal timelines are an unconfirmed draft). A bad deploy: section 5 for a migration, `docs/DEPLOYMENT.md` section 9 for a rolling update. Write down the time, what was seen, what was done and the data-loss window as you go.
+Order: (1) look, (2) contain, (3) fix, (4) write it down.
+1. Look: section 6 table, `/readyz` (the failing check is named in the body), `/metrics` from loopback (`pulse_audit_chain_alarm`, `pulse_job_last_ok`, 5xx share), JSON logs on stdout filtered by `reqId`.
+2. Contain: a bad release is rolled back, not patched under pressure: put the previous image tag back one server at a time (`docs/DEPLOYMENT.md` section 9; the schema only ever gains columns, so the old image runs on it). A suspected breach, an `auditChain` alarm or an exposed key goes to `docs/BREACH_RUNBOOK.md` (its legal timelines are an unconfirmed draft); rotate the exposed secret first (section 11). A database that stopped answering: section 10. Capacity or overload: `docs/DEGRADED_MODE.md`.
+3. Fix: a failed migration is not rolled back by MySQL; follow `docs/backend/MIGRATIONS.md`, fix the migration, run the job again. A restore is section 4 (or 8 on MySQL), always into a new database first.
+4. Write down the time, what was seen, what was done and the data-loss window as you go; afterwards a blameless review with the owner.
+
+Who is called, and the contact details, are not in this repository: the owner has not named an on-call person (open).

@@ -5,6 +5,7 @@
  */
 import fs from "node:fs";
 import { parseMysqlUrl, type MysqlConfig } from "./mysqlAdapter";
+import { assertDbTls } from "./tlsPolicy";
 
 export type SecretEnv = Record<string, string | undefined>;
 
@@ -30,6 +31,7 @@ export function mysqlConfigFromEnv(store: StoreSchema | "audit_redact", env: Sec
   if (!url) return null;
   let cfg: MysqlConfig;
   try { cfg = parseMysqlUrl(url); } catch { throw new Error(`${key}_URL is not a mysql:// URL`); }
+  assertDbTls({ NODE_ENV: env.NODE_ENV, CIVIC_ENV: env.CIVIC_ENV, PP_DB_TLS_CA: env.PP_DB_TLS_CA, [`${key}_URL`]: url }); // S-272: refuse non-TLS settings before anything connects
   const password = readSecret(`${key}_PASSWORD`, env);
   const caFile = readSecret("PP_DB_TLS_CA", env);
   return { ...cfg, ...(password ? { password } : {}), ...(caFile ? { ca: fs.readFileSync(caFile, "utf8") } : {}) };
