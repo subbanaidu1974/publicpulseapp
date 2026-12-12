@@ -59,8 +59,7 @@ export async function assertAuditNotCutOver(o: { env?: Env; mode: "sqlite" | "da
   const how = "Set PP_AUDIT_STORE=data (and the PP_DB_AUDIT_URL variables) to continue on the new store. If this is a deliberate rollback, restore the SQLite audit log from a backup taken before the cutover, accept that entries written since then are lost from it, and only then remove";
   if (marker) throw new AuditCutOverRefused(`the audit log was moved to the data layer at ${marker.cutOverAt} (entry ${marker.seq}) and PP_AUDIT_STORE is not "data". Starting now would write into the frozen SQLite file and fork the chain. ${how} ${cutoverMarkerPath(env)}`);
   if (!o.probe) return;
-  let remote: Head | null = null;
-  try { remote = await o.probe(); } catch { return; }
+  const remote = await o.probe().catch(() => undefined); // an unreachable database does not block a start; the marker is the main signal
   if (!remote || remote.seq === 0) return;
   const frozen = o.legacyHead ? await o.legacyHead() : { seq: 0, hash: AUDIT_GENESIS };
   if (remote.seq > frozen.seq) throw new AuditCutOverRefused(`the data-layer audit database holds ${remote.seq} entries and the SQLite audit store ${frozen.seq}, so the log has moved and PP_AUDIT_STORE is not "data". Starting now would fork the chain. ${how} nothing: first find out why the setting was dropped`);
