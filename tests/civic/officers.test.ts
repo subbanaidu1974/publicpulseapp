@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "officer-letters-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
 
-import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRole, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRoleAsync, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
@@ -272,17 +272,17 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const v = await call(a1.token, "POST", `/officers/admin/applications/${id}/verify`, { letter_checked: true, note: "letter matches the posting order" }, a1.mfa());
     expect(v.status).toBe(201);
     expect(v.body.status).toBe("awaiting_second_admin");
-    expect(hasRole(applicant.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(applicant.id, "officer")).toBe(false);
     expect((await call(applicant.token, "GET", "/officers/applications/mine")).body.applications[0].status).toBe("awaiting_second_admin");
     // the verifying admin cannot approve their own request
     const self = await call(a1.token, "POST", `/admin/roles/requests/${v.body.role_request_id}/approve`, {}, a1.mfa());
     expect(self.body.code).toBe("dual_control");
-    expect(hasRole(applicant.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(applicant.id, "officer")).toBe(false);
     // a withdrawn application cannot be taken back after verification
     expect((await call(applicant.token, "POST", `/officers/applications/${id}/withdraw`, {})).body.code).toBe("not_withdrawable");
     const ok = await call(a2.token, "POST", `/admin/roles/requests/${v.body.role_request_id}/approve`, {}, a2.mfa());
     expect(ok.status).toBe(200);
-    expect(hasRole(applicant.id, "officer", "DEMO-M-KLP")).toBe(true);
+    expect(await hasRoleAsync(applicant.id, "officer", "DEMO-M-KLP")).toBe(true);
     expect((await listRolesDetailedAsync(applicant.id)).find((r) => r.role === "officer")).toMatchObject({ jurisdiction: "DEMO-M-KLP", department: "Rural Water Supply" });
     expect(await roleOfAsync(applicant.id, "officer")).toMatchObject({ department: "Rural Water Supply", jurisdiction_lgd: "DEMO-M-KLP" }); // the issue workflow honours the department
     const mine = await call(applicant.token, "GET", "/officers/applications/mine");
@@ -310,7 +310,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const selfApprove = await call(a1.token, "POST", `/admin/roles/requests/${v.body.role_request_id}/approve`, {}, a1.mfa());
     expect(selfApprove.status).toBe(403);
     expect(selfApprove.body.code).toBe("self_grant");
-    expect(hasRole(a1.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(a1.id, "officer")).toBe(false);
   });
 
   it("a rejection needs a reason, ends the application, and the second admin's rejection of the request is reflected", async () => {
@@ -321,12 +321,12 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const rej = await call(a1.token, "POST", `/officers/admin/applications/${one.id}/reject`, { note: "letter does not match the post" }, a1.mfa());
     expect(rej.body.status).toBe("rejected");
     expect((await call(one.applicant.token, "GET", "/officers/applications/mine")).body.applications[0].status).toBe("rejected");
-    expect(hasRole(one.applicant.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(one.applicant.id, "officer")).toBe(false);
     // second path: verified, then the second admin rejects the dual-control request
     const v = await call(a1.token, "POST", `/officers/admin/applications/${two.id}/verify`, { letter_checked: true }, a1.mfa());
     expect((await call(a2.token, "POST", `/admin/roles/requests/${v.body.role_request_id}/reject`, {}, a2.mfa())).status).toBe(200);
     expect((await call(two.applicant.token, "GET", "/officers/applications/mine")).body.applications[0].status).toBe("rejected");
-    expect(hasRole(two.applicant.id, "officer")).toBe(false);
+    expect(await hasRoleAsync(two.applicant.id, "officer")).toBe(false);
   });
 
   it("a request that expires leaves the application expired, and the person can apply again", async () => {
