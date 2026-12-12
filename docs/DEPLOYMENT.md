@@ -65,7 +65,7 @@ docker compose up -d --build
 - Multi-stage on `node:24-bookworm-slim` (engines are `>=22.13`; `node:sqlite` needs 22.5+). Production dependencies only; Vite is loaded lazily and only in dev.
 - Runs as the non-root `node` user. The healthcheck calls `/healthz`.
 - All state is under `/var/lib/pulse` (one volume): the four store files `civic.identity.db`, `civic.issues.db`, `civic.survey.db`, `civic.audit.db` (and WAL files; a pre-split `civic.db` is imported once and kept read-only as a backup; `docs/STORES.md`), `media/`, `anchors/audit-anchors.jsonl`, `backups/`. Back the volume up at the infrastructure level as well, and keep the anchor file somewhere an attacker with the DB cannot rewrite (see `docs/THREAT_MODEL.md`).
-- Run one replica. SQLite is single-writer; scaling out needs the Postgres move (E2E-88).
+- Run one replica until the MySQL cutover (S-256). SQLite is single-writer; several replicas are wired in `docker-compose.replicas.yml` and sections 8 to 11.
 - The image contains `dist/scripts/backup.cjs` and `dist/scripts/restore-drill.cjs`: `docker compose exec app node dist/scripts/backup.cjs`.
 
 ## 5. Observability endpoints
@@ -138,3 +138,23 @@ Authoritative list: `.env.example` (every variable the code reads, enforced by `
 | `TRUST_PROXY` | rate limits | the number of proxy hops (1 behind the nginx of the replicas file) |
 
 Not decided and so not in this document: the MySQL provider and region, managed or self-run, the number of replicas, a secrets manager (S-246, S-272).
+
+## 11. Health and readiness contract, shutdown, rehearsal (S-275)
+
+**Contract between the app and whatever runs it (proxy, orchestrator, compose):**
+
+| Probe | Answers 200 when | Use it for |
+|---|---|---|
+| `GET /healthz` | the process answers (`{ok, uptimeSeconds}`) | restart a container that hangs; the Dockerfile `HEALTHCHECK` |
+| `GET /readyz` | database reachable, no pending or drifted migration, audit chain not alarming, data provenance, registered checks; 503 with the failing check named otherwise | put a server into or out of rotation; the compose health check; the rolling update waits for it |
+
+Both send `Cache-Control: no-store` and are kept out of the request log. Behaviour on stop: on SIGTERM or SIGINT (`server/shutdown.ts`) the server stops accepting connections, closes idle keep-alive connections, lets requests in flight finish and exits 0; anything still open after `SHUTDOWN_GRACE_MS` (default 25 s) is cut and the exit code is 1. Keep `stop_grace_period` above it. Before this change the process ignored SIGTERM as PID 1 and was killed after the grace period, dropping requests.
+
+**Migration job:** run once per release, before any server of that release starts (section 8). It takes a per-database advisory lock, so two jobs started together are safe; the second finds nothing to do. Servers never migrate MySQL.
+
+**TLS to the database:** refused at startup in production unless every connection uses TLS (`docs/backend/DB_SECURITY.md`, "Startup validation").
+
+**Rehearsal:** `npm run deploy:rehearse` (`scripts/deploy-rehearsal.sh`, `deploy/docker-compose.rehearsal.yml`). It needs Docker, openssl and curl and does this on one machine, with throwaway data: builds two releases, starts a MySQL whose certificate (made by the script) names the host, runs the migration job twice at once over TLS with the production rules, starts three app servers behind nginx, probes `/readyz` through the proxy every 100 ms while replacing the servers one at a time with the new release, and again while rolling back to the old one; it fails on any non-200. **Status: run once, 2026-12-11, on a developer laptop with Docker Desktop: passed.** Both migration jobs exited 0 (one applied the four baselines, the other found them up to date), the update to v2 took 77 probes with 0 failures and the rollback to v1 83 probes with 0 failures. Not yet run in CI or on any server. It rehearses the mechanics only: the app servers still use SQLite (S-256), no real hosting, provider or secrets manager is involved, and sizes are tiny.
+
+
+**API documentation:** `npm run backend:openapi` validates the merged contract (`docs/backend/openapi.yaml` plus `openapi.routes.yaml`: version, `$ref`s, unique operation ids, path parameters, response codes, security names) and rewrites `docs/backend/api.html`, a self-contained page with no script or external file that any static host can serve; a test fails when it is stale. Where it is served is not decided (no hosting exists); `docs/backend/API_REFERENCE.md` is the Markdown form.
