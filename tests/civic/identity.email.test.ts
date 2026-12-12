@@ -191,3 +191,19 @@ describe("adding a phone to an email-only account (S-167)", () => {
     } finally { delete process.env.CIVIC_MAX_ADULTS_PER_SIM; }
   });
 });
+
+describe("provider daily limit (Brevo free plan, S-179)", () => {
+  it("answers 429 degraded without storing a code or sending when the provider has no capacity left, and works again when it has", async () => {
+    let left = 0;
+    const sent: string[] = [];
+    setMailProvider({ name: "capped", capacityRemaining: () => left, send: async (m) => { sent.push(m.to); } });
+    const no = await call("POST", "/signup/email/request", { email: EMAIL });
+    expect(no.status).toBe(429);
+    expect(no.json.degraded).toBe(true);
+    expect(sent).toHaveLength(0);
+    left = 5;
+    const ok = await call("POST", "/signup/email/request", { email: EMAIL });
+    expect(ok.status).toBe(200);
+    expect(sent).toEqual([EMAIL]);
+  });
+});

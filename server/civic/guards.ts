@@ -70,6 +70,10 @@ export function productionProblems(): string[] {
     if (!process.env.CIVIC_MAIL_AUTH_VALUE) p.push("CIVIC_MAIL_URL is set but CIVIC_MAIL_AUTH_VALUE is missing");
     if (!/^https:\/\//i.test(process.env.CIVIC_MAIL_URL)) p.push("CIVIC_MAIL_URL must be https");
   }
+  if (process.env.CIVIC_BREVO_API_KEY) {
+    if (!process.env.CIVIC_BREVO_SENDER_EMAIL) p.push("CIVIC_BREVO_API_KEY is set but CIVIC_BREVO_SENDER_EMAIL is missing");
+    if (process.env.CIVIC_BREVO_URL && !/^https:\/\//i.test(process.env.CIVIC_BREVO_URL)) p.push("CIVIC_BREVO_URL must be https");
+  }
   if (process.env.CIVIC_NUMINTEL_URL) {
     if (!process.env.CIVIC_NUMINTEL_SECRET && !process.env.CIVIC_NUMINTEL_API_KEY) p.push("CIVIC_NUMINTEL_URL is set but CIVIC_NUMINTEL_SECRET is missing");
     if (!/^https:\/\//i.test(process.env.CIVIC_NUMINTEL_URL)) p.push("CIVIC_NUMINTEL_URL must be https (the clear number is sent)");
@@ -79,7 +83,7 @@ export function productionProblems(): string[] {
     const missing = gw.registry.unregistered();
     if (missing.length) p.push(`SMS templates without a DLT template id (they would be refused at send time): ${missing.join(", ")} (CIVIC_SMS_TEMPLATES_FILE)`);
   }
-  if (isDevMailProvider()) p.push("dev mail provider is installed (officer e-mail confirmation needs a real one: set CIVIC_MAIL_URL for the generic HTTP mail adapter, or install your own with setMailProvider)");
+  if (isDevMailProvider()) p.push("dev mail provider is installed (officer e-mail confirmation needs a real one: set CIVIC_BREVO_API_KEY for Brevo, CIVIC_MAIL_URL for the generic HTTP mail adapter, or install your own with setMailProvider)");
   if (process.env.CIVIC_EXPOSE_DEV_OTP === "1") p.push("CIVIC_EXPOSE_DEV_OTP=1");
   if (process.env.CIVIC_DEMO_PERSONAS === "1") p.push("CIVIC_DEMO_PERSONAS=1 (demo personas sign in without registration)");
   if (process.env.CIVIC_EXPOSE_DEV_MAIL === "1") p.push("CIVIC_EXPOSE_DEV_MAIL=1");

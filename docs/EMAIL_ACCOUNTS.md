@@ -35,9 +35,15 @@ An address is far cheaper to create in bulk than a SIM, and one person, one voic
 
 The address is stored as a keyed hash (`email_hash`) and an encrypted copy (`email_enc`), both under the existing contact-identifier key ("phone" purpose, value `email:<address>`), so key rotation covers it (`EMAIL_REHASH` in `server/civic/providers/rehash.ts`). The clear address appears in no table, log or audit row; erasing the account clears both columns.
 
+## Sending through Brevo (free plan to start)
+
+The launch mailer is Brevo's free plan: **300 e-mails a day**. Set `CIVIC_BREVO_API_KEY` and `CIVIC_BREVO_SENDER_EMAIL` (see `.env.example`) and the Brevo adapter (`server/civic/providers/mailbrevo.ts`) is installed. It counts what it sends per UTC day and stops at `CIVIC_BREVO_DAILY_LIMIT` (default 300). When the day's allowance is spent, a code request answers 429 with the "email codes are paused" notice instead of storing a code nobody can receive, and it works again the next UTC day. To upgrade after launch, change the Brevo plan and raise `CIVIC_BREVO_DAILY_LIMIT`; no code change.
+
+What to know on the free plan: the counter lives in one server process (a restart resets it, so run one server); the 300 are shared by sign-up codes, PIN recovery, officer confirmation and opt-in notification e-mails; with 3 code requests allowed per address per 10 minutes and one email per code, roughly 100 to 300 sign-ups a day is the ceiling; keep `CIVIC_EMAIL_HOURLY_BUDGET` well under the daily limit (for example 40) so one hour cannot use the whole day. Brevo's day boundary may differ from UTC, in which case Brevo's own refusal, which the app treats as a failed send, is the backstop.
+
 ## Not done
 
-* No real mail vendor, SPF, DKIM or DMARC set-up; no deliverability check against real inboxes.
+* The Brevo adapter has not sent a real message yet: verify the sender in Brevo, set SPF, DKIM and DMARC for its domain, and run one real send and an inbox check (S-179).
 * No counsel review of the email text or of holding an address as a contact identifier (add to `COUNSEL_PACK.md` questions on contact data).
 * Telugu text unreviewed.
 * Email-based notifications and issue-update emails for email-only accounts are a later story.

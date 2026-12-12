@@ -36,9 +36,9 @@ table{border-collapse:collapse;width:100%}td{padding:5px 8px;border-bottom:1px s
 <div class=sum>${st.map((s, i) => `<span><i class=dot style="background:${col[s]}"></i>${s.replace("_", " ")} ${cnt(t.stories)[i]}</span>`).join("")}</div>
 <p style="color:var(--mut)">Snapshot of docs/stories/tracker.json. Stories that need people (counsel, audio, vendors, decisions) stay blocked until a human act happens; notes under each title say what is built and what is not.</p>
 ${sect("By wave", "wave")}${sect("By priority", "priority")}${sect("By epic", "epic")}
-<h2>All stories (${tot}) — ${open.length} not done</h2><div id=f>${["all", ...st].map((s) => `<button data-f="${s}" class="${s === "all" ? "on" : ""}">${s.replace("_", " ")}</button>`).join("")}</div>
+<h2>All stories (${tot}) — ${open.length} not done</h2><div id=f>${["all", "pending", ...st].map((s) => `<button data-f="${s}" class="${s === "all" ? "on" : ""}">${s.replace("_", " ")}</button>`).join("")}</div>
 <div class=wrap><table id=t>${rows}</table></div>
-<script>document.querySelectorAll("#f button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#f button").forEach(x=>x.classList.remove("on"));b.classList.add("on");const f=b.dataset.f;document.querySelectorAll("#t tr").forEach(r=>r.style.display=f==="all"||r.dataset.s===f?"":"none")})</script>`;
+<script>document.querySelectorAll("#f button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#f button").forEach(x=>x.classList.remove("on"));b.classList.add("on");const f=b.dataset.f;document.querySelectorAll("#t tr").forEach(r=>r.style.display=f==="all"||r.dataset.s===f||(f==="pending"&&["in_progress","todo","blocked"].includes(r.dataset.s))?"":"none")})</script>`;
 const out = root + "docs/stories/tracker.html";
 fs.writeFileSync(out, html);
 console.log(JSON.stringify({ tot, done, counts: cnt(t.stories) }));
