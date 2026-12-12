@@ -16,6 +16,7 @@ import { idempotent } from "../http/idempotency";
 import { matches } from "../http/etag";
 import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
 import { LocalObjectStore } from "./objectStore";
+import { s3StoreFromEnv } from "./s3Store";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
@@ -24,7 +25,7 @@ import "./transcode/queue"; // registers the transcode job (does nothing unless 
 import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
 import { usageReport } from "./usage"; // also registers the daily budget check
-import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
+import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, setObjectStore, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
 export function mediaProductionProblems(): string[] {
@@ -79,6 +80,8 @@ function sendBytes(res: Response, data: Buffer, mime: string, cache: string, ran
 }
 
 export function createMediaStoreRouter(): Router {
+  // MEDIA_S3_BUCKET selects the S3-compatible store (S-258); a half-set configuration stops the start instead of silently using the local folder.
+  if (uploadsEnabled()) { const s3 = s3StoreFromEnv(); if (s3) setObjectStore(s3); }
   const problems = mediaProductionProblems();
   if (problems.length) throw new Error("media storage refuses to start in production: " + problems.join("; "));
   const mediaStoreRouter = Router();
