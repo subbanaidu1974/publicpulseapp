@@ -34,7 +34,7 @@ What was tried on the local container `pp-mysql` (MySQL 8.4.13, TLS 1.3):
 | the container's own CA, chain and host name check | **fails**: the automatic server certificate names no host |
 | no TLS | allowed by the container (`require_secure_transport` is off); refused for a user created with `REQUIRE SSL` |
 
-So **host name verification has not been exercised against a real server.** It must be tried against the production server before cutover. A server with only an automatic certificate (for example a MySQL container reached by another container) is not accepted from another machine: it needs a certificate that names the host. Set `require_secure_transport=ON` on the production server as well.
+The rehearsal (`npm run deploy:rehearse`, 2026-12-11) did connect with chain AND host-name verification to a MySQL 8.4 container whose certificate (made by the script, signed by a throwaway CA) names the host `mysql`, under the production rules. That is the first successful host-name check, but still not against a real provider's server: **host name verification has not been exercised against a real production server.** It must be tried against the production server before cutover. A server with only an automatic certificate (for example a MySQL container reached by another container) is not accepted from another machine: it needs a certificate that names the host. Set `require_secure_transport=ON` on the production server as well.
 
 ### Startup validation
 `server/data/tlsPolicy.ts` (`dbTlsProblems`, `assertDbTls`) checks the settings before any connection is opened; it is called by `mysqlConfigFromEnv` and by the migration job (`scripts/db-migrate.ts`). With `NODE_ENV` or `CIVIC_ENV` set to `production`:
