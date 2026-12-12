@@ -7,6 +7,7 @@
  *   npx tsx scripts/media-migrate.ts --rollback              remove what this tool copied; local files and owning rows are never touched
  *   --json                                                   the report as JSON
  *
+ * The target is the store the environment selects: MEDIA_S3_BUCKET (+ _ACCESS_KEY, _SECRET) means the S3-compatible bucket, otherwise the local folder.
  * Local copies are kept. Production with only the local-folder store is refused for --apply and --rollback (nothing real to copy to).
  */
 import { isProductionEnv } from "../server/civic/guards";
@@ -25,7 +26,7 @@ async function main(): Promise<number> {
   const limit = value("--limit") === undefined ? undefined : Number(value("--limit"));
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) { console.error("--limit must be a positive whole number"); return 2; }
   const writes = flag("--apply") || flag("--rollback");
-  if (writes && isProductionEnv() && storeKind() === "local") { console.error("refused: production with the local-folder object store (an S3-compatible store is needed first, S-257)"); return 2; }
+  if (writes && isProductionEnv() && storeKind() === "local") { console.error("refused: production with the local-folder object store (set MEDIA_S3_BUCKET, MEDIA_S3_ACCESS_KEY and MEDIA_S3_SECRET first, S-258)"); return 2; }
   if (flag("--apply") && flag("--rollback")) { console.error("choose --apply or --rollback"); return 2; }
 
   if (flag("--rollback")) {

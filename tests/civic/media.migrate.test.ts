@@ -13,7 +13,9 @@ import { contentDb, setContentDb } from "../../server/media/db";
 import { LocalObjectStore } from "../../server/media/objectStore";
 import { formatMigrateReport, migrateMedia, rollbackMigration } from "../../server/media/migrate";
 import { MediaRepo } from "../../server/media/repo";
-import { openSealed } from "../../server/media/service";
+import { S3CompatibleStore } from "../../server/media/s3Store";
+import { objectStore, openSealed, setObjectStore, storeKind } from "../../server/media/service";
+import { AK, BUCKET, FakeS3, SK } from "../media/fakeS3";
 import { mkPerson } from "./notify/helpers";
 
 /** The migration tool (S-259) on made-up files in temporary folders. Nothing here touches a real data folder. */
@@ -155,5 +157,44 @@ describe("migrating existing files into the object store (S-258 S-259) @E2E-397"
     expect(localFiles()).toEqual(before);
     const r = await migrateMedia({ apply: true, now: T0 }); // and it can be run again
     expect(r.verified!.checked).toBe(4);
+  });
+});
+
+describe("migrating into an S3-compatible bucket (S-258 S-259) @E2E-436", () => {
+  let fake: FakeS3;
+  beforeEach(async () => { fake = new FakeS3(); await fake.start(); });
+  afterEach(async () => { setObjectStore(null); await fake.stop(); });
+  const cfg = () => ({ bucket: BUCKET, accessKey: AK, secret: SK, endpoint: `http://127.0.0.1:${fake.port}`, region: "auto", timeoutMs: 2000 });
+
+  it("copies into the bucket with every request signed, stores private files encrypted, verifies by reading back, and rolls back", async () => {
+    const s = await seed();
+    const r = await migrateMedia({ apply: true, now: T0, store: new S3CompatibleStore(cfg()) });
+    expect([r.sources.issue_media!.migrated, r.sources.photo_submission!.migrated, r.sources.consultation_audio!.migrated]).toEqual([2, 1, 1]);
+    expect(r.verified).toEqual({ checked: 4, mismatches: [] });
+    expect(fake.authFailures).toBe(0);
+    expect(fake.objects.size).toBe(4);
+    expect(fake.objects.get(`private/${s.a.id}`)!.data.includes("scan-a")).toBe(false); // encrypted at rest in the bucket
+    expect(openSealed(fake.objects.get(`private/${s.a.id}`)!.data, s.a.id).includes("scan-a")).toBe(true);
+    const again = await migrateMedia({ apply: true, now: T0, store: new S3CompatibleStore(cfg()) });
+    expect([again.sources.issue_media!.migrated, again.sources.issue_media!.alreadyDone]).toEqual([0, 2]);
+    expect(fake.objects.size).toBe(4);
+    const back = await rollbackMigration({ store: new S3CompatibleStore(cfg()) });
+    expect(back).toEqual({ removed: 4, failed: 0 });
+    expect(fake.objects.size).toBe(0);
+    expect(await new MediaRepo(await contentDb()).count()).toBe(0);
+  });
+
+  it("MEDIA_S3_BUCKET alone selects the bucket for the tools, so a migration can never fall back to the local folder", async () => {
+    expect(storeKind()).toBe("local");
+    Object.assign(process.env, { MEDIA_S3_BUCKET: BUCKET, MEDIA_S3_ACCESS_KEY: AK, MEDIA_S3_SECRET: SK, MEDIA_S3_ENDPOINT: `http://127.0.0.1:${fake.port}` });
+    expect(storeKind()).toBe("s3");
+    expect(objectStore().kind).toBe("s3");
+    await seed();
+    const r = await migrateMedia({ apply: true, now: T0 }); // no store option: the one the environment selects
+    expect(r.verified).toEqual({ checked: 4, mismatches: [] });
+    expect(fake.objects.size).toBe(4);
+    expect(await listed()).toEqual([]); // nothing went to the local folder
+    delete process.env.MEDIA_S3_SECRET; // a half-set configuration is an error naming the variable, not a silent local copy
+    expect(() => storeKind()).toThrow("MEDIA_S3_SECRET is missing");
   });
 });

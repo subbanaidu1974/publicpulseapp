@@ -17,6 +17,7 @@ import type { Db } from "../data";
 import { contentDb } from "./db";
 import { publicUrl } from "./delivery";
 import { LocalObjectStore, type ObjectStore, type SignedRequest } from "./objectStore";
+import { s3StoreFromEnv } from "./s3Store";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow, type MediaVariantRow } from "./repo";
 import { scanContent } from "./scan";
@@ -34,12 +35,19 @@ export const localMaxBytes = (): number => Number(process.env.MEDIA_LOCAL_MAX_BY
 export const storeDir = (): string => path.resolve(process.env.MEDIA_STORE_DIR || path.join("data", "media-store"));
 
 let configured: ObjectStore | null = null;
+/** The store MEDIA_S3_BUCKET selects (S-258), built once; null when it is not set. Used by the server AND by the command-line tools (media:migrate, media:backup), so none of them can fall back to the local folder while a bucket is configured. */
+let fromEnv: { key: string; store: ObjectStore | null } | null = null;
+function envStore(): ObjectStore | null {
+  const key = [process.env.MEDIA_S3_BUCKET, process.env.MEDIA_S3_ACCESS_KEY, process.env.MEDIA_S3_SECRET, process.env.MEDIA_S3_ENDPOINT, process.env.MEDIA_S3_REGION, process.env.MEDIA_S3_TIMEOUT_MS].join("\u0000");
+  if (!fromEnv || fromEnv.key !== key) fromEnv = { key, store: s3StoreFromEnv() }; // throws, naming variables only, when the settings are incomplete
+  return fromEnv.store;
+}
 export function objectStore(): ObjectStore {
-  return configured ?? new LocalObjectStore(storeDir(), getKeys().hmac("media-url", "v1"));
+  return configured ?? envStore() ?? new LocalObjectStore(storeDir(), getKeys().hmac("media-url", "v1"));
 }
 /** Which kind of store is in use, without touching any key (it is asked at startup, before keys are ready). */
-export const storeKind = (): ObjectStore['kind'] => configured?.kind ?? 'local';
-/** Install another adapter (an S3 store, once S-257 decides the provider), or null for the local one. */
+export const storeKind = (): ObjectStore['kind'] => configured?.kind ?? envStore()?.kind ?? 'local';
+/** Install another adapter (a test double), or null to go back to the environment's choice (the S3-compatible store, else the local folder). */
 export function setObjectStore(s: ObjectStore | null): void { configured = s; }
 
 const repo = async (db?: Db): Promise<MediaRepo> => new MediaRepo(db ?? (await contentDb()));
