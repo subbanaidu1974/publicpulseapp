@@ -133,6 +133,7 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/shared/lease.ts": "the lease heartbeat",
     "server/shared/rate.ts": "the time limit on one shared rate-limit lookup",
     "server/shared/rateStore.ts": "the time limit on one shared counter-store lookup",
+    "server/shutdown.ts": "graceful shutdown: forced-exit deadline and idle-connection sweep, both unref; the process exits once the server has closed or the deadline passes",
     "server/obs.ts": "per process: the time limit on one readiness check of this server's own probe",
     "server/civic/providers/keys.ts": "per process: refreshes this process's key cache",
     "server/civic/providers/install.ts": "per process: retries this process's key warm-up",
