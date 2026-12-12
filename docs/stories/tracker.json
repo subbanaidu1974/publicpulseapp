@@ -2294,7 +2294,7 @@
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs a vendor and a sending domain under the entity. Adapter exists (server/civic/providers/mailgeneric.ts, simulator-verified). Email sign-up (S-165) cannot go live without it."
+      "notes": "Needs a vendor and a sending domain under the entity. Adapter exists (server/civic/providers/mailgeneric.ts, simulator-verified). Email sign-up (S-165) cannot go live without it. 2026-12-11: vendor chosen for launch = Brevo FREE plan (300 e-mails a day). BUILT: server/civic/providers/mailbrevo.ts (Brevo send-transactional-email shape, api-key header, daily cap CIVIC_BREVO_DAILY_LIMIT default 300 per UTC day, sign-up answers 429 degraded when the cap is spent), installed by CIVIC_BREVO_API_KEY; tests with a stubbed fetch. NOT DONE: no real Brevo send yet; the sender must be verified in Brevo and SPF, DKIM and DMARC set in DNS on a domain the entity controls; the cap counter is per process (one server only); the 300 a day is shared by codes and notifications. Upgrade later by raising CIVIC_BREVO_DAILY_LIMIT."
     },
     {
       "id": "S-180",

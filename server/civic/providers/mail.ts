@@ -11,7 +11,11 @@
  * `CIVIC_EXPOSE_DEV_MAIL=1` lets the confirmation-request route echo the code outside production on a local host (like CIVIC_EXPOSE_DEV_OTP).
  */
 export interface MailMessage { to: string; subject: string; text: string; idempotencyKey?: string }
-export interface MailProvider { readonly name: string; send(msg: MailMessage): Promise<void> }
+export interface MailProvider {
+  readonly name: string; send(msg: MailMessage): Promise<void>;
+  /** Optional: how many more messages the provider will accept right now (a plan's daily limit). Absent means no known limit. */
+  capacityRemaining?(): number;
+}
 
 export const mailOutbox: (MailMessage & { ts: string })[] = [];
 

@@ -112,6 +112,7 @@ async function requestEmailCode(req: Request, res: Response, purpose: "signup" |
     || (ctx.device && !(await rateAllowAsync("emailotp:dev:" + ctx.device, 5, 10 * MIN)))) return fail(res, 429, "too many code requests; wait and retry");
   const left = await otpRemainingMs(key, purpose);
   if (left > 0) return void res.json({ ok: true, already_sent: true, expires_in_s: Math.ceil(left / 1000) });
+  if (getMail().capacityRemaining?.() === 0) return fail(res, 429, "email capacity reached; try again later", { degraded: true, notice_en: OTP_NOTICE_EN, retry_after_s: 3600 }); // provider plan limit (Brevo free: 300 a day)
   if (!(await rateAllowAsync("email:global", emailHourlyBudget(), 60 * MIN))) return fail(res, 429, "email capacity reached; try again later", { degraded: true, notice_en: OTP_NOTICE_EN });
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
   await storeOtp(key, purpose, code);

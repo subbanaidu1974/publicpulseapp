@@ -19,6 +19,7 @@ import { isDevNumberIntelligence, setNumberIntelligence } from "../identity/serv
 import { RemoteKmsKeyProvider, SqlKeyRegistry, isKeyProviderV2 } from "./keys";
 import { HttpNumberIntel } from "./numberintel";
 import { isDevMailProvider, setMailProvider } from "./mail";
+import { BrevoMailProvider, brevoMailConfigFromEnv } from "./mailbrevo";
 import { GenericHttpMailProvider, genericMailConfigFromEnv } from "./mailgeneric";
 import { GenericHttpSmsProvider, genericSmsConfigFromEnv } from "./smsgeneric";
 import { HttpSmsProvider, loadTemplateRegistry, setSmsGateway, startSmsRetryLoop } from "./sms";
@@ -87,7 +88,9 @@ export function installProvidersFromEnv(env: NodeJS.ProcessEnv = process.env): I
     });
     setSmsProvider(p); setSmsGateway(p); startSmsRetryLoop(); out.sms = true;
   }
-  if (env.CIVIC_MAIL_URL && isDevMailProvider()) { // generic configurable HTTP mail adapter (S-141); never run against a real vendor, see mailgeneric.ts
+  if (env.CIVIC_BREVO_API_KEY && isDevMailProvider()) { // Brevo free-plan adapter (S-179); not yet run against real Brevo, see mailbrevo.ts
+    setMailProvider(new BrevoMailProvider(brevoMailConfigFromEnv(env)));
+  } else if (env.CIVIC_MAIL_URL && isDevMailProvider()) { // generic configurable HTTP mail adapter (S-141); never run against a real vendor, see mailgeneric.ts
     setMailProvider(new GenericHttpMailProvider(genericMailConfigFromEnv(env)));
   }
   if (env.CIVIC_NUMINTEL_URL && isDevNumberIntelligence()) {
