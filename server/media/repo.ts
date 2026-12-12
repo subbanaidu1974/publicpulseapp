@@ -116,6 +116,11 @@ export class MediaRepo {
   /** The bytes could not be written, so the ticket is not spent. */
   async releasePut(id: string): Promise<void> { await this.db.run("UPDATE media_object SET put_at = NULL WHERE id = ? AND state = 'pending'", [id]); }
 
+  /** An S3-compatible store took the file straight from the client: note that it arrived. True for exactly one caller. */
+  async observePut(id: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET put_at = ? WHERE id = ? AND state = 'pending' AND put_at IS NULL", [now, id])).changes === 1;
+  }
+
   async claimScan(id: string): Promise<boolean> {
     return (await this.db.run("UPDATE media_object SET state = 'scanning' WHERE id = ? AND state = 'pending' AND put_at IS NOT NULL", [id])).changes === 1;
   }

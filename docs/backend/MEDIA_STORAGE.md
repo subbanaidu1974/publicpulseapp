@@ -95,9 +95,11 @@ Provider and region, whether video upload is in the first release, size caps, CD
 - At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
 - `media_object` and `media_variant` live in a separate content database (`civic.content.db`, or MySQL via `MEDIA_DB_URL`), never in the identity store.
 
+Added in wave 6 (`server/civic/media/`, no vendor chosen): a **simulator of an S3-compatible bucket** (`s3Simulator.ts`, `kind: "s3"`, signed time-limited upload URLs the client uses directly), a **scanner simulator** (`scannerSim.ts`, a harmless marker string, fails closed when down) and **thumbnails** (`thumbnails.ts`: `Thumbnailer` interface, a real dependency-free PNG downscaler, off unless `MEDIA_THUMBNAILS=1`; a failure never fails an upload). With an S3-type store the server learns that a file arrived by finding it in quarantine at completion; quarantine then holds the **plain** file (the local store encrypts on arrival), which is deleted after the scan. Tests: `tests/civic/media.s3sim.test.ts`. Still no real S3 adapter, no multipart and no real scanner.
+
 Not built, or weaker than the table above:
 - The default scanner is the existing heuristic one. **It is not a virus scanner.**
-- No image re-encoding or thumbnails; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
+- No image re-encoding; thumbnails only for PNG and only when switched on; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
 - Audio duration is not checked. Metadata inside WebM and MP4 containers is not rewritten. Video is not probed.
 - No multipart upload: the local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB).
 - Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
