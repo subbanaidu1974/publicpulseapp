@@ -11,6 +11,7 @@ npm run backup                 # tsx scripts/backup.ts   (container: node dist/s
 # env: CIVIC_DB (or CIVIC_IDENTITY_DB / CIVIC_ISSUES_DB / CIVIC_SURVEY_DB / CIVIC_AUDIT_DB), CIVIC_BACKUP_KEY (required in production), CIVIC_BACKUP_DIR (default data/backups), CIVIC_BACKUP_KEEP (default 14)
 ```
 
+- **After the audit cutover** (`PP_AUDIT_STORE=data`) the same command also dumps the live audit database (needs `MYSQL_BACKUP_URL`, optional `MYSQL_BACKUP_CONTAINER` and `MYSQL_BACKUP_DIR`) and exits 3 if it could not, because the SQLite audit file in the set is then frozen. Treat exit 3 as a failed backup. `--civic-only` skips the dump deliberately. See `docs/backend/AUDIT_STORE.md`.
 - Schedule it from the host (cron, systemd timer or orchestrator), at least daily and before every deploy. The newest `CIVIC_BACKUP_KEEP` backup sets (four files and a manifest each) are kept; older ones are rotated away.
 - Ship the backup directory off the host to storage in the same India region, with its own access controls. The encrypted files are safe to store there; the key is not.
 - Without `CIVIC_BACKUP_KEY` a production run refuses. In non-production a public dev key is used and a warning is printed (no confidentiality; for tests only).
