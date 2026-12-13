@@ -16,7 +16,7 @@ Proved: every repository that has been ported to the data layer (`server/data/re
 NOT proved, and not claimed:
 
 - **The application on MySQL.** The running server, the routes and every test outside `tests/backend` use the legacy SQLite stores. 38 source files still read them directly (`tests/backend/legacy-sync-db-files.json` is the list, and `tests/backend/syncDbGuard.test.ts` fails when a new one appears). Until those are ported, "all suites on MySQL" is not possible and this command does not pretend otherwise. The files still on the list include `server/civic/consultations/*` (registry, feedback, report, staff, analysis, schema, about 90 SQL sites), `server/civic/identity/service.ts` and `enrolment.ts`, `server/civic/issues/service.ts`, `public.ts` and `media.ts`, `server/civic/core/*`, geography, scope, notifications, households, representatives, the assisted store and the IVR call store.
-- `tests/civic`, `tests/api`, `tests/history`, `tests/security` and the Playwright specs run on SQLite. They are the guard for behaviour; the `tests/backend` suites are the guard that the ported repositories match them on MySQL.
+- `tests/civic`, `tests/api`, `tests/history`, `tests/security` and (unless `E2E_MYSQL_URL` is set, below) the Playwright specs run on SQLite. They are the guard for behaviour; the `tests/backend` suites are the guard that the ported repositories match them on MySQL.
 - A production-like MySQL (TLS, separate users per store, replicas). The container is a single local server with a root user; the grants of docs/backend/DB_SECURITY.md are tested separately in `tests/backend/dbSecurity.test.ts`.
 
 ## CI
@@ -29,6 +29,18 @@ NOT proved, and not claimed:
 The earlier `mysql` job (`tests/backend` only) has run and passed on GitHub. The `npm run test:mysql` form and the second run in `checks` have not run on GitHub yet.
 
 Not run anywhere in CI: the dump and restore tests that also need `MYSQL_TEST_CONTAINER` (`tests/backend/mysqlBackup.repo.test.ts` and the MySQL part of `tests/civic/media.backup.test.ts`).
+
+## Playwright with identity, issues and survey on MySQL
+
+```
+E2E_MYSQL_URL=mysql://root:pp_root@127.0.0.1:3307 npx playwright test
+```
+
+The shared web server is then `scripts/e2e-mysql-server.ts`: it drops and recreates `e2e_<port>_identity`, `_issues` and `_survey` on that server, copies the fresh SQLite stores into them as the cutover does, and starts the app with `PP_<STORE>_STORE=data`. A server already listening on the port is not reused. The databases stay after the run.
+
+The `PP_*` settings exist only in that server process. Specs that start their own server (`e2e/own-server.ts`, `e2e/degraded-helpers.ts`, `e2e/ops.spec.ts`) inherit the environment of the Playwright run and **stay on SQLite**, as does the audit store. The production bundle (`E2E_BUILT=1`) is not run this way.
+
+CI: job `appmysql` (`e2e with civic stores on MySQL 8.4`). Its results are not read by the story tracker gate. It has not run on GitHub yet.
 
 ## Load on the civic read paths (proposed, not agreed)
 

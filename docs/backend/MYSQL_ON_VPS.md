@@ -91,11 +91,34 @@ If the frozen file or the MySQL database is lost, there is no rollback: restore 
 
 ## Backups
 
-`npm run backup` inside the app image has no MySQL tools and does not dump the switched stores, so after the switch it exits 3. Use `bash mysql/dump.sh` for the MySQL databases, on a schedule, and keep the app's own backup for the files still on SQLite.
+`npm run backup` inside the app image has no MySQL tools and does not dump the switched stores, so after the switch it exits 3. Use `bash mysql/dump.sh` for one dump of the MySQL databases by hand, the timer below for the daily one, and keep the app's own backup for the files still on SQLite.
 
 To restore, load the dump into an empty server initialised by `mysql/setup.sh` (it creates `pp_migrate`, which the triggers are defined by); the command is at the top of `mysql/dump.sh`.
 
-The dump and `mysql/secrets/backup.key` are on the same server. Copy both elsewhere, or losing the server loses the data and its backups. Scheduling and off-server copies are not set up.
+The dump and `mysql/secrets/backup.key` are on the same server. Copy both elsewhere, or losing the server loses the data and its backups. Off-server copies are not set up.
+
+### Scheduled backups
+
+`mysql/backup-run.sh` runs `dump.sh`, reads the file back (decrypt, decompress, check that the dump reached its end), keeps the newest 14 and records the result. A systemd timer runs it daily at 20:30 UTC (02:00 in India). It is not installed by any deploy. After the switch, copy `deploy/mysql/` to the server again if it predates these files, then on the server as root (the units assume the app folder `/opt/apps/people-pulse`):
+
+```sh
+cd /opt/apps/people-pulse/deploy
+cp mysql/systemd/pp-mysql-backup.service mysql/systemd/pp-mysql-backup.timer mysql/systemd/pp-mysql-backup-failed.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl start pp-mysql-backup.service                 # one backup now; a failure shows here
+journalctl -u pp-mysql-backup.service -n 20 --no-pager
+bash mysql/backup-run.sh check                          # exit 0
+systemctl enable --now pp-mysql-backup.timer
+systemctl list-timers pp-mysql-backup.timer
+```
+
+Optional settings go in `/etc/people-pulse-backup.env` (mode 600), one `NAME=value` per line: `BACKUP_KEEP`, `BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, `BACKUP_COPY_HOOK`. Run `check` with the same `BACKUP_DIR` if you set one.
+
+**How a failure shows.** The unit is left failed (`systemctl --failed`), the system log gets an error tagged `pp-mysql-backup` (`journalctl -p err -t pp-mysql-backup`), and a `FAILED` file with the reason stays in the dump folder until a run succeeds. Older dumps are not removed by a failed run. A timer that never runs fails nothing: `bash mysql/backup-run.sh check` catches that (no good backup for 36 hours). **Nobody is notified**: an alert needs a destination that has not been chosen, so someone has to look, or monitoring has to run `check`.
+
+**Off-server copy (hook, not set up).** Set `BACKUP_COPY_HOOK` to an executable you write. It gets the path of the new dump as `$1`, and a non-zero exit fails the backup (the local file is kept). The destination is the owner's choice (cost, and data residency: India). Keep the copy of `backup.key` apart from the copies of the dumps. The hook copies one file, so remote retention belongs to the destination.
+
+To stop: `systemctl disable --now pp-mysql-backup.timer`.
 
 ## Not covered
 

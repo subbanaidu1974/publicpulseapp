@@ -21,7 +21,7 @@ describe("CI workflow", () => {
     const gate = steps.find((s) => s.includes("npm run tracker -- --check"))!;
     const reports = [...gate.matchAll(/--report (\S+)/g)].map((m) => m[1]);
     expect(reports).toEqual(["vitest.json", "vitest-mysql.json", "playwright.json", "playwright-built.json"]);
-    const upload = steps.find((s) => s.includes("upload-artifact"))!;
+    const upload = steps.find((s) => s.includes("upload-artifact") && /name: reports\n/.test(s))!;
     for (const file of reports) {
       const writers = steps.filter((s) => s.includes(`--outputFile.json=${file}`) || s.includes(`PLAYWRIGHT_JSON_OUTPUT_NAME: ${file}`));
       expect(writers, file).toHaveLength(1);
@@ -46,5 +46,9 @@ describe("CI workflow", () => {
     expect(job("mysql")).toContain("MYSQL_TEST_STRICT_LEAKS: '1'");
     expect(job("checks")).toContain("image: mysql:8.4");
     expect(job("checks")).toContain("run: npm run test:mysql -- ");
+    // the browser suite on MySQL: the switch is the server script's alone, never PP_* for the whole run
+    expect(job("appmysql")).toContain("E2E_MYSQL_URL: mysql://");
+    expect(job("appmysql")).toContain("run: npx playwright test\n");
+    expect(job("appmysql")).not.toMatch(/^\s+PP_[A-Z_]+:/m);
   });
 });

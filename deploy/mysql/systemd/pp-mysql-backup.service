@@ -1,0 +1,18 @@
+# Daily encrypted dump of the MySQL databases (S-273). Install: docs/backend/MYSQL_ON_VPS.md, "Scheduled backups".
+[Unit]
+Description=People Pulse MySQL backup
+After=docker.service
+Wants=docker.service
+OnFailure=pp-mysql-backup-failed.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/apps/people-pulse/deploy
+# optional settings: BACKUP_DIR, BACKUP_KEEP, BACKUP_COPY_HOOK, DC (see mysql/backup-run.sh)
+EnvironmentFile=-/etc/people-pulse-backup.env
+# the same compose project and files as the switch to MySQL; DC in the settings file replaces it
+Environment="DC=docker compose -p people-pulse -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml"
+ExecStart=/bin/bash /opt/apps/people-pulse/deploy/mysql/backup-run.sh
+UMask=0077
+TimeoutStartSec=3600
+Nice=10

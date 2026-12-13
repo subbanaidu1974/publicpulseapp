@@ -349,7 +349,7 @@
 | S-270 | Backend | Public media API v2: cursor paging, ETag, renditions and posters for the Watch and News tabs | claude | in_progress | E2E-375, E2E-376, E2E-377, E2E-440 | yes |
 | S-271 | Backend | Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers | claude | in_progress | E2E-424 | yes |
 | S-272 | Backend | Security: one least-privilege database user per schema, TLS, secrets manager, key rotation, threat model, optional separate instances for audit and identity | claude | in_progress | E2E-312, E2E-313 | yes |
-| S-273 | Backend | Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets | claude | in_progress | E2E-336, E2E-337 | yes |
+| S-273 | Backend | Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets | claude | in_progress | E2E-336, E2E-337, E2E-501 | yes |
 | S-274 | Backend | Capacity and tuning: pool sizes, index review, id format (CHAR(36) versus BINARY(16)), partitioning of high-volume tables, only if measured | claude | in_progress | E2E-340 | yes |
 | S-275 | Backend | Deployment: containers, several replicas, rolling deploy, migration job, rollback rehearsal, environment configuration | claude | in_progress | E2E-356 | yes |
 | S-276 | Backend | Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference | claude | in_progress | E2E-317 | yes |
