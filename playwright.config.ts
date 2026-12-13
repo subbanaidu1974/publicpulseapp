@@ -8,6 +8,9 @@ const PORT = Number(process.env.PORT || 3000);
 const baseURL = `http://localhost:${PORT}`;
 // E2E_BUILT=1 runs against the production bundle (`npm run build` first); needed by specs that depend on hashed assets (service worker offline shell).
 const BUILT = process.env.E2E_BUILT === "1";
+// E2E_MYSQL_URL runs the shared web server with identity, issues and survey on that MySQL server (scripts/e2e-mysql-server.ts).
+const MYSQL = !!process.env.E2E_MYSQL_URL;
+if (MYSQL && BUILT) throw new Error("E2E_MYSQL_URL runs the dev server only: do not set it together with E2E_BUILT=1");
 
 // The moderation specs approve lexicon changes, which rewrite the lexicon file: point the web server at a throwaway copy, never data/civic/.
 const LEXICON = process.env.CIVIC_LEXICON_FILE || path.join(os.tmpdir(), `civic-e2e-lexicon-${process.pid}-${Date.now()}.json`);
@@ -32,9 +35,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: BUILT ? 'node dist/server.cjs' : 'npm run dev',
+    command: MYSQL ? 'npx tsx scripts/e2e-mysql-server.ts' : BUILT ? 'node dist/server.cjs' : 'npm run dev',
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: !MYSQL, // a server already on the port would be on SQLite, and the run would claim to have tested MySQL
     timeout: 120_000,
     env: serverEnv(PORT, { civicDb: process.env.CIVIC_DB || path.join(os.tmpdir(), `civic-e2e-${process.pid}-${Date.now()}.db`), lexicon: LEXICON, countdayDir: process.env.COUNTDAY_DIR || path.join(os.tmpdir(), `civic-e2e-countday-${process.pid}-${Date.now()}`) }, BUILT),
   },
