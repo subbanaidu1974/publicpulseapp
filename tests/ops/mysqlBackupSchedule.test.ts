@@ -1,0 +1,94 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+/**
+ * The scheduled MySQL backup (S-273): deploy/mysql/backup-run.sh around the real dump.sh, with a stand-in for `docker compose` that prints
+ * a small dump (or a broken one). Needs bash, openssl and gzip: on Windows the ones of Git.
+ */
+const root = path.resolve(import.meta.dirname, "..", "..");
+const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
+const bash = process.platform === "win32" ? (fs.existsSync(gitBash) ? gitBash : null) : "bash";
+
+describe.skipIf(!bash)("scheduled MySQL backup @E2E-501", { timeout: 120_000 }, () => {
+  let dir = "";
+  const at = (...p: string[]) => path.join(dir, ...p);
+  const dumps = () => fs.readdirSync(at("mysql", "dumps")).filter((f) => f.endsWith(".enc")).sort();
+  const run = (env: Record<string, string> = {}, ...args: string[]) =>
+    spawnSync(bash!, ["mysql/backup-run.sh", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, DC: "bash fake-compose.sh", ...env } });
+  const script = (name: string, body: string) => fs.writeFileSync(at(name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-backup-"));
+    fs.mkdirSync(at("mysql", "secrets"), { recursive: true });
+    for (const f of ["dump.sh", "backup-run.sh"]) fs.copyFileSync(path.join(root, "deploy", "mysql", f), at("mysql", f));
+    fs.writeFileSync(at("mysql", "secrets", "backup.key"), "test-only-key\n");
+    script("fake-compose.sh", 'echo "CREATE TABLE t (i int);"; echo "-- Dump completed on 2026-12-13"');
+  });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it("writes one encrypted dump with closed permissions, records it, and says nothing left the server", () => {
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("exists on this server only");
+    expect(dumps()).toHaveLength(1);
+    expect(fs.readFileSync(at("mysql", "dumps", dumps()[0])).includes("CREATE TABLE")).toBe(false);
+    expect(fs.readFileSync(at("mysql", "dumps", "LAST_SUCCESS"), "utf8")).toContain(dumps()[0]);
+    if (process.platform !== "win32") {
+      expect(fs.statSync(at("mysql", "dumps")).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(at("mysql", "dumps", dumps()[0])).mode & 0o777).toBe(0o600);
+    }
+    expect(run({}, "check").status).toBe(0);
+  });
+
+  it("keeps the newest BACKUP_KEEP dumps", () => {
+    fs.mkdirSync(at("mysql", "dumps"));
+    for (const day of ["01", "02", "03"]) fs.writeFileSync(at("mysql", "dumps", `pp-202601${day}T000000Z.sql.gz.enc`), "old");
+    const r = run({ BACKUP_KEEP: "2" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(dumps()).toHaveLength(2);
+    expect(dumps()[0]).toBe("pp-20260103T000000Z.sql.gz.enc");
+  });
+
+  it("fails visibly on a dump that stops short or errors: no new file, older ones kept, cleared by the next good run", () => {
+    fs.mkdirSync(at("mysql", "dumps"));
+    fs.writeFileSync(at("mysql", "dumps", "pp-20260101T000000Z.sql.gz.enc"), "old");
+    for (const body of ['echo "CREATE TABLE t (i int);"', 'echo "-- Dump completed"; exit 2']) {
+      script("fake-compose.sh", body);
+      const r = run({ BACKUP_KEEP: "1" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("mysql backup FAILED");
+      expect(dumps()).toEqual(["pp-20260101T000000Z.sql.gz.enc"]);
+      expect(fs.existsSync(at("mysql", "dumps", "FAILED"))).toBe(true);
+      expect(fs.readdirSync(at("mysql", "dumps")).filter((f) => f.startsWith(".work"))).toEqual([]);
+      expect(run({}, "check").status).toBe(1);
+    }
+    script("fake-compose.sh", 'echo "-- Dump completed"');
+    expect(run().status).toBe(0);
+    expect(fs.existsSync(at("mysql", "dumps", "FAILED"))).toBe(false);
+  });
+
+  it("gives the new file to the off-server hook, and a failing hook fails the run but keeps the dump", () => {
+    script("hook.sh", 'echo "$1" > hook-got');
+    expect(run({ BACKUP_COPY_HOOK: "./hook.sh" }).status).toBe(0);
+    expect(fs.readFileSync(at("hook-got"), "utf8")).toContain(dumps()[0]);
+    script("hook.sh", "exit 7");
+    const r = run({ BACKUP_COPY_HOOK: "./hook.sh" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("copy hook failed");
+    expect(dumps().length).toBeGreaterThan(0);
+    expect(run({}, "check").status).toBe(1);
+  });
+
+  it("check fails when nothing was ever backed up or the last good backup is too old", () => {
+    expect(run({}, "check").status).toBe(1);
+    expect(run().status).toBe(0);
+    const old = new Date(Date.now() - 40 * 3_600_000);
+    fs.utimesSync(at("mysql", "dumps", "LAST_SUCCESS"), old, old);
+    const r = run({}, "check");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("older than 36 hours");
+  });
+});

@@ -52,6 +52,46 @@ jobs:
         env:
           MYSQL_TEST_STRICT_LEAKS: '1'
 
+  # S-271: the browser suite with identity, issues and survey on MySQL. E2E_MYSQL_URL reaches the server only through
+  # scripts/e2e-mysql-server.ts; no PP_* variable is set here, so specs that start their own server stay on SQLite.
+  appmysql:
+    name: e2e with civic stores on MySQL 8.4
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: pp_root
+        ports: ['3307:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppp_root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+      - name: Stand-in map background (no map data)
+        run: npx tsx tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"
+      - name: E2E with identity, issues and survey on MySQL 8.4
+        run: npx playwright test
+        env:
+          E2E_MYSQL_URL: mysql://root:pp_root@127.0.0.1:3307
+          BASEMAP_FILE: ${{ runner.temp }}/ap-tg.pmtiles
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-mysql
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
   checks:
     runs-on: ubuntu-latest
     # the story tracker gate has to see the MySQL halves pass too (S-249); only the one step below gets MYSQL_TEST_URL

@@ -1,0 +1,8 @@
+# Started by pp-mysql-backup.service when it fails. It only writes an error to the system log: sending an alert to a person needs a
+# destination the owner has not chosen (docs/backend/MYSQL_ON_VPS.md).
+[Unit]
+Description=Report a failed People Pulse MySQL backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p user.err -t pp-mysql-backup "BACKUP FAILED: journalctl -u pp-mysql-backup.service"

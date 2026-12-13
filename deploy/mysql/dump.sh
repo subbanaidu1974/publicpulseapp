@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Encrypted dump of the MySQL databases, run from the deploy folder:  bash mysql/dump.sh [output-folder]
+# One dump, no rotation and no status: mysql/backup-run.sh adds those and is what the daily timer runs.
 # A trigger whose stored body ends in ";" is written by mysqldump as "...; */;;", which does not load; the sed takes that ";" out.
 # The triggers are defined by pp_migrate: restore into a server initialised by mysql/setup.sh, which creates that user.
 # Restore into an EMPTY server:  openssl enc -d -aes-256-cbc -pbkdf2 -pass file:mysql/secrets/backup.key -in <file> | gunzip | mysql ...

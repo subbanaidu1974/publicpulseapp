@@ -7,6 +7,20 @@ This covers the data-layer migrations (`server/data/migrate.ts`). The older SQLi
 2. Expand, then contract. One migration either creates or adds, or drops or renames, never both. `policyViolations()` (`server/data/policy.ts`) checks the SQL text and `tests/backend/migrationPolicy.test.ts` runs it over the data-layer migration lists. Order of release: expand migration, deploy code that uses the new shape, and in a later release a contract migration.
 3. Write MySQL expand steps so they can run again (`CREATE TABLE IF NOT EXISTS ...`). MySQL commits each DDL statement on its own, so a failed migration is not rolled back.
 
+## A change to a store (identity, issues, survey, audit) (S-256)
+
+A SQLite migration reaches no store that runs on MySQL, so each one needs a MySQL counterpart in the same change:
+
+1. Register the SQLite migration as usual.
+2. Append an entry to `UPGRADES[<store>]` in `server/data/schema/upgrades.ts`: the SQLite id, the sha256 of its SQL (the failing test prints what differs; `checksumOf` computes it), and `schema` (MySQL DDL) and/or `rows` (one data statement per array item), or `none` with the reason. `npm run backend:schema` style output (`npx tsx scripts/<store>-mysql-schema.ts`) shows how the translator writes a table today. A new survey trigger also needs its twin in `SURVEY_MYSQL_TRIGGERS`.
+3. Run `tests/backend/schemaUpgrades.test.ts`, with `MYSQL_TEST_URL` for the MySQL part.
+
+The job numbers them after the baseline (`<store>_mysql_002_<sqlite id>`, and `..._rows`). Entries are append-only and never edited, like every migration. The baseline files (`*.mysql.sql`) are frozen.
+
+* `rows` runs in one transaction with its record. On a database that is being created (no migration applied yet) it is only recorded, because the rows come from the SQLite copy. A database that was prepared by an earlier release and not yet copied into does run it; if that leaves rows in an empty target, `cutover plan` refuses and `cutover wipe` clears them.
+* `schema` follows the MySQL rules above: each statement commits by itself.
+* The test compares tables, column order, index names and trigger names without MySQL. It cannot tell whether column types, constraints or row statements are right: review those, and rehearse against a copy.
+
 ## Schema drift check
 ```
 DB_DRIFT_URL=mysql://checker:...@host:3306/pp_identity \

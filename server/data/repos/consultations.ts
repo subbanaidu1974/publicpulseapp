@@ -36,7 +36,7 @@ export interface NewCorrection {
   id: string; consultation_id: string; from_version: number; to_version: number; content_json: string; content_hash: string; reason_en: string; reason_te: string | null; creator_pseudonym: string; created_at: string;
 }
 export interface PanelRow { version: number; content_hash: string; decision: "approve" | "reject"; notes: string | null; at: string }
-export interface AudioFileRow { id: string; consultation_id: string; clause_n: number; group_key: string; file_id: string; mime: string; bytes: number; sha256: string; path: string; uploader_pseudonym: string; uploaded_at: string }
+export interface AudioFileRow { id: string; consultation_id: string; clause_n: number; group_key: string; file_id: string; mime: string; bytes: number; sha256: string; path: string; uploader_pseudonym: string; uploaded_at: string; media_id?: string | null }
 export interface FeedbackWrite {
   id: string; consultation_id: string; clause_n: number; person_key: string; stance: string; comment: string | null; public_ok: number; mod_verdict: string; mod_reasons: string;
   mandal: string | null; tier: string; quality: string; net_key: string; at: string;

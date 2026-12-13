@@ -158,6 +158,6 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
   it("the purge job is registered and runs", async () => {
     const job = defaultJobs().find((j) => j.name === "mediaErasedPurge")!;
     expect(job).toBeDefined();
-    expect(await job.run(new Date())).toEqual({ purged: 0, failed: 0 });
+    expect(await job.run(new Date())).toEqual({ purged: 0, failed: 0, ownerRemoved: { purged: 0, held: 0, failed: 0 } });
   });
 });

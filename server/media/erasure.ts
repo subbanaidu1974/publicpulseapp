@@ -10,6 +10,8 @@
  *   2. the bytes and rows are removed by `purgeErased`, run by the job `mediaErasedPurge` every 5 minutes and by the hourly `mediaPurge`
  *      (a citizen's file has no recovery window). The audit log gets counts, never ids of people or content.
  *
+ * The same 5-minute job removes copies whose owning row is gone (owners.ts).
+ *
  * The hook is idempotent and throws when the content database cannot be reached, so the outbox row stays and is retried (nothing is reported done
  * while media was skipped). It is registered on the `issues` store because that is the keyspace the pseudonyms belong to; the content database is
  * a store of its own that the framework does not know, which is why the work is two-step rather than a transaction across both.
@@ -17,6 +19,7 @@
 import { registerStoreErasureHookAsync, auditAsync } from "../civic/core";
 import { registerJob } from "../civic/jobs";
 import { contentDb } from "./db";
+import { purgeOwnerRemoved } from "./owners";
 import { hasContent, remove } from "./purge";
 import { MediaRepo } from "./repo";
 import { objectStore } from "./service";
@@ -46,4 +49,4 @@ export async function purgeErased(now: Date = new Date(), deps: { repo?: MediaRe
 }
 
 registerStoreErasureHookAsync("issues", HOOK, async (subjects) => { await eraseOwners(subjects); });
-registerJob({ name: "mediaErasedPurge", intervalMs: 5 * 60_000, run: async (now) => purgeErased(now) });
+registerJob({ name: "mediaErasedPurge", intervalMs: 5 * 60_000, run: async (now) => ({ ...(await purgeErased(now)), ownerRemoved: await purgeOwnerRemoved(now) }) });
