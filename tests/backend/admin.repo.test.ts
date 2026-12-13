@@ -98,6 +98,13 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect((await s.requests("expired")).map((r) => r.id)).toEqual(["r3", "r2", "r1"]);
         await s.insertRequest(req(4)); await s.reject("r4", "a2", at(40));
         expect(await s.request("r4")).toMatchObject({ status: "rejected", decided_by: "a2", decided_at: at(40) });
+        // a request is decided once: a rejected, expired or unknown one cannot be decided again
+        expect([await s.approve("r4", "a1", at(41)), await s.approve("r1", "a2", at(41)), await s.reject("nope", "a2", at(41))]).toEqual([false, false, false]);
+        expect(await s.request("r4")).toMatchObject({ status: "rejected", decided_by: "a2", decided_at: at(40) });
+        await s.insertRequest(req(5));
+        const both = await Promise.all([db.tx((t) => new AdminStore(t).approve("r5", "a2", at(42))), db.tx((t) => new AdminStore(t).reject("r5", "a3", at(42)))]);
+        expect(both.filter(Boolean)).toHaveLength(1);
+        expect((await s.request("r5"))!.status).toBe(both[0] ? "approved" : "rejected");
         await expect(s.insertRequest(req(4))).rejects.toMatchObject({ kind: "unique" });
         await expect(db.run("UPDATE role_requests SET action = 'sideways' WHERE id = 'r4'")).rejects.toMatchObject({ kind: "check" });
       } finally { await done(); }

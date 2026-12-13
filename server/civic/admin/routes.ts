@@ -170,6 +170,12 @@ adminRouter.post(["/roles/requests", "/role-requests"], requireRole("admin"), re
   catch (e) { if (e instanceof RoleRequestError) return fail(res, e.status, e.message, e.extra); throw e; }
 }));
 
+/** The answer to the decision that lost the race: what the request says now. */
+async function alreadyDecided(res: Response, id: string): Promise<void> {
+  const now = (await store().request(id)) as { status?: string } | undefined;
+  fail(res, 409, `request already ${now?.status ?? "decided"}`);
+}
+
 adminRouter.post(["/roles/requests/:id/approve", "/role-requests/:id/approve"], requireRole("admin"), requireMfa, wrap(async (req, res) => {
   const me = req.person!.id;
   await expireRequests();
@@ -181,15 +187,17 @@ adminRouter.post(["/roles/requests/:id/approve", "/role-requests/:id/approve"], 
   if (r.action === "grant" && r.person_id === me) { await auditAsync(me, "admin.role_request.self_approval_refused", "request:" + r.id, { subject: "self_grant" }); return fail(res, 403, "you cannot approve a role for yourself", { code: "self_grant" }); }
   try {
     await identityDb().tx(async (t) => {
+      // claim the request first: only the decision that moves it out of "pending" may touch roles, and a later failure rolls the claim back
+      if (!(await new AdminStore(t).approve(r.id, me, new Date().toISOString()))) throw new Error("already_decided");
       if (r.action === "grant") await grantRoleAsync(me, r.person_id, r.role as RoleName, r.jurisdiction || null, r.department || null, t);
       else {
         if (r.role === "admin" && (await new CoreStore(t).adminCount()) <= 1) throw new Error("last_admin");
         await revokeRoleAsync(me, r.person_id, r.role as RoleName, t);
       }
-      await new AdminStore(t).approve(r.id, me, new Date().toISOString());
     });
   } catch (e) {
     if ((e as Error).message === "last_admin") return fail(res, 409, "cannot revoke the last admin", { code: "last_admin" });
+    if ((e as Error).message === "already_decided") return alreadyDecided(res, r.id);
     throw e;
   }
   await auditAsync(me, "admin.role_request.approve", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by, action: r.action, role: r.role }); // after the commit: a rolled-back approval leaves no entry
@@ -202,7 +210,7 @@ adminRouter.post(["/roles/requests/:id/reject", "/role-requests/:id/reject"], re
   const r = (await store().request(str(req.params.id))) as Record<string, string> | undefined;
   if (!r) return fail(res, 404, "request not found");
   if (r.status !== "pending") return fail(res, 409, `request already ${r.status}`);
-  await store().reject(r.id, me, new Date().toISOString());
+  if (!(await store().reject(r.id, me, new Date().toISOString()))) return alreadyDecided(res, r.id);
   await auditAsync(me, "admin.role_request.reject", "person:" + r.person_id, { request: r.id, requested_by: r.requested_by });
   res.json({ ok: true, status: "rejected" });
 }));

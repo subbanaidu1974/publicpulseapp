@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminStore } from "../../server/data/repos/admin";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
@@ -131,6 +132,31 @@ describe("admin roles (S-140)", () => {
     expect(await hasRoleAsync(a2.id, "admin")).toBe(false);
     // a1 is now the only admin: a revoke request cannot be completed by anyone (no second admin) and reject works
     expect((await call(a2.token, "GET", "/roles")).status).toBe(403);
+  });
+
+  it("@E2E-155 approving and rejecting the same role request at once lets only one decision count", async () => {
+    for (const [first, second] of [["approve", "reject"], ["reject", "approve"], ["approve", "approve"]]) {
+      const a1 = await adminWithMfa(), a2 = await adminWithMfa(), a3 = await adminWithMfa();
+      const target = await mk();
+      const c = await call(a1.token, "POST", "/roles/requests", { action: "grant", person_id: target.id, role: "moderator", reason: "district moderator" }, { "x-totp-code": a1.code() });
+      expect(c.status).toBe(201);
+      // hold both decisions until each has read the request as pending: the overlap happens every time, not by luck
+      const read = AdminStore.prototype.request;
+      let waiting = 0, release!: () => void;
+      const bothRead = new Promise<void>((r) => { release = r; });
+      const spy = vi.spyOn(AdminStore.prototype, "request").mockImplementation(async function (this: AdminStore, id: string) {
+        const row = await read.call(this, id);
+        if (++waiting >= 2) release();
+        await bothRead;
+        return row;
+      });
+      const out = await Promise.all([[first, a2], [second, a3]].map(([decision, who]) => call((who as typeof a2).token, "POST", `/roles/requests/${c.body.id}/${decision as string}`, {}, { "x-totp-code": (who as typeof a2).code() })));
+      spy.mockRestore();
+      expect(out.map((o) => o.status).sort()).toEqual([200, 409]);
+      const status = (getDb().prepare("SELECT status FROM role_requests WHERE id = ?").get(c.body.id) as { status: string }).status;
+      expect(status).toBe(out.find((o) => o.status === 200)!.body.status);
+      expect(await hasRoleAsync(target.id, "moderator")).toBe(status === "approved"); // the role and the record agree
+    }
   });
 
   it("@E2E-155 MFA secrets are stored encrypted and recovery codes only as hashes; enrolment cannot be repeated", async () => {

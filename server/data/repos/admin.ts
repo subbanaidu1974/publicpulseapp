@@ -57,8 +57,12 @@ export class AdminStore {
     await this.db.run("DELETE FROM admin_mfa_recovery WHERE person_id = ?", [personId]);
     await this.db.run("UPDATE role_requests SET status = 'expired' WHERE status = 'pending' AND (person_id = ? OR requested_by = ?)", [personId, personId]);
   }
-  async approve(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE role_requests SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ?", [by, at, id]); }
-  async reject(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE role_requests SET status = 'rejected', decided_by = ?, decided_at = ? WHERE id = ?", [by, at, id]); }
+  /** Decides a pending request; false when it is no longer pending (someone else decided it first, or it expired). */
+  async approve(id: string, by: string, at: string): Promise<boolean> { return this.decide(id, "approved", by, at); }
+  async reject(id: string, by: string, at: string): Promise<boolean> { return this.decide(id, "rejected", by, at); }
+  private async decide(id: string, status: "approved" | "rejected", by: string, at: string): Promise<boolean> {
+    return Number((await this.db.run("UPDATE role_requests SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", [status, by, at, id])).changes) === 1;
+  }
   /** Role holders with the person row they belong to, newest first (read only; the roles table is the core's). */
   roleHolders(personId: string, role: string): Promise<Row[]> {
     const where = ["p.deleted_at IS NULL"], args: string[] = [];
