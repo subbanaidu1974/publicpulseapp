@@ -10,6 +10,7 @@
  */
 import { activeAuditDb } from "../civic/core";
 import { storeMigrationStatus, STORE_NAMES } from "../civic/core/stores";
+import { switchedDb, switchedStoreNames } from "../civic/core/switchedStores";
 import { dbMetricLines } from "../data/observe";
 import { registerMediaChecks } from "../media/health";
 import { registerMetrics, registerReadyCheck } from "../obs";
@@ -34,6 +35,9 @@ export function installObservability(env: NodeJS.ProcessEnv = process.env): void
   }
   const auditData = activeAuditDb(); // the switch runs before installObservability (server.ts)
   if (auditData) registerReadyCheck("auditDataStore", async () => { if (!(await auditData.get("SELECT seq FROM audit_head WHERE id = 1"))) throw new Error("audit_head has no row"); });
+  for (const store of switchedStoreNames()) { // the stores are switched before this runs, like the audit log
+    registerReadyCheck(`${store}DataStore`, async () => { await switchedDb(store)!.get("SELECT COUNT(*) AS n FROM migrations"); });
+  }
   if (sharedConfigured(env)) {
     registerReadyCheck("sharedStore", async () => { await (await sharedDb(env)).get("SELECT COUNT(*) AS n FROM migrations"); }, { required: false });
   }

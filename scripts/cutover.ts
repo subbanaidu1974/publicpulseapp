@@ -18,6 +18,8 @@
 import fs from "node:fs";
 import { getKeys } from "../server/civic/core";
 import { storeFile } from "../server/civic/core/stores";
+import { readStoreMarker, requestedStores } from "../server/civic/core/storeSwitch";
+import { readCutoverMarker } from "../server/data/auditCutoverGuard";
 import { MysqlDb, SqliteDb, migrate, mysqlConfigFromEnv, type Db } from "../server/data";
 import { AuditStore } from "../server/data/repos/audit";
 import { CUTOVER_STORES, CutoverRefused, addLazyColumns, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
@@ -92,6 +94,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
           try { for (const c of await addLazyColumns(p.store, writable)) log(`[${p.store}] added column ${c} to the SQLite source`); } finally { await writable.close(); }
         }
         return 0;
+      }
+      if ((cmd === "wipe" || cmd === "run") && (Object.keys(readStoreMarker(env)).length || readCutoverMarker(env) || requestedStores(env).length)) {
+        log(`${cmd}: refused, the application already runs on these databases (a switch setting or record exists); they hold the live data`);
+        return 1;
       }
       if (cmd === "wipe") {
         const names = await Promise.all(plans.map(async (p) => ((await p.target.get<{ d: string }>("SELECT DATABASE() AS d"))!).d));

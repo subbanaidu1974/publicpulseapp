@@ -25,7 +25,7 @@ docker build -q -t "$APP_IMAGE" . >/dev/null
 
 mkdir -p "$WORK/deploy/mysql"
 cp deploy/docker-compose.staging.yml deploy/docker-compose.mysql.staging.yml "$WORK/deploy/"
-cp deploy/mysql/setup.sh deploy/mysql/dump.sh deploy/mysql/switch-audit.sh "$WORK/deploy/mysql/"
+cp deploy/mysql/setup.sh deploy/mysql/dump.sh deploy/mysql/switch.sh "$WORK/deploy/mysql/"
 cd "$WORK/deploy"
 { echo "APP_URL=http://127.0.0.1:3200"
   echo "CIVIC_DEV_MASTER_KEY=$(openssl rand -hex 32)"
@@ -69,14 +69,17 @@ before=$(sql "SELECT COUNT(*) FROM pp_audit.audit_log")
 
 rows() { sql "SELECT COUNT(*) FROM pp_audit.audit_log"; }
 
-step "switch the audit log to MySQL"
-DC="${DB[*]}" bash mysql/switch-audit.sh >/dev/null
+step "switch the four stores to MySQL"
+DC="${DB[*]}" bash mysql/switch.sh >/dev/null
 login +919000000001
 signup +919000000002
 after=$(rows)
 echo "audit rows in MySQL: $before copied, $after after one sign-in and one sign-up"
 [ "$after" -gt "$before" ] || fail "new audit entries did not reach MySQL"
-[ "$(sql "SELECT COUNT(*) FROM information_schema.processlist WHERE user='pp_audit_app'")" -ge 1 ] || fail "the app is not connected as pp_audit_app"
+for u in pp_audit_app pp_identity_app; do
+  [ "$(sql "SELECT COUNT(*) FROM information_schema.processlist WHERE user='$u'")" -ge 1 ] || fail "the app is not connected as $u"
+done
+[ "$(sql "SELECT COUNT(*) FROM pp_identity.persons")" -ge 2 ] || fail "the account made after the switch is not in MySQL"
 
 step "an ordinary redeploy (the staging compose file alone) stays on MySQL"
 "${BASE[@]}" up -d --wait --force-recreate app >/dev/null 2>&1
@@ -85,13 +88,17 @@ login +919000000001
 
 step "dropping the setting is refused"
 cp staging.env staging.env.on
-sed -i '/^PP_AUDIT_STORE=/d' staging.env
+sed -i '/^PP_IDENTITY_STORE=/d' staging.env
 "${BASE[@]}" up -d --force-recreate app >/dev/null 2>&1
 sleep 15
 curl -sf --max-time 5 http://127.0.0.1:3200/healthz >/dev/null && fail "the app started on the frozen SQLite audit file"
-"${BASE[@]}" logs app 2>&1 | grep -m1 -i "audit" || fail "no reason given in the log"
+"${BASE[@]}" logs app 2>&1 | grep -m1 "identity store was moved" || fail "the store guard gave no reason in the log"
 cp staging.env.on staging.env
 "${BASE[@]}" up -d --wait --force-recreate app >/dev/null 2>&1
+
+step "the copy tool refuses to touch the live databases"
+if "${DB[@]}" run --rm -T cutover wipe --confirm pp_identity,pp_issues,pp_survey,pp_audit >wipe.log 2>&1; then fail "wipe ran against the live databases"; fi
+grep -m1 "refused" wipe.log || { cat wipe.log; fail "wipe failed for another reason"; }
 
 step "encrypted dump, restored into a second empty server"
 DC="${DB[*]}" bash mysql/dump.sh >/dev/null

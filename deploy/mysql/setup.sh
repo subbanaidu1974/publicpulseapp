@@ -24,10 +24,10 @@ ROOT=$(pw); MIGRATE=$(pw)
 { echo "PP_SETUP_PASSWORD=$ROOT"
   for s in IDENTITY ISSUES SURVEY AUDIT; do echo "PP_MIGRATE_${s}_PASSWORD=$MIGRATE"; done
 } > "$TMP/jobs.env"
-A=$(pw); R=$(pw)
-{ echo "PP_DB_IDENTITY_PASSWORD=$(pw)"; echo "PP_DB_ISSUES_PASSWORD=$(pw)"; echo "PP_DB_SURVEY_PASSWORD=$(pw)"
+A=$(pw); R=$(pw); I=$(pw); S=$(pw); V=$(pw)
+{ echo "PP_DB_IDENTITY_PASSWORD=$I"; echo "PP_DB_ISSUES_PASSWORD=$S"; echo "PP_DB_SURVEY_PASSWORD=$V"
   echo "PP_DB_AUDIT_PASSWORD=$A"; echo "PP_DB_AUDIT_VERIFY_PASSWORD=$(pw)"; echo "PP_DB_AUDIT_REDACT_PASSWORD=$R"; } > "$TMP/users.env"
-{ echo "PP_DB_AUDIT_PASSWORD=$A"; echo "PP_DB_AUDIT_REDACT_PASSWORD=$R"; } > "$TMP/app.env"
+cp "$TMP/users.env" "$TMP/app.env"; sed -i '/_VERIFY_/d' "$TMP/app.env"
 # the cutover copies with the migration user (it needs TRIGGER), under the store variables the tool reads
 { for s in IDENTITY ISSUES SURVEY AUDIT; do echo "PP_DB_${s}_PASSWORD=$MIGRATE"; done; } > "$TMP/cutover.env"
 pw > "$TMP/backup.key"
