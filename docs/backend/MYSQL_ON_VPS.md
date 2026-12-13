@@ -19,11 +19,11 @@ Rehearse on a development machine first: `bash scripts/mysql-on-vps-rehearsal.sh
 
 ## Releases after the switch
 
-SQLite migrations still run on every start, but they do **not** reach a switched store. A release that changes a store carries the same change as a numbered MySQL migration (`server/data/schema/upgrades.ts`; `tests/backend/schemaUpgrades.test.ts` fails without it, see [MIGRATIONS.md](MIGRATIONS.md)). The `db-migrate` job applies them. The app does not: it refuses to start on a database that is behind ("is behind this release").
+SQLite migrations run on every start that is not refused, but they do **not** reach a switched store. A release that changes a store carries the same change as a numbered MySQL migration (`server/data/schema/upgrades.ts`; `tests/backend/schemaUpgrades.test.ts` fails without it, see [MIGRATIONS.md](MIGRATIONS.md)). The `db-migrate` job applies them. The app does not: it refuses to start on a database that is behind ("is behind this release").
 
 `npm run deploy` does not run the job. When a release has a new entry in `upgrades.ts`:
 
-1. Deploy. The new app refuses to start and the deploy puts the previous release back. The new image stays on the server.
+1. Deploy. The new app refuses to start and the deploy puts the previous release back. The new image stays on the server. A refused start changes no SQLite file's schema and nothing in MySQL, so the previous release starts again.
 2. Back up (`bash mysql/dump.sh`), then on the server, in the `deploy` folder: `APP_IMAGE=people-pulse:<commit> $DC run --rm db-migrate`, then `APP_IMAGE=people-pulse:<commit> $DC run --rm db-users` (new tables of the audit log need grants).
 3. Deploy again.
 
@@ -39,7 +39,10 @@ The server has 3.8 GB of memory. MySQL is capped at 768 MB (buffer pool 256 MB, 
 
 ## Steps, on the server, in the `deploy` folder
 
+Without `APP_IMAGE` the compose files take `people-pulse:staging`, which may be an older build than the release that is running. Set it in the shell first, here and in "Going back".
+
 ```sh
+export APP_IMAGE=$(sed -n 's/^CURRENT_IMAGE=//p' ../release.env); echo "${APP_IMAGE:?no current release recorded}"
 DC="docker compose -p people-pulse -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml"
 bash mysql/setup.sh                      # certificate and passwords, once, in mysql/secrets/
 $DC up -d --wait mysql
@@ -66,6 +69,8 @@ After the switch `cutover run` and `cutover wipe` refuse, because the databases 
 The app never switches back by itself: once it has started on MySQL it refuses to start without it, because the SQLite files are frozen from then on. `cutover back` makes the way back without losing what was written since: it builds new SQLite files from the MySQL rows.
 
 ```sh
+export APP_IMAGE=$(sed -n 's/^CURRENT_IMAGE=//p' ../release.env); echo "${APP_IMAGE:?no current release recorded}"
+DC="docker compose -p people-pulse -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml"
 $DC stop app                             # nothing may write while the files are built, the background jobs included
 $DC run --rm cutover window on
 $DC run --rm cutover back --stores identity,issues,survey,audit --yes

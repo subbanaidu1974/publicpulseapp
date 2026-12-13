@@ -1,9 +1,11 @@
-import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv, type Db, type MysqlConfig, type SecretEnv } from "../../data";
+import fs from "node:fs";
+import { AUDIT_GENESIS, MysqlDb, SqliteDb, mysqlConfigFromEnv, type Db, type MysqlConfig, type SecretEnv } from "../../data";
 import { checksumOf, migrationGaps } from "../../data/migrate";
 import { observeDb } from "../../data/observe";
 import { auditMigrations } from "../../data/schema/audit";
 import { auditDb } from "./asyncBridge";
 import { auditWriterActive, useAuditWriter } from "./index";
+import { storeFile } from "./stores";
 
 /**
  * Start-up switch of the audit log from the SQLite store to the data layer (S-253, S-256). Off unless the owner opts in:
@@ -48,6 +50,22 @@ interface Head { seq: number; hash: string }
 async function legacyHead(): Promise<Head> {
   const r = await auditDb().get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1"); // runs the store migrations first
   return r ? { seq: Number(r.seq), hash: r.hash } : { seq: 0, hash: AUDIT_GENESIS };
+}
+
+/**
+ * The same head, read from the file as it is: nothing is migrated or created. A start that is about to be refused must leave every SQLite
+ * file's schema unchanged (storeSwitch.ts).
+ */
+export async function peekAuditHead(): Promise<Head> {
+  const empty = { seq: 0, hash: AUDIT_GENESIS };
+  const file = storeFile("audit");
+  if (file === ":memory:" || !fs.existsSync(file)) return empty;
+  const db = SqliteDb.open(file, { readOnly: true });
+  try {
+    if (!(await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'audit_log'"))) return empty;
+    const r = await db.get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1");
+    return r ? { seq: Number(r.seq), hash: r.hash } : empty;
+  } finally { await db.close(); }
 }
 
 /** Throws AuditSwitchRefused unless the target is ready and continues `from`. Reads only. Returns the target head. */
@@ -136,10 +154,12 @@ export async function enableAuditStore(opts: { env?: SecretEnv; db?: Db; redactD
         throw new AuditSwitchRefused("PP_DB_AUDIT_REDACT_URL names the same database user as PP_DB_AUDIT_URL: the redaction user must be a different user that alone may UPDATE audit rows");
       }
     }
-    const from = await legacyHead(); // also settles the SQLite store and its pre-split import, which still writes through audit(), before the writer changes
-    const head = await checkAuditTarget(db, from);
+    // every check first, against the file as it is: a refusal must not have migrated it
+    await checkAuditTarget(db, await peekAuditHead());
     await checkAuditMigrations(db);
     await checkRedactorHandle(redactor);
+    const from = await legacyHead(); // migrates, and settles the pre-split import, which still writes through audit(), before the writer changes
+    const head = await checkAuditTarget(db, from); // again: that import may have added entries
     useAuditWriter(db, redactor);
     return { mode, engine: db.engine, head, legacyHead: from };
   } catch (e) {

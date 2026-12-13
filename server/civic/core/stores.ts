@@ -265,6 +265,35 @@ export function migrateStore(name: StoreName): void {
   }
 }
 
+/**
+ * The store's file at this release's schema, WITHOUT changing it (S-256): the file itself when nothing is pending, otherwise a migrated copy
+ * made in `dir` (which holds the same data: the caller removes it). For the checks that may refuse a start, so a refused start changes no schema.
+ */
+export function previewStore(name: StoreName, dir: string): string {
+  const file = storeFile(name);
+  const copy = path.join(dir, `${name}.db`);
+  if (file !== ":memory:" && fs.existsSync(file)) {
+    const source = new DatabaseSync(file, { readOnly: true });
+    try {
+      const has = source.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'migrations'").get();
+      const have = new Set(has ? (source.prepare("SELECT id FROM migrations").all() as unknown as { id: string }[]).map((r) => r.id) : []);
+      if (registry[name].every((m) => have.has(m.id))) return file;
+      source.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+    } finally { source.close(); }
+  }
+  const d = new DatabaseSync(copy);
+  try {
+    d.exec("PRAGMA foreign_keys = ON;");
+    ensureMigrationsTable(d);
+    for (const m of registry[name]) {
+      if (d.prepare("SELECT 1 AS x FROM migrations WHERE id = ?").get(m.id)) continue;
+      d.exec(m.sql);
+      d.prepare("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)").run(m.id, new Date().toISOString(), checksumOf(m.sql));
+    }
+  } finally { d.close(); }
+  return copy;
+}
+
 /** Table names in a store (excluding sqlite internals). */
 export function tablesOf(db: DatabaseSync): string[] {
   return (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as unknown as { name: string }[]).map((r) => r.name);
