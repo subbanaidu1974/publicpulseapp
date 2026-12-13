@@ -7,7 +7,9 @@
  *   npm run cutover -- window on|off|status the read-only window (writes answer 503). `off` is also the rollback.
  *   npm run cutover -- run --yes            copy, verify and finish all four stores. Refuses unless the window is on and the plan is clean.
  *   npm run cutover -- verify               compare counts and digests again
- *   npm run cutover -- rollback             window off; the SQLite stores were only read, the application never moved
+ *   npm run cutover -- rollback             window off, BEFORE the switch: the SQLite stores were only read, the application never moved
+ *   npm run cutover -- back --stores identity,issues --yes   AFTER the switch: new SQLite files from the MySQL rows, the switch records removed.
+ *                                           Stop the application and switch the window on first (docs/backend/MYSQL_ON_VPS.md, "Going back").
  *   npm run cutover -- wipe --confirm a,b,c,d   empty the four MySQL databases (rehearsals only); names must match the real databases
  * Add --report <file> to write the JSON report. Exit codes: 0 done, 1 refused or verification failed, 2 usage or configuration.
  *
@@ -17,10 +19,12 @@
  */
 import fs from "node:fs";
 import { getKeys } from "../server/civic/core";
-import { storeFile } from "../server/civic/core/stores";
-import { readStoreMarker, requestedStores } from "../server/civic/core/storeSwitch";
-import { readCutoverMarker } from "../server/data/auditCutoverGuard";
-import { MysqlDb, SqliteDb, migrate, mysqlConfigFromEnv, type Db } from "../server/data";
+import { registeredMigrations, storeFile } from "../server/civic/core/stores";
+import { readStoreMarker, requestedStores, storeMarkerPath } from "../server/civic/core/storeSwitch";
+import { cutoverMarkerPath, readCutoverMarker } from "../server/data/auditCutoverGuard";
+import { MysqlDb, SqliteDb, checksumOf, migrate, mysqlConfigFromEnv, type Db } from "../server/data";
+import { buildSqliteCopy, installSqliteCopy, RollbackRefused, type BackPlan } from "../server/data/rollback";
+import { expectedMigrations } from "../server/data/schema/upgrades";
 import { AuditStore } from "../server/data/repos/audit";
 import { CUTOVER_STORES, CutoverRefused, addLazyColumns, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
 import { auditMigrations } from "../server/data/schema/audit";
@@ -56,6 +60,45 @@ export function openStores(env: NodeJS.ProcessEnv = process.env, only?: CutoverS
   return { plans, close: cleanup };
 }
 
+/** The way back after the switch: every store asked for is built and compared first, then the files and the switch records change. */
+async function goBack(stores: CutoverStore[], env: NodeJS.ProcessEnv, log: (s: string) => void): Promise<void> {
+  // every module that registers a SQLite migration, so the new files have this release's schema
+  await import("../server/civic/index");
+  await import("../server/people-api");
+  await import("../server/photo-submissions");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const open: Db[] = [], built: { store: CutoverStore; file: string; temp: string }[] = [];
+  try {
+    for (const store of stores) {
+      const cfg = mysqlConfigFromEnv(store, env);
+      if (!cfg) throw new Error(`PP_DB_${store.toUpperCase()}_URL is not set`);
+      const source = new MysqlDb({ ...cfg, poolSize: 4 });
+      open.push(source);
+      const expected: BackPlan["expected"] = store === "audit"
+        ? auditMigrations().flatMap((m) => (typeof m.sql !== "string" && m.sql.mysql ? [{ id: m.id, checksum: checksumOf(m.sql.mysql) }] : []))
+        : expectedMigrations(store);
+      const file = storeFile(store);
+      const r = await buildSqliteCopy({ store, file, source, expected, sqlite: registeredMigrations().filter((m) => m.store === store), ...(store === "audit" ? { keys: getKeys() } : {}) }, stamp);
+      built.push({ store, file, temp: r.temp });
+      log(`[${store}] built and compared: ${r.rows} rows in ${r.tables} tables`);
+    }
+    for (const b of built) log(`[${b.store}] ${b.file} replaced; the file frozen at the switch is kept as ${installSqliteCopy(b.file, b.temp, stamp)}`);
+  } finally {
+    for (const b of built) fs.rmSync(b.temp, { force: true }); // nothing left to remove once installed
+    for (const d of open) await d.close().catch(() => undefined);
+  }
+  // the records of the switch go last: until then the application still insists on MySQL, and this command can be run again
+  const civic = stores.filter((s) => s !== "audit");
+  if (civic.length) {
+    const file = storeMarkerPath(env), marker = readStoreMarker(env);
+    fs.copyFileSync(file, `${file}.before-rollback-${stamp}`);
+    for (const s of civic) delete marker[s as keyof typeof marker];
+    fs.writeFileSync(file, JSON.stringify(marker, null, 2) + "\n", { mode: 0o600 });
+  }
+  if (stores.includes("audit")) fs.renameSync(cutoverMarkerPath(env), `${cutoverMarkerPath(env)}.before-rollback-${stamp}`);
+  log(`done. Before starting the application remove from its settings: ${stores.map((s) => `PP_${s.toUpperCase()}_STORE`).join(", ")}. Then switch the window off.`);
+}
+
 const showPlan = (r: StoreReport, log: (s: string) => void): void => {
   log(`[${r.store}] ${r.tables.length} source tables, ${r.tables.filter((t) => t.copy).length} to copy, ${r.tables.reduce((n, t) => n + t.source_rows, 0)} rows`);
   for (const t of r.tables) log(`   ${t.copy ? "copy" : "skip"} ${t.table.padEnd(34)} source ${String(t.source_rows).padStart(8)} rows${t.source_digest ? " digest " + t.source_digest.slice(0, 12) : ""}   target ${t.target_rows === null ? "-" : t.target_rows}${t.note ? "  (" + t.note + ")" : ""}`);
@@ -83,7 +126,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       log("The SQLite stores were only read; the application still runs on them. Nothing to restore. Empty the MySQL targets with `wipe` before another attempt.");
       return 0;
     }
-    if (!cmd || !["prepare", "plan", "run", "verify", "wipe"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|wipe (see the header of this file)"); return 2; }
+    if (cmd === "back") {
+      const stores = (value("--stores") ?? "").split(",").map((s) => s.trim()).filter(Boolean) as CutoverStore[];
+      if (!stores.length || stores.some((s) => !CUTOVER_STORES.includes(s))) { log(`usage: back --stores <some of ${CUTOVER_STORES.join(",")}> --yes`); return 2; }
+      const marker = readStoreMarker(env);
+      const never = stores.filter((s) => (s === "audit" ? !readCutoverMarker(env) : !marker[s]));
+      if (never.length) { log(`back: refused, there is no record that ${never.join(", ")} was switched; its SQLite file is the live one and is not replaced`); return 1; }
+      if (!windowActive(env)) { log("back: refused, the read-only window is not on. Stop the application, then npm run cutover -- window on"); return 1; }
+      if (!flag("--yes")) { log("back: add --yes to replace the SQLite files"); return 2; }
+      await goBack([...new Set(stores)], env, log);
+      return 0;
+    }
+    if (!cmd || !["prepare", "plan", "run", "verify", "wipe"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|back|wipe (see the header of this file)"); return 2; }
     const { plans, close } = openStores(env);
     try {
       if (cmd === "prepare") {
@@ -133,7 +187,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       return ok ? 0 : 1;
     } finally { await close(); }
   } catch (e) {
-    if (e instanceof CutoverRefused) { log(e.message); return 1; }
+    if (e instanceof CutoverRefused || e instanceof RollbackRefused) { log(e.message); return 1; }
     log("cutover failed: " + (e as Error).message);
     return 2;
   }

@@ -13,18 +13,21 @@ MySQL 8.4 in a container beside the staging app, for testing. It is not the laun
 
 Each switch is off by default. The content, history, shared and idempotency stores stay on SQLite.
 
-The app refuses to start with a store switch when the database cannot be reached, its tables or columns differ from this release, the store is switched for the first time and the database is not an exact copy of the SQLite file, or a store that was switched before is no longer asked for (`server/civic/core/storeSwitch.ts`).
+The app refuses to start with a store switch when the database cannot be reached, a MySQL migration of this release has not been applied (or an applied one was edited), its tables or columns differ from this release, the store is switched for the first time and the database is not an exact copy of the SQLite file, or a store that was switched before is no longer asked for (`server/civic/core/storeSwitch.ts`).
 
 Rehearse on a development machine first: `bash scripts/mysql-on-vps-rehearsal.sh` (needs Docker, openssl, curl, a free port 3200). It builds the image, signs up an account on SQLite, runs every step below, redeploys, checks that dropping the setting is refused, and restores a dump into a second server.
 
 ## Releases after the switch
 
-SQLite migrations still run on every start, but they do **not** reach a switched store.
+SQLite migrations still run on every start, but they do **not** reach a switched store. A release that changes a store carries the same change as a numbered MySQL migration (`server/data/schema/upgrades.ts`; `tests/backend/schemaUpgrades.test.ts` fails without it, see [MIGRATIONS.md](MIGRATIONS.md)). The `db-migrate` job applies them. The app does not: it refuses to start on a database that is behind ("is behind this release").
 
-* A release that adds a table or column makes the app refuse to start ("does not have this release's schema"). The MySQL schema is one baseline per store and has no upgrade step yet: the change has to be applied to the database by hand, or the data copied again into an empty one.
-* A release whose migration only changes rows (for example new media source links) starts normally, and the change is **silently missing** on MySQL.
+`npm run deploy` does not run the job. When a release has a new entry in `upgrades.ts`:
 
-Check the release for new migrations before deploying it.
+1. Deploy. The new app refuses to start and the deploy puts the previous release back. The new image stays on the server.
+2. Back up (`bash mysql/dump.sh`), then on the server, in the `deploy` folder: `APP_IMAGE=people-pulse:<commit> $DC run --rm db-migrate`, then `APP_IMAGE=people-pulse:<commit> $DC run --rm db-users` (new tables of the audit log need grants).
+3. Deploy again.
+
+Copy the changed `deploy` files to the server first if the release changed them. After step 2 has added a column or a table, the **previous** release no longer starts on these databases (it compares columns exactly): it keeps running until it is restarted, so do step 3 at once, and fix forward if the new release fails.
 
 ## Before the server
 
@@ -60,7 +63,31 @@ After the switch `cutover run` and `cutover wipe` refuse, because the databases 
 
 ## Going back
 
-There is no switch back. Once the app has started on MySQL it refuses to start without it, because the SQLite files are frozen from then on. A rollback means restoring the SQLite files from a backup taken before the switch and losing everything written since. `staging.env.before-mysql` is the settings file as it was.
+The app never switches back by itself: once it has started on MySQL it refuses to start without it, because the SQLite files are frozen from then on. `cutover back` makes the way back without losing what was written since: it builds new SQLite files from the MySQL rows.
+
+```sh
+$DC stop app                             # nothing may write while the files are built, the background jobs included
+$DC run --rm cutover window on
+$DC run --rm cutover back --stores identity,issues,survey,audit --yes
+# remove the PP_..._STORE=data lines of those stores from staging.env (keep the rest)
+$DC run --rm cutover window off
+docker compose -p people-pulse -f docker-compose.staging.yml up -d --wait app
+```
+
+What it does, for each store named:
+
+* It takes the schema of the frozen file, brings it to this release, empties it and fills it from MySQL, then compares row counts and a digest of every table. MySQL is only read. What was deleted since the switch (an erased account above all) stays deleted.
+* For the audit log it first verifies the whole chain in MySQL with the application's key, and that the last entry of the SQLite log is in it. Entries keep their sequence numbers and hashes, so the chain and its outside anchors carry on. **Deciding to move the audit log back gives up the protection of its database users** (the application could then rewrite it): that is the owner's decision. Leave `audit` out of `--stores` to keep the log on MySQL.
+* The frozen file is kept beside the new one as `<name>.before-rollback-<time>`. It holds the data as it was at the switch, personal data of since-erased accounts included: delete it once the rollback is accepted, within the retention rules.
+* The record of the switch is removed last (a copy is kept), so a run that stops part way leaves the app insisting on MySQL, and can be repeated.
+
+It refuses, and replaces nothing, when: the store was never switched; the read-only window is off; the MySQL database is behind this release or has migrations it does not know (use the release that applied them); a column or table differs; a MySQL table with rows has no SQLite table; the audit chain does not verify or has forked from the SQLite log; a foreign key of SQLite would be broken; or the built file differs from MySQL. If it refuses, stay on MySQL, or restore the dumps below into MySQL; do not edit the SQLite files by hand.
+
+A row written straight into a frozen identity, issues or survey file after the switch (nothing in the app does this) is not in the new file; it is still in the `.before-rollback` file.
+
+To switch again later, the MySQL databases must be emptied first (`cutover wipe`, which needs every store to be off; a single store has to be emptied by hand).
+
+If the frozen file or the MySQL database is lost, there is no rollback: restore the SQLite files from the backup taken before the switch and lose everything written since. `staging.env.before-mysql` is the settings file as it was.
 
 ## Backups
 

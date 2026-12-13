@@ -25,6 +25,7 @@ export function auditGrants(schema: string, users: AuditUsers, host = "%"): stri
   return [
     `GRANT SELECT, INSERT ON ${s}.audit_log TO ${a}`,
     `GRANT SELECT, UPDATE ON ${s}.audit_head TO ${a}`,
+    `GRANT SELECT ON ${s}.migrations TO ${a}`, // read at start: the app refuses a database that is behind the release (S-256)
     `GRANT SELECT, INSERT, UPDATE (status, attempts, last_error, acked_at) ON ${s}.audit_anchors TO ${a}`,
     `GRANT SELECT ON ${s}.audit_log TO ${v}`,
     `GRANT SELECT ON ${s}.audit_head TO ${v}`,

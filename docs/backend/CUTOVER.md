@@ -29,9 +29,11 @@ Not done, and not claimed:
 5. `npm run cutover -- verify` compares again (counts and digests); run it also later, by someone else.
 6. Switching the application is a separate step that does not exist yet (see above). The window stays on until you switch it off.
 
-Rollback is `npm run cutover -- rollback`: it switches the window off. The copy only reads the SQLite files, so there is nothing to restore (the column `prepare` may have added is one the application adds itself). Before another attempt empty the targets with `wipe --confirm <the four database names, comma separated>`; the names must match the databases the URLs point to.
+Before the application is switched, rollback is `npm run cutover -- rollback`: it switches the window off. The copy only reads the SQLite files, so there is nothing to restore (the column `prepare` may have added is one the application adds itself). Before another attempt empty the targets with `wipe --confirm <the four database names, comma separated>`; the names must match the databases the URLs point to.
 
 The database user in `PP_DB_<STORE>_URL` needs CREATE and DROP TRIGGER on its database for `run`. The store files come from `CIVIC_DB` / `CIVIC_<STORE>_DB`, the MySQL side from `PP_DB_<STORE>_URL` (`.env.example`).
+
+After the application has been switched (`PP_<STORE>_STORE=data`), the way back is `npm run cutover -- back`, which builds new SQLite files from the MySQL rows: [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md), "Going back" (tests/backend/rollback.test.ts, E2E-350).
 
 ## Things the tool refuses on purpose
 
