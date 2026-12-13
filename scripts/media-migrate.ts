@@ -4,11 +4,13 @@
  *   npx tsx scripts/media-migrate.ts                         dry run over all three sources
  *   npx tsx scripts/media-migrate.ts --source issue_media --limit 20
  *   npx tsx scripts/media-migrate.ts --apply                 copy (twice is safe), then verify counts and checksums
- *   npx tsx scripts/media-migrate.ts --rollback              remove what this tool copied; local files and owning rows are never touched
+ *   npx tsx scripts/media-migrate.ts --rollback              remove what this tool copied and clear media_id on the owning rows; local files are not touched
  *   --json                                                   the report as JSON
  *
+ * The store switches (PP_<STORE>_STORE, storeSwitch.ts) apply here as in the server, so a switched store is not read from its frozen file.
  * Local copies are kept. Production with only the local-folder store is refused for --apply and --rollback (nothing real to copy to).
  */
+import { enableStores } from "../server/civic/core/storeSwitch";
 import { isProductionEnv } from "../server/civic/guards";
 import { formatMigrateReport, migrateMedia, rollbackMigration } from "../server/media/migrate";
 import { storeKind } from "../server/media/service";
@@ -30,7 +32,7 @@ async function main(): Promise<number> {
 
   if (flag("--rollback")) {
     const r = await rollbackMigration({ sources });
-    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed. Local files and owning rows were not touched.`);
+    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed. Local files were not touched.`);
     return r.failed ? 1 : 0;
   }
   const report = await migrateMedia({ apply: flag("--apply"), sources, limit });
@@ -39,4 +41,9 @@ async function main(): Promise<number> {
   return failed ? 1 : 0;
 }
 
-main().then((code) => { process.exitCode = code; }, (e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; });
+async function run(): Promise<number> {
+  const stores = await enableStores();
+  try { return await main(); } finally { await stores.close(); }
+}
+
+run().then((code) => { process.exitCode = code; }, (e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; });
