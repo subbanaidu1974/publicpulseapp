@@ -2,7 +2,7 @@ export * from "./types";
 export { SqliteDb } from "./sqliteAdapter";
 export { MysqlDb, isLoopbackHost, parseMysqlUrl, tlsOptions, type MysqlConfig } from "./mysqlAdapter";
 export { copyTables, verifyTables, digestTable, type CopyResult, type VerifyResult, type TableReport } from "./copy";
-export { migrate, migrationStatus, checksumOf, type Migration, type MigrationStatus } from "./migrate";
+export { migrate, migrationStatus, checksumOf, mysqlStatements, type Migration, type MigrationStatus } from "./migrate";
 export { checkDrift, diffSchemas, expectedSchema, formatDrift, snapshotSchema, type DriftReport, type SchemaDiff, type SchemaSnapshot } from "./drift";
 export { classify, policyViolations } from "./policy";
 export { AUDIT_GENESIS, AUDIT_REDACTED, AUDIT_REDACTED_FROZEN, auditRowHash, canonicalJson } from "./auditChain";

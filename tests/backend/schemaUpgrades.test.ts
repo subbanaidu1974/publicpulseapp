@@ -16,7 +16,7 @@ import { identityDb } from "../../server/civic/core/asyncBridge";
 import { STORE_NAMES, getStore, migrateStore, registerMigration, registeredMigrations, storeFile } from "../../server/civic/core/stores";
 import { enableStores } from "../../server/civic/core/storeSwitch";
 import { clearSwitchedStores } from "../../server/civic/core/switchedStores";
-import { MysqlDb, SqliteDb, checksumOf, migrate, parseMysqlUrl, policyViolations, type Db } from "../../server/data";
+import { MysqlDb, SqliteDb, checksumOf, migrate, mysqlStatements, parseMysqlUrl, policyViolations, type Db } from "../../server/data";
 import { copyStore, verifyStore } from "../../server/data/cutover";
 import { runMigrationJob } from "../../server/data/migrateJob";
 import { auditMigrations } from "../../server/data/schema/audit";
@@ -58,6 +58,15 @@ describe("every SQLite migration of a switchable store has a MySQL counterpart @
       if (store === "audit") expect(u.rows, "the audit log is append-only").toBeUndefined();
     }
     expect(policyViolations(STORE_NAMES.flatMap((s) => LISTS[s]()))).toEqual([]);
+  });
+
+  it("splits MySQL text into single statements, keeping trigger bodies whole", () => {
+    for (const store of STORE_NAMES) for (const m of LISTS[store]()) {
+      const sql = typeof m.sql === "string" ? m.sql : m.sql.mysql ?? "";
+      for (const s of mysqlStatements(sql)) expect(s.replace(/^\s*--.*$/gm, "").trim()).toMatch(/^(CREATE|ALTER|DROP|INSERT IGNORE)\b/i);
+    }
+    const trigger = "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW BEGIN IF NEW.x = 'END;' THEN SET NEW.y = CASE WHEN 1 THEN 2 END; END IF; END";
+    expect(mysqlStatements(`-- a; b\nALTER TABLE a ADD c INT;\n${trigger};\n\`x;y\`;`)).toEqual(["-- a; b\nALTER TABLE a ADD c INT", trigger, "`x;y`"]);
   });
 
   it.each(STORE_NAMES)("%s: the MySQL files and upgrades end with the tables, columns, indexes and triggers SQLite has", (store) => {
@@ -207,6 +216,36 @@ describe.skipIf(!MYSQL_URL)("upgrading a switched store on MySQL 8.4 @E2E-350", 
     expect((await copy(fresh.db)).verify.ok).toBe(true);
     const source = SqliteDb.open(storeFile("identity"), { readOnly: true });
     try { expect(await verifyStore({ store: "identity", source, target: fresh.db })).toMatchObject({ ok: true }); } finally { await source.close(); }
+  });
+
+  it("finishes a schema step that was interrupted partway", async () => {
+    const t = await scratch();
+    const base = { id: "a", sql: { mysql: "CREATE TABLE t (id INT PRIMARY KEY, old INT);" } };
+    await migrate(t.db, [base]);
+    const done = [
+      "ALTER TABLE t ADD COLUMN x INT;",
+      "CREATE INDEX i_x ON t (x);",
+      "CREATE TRIGGER t_x BEFORE INSERT ON t FOR EACH ROW BEGIN IF NEW.x < 0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no; END'; END IF; END;",
+      "ALTER TABLE t DROP COLUMN old;",
+    ];
+    for (const s of done) await t.db.exec(s); // the statements MySQL had committed when the run died, with no record of the step
+    const step = { id: "b", sql: { mysql: [...done, "ALTER TABLE t ADD COLUMN y INT;"].join("\n") } };
+    expect(await migrate(t.db, [base, step])).toEqual({ applied: ["b"] });
+    await t.db.run("INSERT INTO t (id, x, y) VALUES (1, 2, 3)");
+    await expect(t.db.run("INSERT INTO t (id, x) VALUES (2, -1)")).rejects.toThrow(/no; END/);
+    const bad = { id: "c", sql: { mysql: "ALTER TABLE t ADD COLUMN y INT;\nALTER TABLE nowhere ADD COLUMN z INT;" } };
+    await expect(migrate(t.db, [base, step, bad])).rejects.toThrow(/migration c failed.*nowhere/);
+    expect((await t.db.all("SELECT id FROM migrations")).length).toBe(2);
+  });
+
+  it("does not run row changes on a new database whose first migration stopped partway", async () => {
+    const t = await scratch();
+    const base = { id: "a", sql: { mysql: "CREATE TABLE t (id INT PRIMARY KEY)" } };
+    const rows = { id: "c", sql: { mysql: "INSERT INTO t (id) VALUES (1)" }, rows: ["INSERT INTO t (id) VALUES (1)"] };
+    await expect(migrate(t.db, [base, { id: "b", sql: { mysql: "ALTER TABLE nowhere ADD COLUMN z INT" } }, rows])).rejects.toThrow(/migration b failed/);
+    await migrate(t.db, [base, { id: "b", sql: { mysql: "ALTER TABLE t ADD COLUMN z INT" } }, rows]);
+    expect(await t.db.all("SELECT id FROM t")).toEqual([]);
+    expect((await t.db.all("SELECT id FROM migrations")).length).toBe(3);
   });
 
   it("keeps nothing of a rows step that fails, so it can be run again", async () => {
