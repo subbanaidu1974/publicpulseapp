@@ -9,9 +9,11 @@
  * (Senders, domains and dedicated IPs); SPF, DKIM and DMARC for the sending domain are a human step in DNS. Nothing here can verify them.
  *
  * Daily cap: the adapter counts the messages it accepts per UTC day and refuses new ones past CIVIC_BREVO_DAILY_LIMIT (default 300) with a
- * ProviderError (http 429), so the app degrades by itself instead of sending into Brevo's own refusal. The counter lives in this process: a
- * restart resets it and several servers each count alone, so keep one server on the free plan. Brevo enforces the real limit; if it
- * answers 429 the send fails like any other failure. `capacityRemaining()` lets callers check before storing a code.
+ * ProviderError (http 429), so the app degrades by itself instead of sending into Brevo's own refusal. By default the counter lives in this
+ * process: a restart resets it and several servers each count alone. With CIVIC_RATE_STORE=mysql (server/shared/rateStore.ts, S-264) a message
+ * must ALSO find room in the count of that day shared by all servers; if the shared store cannot answer, this server's counter decides alone.
+ * Brevo enforces the real limit; if it answers 429 the send fails like any other failure. `capacityRemaining()` lets callers check before
+ * storing a code.
  *
  * Rules kept (see mail.ts): one bounded attempt, no retries; at most one send per idempotencyKey in this process; the recipient and the
  * body (a one-time code) are NEVER logged and never placed in an error message.
@@ -24,6 +26,7 @@
  *   CIVIC_BREVO_TIMEOUT_MS    deadline for the single attempt (default 5000)
  *   CIVIC_BREVO_URL           endpoint override (tests only; https required in production)
  */
+import { rateStore } from "../../shared/rateStore";
 import type { MailMessage, MailProvider } from "./mail";
 import { ProviderError, assertSecureUrl, providerLog, type FetchLike } from "./util";
 
@@ -37,6 +40,9 @@ export interface BrevoMailConfig {
 }
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+/** The shared count (S-264): one key per UTC day, so the day stays a fixed day; the window only has to be longer than it. The key holds no personal data, so it is not hashed. */
+const SHARED_SCOPE = "mail-brevo-daily", SHARED_WINDOW_MS = 2 * 86_400_000;
+const sharedKey = (day: string): string => `${SHARED_SCOPE}|${day}`;
 
 export class BrevoMailProvider implements MailProvider {
   readonly name = "brevo";
@@ -59,8 +65,27 @@ export class BrevoMailProvider implements MailProvider {
     if (d !== this.day) { this.day = d; this.used = 0; }
   }
 
-  /** Messages that can still be sent today under the configured limit. */
-  capacityRemaining(): number { this.roll(); return Math.max(0, this.limit - this.used); }
+  /** Messages that can still be sent today under the configured limit. A promise only when the count is shared between servers. */
+  capacityRemaining(): number | Promise<number> {
+    this.roll();
+    const here = Math.max(0, this.limit - this.used), store = rateStore();
+    if (store.kind === "memory") return here;
+    const now = (this.c.now ?? Date.now)();
+    return store.peek(SHARED_SCOPE, sharedKey(dayOf(now)), SHARED_WINDOW_MS, now).then((n) => Math.max(0, Math.min(here, this.limit - n)));
+  }
+
+  private limitReached(): ProviderError {
+    providerLog("mail", "daily_limit_reached", { limit: this.limit });
+    return new ProviderError("mail daily limit reached", "http", 429);
+  }
+
+  /** Takes one slot of today's shared count. Returns how to give it back. */
+  private async reserveShared(): Promise<() => Promise<void>> {
+    const store = rateStore();
+    const now = (this.c.now ?? Date.now)(), key = sharedKey(dayOf(now));
+    if (!(await store.hit(SHARED_SCOPE, key, this.limit, SHARED_WINDOW_MS, now)).allowed) throw this.limitReached();
+    return () => store.release(SHARED_SCOPE, key, now).catch(() => undefined); // a slot that cannot be given back stays counted
+  }
 
   /** The exact request body, exposed for tests and for checking against Brevo's documentation. */
   buildBody(m: MailMessage): Record<string, unknown> {
@@ -79,11 +104,14 @@ export class BrevoMailProvider implements MailProvider {
   }
 
   private async attempt(m: MailMessage): Promise<void> {
-    if (this.capacityRemaining() <= 0) {
-      providerLog("mail", "daily_limit_reached", { limit: this.limit });
-      throw new ProviderError("mail daily limit reached", "http", 429);
-    }
+    this.roll();
+    if (this.used >= this.limit) throw this.limitReached(); // this server's own count first: it holds whatever the shared store does
     this.used++; // reserved before the call so concurrent sends cannot overshoot; given back if Brevo did not accept the message
+    let release = async (): Promise<void> => undefined;
+    if (rateStore().kind !== "memory") { // without a shared count nothing is awaited here, as before
+      try { release = await this.reserveShared(); }
+      catch (e) { this.used = Math.max(0, this.used - 1); throw e; }
+    }
     const timeoutMs = this.c.timeoutMs ?? 5000;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -97,6 +125,7 @@ export class BrevoMailProvider implements MailProvider {
       if (res.status < 200 || res.status >= 300) throw new ProviderError(`mail provider answered HTTP ${res.status}`, "http", res.status);
     } catch (e) {
       this.used = Math.max(0, this.used - 1);
+      await release();
       const err = e instanceof ProviderError ? e
         : ac.signal.aborted ? new ProviderError(`mail provider timed out after ${timeoutMs} ms`, "timeout")
         : new ProviderError("mail provider unreachable", "network"); // the underlying message may carry the URL, host or request

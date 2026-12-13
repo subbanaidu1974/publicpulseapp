@@ -176,7 +176,7 @@ describe("rate counter store, default and switch @E2E-435", () => {
     } finally { await closeSharedDb(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
   it("a shared store that is down or too slow falls back to this server's own counters", async () => {
-    const down = { kind: "mysql" as const, hit: () => Promise.reject(new Error("down")), peek: () => Promise.reject(new Error("down")), reset: () => Promise.reject(new Error("down")), sweep: () => Promise.reject(new Error("down")) };
+    const down = { kind: "mysql" as const, hit: () => Promise.reject(new Error("down")), peek: () => Promise.reject(new Error("down")), release: () => Promise.reject(new Error("down")), reset: () => Promise.reject(new Error("down")), sweep: () => Promise.reject(new Error("down")) };
     const before = rateStoreFallbacks();
     const s = resilientRateStore(down, new MemoryRateStore(), 50);
     const res = [];

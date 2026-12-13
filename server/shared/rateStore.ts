@@ -12,6 +12,9 @@
  * (never a phone, address or person id).
  *
  * If the shared store cannot answer, `resilientRateStore` judges the hit by this server's own counters and logs, as the shared edge limiter does.
+ * A caller that already has a counter of its own keeps it and asks this store IN ADDITION (the Brevo daily cap, ../civic/providers/mailbrevo.ts),
+ * so an outage leaves that counter in force. The identity store's rate_events limiters (OTP, login, admin second factor) do not use this store:
+ * they are in the identity database, which servers share, and they refuse the request when it cannot answer.
  *
  * REDIS SEAM (S-246): a RedisRateStore implements RateStore with one atomic script per hit, e.g.
  *   local c = redis.call('INCR', KEYS[1]); if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end;
@@ -39,6 +42,8 @@ export interface RateStore {
   hit(scope: string, key: string, limit: number, windowMs: number, now: number): Promise<RateHit>;
   /** Hits counted in the last `windowMs`, without recording one. */
   peek(scope: string, key: string, windowMs: number, now: number): Promise<number>;
+  /** Gives back one hit recorded at `at` (the action it was reserved for did not happen). Other hits stay; nothing is done if there is none. */
+  release(scope: string, key: string, at: number): Promise<void>;
   /** Forgets one key's counter (an owner proved control, a session ended). */
   reset(scope: string, key: string): Promise<void>;
   /** Removes keys whose last counted hit has left its window before `now`; returns how many keys. Stores with native expiry return 0. */
@@ -64,6 +69,11 @@ export class MemoryRateStore implements RateStore {
   }
   async peek(scope: string, key: string, windowMs: number, now: number): Promise<number> {
     return (this.rows.get(this.k(scope, key))?.hits ?? []).filter((ts) => ts >= now - windowMs).length;
+  }
+  async release(scope: string, key: string, at: number): Promise<void> {
+    const hits = this.rows.get(this.k(scope, key))?.hits;
+    const i = hits?.indexOf(at) ?? -1;
+    if (i >= 0) hits!.splice(i, 1);
   }
   async reset(scope: string, key: string): Promise<void> { this.rows.delete(this.k(scope, key)); }
   async sweep(now: number): Promise<number> {
@@ -108,6 +118,17 @@ export class DbRateStore implements RateStore {
   async peek(_scope: string, key: string, windowMs: number, now: number): Promise<number> {
     const row = await (await this.open()).get<{ c: number }>("SELECT COUNT(*) AS c FROM rate_hit WHERE key_hash = ? AND ts >= ?", [key, now - windowMs]);
     return row ? Number(row.c) : 0;
+  }
+  async release(_scope: string, key: string, at: number): Promise<void> {
+    await (await this.open()).tx(async (t) => {
+      await t.get(t.forUpdate("SELECT key_hash FROM rate_counter WHERE key_hash = ?"), [key]); // same lock as a hit
+      const same = Number((await t.get<{ c: number }>(t.forUpdate("SELECT COUNT(*) AS c FROM rate_hit WHERE key_hash = ? AND ts = ?"), [key, at]))!.c);
+      if (!same) return;
+      // one row less, in SQL both engines accept (there is no portable DELETE ... LIMIT 1)
+      await t.run("DELETE FROM rate_hit WHERE key_hash = ? AND ts = ?", [key, at]);
+      for (let i = 1; i < same; i++) await t.run("INSERT INTO rate_hit (key_hash, ts) VALUES (?, ?)", [key, at]);
+      await t.run("UPDATE rate_counter SET cnt = CASE WHEN cnt > 0 THEN cnt - 1 ELSE 0 END WHERE key_hash = ?", [key]);
+    });
   }
   async reset(_scope: string, key: string): Promise<void> {
     await (await this.open()).tx(async (t) => {
@@ -173,6 +194,7 @@ export function resilientRateStore(primary: RateStore, local: RateStore = new Me
       return guard((s) => s.hit(scope, key, limit, windowMs, now));
     },
     peek: (scope, key, windowMs, now) => guard((s) => s.peek(scope, key, windowMs, now)),
+    release: (scope, key, at) => guard((s) => s.release(scope, key, at)),
     reset: (scope, key) => guard((s) => s.reset(scope, key)),
     sweep: (now) => guard((s) => s.sweep(now)),
   };
@@ -206,5 +228,5 @@ export function setRateStoreForTests(s: RateStore | null): void { current = s; }
 
 /** Counts one hit of a raw key (hashed here with the "rate" purpose key) in the process-wide store. Returns true while the limit holds. */
 export async function counterAllow(scope: string, rawKey: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> {
-  return (await rateStore().hit(scope, getKeys().hmac("rate-counter", `${scope}|${rawKey}`), limit, windowMs, now)).allowed;
+  return (await rateStore().hit(scope, getKeys().hmac("rate", `${scope}|${rawKey}`), limit, windowMs, now)).allowed;
 }

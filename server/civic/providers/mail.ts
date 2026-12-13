@@ -14,7 +14,7 @@ export interface MailMessage { to: string; subject: string; text: string; idempo
 export interface MailProvider {
   readonly name: string; send(msg: MailMessage): Promise<void>;
   /** Optional: how many more messages the provider will accept right now (a plan's daily limit). Absent means no known limit. */
-  capacityRemaining?(): number;
+  capacityRemaining?(): number | Promise<number>;
 }
 
 export const mailOutbox: (MailMessage & { ts: string })[] = [];
