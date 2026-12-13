@@ -32,7 +32,8 @@ export class NotifyStore {
   }
   org(id: string): Promise<Row | undefined> { return this.one("SELECT * FROM notify_orgs WHERE id = ?", [id]); }
   async orgExists(id: string): Promise<boolean> { return !!(await this.one("SELECT id FROM notify_orgs WHERE id = ?", [id])); }
-  async decideOrg(id: string, status: "verified" | "rejected", by: string, at: string): Promise<void> { await this.db.run("UPDATE notify_orgs SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?", [status, by, at, id]); }
+  /** Every decision below applies only if the row is still in the status it may leave; false means another request got there first. */
+  async decideOrg(id: string, status: "verified" | "rejected", by: string, at: string): Promise<boolean> { return (await this.changes("UPDATE notify_orgs SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", [status, by, at, id])) > 0; }
   listOrgs(status?: string): Promise<Row[]> {
     return this.many(`SELECT id, name, kind, letter_ref, email_domain, contact, status, requested_by, created_at, decided_by, decided_at FROM notify_orgs ${status ? "WHERE status = ?" : ""} ORDER BY created_at DESC LIMIT 200`, status ? [status] : []);
   }
@@ -46,7 +47,10 @@ export class NotifyStore {
     return this.db.run("INSERT INTO notify_senders (id, org_id, person_id, role, status, requested_by, created_at) VALUES (?,?,?,?, 'pending', ?, ?)", [s.id, s.org_id, s.person_id, s.role, s.requested_by, s.at]);
   }
   sender(id: string): Promise<Row | undefined> { return this.one("SELECT * FROM notify_senders WHERE id = ?", [id]); }
-  async decideSender(id: string, status: "active" | "rejected" | "revoked", by: string, at: string): Promise<void> { await this.db.run("UPDATE notify_senders SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?", [status, by, at, id]); }
+  /** A revoke applies from any status; approve and reject only from pending, so neither can undo a revoke. */
+  async decideSender(id: string, status: "active" | "rejected" | "revoked", by: string, at: string): Promise<boolean> {
+    return (await this.changes(`UPDATE notify_senders SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?${status === "revoked" ? "" : " AND status = 'pending'"}`, [status, by, at, id])) > 0;
+  }
   async listSenders(status?: string): Promise<Row[]> {
     return (await this.many(`SELECT s.id, s.org_id, o.name AS org_name, s.person_id, s.role, s.status, s.requested_by, s.created_at, s.decided_by, s.decided_at,
       (SELECT COUNT(*) FROM notify_credentials c WHERE c.person_id = s.person_id AND c.revoked_at IS NULL) AS credentials
@@ -85,8 +89,9 @@ export class NotifyStore {
   async killOpen(scope: string, orgId: string | null): Promise<boolean> { return !!(await this.one("SELECT id FROM notify_kill WHERE released_at IS NULL AND scope = ? AND COALESCE(org_id,'') = ?", [scope, orgId ?? ""])); }
   async insertKill(k: { id: string; scope: string; org_id: string | null; reason: string; by: string; at: string }): Promise<void> { await this.db.run("INSERT INTO notify_kill (id, scope, org_id, reason, engaged_by, engaged_at) VALUES (?,?,?,?,?,?)", [k.id, k.scope, k.org_id, k.reason, k.by, k.at]); }
   kill(id: string): Promise<Row | undefined> { return this.one("SELECT * FROM notify_kill WHERE id = ?", [id]); }
-  async requestRelease(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE notify_kill SET release_requested_by = ?, release_requested_at = ? WHERE id = ?", [by, at, id]); }
-  async approveRelease(id: string, by: string, at: string): Promise<void> { await this.db.run("UPDATE notify_kill SET released_by = ?, released_at = ? WHERE id = ?", [by, at, id]); }
+  async requestRelease(id: string, by: string, at: string): Promise<boolean> { return (await this.changes("UPDATE notify_kill SET release_requested_by = ?, release_requested_at = ? WHERE id = ? AND released_at IS NULL", [by, at, id])) > 0; }
+  /** requestedBy is the requester the approver was checked against: a newer request must be approved afresh. */
+  async approveRelease(id: string, requestedBy: string, by: string, at: string): Promise<boolean> { return (await this.changes("UPDATE notify_kill SET released_by = ?, released_at = ? WHERE id = ? AND released_at IS NULL AND release_requested_by = ?", [by, at, id, requestedBy])) > 0; }
   listKills(): Promise<Row[]> { return this.many("SELECT * FROM notify_kill ORDER BY engaged_at DESC LIMIT 100"); }
   openKills(): Promise<Row[]> { return this.many("SELECT scope, org_id, engaged_at FROM notify_kill WHERE released_at IS NULL ORDER BY engaged_at"); }
 
@@ -107,9 +112,9 @@ export class NotifyStore {
   async approvalExists(messageId: string, personId: string): Promise<boolean> { return !!(await this.one("SELECT message_id FROM notify_approvals WHERE message_id = ? AND person_id = ?", [messageId, personId])); }
   async insertApproval(messageId: string, personId: string, at: string, credentialId: string): Promise<void> { await this.db.run("INSERT INTO notify_approvals (message_id, person_id, at, credential_id) VALUES (?,?,?,?)", [messageId, personId, at, credentialId]); }
   approverIds(messageId: string): Promise<string[]> { return this.many("SELECT person_id FROM notify_approvals WHERE message_id = ?", [messageId]).then((r) => r.map((x) => x.person_id)); }
-  async setApproved(id: string, at: string): Promise<void> { await this.db.run("UPDATE notify_messages SET status = 'approved', approved_at = ? WHERE id = ?", [at, id]); }
-  async cancelMessage(id: string): Promise<void> { await this.db.run("UPDATE notify_messages SET status = 'cancelled' WHERE id = ?", [id]); }
-  async blockMessage(id: string, reason: string): Promise<void> { await this.db.run("UPDATE notify_messages SET status = 'blocked', blocked_reason = ? WHERE id = ?", [reason, id]); }
+  async setApproved(id: string, at: string): Promise<boolean> { return (await this.changes("UPDATE notify_messages SET status = 'approved', approved_at = ? WHERE id = ? AND status = 'pending_approval'", [at, id])) > 0; }
+  async cancelMessage(id: string): Promise<boolean> { return (await this.changes("UPDATE notify_messages SET status = 'cancelled' WHERE id = ? AND status IN ('pending_approval','approved')", [id])) > 0; }
+  async blockMessage(id: string, reason: string): Promise<void> { await this.db.run("UPDATE notify_messages SET status = 'blocked', blocked_reason = ? WHERE id = ? AND status = 'approved'", [reason, id]); }
   async messagesForOrgs(orgIds: string[]): Promise<Row[]> {
     if (!orgIds.length) return [];
     return (await this.many(`SELECT * FROM notify_messages WHERE org_id IN (${orgIds.map(() => "?").join(",")}) ORDER BY created_at DESC LIMIT 100`, orgIds)).map((r) => nums(r, "approvals_required", "key_version")!);
