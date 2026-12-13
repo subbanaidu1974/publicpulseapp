@@ -45,7 +45,8 @@ describe("recorded shapes (S-247) @E2E-370", () => {
   it("every recorded shape was seen in this run and belongs to an operation of the contract", () => {
     const seen = new Set(run.samples.map((s) => `${s.key} ${s.status}`));
     const recorded = Object.entries(committed).flatMap(([k, v]) => Object.keys(v.responses).map((status) => `${k} ${status}`));
-    expect(recorded.filter((k) => !seen.has(k))).toEqual([]);
+    // a missing answer is listed with what the server said instead, so an intermittent failure can be read from the log
+    expect(recorded.filter((k) => !seen.has(k)).map((k) => `${k} <- ${run.unanswered.get(k.slice(0, k.lastIndexOf(" "))) ?? "not asked"}`)).toEqual([]);
     const ops = new Set(routes().map(([k]) => contractKey(k)));
     expect(Object.keys(committed).filter((k) => !ops.has(k))).toEqual([]);
   });
