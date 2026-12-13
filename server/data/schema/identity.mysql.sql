@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS `mhub_news` (
   `id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `source_id` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `title` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
-  `link` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
+  `link` VARCHAR(500) COLLATE utf8mb4_bin NOT NULL,
   `snippet` MEDIUMTEXT COLLATE utf8mb4_bin,
   `published_at` VARCHAR(190) COLLATE utf8mb4_bin NOT NULL,
   `fetched_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,

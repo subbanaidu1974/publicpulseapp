@@ -133,4 +133,4 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   }
 }
 
-if (/cutover\.ts$/.test(process.argv[1] ?? "")) process.exit(await main(process.argv.slice(2)));
+if (/cutover\.(ts|cjs)$/.test(process.argv[1] ?? "")) main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(String((e as Error).message)); process.exit(2); });

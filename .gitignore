@@ -52,3 +52,7 @@ deploy/staging.env
 
 # local deploy pipeline: its own clones and run records (npm run deploy)
 .deploy/
+
+# MySQL on the server: certificate, passwords and dumps, made there (deploy/mysql/setup.sh)
+deploy/mysql/secrets*/
+deploy/mysql/dumps/

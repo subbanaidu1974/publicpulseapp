@@ -11,6 +11,11 @@ const titles = (xml: string) => parseFeed(xml, NOW).map((i) => i.title);
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("@E2E-454 the feed reader", () => {
+  it("skips a link too long for the MySQL column, and keeps one that just fits", () => {
+    const at = (n: number) => "https://daily.example.net/" + "a".repeat(n - "https://daily.example.net/".length);
+    expect(titles(rss(item("Fits", at(500)), item("Too long", at(501))))).toEqual(["Fits"]);
+  });
+
   it("reads RSS with CDATA, markup and entities, and trims the snippet", () => {
     const [one] = parseFeed(rss(item("<![CDATA[ Water &amp; roads <b>today</b> ]]>", "https://daily.example.net/a?x=1&amp;y=2", DATE, `<description>&lt;p&gt;Long body&lt;/p&gt; &amp; ${"more ".repeat(80)}</description>`)), NOW);
     expect(one).toMatchObject({ title: "Water & roads today", link: "https://daily.example.net/a?x=1&y=2", published: "2026-11-25T08:00:00.000Z" });
