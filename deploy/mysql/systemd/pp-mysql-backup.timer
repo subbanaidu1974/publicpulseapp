@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up the People Pulse MySQL databases every day
+
+[Timer]
+# server time; 20:30 UTC is 02:00 in India
+OnCalendar=*-*-* 20:30:00 UTC
+RandomizedDelaySec=10min
+# a run missed while the server was off happens at the next start
+Persistent=true
+
+[Install]
+WantedBy=timers.target
