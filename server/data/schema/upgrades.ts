@@ -26,7 +26,18 @@ export interface Upgrade {
   none?: string;
 }
 
-export const UPGRADES: Record<UpgradeStore, Upgrade[]> = { identity: [], issues: [], survey: [], audit: [] };
+export const UPGRADES: Record<UpgradeStore, Upgrade[]> = {
+  identity: [{
+    sqlite: "photo_submissions_002_media_id", sqliteSha256: "b16b11ca5bf31fb8d1f020f048d2bb90255e57d591321d96db6c1a97a87c8249",
+    schema: "ALTER TABLE photo_submissions ADD COLUMN media_id MEDIUMTEXT COLLATE utf8mb4_bin;",
+  }],
+  issues: [],
+  survey: [{
+    sqlite: "consult_003_audio_media_id", sqliteSha256: "4e0a52a0fcb02c5dc91215bda02ae7a4919411ce358db65539d1ceedde5bbe74",
+    schema: "ALTER TABLE consultation_audio_files ADD COLUMN media_id MEDIUMTEXT COLLATE utf8mb4_bin;",
+  }],
+  audit: [],
+};
 
 export const BASELINE_ID: Record<UpgradeStore, string> = { identity: "identity_mysql_001_baseline", issues: "issues_mysql_001_baseline", survey: "survey_mysql_001_baseline", audit: "audit_001_log" };
 

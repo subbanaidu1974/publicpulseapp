@@ -504,7 +504,6 @@ CREATE TABLE IF NOT EXISTS `photo_submissions` (
   `decided_at` MEDIUMTEXT COLLATE utf8mb4_bin,
   `decided_by` MEDIUMTEXT COLLATE utf8mb4_bin,
   `note` MEDIUMTEXT COLLATE utf8mb4_bin,
-  `media_id` MEDIUMTEXT COLLATE utf8mb4_bin,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 

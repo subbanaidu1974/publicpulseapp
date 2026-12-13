@@ -119,7 +119,7 @@ describe("the app refuses a MySQL schema that is behind the release @E2E-350", (
       await sql("SELECT 1");
       await expect(start()).rejects.toThrow(/never been migrated.*db:migrate/);
       await sql("CREATE TABLE migrations (id TEXT PRIMARY KEY, applied_at TEXT, checksum TEXT)");
-      await expect(start()).rejects.toThrow(/behind this release \(not applied: identity_mysql_001_baseline\).*db:migrate/);
+      await expect(start()).rejects.toThrow(/behind this release \(not applied: identity_mysql_001_baseline\b.*db:migrate/);
       await sql("INSERT INTO migrations VALUES ('identity_mysql_001_baseline', 't', 'other')");
       await expect(start()).rejects.toThrow(/different version of these migrations: identity_mysql_001_baseline/);
       expect(fs.existsSync(env.PP_STORE_CUTOVER_MARKER)).toBe(false);
@@ -137,6 +137,8 @@ describe("the app refuses a MySQL schema that is behind the release @E2E-350", (
     } finally { await db.close(); }
   });
 });
+
+const RELEASED = UPGRADES.identity.length; // entries that ship with the code; the rehearsal adds one and takes it away again
 
 describe.skipIf(!MYSQL_URL)("upgrading a switched store on MySQL 8.4 @E2E-350", { timeout: 120_000 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-upgrade-"));
@@ -158,7 +160,7 @@ describe.skipIf(!MYSQL_URL)("upgrading a switched store on MySQL 8.4 @E2E-350", 
     try { return await copyStore({ store: "identity", source, target }); } finally { await source.close(); }
   };
   afterAll(async () => {
-    UPGRADES.identity.length = 0;
+    UPGRADES.identity.length = RELEASED;
     clearSwitchedStores(); resetDbForTests();
     for (const d of open) await d.close();
     const admin = new MysqlDb({ ...parseMysqlUrl(MYSQL_URL!), poolSize: 1 });
@@ -172,6 +174,7 @@ describe.skipIf(!MYSQL_URL)("upgrading a switched store on MySQL 8.4 @E2E-350", 
     process.env.CIVIC_DB = path.join(dir, "civic.db"); closeStores(); migrateCivic();
     await createSessionAsync("p-before", {});
     const live = await scratch();
+    const next = "identity_mysql_" + String(RELEASED + 2).padStart(3, "0") + "_zz_001_notice";
     const env = { PP_IDENTITY_STORE: "data", PP_DB_IDENTITY_URL: live.url, PP_STORE_CUTOVER_MARKER: path.join(dir, "m.json") };
     expect((await runMigrationJob([{ name: "identity", db: live.db }])).ok).toBe(true);
     expect((await copy(live.db)).verify.ok).toBe(true);
@@ -186,9 +189,9 @@ describe.skipIf(!MYSQL_URL)("upgrading a switched store on MySQL 8.4 @E2E-350", 
       rows: ["INSERT INTO zz_notice (id, body) VALUES ('n1', 'hello')"],
     });
 
-    await expect(enableStores({ env })).rejects.toThrow(/behind this release \(not applied: identity_mysql_002_zz_001_notice/);
+    await expect(enableStores({ env })).rejects.toThrow("behind this release (not applied: " + next);
     const job = await runMigrationJob([{ name: "identity", db: live.db }]);
-    expect(job.reports[0]).toMatchObject({ applied: ["identity_mysql_002_zz_001_notice", "identity_mysql_002_zz_001_notice_rows"] });
+    expect(job.reports[0]).toMatchObject({ applied: [next, next + "_rows"] });
     const started = await enableStores({ env });
     expect(await identityDb().all("SELECT id, body FROM zz_notice")).toEqual([{ id: "n1", body: "hello" }]);
     await createSessionAsync("p-after", {});

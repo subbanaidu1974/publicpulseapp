@@ -102,11 +102,11 @@ describe.skipIf(!MYSQL_URL)("rollback from MySQL 8.4 to SQLite @E2E-350", { time
   });
 
   it("changes nothing when any one store does not fit: behind the release, a table SQLite has not got, a forked audit log", async () => {
-    const record = await dbs.survey.get<{ id: string; applied_at: string; checksum: string }>("SELECT id, applied_at, checksum FROM migrations");
+    const records = await dbs.survey.all<{ id: string; applied_at: string; checksum: string }>("SELECT id, applied_at, checksum FROM migrations");
     await dbs.survey.run("DELETE FROM migrations");
     expect(await back()).toBe(1);
     expect(lines.at(-1)).toMatch(/survey store is refused.*behind this release/);
-    await dbs.survey.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", [record!.id, record!.applied_at, record!.checksum]);
+    for (const r of records) await dbs.survey.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", [r.id, r.applied_at, r.checksum]);
 
     await dbs.identity.exec("CREATE TABLE only_in_mysql (id INT PRIMARY KEY); INSERT INTO only_in_mysql VALUES (1)");
     expect(await back()).toBe(1);
