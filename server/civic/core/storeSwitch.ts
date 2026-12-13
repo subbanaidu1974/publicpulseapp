@@ -12,9 +12,13 @@
  *   - a store that was switched before is not asked for again. Its SQLite file has been frozen since then: writing to it would split the data.
  * The last one rests on a marker file beside the store files (PP_STORE_CUTOVER_MARKER), written after a successful first switch.
  *
+ * A refused start leaves the schema of every SQLite file as it was: all checks read the files (or a migrated copy, previewStore) and the
+ * migrations run only after they pass. Otherwise the previous release, which compares columns exactly, would refuse too.
+ *
  * SQLite migrations do not reach a switched store. Their MySQL counterparts (server/data/schema/upgrades.ts) are applied by the db:migrate job.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { MysqlDb, SqliteDb, mysqlConfigFromEnv, type Db, type SecretEnv } from "../../data";
 import { migrationGaps } from "../../data/migrate";
@@ -22,7 +26,7 @@ import { expectedMigrations } from "../../data/schema/upgrades";
 import { schemaGaps, verifyStore } from "../../data/cutover";
 import { observeDb } from "../../data/observe";
 import { migrate } from "./index";
-import { storeFile } from "./stores";
+import { previewStore, storeFile } from "./stores";
 import { useStoreDb, type SwitchableStore } from "./switchedStores";
 
 export const SWITCHABLE: SwitchableStore[] = ["identity", "issues", "survey"];
@@ -58,24 +62,29 @@ export function readStoreMarker(env: SecretEnv = process.env): Partial<Record<Sw
 
 export interface StoreSwitchResult { switched: SwitchableStore[]; close: () => Promise<void> }
 
-/** Does the switches `env` asks for, all or none. `open` is for tests; a real start opens MySQL from PP_DB_<STORE>_URL. */
-export async function enableStores(opts: { env?: SecretEnv; open?: (s: SwitchableStore) => Db; now?: () => Date } = {}): Promise<StoreSwitchResult> {
-  const env = opts.env ?? process.env;
+interface SwitchOptions { env?: SecretEnv; open?: (s: SwitchableStore) => Db; now?: () => Date }
+
+/** What `env` asks for, after refusing to drop a store that was switched before. */
+function asked(env: SecretEnv): { wanted: SwitchableStore[]; marker: Partial<Record<SwitchableStore, string>> } {
   const wanted = requestedStores(env);
   const marker = readStoreMarker(env);
   const dropped = SWITCHABLE.filter((s) => marker[s] && !wanted.includes(s));
   if (dropped.length) {
     throw new StoreSwitchRefused(`${dropped.map((s) => `the ${s} store was moved to the data layer at ${marker[s]}`).join(", ")}; set ${dropped.map((s) => variable(s) + "=data").join(" and ")} (and its PP_DB_ variables). Its SQLite file is frozen`);
   }
-  if (!wanted.length) return { switched: [], close: async () => undefined };
+  return { wanted, marker };
+}
 
-  migrate(); // the SQLite side at this release's schema, which the target must match
+/**
+ * Opens the database of every store asked for and checks it. The MySQL migrations of ALL of them are looked at first, then tables and contents.
+ * No SQLite file is changed. Returns the open handles; on a refusal closes them and throws.
+ */
+async function openChecked(wanted: SwitchableStore[], marker: Partial<Record<SwitchableStore, string>>, env: SecretEnv, open?: (s: SwitchableStore) => Db): Promise<Map<SwitchableStore, Db>> {
   const opened = new Map<SwitchableStore, Db>();
-  const close = async () => { for (const d of opened.values()) await d.close().catch(() => undefined); };
   try {
     for (const store of wanted) {
       let db: Db;
-      if (opts.open) db = opts.open(store);
+      if (open) db = open(store);
       else {
         const cfg = mysqlConfigFromEnv(store, env);
         if (!cfg) throw new StoreSwitchRefused(`${variable(store)}=data but PP_DB_${store.toUpperCase()}_URL is not set`);
@@ -86,17 +95,49 @@ export async function enableStores(opts: { env?: SecretEnv; open?: (s: Switchabl
       try { state = await migrationGaps(db, expectedMigrations(store)); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read, or has never been migrated (${String((e as Error).message).slice(0, 120)}); run the database migration job (db:migrate)`); }
       if (state.drift.length) throw new StoreSwitchRefused(`the ${store} database applied a different version of these migrations: ${state.drift.join(", ")}. An applied migration was edited: find out why before going on`);
       if (state.pending.length) throw new StoreSwitchRefused(`the ${store} database is behind this release (not applied: ${state.pending.slice(0, 5).join(", ")}); run the database migration job (db:migrate) and start again`);
-      const source = SqliteDb.open(storeFile(store), { readOnly: true });
-      try {
-        let gaps: string[];
-        try { gaps = await schemaGaps(source, db); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read (${String((e as Error).message).slice(0, 120)})`); }
-        if (gaps.length) throw new StoreSwitchRefused(`the ${store} database does not have this release's schema: ${gaps.slice(0, 5).join("; ")}`);
-        if (!marker[store]) {
-          const v = await verifyStore({ store, source, target: db });
-          if (!v.ok) throw new StoreSwitchRefused(`the ${store} database is not a copy of the SQLite store (different: ${v.differing.slice(0, 5).join(", ")}); copy it first with npm run cutover`);
-        }
-      } finally { await source.close(); }
     }
+    for (const [store, db] of opened) {
+      // a copy holds personal data, so it is made beside the store files (same protection) and removed at once
+      const beside = storeFile(store) === ":memory:" ? os.tmpdir() : path.dirname(path.resolve(storeFile(store)));
+      fs.mkdirSync(beside, { recursive: true });
+      const scratch = fs.mkdtempSync(path.join(beside, ".switch-check-"));
+      try {
+        const source = SqliteDb.open(previewStore(store, scratch), { readOnly: true });
+        try {
+          let gaps: string[];
+          try { gaps = await schemaGaps(source, db); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read (${String((e as Error).message).slice(0, 120)})`); }
+          if (gaps.length) throw new StoreSwitchRefused(`the ${store} database does not have this release's schema: ${gaps.slice(0, 5).join("; ")}`);
+          if (!marker[store]) {
+            const v = await verifyStore({ store, source, target: db });
+            if (!v.ok) throw new StoreSwitchRefused(`the ${store} database is not a copy of the SQLite store (different: ${v.differing.slice(0, 5).join(", ")}); copy it first with npm run cutover`);
+          }
+        } finally { await source.close(); }
+      } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+    }
+    return opened;
+  } catch (e) {
+    for (const d of opened.values()) await d.close().catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Every refusal `enableStores` can give, without switching or changing anything (server start: before the audit switch). */
+export async function checkStores(opts: SwitchOptions = {}): Promise<void> {
+  const env = opts.env ?? process.env;
+  const { wanted, marker } = asked(env);
+  for (const d of (await openChecked(wanted, marker, env, opts.open)).values()) await d.close().catch(() => undefined);
+}
+
+/** Does the switches `env` asks for, all or none. `open` is for tests; a real start opens MySQL from PP_DB_<STORE>_URL. */
+export async function enableStores(opts: SwitchOptions = {}): Promise<StoreSwitchResult> {
+  const env = opts.env ?? process.env;
+  const { wanted, marker } = asked(env);
+  if (!wanted.length) return { switched: [], close: async () => undefined };
+
+  const opened = await openChecked(wanted, marker, env, opts.open);
+  const close = async () => { for (const d of opened.values()) await d.close().catch(() => undefined); };
+  try {
+    migrate(); // every check has passed: now the SQLite side may move to this release's schema
     const at = (opts.now ?? (() => new Date()))().toISOString();
     for (const [store, db] of opened) { useStoreDb(store, observeDb(db, { store })); marker[store] ??= at; }
     const file = storeMarkerPath(env);

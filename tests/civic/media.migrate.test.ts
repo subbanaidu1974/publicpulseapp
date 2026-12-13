@@ -13,7 +13,8 @@ import { contentDb, setContentDb } from "../../server/media/db";
 import { LocalObjectStore } from "../../server/media/objectStore";
 import { formatMigrateReport, migrateMedia, rollbackMigration } from "../../server/media/migrate";
 import { MediaRepo } from "../../server/media/repo";
-import { OWNER_PURGE_LIMIT, purgeOwnerRemoved } from "../../server/media/owners";
+import { OWNER_PURGE_LIMIT, purgeOwnerRemoved, resetOwnerPurgeHolds } from "../../server/media/owners";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 import { removeProfilePhotoAsync, setProfilePhotoAsync } from "../../server/civic/issues/media";
 import { surveyDb } from "../../server/civic/core/asyncBridge";
 import { ConsultationStore } from "../../server/data/repos/consultations";
@@ -166,7 +167,7 @@ describe("migrating existing files into the object store (S-258 S-259) @E2E-397"
 
 /** The owning rows point at their copies, and a removed row takes its copy with it (S-262). */
 describe("copies and their owning rows @E2E-396", () => {
-  beforeEach(() => { process.env.MEDIA_UPLOADS_ENABLED = "1"; }); // the job looks at the content database only when there is one
+  beforeEach(() => { process.env.MEDIA_UPLOADS_ENABLED = "1"; resetOwnerPurgeHolds(); }); // the job looks at the content database only when there is one
   const link = async (table: string, id: string) => {
     const db = table === "photo_submissions" ? identityDb() : surveyDb();
     return (await db.get<{ media_id: string | null }>(`SELECT media_id FROM ${table} WHERE id = ?`, [id]))!.media_id;
@@ -214,13 +215,45 @@ describe("copies and their owning rows @E2E-396", () => {
     expect(await purgeOwnerRemoved(T0)).toEqual({ purged: 0, held: 0, failed: 0 });
   });
 
-  it("an implausible number of missing rows removes nothing", async () => {
+  /** Copies whose owning rows do not exist. */
+  async function orphanCopies(source: string, n: number, from = 0): Promise<void> {
     const r = await repo();
-    for (let i = 0; i <= OWNER_PURGE_LIMIT; i++) {
-      const id = i.toString(16).padStart(32, "0");
-      await r.insertMigrated({ id, owner_id: "p", purpose: "issue_photo", content_type: "image/jpeg", size_bytes: 1, sha256: "0".repeat(64), owner_item: null, object_key: `private/${id}`, created_at: T0.toISOString(), completed_at: T0.toISOString(), retention_until: null, source_ref: `issue_media:${id}` });
+    for (let i = from; i < from + n; i++) {
+      const id = crypto.createHash("md5").update(`${source}${i}`).digest("hex");
+      await r.insertMigrated({ id, owner_id: "p", purpose: "issue_photo", content_type: "image/jpeg", size_bytes: 1, sha256: "0".repeat(64), owner_item: null, object_key: `private/${id}`, created_at: T0.toISOString(), completed_at: T0.toISOString(), retention_until: null, source_ref: `${source}:${id}` });
     }
-    expect(await purgeOwnerRemoved(T0)).toEqual({ purged: 0, held: OWNER_PURGE_LIMIT + 1, failed: 0 });
-    expect(await r.count()).toBe(OWNER_PURGE_LIMIT + 1);
+  }
+  const holdEntries = async () => (await auditDb().all("SELECT seq FROM audit_log WHERE action = 'media.purge'")).length;
+
+  it("an empty owner table (a wrong or older database) removes nothing, override or not", async () => {
+    for (const source of ["issue_media", "photo_submission", "consultation_audio"]) await orphanCopies(source, 2);
+    process.env.PP_MEDIA_OWNER_PURGE_ALLOW = "issue_media,photo_submission,consultation_audio";
+    expect(await purgeOwnerRemoved(T0)).toEqual({ purged: 0, held: 6, failed: 0 });
+    expect(await (await repo()).count()).toBe(6);
+  });
+
+  it("an owner table that cannot be read removes nothing of its source", async () => {
+    await orphanCopies("photo_submission", 2);
+    await identityDb().run("ALTER TABLE photo_submissions RENAME TO photo_submissions_gone");
+    expect(await purgeOwnerRemoved(T0)).toEqual({ purged: 0, held: 0, failed: 1 });
+    expect(await (await repo()).count()).toBe(2);
+  });
+
+  it("an implausible number of missing rows removes nothing, is audited when it changes, and goes only with the operator's override", async () => {
+    await storeMedia((await mkPerson()).id, jpeg("real"), "image/jpeg", T0); // the owner table is not empty
+    await orphanCopies("issue_media", OWNER_PURGE_LIMIT + 1);
+    const held = { purged: 0, held: OWNER_PURGE_LIMIT + 1, failed: 0 };
+    expect(await purgeOwnerRemoved(T0)).toEqual(held);
+    expect(await purgeOwnerRemoved(T0)).toEqual(held);
+    expect(await holdEntries()).toBe(1);
+    await orphanCopies("issue_media", 1, OWNER_PURGE_LIMIT + 1);
+    expect(await purgeOwnerRemoved(T0)).toEqual({ ...held, held: OWNER_PURGE_LIMIT + 2 });
+    expect(await holdEntries()).toBe(2);
+
+    process.env.PP_MEDIA_OWNER_PURGE_ALLOW = "photo_submission"; // another source: no effect
+    expect((await purgeOwnerRemoved(T0)).purged).toBe(0);
+    process.env.PP_MEDIA_OWNER_PURGE_ALLOW = "issue_media";
+    expect(await purgeOwnerRemoved(T0)).toEqual({ purged: OWNER_PURGE_LIMIT + 2, held: 0, failed: 0 });
+    expect(await (await repo()).count()).toBe(0);
   });
 });

@@ -7,11 +7,7 @@ import { basemapRouter } from "./server/basemap";
 import { buildApiApp } from "./server/security";
 import { installConsole, log, obsRouter, requestContext } from "./server/obs";
 import { migrationStatus, pingStores } from "./server/civic/core";
-import { auditStoreModeFromEnv, enableAuditStore } from "./server/civic/core/auditSwitch";
-import { auditDb } from "./server/civic/core/asyncBridge";
-import { enableStores } from "./server/civic/core/storeSwitch";
-import { assertAuditNotCutOver, probeAuditHead, recordAuditCutover } from "./server/data/auditCutoverGuard";
-import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv } from "./server/data";
+import { startStorage } from "./server/civic/core/startStorage";
 import { demoProvenance, isProductionEnv } from "./server/civic/guards";
 import { reportUnlabelledRoutes } from "./server/authz/check";
 import { jobsStatus } from "./server/civic/jobs";
@@ -27,24 +23,13 @@ async function startServer() {
   // SERVE_BUILT=1 serves dist/ without Vite even when NODE_ENV is not "production" (smoke-testing the built bundle, see e2e/ops.spec.ts).
   const dev = process.env.NODE_ENV !== "production" && process.env.SERVE_BUILT !== "1";
 
-  // S-253: PP_AUDIT_STORE=data moves the audit log to the database named by PP_DB_AUDIT_URL. Off by default; a wrong setting or an unready
-  // or diverging target stops the start here, before any request can write an entry (docs/backend/AUDIT_STORE.md).
-  // A start with the setting dropped AFTER the cutover would write into the frozen SQLite file and fork the chain: refused (server/data/auditCutoverGuard.ts).
-  await assertAuditNotCutOver({
-    mode: auditStoreModeFromEnv(),
-    legacyHead: async () => { const r = await auditDb().get<{ seq: number | string; hash: string }>("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1"); return r ? { seq: Number(r.seq), hash: r.hash } : { seq: 0, hash: AUDIT_GENESIS }; },
-    probe: async () => { const cfg = mysqlConfigFromEnv("audit", process.env); if (!cfg) return null; const db = new MysqlDb({ ...cfg, poolSize: 1 }); try { return await probeAuditHead(db); } finally { await db.close().catch(() => undefined); } },
-  });
-  const auditSwitch = await enableAuditStore();
+  // S-253 / S-256: the audit log and the civic stores move to MySQL when the settings say so. A wrong or unready setting stops the start here,
+  // before any request can write and without changing a SQLite file's schema (server/civic/core/startStorage.ts).
+  const { audit: auditSwitch, stores } = await startStorage();
   if (auditSwitch.mode === "data") {
     log.info("audit store: data layer", { engine: auditSwitch.engine, head: auditSwitch.head?.seq });
   }
-
-  // S-256: PP_<STORE>_STORE=data runs that civic store on MySQL. Off by default; refused unless the database is ready (storeSwitch.ts).
-  const stores = await enableStores();
   if (stores.switched.length) log.info("civic stores: data layer", { stores: stores.switched });
-  // recorded only now: a start refused by a store check leaves no record, so it can be undone by restoring the settings
-  if (auditSwitch.mode === "data" && auditSwitch.head) recordAuditCutover(auditSwitch.head);
 
   // Civic router is mounted before any global body parser inside buildApiApp (S-57).
   const api = buildApiApp({
