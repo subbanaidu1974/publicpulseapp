@@ -123,7 +123,10 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect((await s.openKills()).map((k) => k.scope)).toEqual(["org", "all"]);
         await s.requestRelease("k1", "admin-a", at(6));
         expect(await s.kill("k1")).toMatchObject({ release_requested_by: "admin-a", released_at: null });
-        await s.approveRelease("k1", "admin-b", at(7));
+        expect(await s.approveRelease("k1", "admin-x", "admin-b", at(7))).toBe(false); // a different request than the one checked
+        expect(await s.approveRelease("k1", "admin-a", "admin-b", at(7))).toBe(true);
+        expect(await s.approveRelease("k1", "admin-a", "admin-c", at(8))).toBe(false);
+        expect(await s.requestRelease("k1", "admin-c", at(8))).toBe(false);
         expect(await s.killOpen("org", "o1")).toBe(false);
         expect((await s.listKills()).map((k) => k.id)).toEqual(["k2", "k1"]);
 
@@ -160,7 +163,9 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect((await s.messagesForOrgs(["o1", "zz"])).map((m) => m.id).sort()).toEqual(["m1", "m2"]);
         expect(await s.messagesForOrgs([])).toEqual([]);
         await message(s, "m3", "o1"); await s.cancelMessage("m3");
-        await message(s, "m4", "o1"); await s.blockMessage("m4", "mcc_not_precleared");
+        await message(s, "m4", "o1"); await s.setApproved("m4", T); await s.blockMessage("m4", "mcc_not_precleared");
+        await s.blockMessage("m3", "too_late"); // cancelled stays cancelled
+        expect([await s.cancelMessage("m1"), await s.setApproved("m3", T)]).toEqual([false, false]);
         expect(await s.message("m3")).toMatchObject({ status: "cancelled" });
         expect(await s.message("m4")).toMatchObject({ status: "blocked", blocked_reason: "mcc_not_precleared" });
       } finally { await done(); }

@@ -42,7 +42,7 @@ export async function decideOrg(admin: string, id: string, approve: boolean): Pr
   if (!o) E(404, "org_not_found");
   if (o!.status !== "pending") E(409, "already_decided", `organisation already ${o!.status}`);
   if (o!.requested_by === admin) { await auditAsync(admin, "notify.org.self_approval_refused", "notify_org:" + id, {}); E(403, "dual_control", "a different admin must decide this organisation"); }
-  await s.decideOrg(id, approve ? "verified" : "rejected", admin, iso());
+  if (!(await s.decideOrg(id, approve ? "verified" : "rejected", admin, iso()))) E(409, "already_decided", `organisation already ${(await s.org(id))!.status}`);
   await auditAsync(admin, approve ? "notify.org.verify" : "notify.org.reject", "notify_org:" + id, { requested_by: o!.requested_by });
   return { id, status: approve ? "verified" : "rejected" };
 }
@@ -70,7 +70,7 @@ export async function decideSender(admin: string, id: string, approve: boolean):
   if (x!.status !== "pending") E(409, "already_decided", `sender already ${x!.status}`);
   if (x!.requested_by === admin) { await auditAsync(admin, "notify.sender.self_approval_refused", "notify_sender:" + id, {}); E(403, "dual_control", "a different admin must decide this sender"); }
   if (x!.person_id === admin) E(403, "self_grant", "an admin cannot approve themselves as a sender");
-  await s.decideSender(id, approve ? "active" : "rejected", admin, iso());
+  if (!(await s.decideSender(id, approve ? "active" : "rejected", admin, iso()))) E(409, "already_decided", `sender already ${(await s.sender(id))!.status}`);
   await auditAsync(admin, approve ? "notify.sender.approve" : "notify.sender.reject", "person:" + x!.person_id, { org: x!.org_id, requested_by: x!.requested_by });
   return { id, status: approve ? "active" : "rejected" };
 }
@@ -118,7 +118,7 @@ export async function requestRelease(admin: string, id: string): Promise<Row> {
   const k = await s.kill(id);
   if (!k) E(404, "kill_not_found");
   if (k!.released_at) E(409, "already_released");
-  await s.requestRelease(id, admin, iso());
+  if (!(await s.requestRelease(id, admin, iso()))) E(409, "already_released");
   await auditAsync(admin, "notify.kill.release_request", "notify_kill:" + id, {});
   return { id, release_requested_by: admin };
 }
@@ -129,7 +129,10 @@ export async function approveRelease(admin: string, id: string): Promise<Row> {
   if (k!.released_at) E(409, "already_released");
   if (!k!.release_requested_by) E(409, "release_not_requested", "a release must be requested first");
   if (k!.release_requested_by === admin) { await auditAsync(admin, "notify.kill.self_release_refused", "notify_kill:" + id, {}); E(403, "dual_control", "a different admin must approve the release"); }
-  await s.approveRelease(id, admin, iso());
+  if (!(await s.approveRelease(id, k!.release_requested_by, admin, iso()))) {
+    if ((await s.kill(id))!.released_at) E(409, "already_released");
+    E(409, "release_request_changed", "the release request changed; review it and approve again");
+  }
   await auditAsync(admin, "notify.kill.release", "notify_kill:" + id, { requested_by: k!.release_requested_by });
   return { id, released: true };
 }
@@ -328,7 +331,11 @@ export async function approveMessage(personId: string, id: string, assertion: As
   await s.insertApproval(id, personId, iso(), cred);
   const n = await s.approvalCount(id);
   const done = n >= m.approvals_required;
-  if (done) await s.setApproved(id, iso());
+  // Another approval may have completed it first, which is fine; a cancel or block in between is not.
+  if (done && !(await s.setApproved(id, iso()))) {
+    const now = (await s.message(id))!.status;
+    if (now !== "approved") E(409, "bad_state", `message is ${now}`);
+  }
   await auditAsync(personId, "notify.message.approve", "notify_message:" + id, { org: sg.org_id, approvals: n, of: m.approvals_required });
   return { id, status: done ? "approved" : "pending_approval", approvals: n, approvals_required: m.approvals_required };
 }
@@ -338,7 +345,7 @@ export async function cancelMessage(personId: string, id: string): Promise<Row> 
   const m = await s.message(id);
   if (!m || !(await activeSender(personId, m.org_id))) return E(404, "message_not_found");
   if (!["pending_approval", "approved"].includes(m.status)) E(409, "bad_state", `message is ${m.status}`);
-  await s.cancelMessage(id);
+  if (!(await s.cancelMessage(id))) E(409, "bad_state", `message is ${(await s.message(id))!.status}`);
   await auditAsync(personId, "notify.message.cancel", "notify_message:" + id, {});
   return { id, status: "cancelled" };
 }
