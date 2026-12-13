@@ -8,6 +8,7 @@ import { isProductionEnv } from "../guards";
 export interface FeedItem { title: string; link: string; published: string; snippet: string | null }
 
 const MAX_BLOCKS = 200;
+const MAX_LINK = 500; // the same limit as checkUrl, and the width of mhub_news.link on MySQL
 
 const ENT: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&nbsp;": " " };
 const codePoint = (n: number): string => (n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "�");
@@ -112,6 +113,7 @@ export function parseFeed(xml: string, now: Date = new Date()): FeedItem[] {
       const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
       if (u.protocol !== "https:" && !(u.protocol === "http:" && local && !isProductionEnv())) continue;
       link = u.toString();
+      if (link.length > MAX_LINK) continue;
     } catch { continue; }
     if (Number.isNaN(published.getTime())) continue; // no real date: stamping it "now" would put old or unrelated items on top
     if (published.getTime() > now.getTime() + 86_400_000) continue; // a date far in the future is a broken feed, not news

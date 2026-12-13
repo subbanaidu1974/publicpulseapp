@@ -77,11 +77,24 @@ function suite(label: string, make: () => Promise<Cluster>): void {
       try {
         const a = new DbRateStore(async () => db), b = new DbRateStore(async () => db);
         const t0 = 1_900_000_000_000, W = 5_000, allowedAt: number[] = [];
-        const jobs = Array.from({ length: 60 }, (_, i) => { const at = t0 + i * 200; return (i % 2 ? a : b).hit("edge", "k", 5, W, at).then((r) => { if (r.allowed) allowedAt.push(at); }); });
-        await Promise.all(jobs);
+        // in groups that overlap by less than one window, which is what the store guarantees; within a group the order at the lock is arbitrary
+        for (let g = 0; g < 3; g++) {
+          await Promise.all(Array.from({ length: 20 }, (_, i) => { const n = g * 20 + i, at = t0 + n * 200; return (n % 2 ? a : b).hit("edge", "k", 5, W, at).then((r) => { if (r.allowed) allowedAt.push(at); }); }));
+        }
         allowedAt.sort((x, y) => x - y);
         for (const x of allowedAt) expect(allowedAt.filter((y) => y >= x && y <= x + W).length).toBeLessThanOrEqual(5);
         expect(allowedAt.length).toBeGreaterThan(5); // the window really did slide: more than one window's worth got through over 12 s
+      } finally { await db.close(); await c.done(); }
+    });
+    it("a request that reaches the store after a later one still counts its own window", async () => {
+      const c = await make();
+      const db = await c.open();
+      try {
+        const s = new DbRateStore(async () => db);
+        const t0 = 1_950_000_000_000, W = 5_000;
+        for (let i = 1; i <= 5; i++) expect((await s.hit("late", "k", 5, W, t0 + i * 100)).allowed).toBe(true);
+        expect((await s.hit("late", "k", 5, W, t0 + W + 600)).allowed).toBe(true); // the first five have left this one's window
+        expect((await s.hit("late", "k", 5, W, t0 + 600)).allowed).toBe(false); // but not the window of this one, which was delayed
       } finally { await db.close(); await c.done(); }
     });
     it("many keys at once on two servers each stay within their own limit", async () => {

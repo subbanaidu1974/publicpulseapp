@@ -35,6 +35,12 @@ export function parseMysqlUrl(url: string, database?: string): MysqlConfig {
   return { host: u.hostname.replace(/^\[(.*)\]$/, "$1"), port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: database ?? (u.pathname.replace(/^\//, "") || "mysql") };
 }
 
+/** Raised by the server or the driver, as opposed to an error the application threw inside a transaction. */
+function isEngineError(e: unknown): boolean {
+  const err = (e ?? {}) as { code?: unknown; errno?: unknown; sqlState?: unknown; fatal?: unknown };
+  return typeof err.errno === "number" || typeof err.sqlState === "string" || err.fatal !== undefined || /^(ER_|PROTOCOL_|ECONN|ETIMEDOUT|EPIPE)/.test(String(err.code ?? ""));
+}
+
 function toDbError(e: unknown): DbError {
   if (e instanceof DbError) return e;
   const err = e as { code?: string; errno?: number; message?: string };
@@ -147,6 +153,7 @@ export class MysqlDb implements Db {
         return r;
       } catch (e) {
         try { await c.query("ROLLBACK"); } catch { /* connection gone */ }
+        if (!(e instanceof DbError) && !isEngineError(e)) throw e; // the application's own error reaches the caller unchanged, as on SQLite
         const de = toDbError(e);
         if ((de.kind === "deadlock" || de.kind === "lock_timeout") && n < attempts) { await new Promise((r) => setTimeout(r, 20 * n + Math.random() * 30)); continue; }
         throw de;

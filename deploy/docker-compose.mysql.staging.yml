@@ -1,0 +1,83 @@
+# MySQL on the same server, for People Pulse STAGING. An overlay: it adds the database and its one-off jobs and changes nothing about the app.
+#   bash mysql/setup.sh      once
+#   docker compose -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml up -d --wait mysql
+# The order of the jobs and the switch are in docs/backend/MYSQL_ON_VPS.md. No port is published: only containers of this project reach it.
+name: people-pulse
+
+x-job: &job
+  image: ${APP_IMAGE:-people-pulse:staging}
+  profiles: ["job"]
+  restart: "no"
+  depends_on: { mysql: { condition: service_healthy } }
+  mem_limit: 256m
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    # sized for a shared 4 GB server. log_bin_trust_function_creators lets the migration user (not a server administrator) create triggers.
+    command:
+      - --ssl-ca=/certs/ca.pem
+      - --ssl-cert=/certs/server.pem
+      - --ssl-key=/certs/server.key
+      - --require_secure_transport=ON
+      - --innodb-buffer-pool-size=256M
+      - --performance-schema=OFF
+      - --max-connections=60
+      - --binlog-expire-logs-seconds=604800
+      - --log-bin-trust-function-creators=ON
+    env_file: [./mysql/secrets/root.env]
+    volumes:
+      - pulse-mysql:/var/lib/mysql
+      - ./mysql/secrets/certs:/certs:ro
+      - ./mysql/secrets/init:/docker-entrypoint-initdb.d:ro
+    mem_limit: 768m
+    healthcheck:
+      # over TCP, so it is not healthy while the first-start server (socket only) is still running the init SQL
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 --protocol=TCP -uroot --ssl-mode=REQUIRED"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  db-migrate:
+    <<: *job
+    command: ["node", "dist/scripts/db-migrate.cjs"]
+    env_file: [./mysql/secrets/jobs.env]
+    volumes: ["./mysql/secrets/certs/ca.pem:/certs/ca.pem:ro"]
+    environment:
+      PP_DB_TLS_CA: /certs/ca.pem
+      PP_MIGRATE_IDENTITY_URL: mysql://pp_migrate@mysql:3306/pp_identity
+      PP_MIGRATE_ISSUES_URL: mysql://pp_migrate@mysql:3306/pp_issues
+      PP_MIGRATE_SURVEY_URL: mysql://pp_migrate@mysql:3306/pp_survey
+      PP_MIGRATE_AUDIT_URL: mysql://pp_migrate@mysql:3306/pp_audit
+
+  db-users:
+    <<: *job
+    command: ["node", "dist/scripts/mysql-users.cjs"]
+    env_file: [./mysql/secrets/jobs.env, ./mysql/secrets/users.env]
+    volumes: ["./mysql/secrets/certs/ca.pem:/certs/ca.pem:ro"]
+    environment:
+      PP_DB_TLS_CA: /certs/ca.pem
+      PP_SETUP_URL: mysql://root@mysql:3306/mysql
+
+  cutover:
+    <<: *job
+    entrypoint: ["node", "dist/scripts/cutover.cjs"]
+    command: ["plan"]
+    mem_limit: 384m
+    env_file: [./staging.env, ./mysql/secrets/cutover.env]
+    volumes:
+      - pulse-data:/var/lib/pulse
+      - ./mysql/secrets/certs/ca.pem:/certs/ca.pem:ro
+    environment:
+      NODE_ENV: staging
+      PP_DB_TLS_CA: /certs/ca.pem
+      PP_READ_ONLY_FILE: /var/lib/pulse/read-only.flag
+      PP_DB_IDENTITY_URL: mysql://pp_migrate@mysql:3306/pp_identity
+      PP_DB_ISSUES_URL: mysql://pp_migrate@mysql:3306/pp_issues
+      PP_DB_SURVEY_URL: mysql://pp_migrate@mysql:3306/pp_survey
+      PP_DB_AUDIT_URL: mysql://pp_migrate@mysql:3306/pp_audit
+
+volumes:
+  pulse-mysql:
+  pulse-data:

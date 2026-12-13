@@ -75,8 +75,9 @@ export class MemoryRateStore implements RateStore {
 
 /**
  * Counters in the shared store (SQLite file or MySQL, the same SQL). `rate_counter` holds one lock row per key; `rate_hit` holds one row per
- * allowed hit. A hit locks the key's row, drops the hits that left the window, counts what is left and records itself when there is room, so
- * two servers can never take the same last slot.
+ * allowed hit. A hit locks the key's row, counts the hits still in its window and records itself when there is room, so two servers can never
+ * take the same last slot. Requests can reach the lock out of time order (two servers, a busy pool): a hit is therefore dropped only TWO windows
+ * after it was made, so a request that arrives late still counts everything in its own window.
  */
 export class DbRateStore implements RateStore {
   readonly kind = "mysql" as const;
@@ -90,8 +91,8 @@ export class DbRateStore implements RateStore {
       const done = await db.tx(async (t): Promise<RateHit | null> => {
         const lock = await t.get<{ expires_at: number }>(t.forUpdate("SELECT expires_at FROM rate_counter WHERE key_hash = ?"), [key]);
         if (!lock) return null; // swept between the two statements: create it again
-        await t.run("DELETE FROM rate_hit WHERE key_hash = ? AND ts < ?", [key, now - windowMs]);
-        const agg = (await t.get<{ c: number; oldest: number | null }>(t.forUpdate("SELECT COUNT(*) AS c, MIN(ts) AS oldest FROM rate_hit WHERE key_hash = ?"), [key]))!;
+        await t.run("DELETE FROM rate_hit WHERE key_hash = ? AND ts < ?", [key, now - 2 * windowMs]);
+        const agg = (await t.get<{ c: number; oldest: number | null }>(t.forUpdate("SELECT COUNT(*) AS c, MIN(ts) AS oldest FROM rate_hit WHERE key_hash = ? AND ts >= ?"), [key, now - windowMs]))!;
         let count = Number(agg.c);
         const oldest = agg.oldest === null || agg.oldest === undefined ? null : Number(agg.oldest);
         const allowed = count < limit;

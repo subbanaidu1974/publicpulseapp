@@ -9,6 +9,7 @@ import { installConsole, log, obsRouter, requestContext } from "./server/obs";
 import { migrationStatus, pingStores } from "./server/civic/core";
 import { auditStoreModeFromEnv, enableAuditStore } from "./server/civic/core/auditSwitch";
 import { auditDb } from "./server/civic/core/asyncBridge";
+import { enableStores } from "./server/civic/core/storeSwitch";
 import { assertAuditNotCutOver, probeAuditHead, recordAuditCutover } from "./server/data/auditCutoverGuard";
 import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv } from "./server/data";
 import { demoProvenance, isProductionEnv } from "./server/civic/guards";
@@ -37,8 +38,13 @@ async function startServer() {
   const auditSwitch = await enableAuditStore();
   if (auditSwitch.mode === "data") {
     log.info("audit store: data layer", { engine: auditSwitch.engine, head: auditSwitch.head?.seq });
-    if (auditSwitch.head) recordAuditCutover(auditSwitch.head);
   }
+
+  // S-256: PP_<STORE>_STORE=data runs that civic store on MySQL. Off by default; refused unless the database is ready (storeSwitch.ts).
+  const stores = await enableStores();
+  if (stores.switched.length) log.info("civic stores: data layer", { stores: stores.switched });
+  // recorded only now: a start refused by a store check leaves no record, so it can be undone by restoring the settings
+  if (auditSwitch.mode === "data" && auditSwitch.head) recordAuditCutover(auditSwitch.head);
 
   // Civic router is mounted before any global body parser inside buildApiApp (S-57).
   const api = buildApiApp({

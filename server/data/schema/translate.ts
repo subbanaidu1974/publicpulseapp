@@ -95,11 +95,17 @@ function parseIndex(o: SqliteObject): Idx {
   return { name: m[2], table: m[3], unique: !!m[1], cols: names(m[4]) };
 }
 
-function colType(c: Col, keyed: boolean): string {
+/**
+ * Key columns that hold more than 190 characters, as "table.column". A unique key may be 3072 bytes (768 characters of utf8mb4) in all, so this is
+ * a short list kept by hand. mhub_news.link: feed addresses run past 190; feedParser.ts drops anything over 500.
+ */
+const LONG_KEYS: Record<string, number> = { "mhub_news.link": 500 };
+
+function colType(c: Col, keyed: boolean, length = 190): string {
   if (c.auto || (c.type === "INTEGER" && c.pk)) return "BIGINT";
   switch (c.type) {
     case "INTEGER": case "INT": case "BIGINT": return "BIGINT";
-    case "TEXT": case "VARCHAR": return keyed ? "VARCHAR(190)" : "MEDIUMTEXT";
+    case "TEXT": case "VARCHAR": return keyed ? `VARCHAR(${length})` : "MEDIUMTEXT";
     case "REAL": case "FLOAT": case "DOUBLE": return "DOUBLE";
     default: throw new Error(`column ${c.name}: type ${c.type} is not translated`);
   }
@@ -117,7 +123,7 @@ export function translateSqlite(objects: SqliteObject[], skip: string[] = ["migr
     const lines: string[] = [];
     for (const c of t.cols) {
       const isAuto = c.auto || (c.type === "INTEGER" && c.pk && t.pk.length === 1);
-      let l = `${bt(c.name)} ${colType(c, keyed.has(c.name))}`;
+      let l = `${bt(c.name)} ${colType(c, keyed.has(c.name), LONG_KEYS[`${t.name}.${c.name}`])}`;
       if (c.type === "TEXT" || c.type === "VARCHAR") l += " COLLATE utf8mb4_bin";
       if (c.notNull || t.pk.includes(c.name)) l += " NOT NULL";
       if (isAuto) l += " AUTO_INCREMENT";

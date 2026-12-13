@@ -161,6 +161,17 @@ export async function verifyStore(p: StorePlan): Promise<{ ok: boolean; differin
   return { ok: v.ok && !missingWithRows.length, differing: [...v.tables.filter((t) => !t.same).map((t) => t.table), ...missingWithRows], tables: both.length };
 }
 
+/** Tables and columns of the source store that the target lacks or has differently. Empty means this release can run on the target. */
+export async function schemaGaps(source: Db, target: Db): Promise<string[]> {
+  const have = new Set(await targetTables(target));
+  const gaps: string[] = [];
+  for (const t of await sourceTables(source)) {
+    if (!have.has(t)) { gaps.push(`table ${t} is missing`); continue; }
+    if ((await columns(source, t)).join() !== (await columns(target, t)).join()) gaps.push(`table ${t} has different columns`);
+  }
+  return gaps;
+}
+
 /**
  * Empty the target tables of one store (only for repeating a rehearsal). The caller must name the database it expects to empty. TRUNCATE does
  * not fire the append-only triggers, and the whole thing runs on ONE connection so the foreign key switch applies to every statement.

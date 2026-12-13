@@ -34,6 +34,7 @@ import {
   STORE_NAMES, STORE_TABLES, assertStorePlacement, backupStoreTo, closeStores, getStore, legacyDbFile, migrateStore, misplacedTables, registerMigration,
   registeredMigrations, runInStore, storeFile, storeMigrationStatus, tablesOf, writeAtCommit, type StoreMigrationStatus, type StoreName,
 } from "./stores";
+import { clearSwitchedStores } from "./switchedStores";
 import { importLegacyDatabase } from "./legacy";
 import { CoreStore, type SessionInfo } from "../../data/repos/core";
 import { auditDb, identityDb, otherStoreDb } from "./asyncBridge";
@@ -101,6 +102,7 @@ export function migrate(): void {
 /** Reset every store handle (tests only). Also resets the key provider cache, SMS outbox, anchor sink and rate state. */
 export function resetDbForTests(): void {
   closeStores();
+  clearSwitchedStores();
   keyProvider = null;
   smsProvider = null;
   smsOutbox.length = 0;

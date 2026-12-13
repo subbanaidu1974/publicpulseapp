@@ -189,8 +189,8 @@ export class CoreStore {
     await this.db.run("DELETE FROM roles WHERE person_id = ? AND role = ?", [personId, role]);
     if (role === "volunteer") await this.db.run("UPDATE persons SET role = 'resident' WHERE id = ? AND role = 'volunteer'", [personId]);
   }
-  /** How many different people hold the admin role. */
-  async adminCount(): Promise<number> { return Number((await this.db.get<{ c: number | string }>("SELECT COUNT(DISTINCT person_id) AS c FROM roles WHERE role = 'admin'"))!.c); }
+  /** How many different people hold the admin role. Inside a transaction the admin rows stay locked, so two revocations cannot both count two. */
+  async adminCount(): Promise<number> { return new Set((await this.db.all<{ person_id: string }>(this.db.forUpdate("SELECT person_id FROM roles WHERE role = 'admin'"))).map((r) => r.person_id)).size; }
 
   /** Does a live person hold any of these roles (any scope)? */
   async holdsAny(personId: string, roles: string[]): Promise<boolean> {

@@ -21,3 +21,5 @@ tests
 e2e
 docs
 data/raw
+deploy/mysql/secrets*
+deploy/mysql/dumps

@@ -18,6 +18,8 @@
 import fs from "node:fs";
 import { getKeys } from "../server/civic/core";
 import { storeFile } from "../server/civic/core/stores";
+import { readStoreMarker, requestedStores } from "../server/civic/core/storeSwitch";
+import { readCutoverMarker } from "../server/data/auditCutoverGuard";
 import { MysqlDb, SqliteDb, migrate, mysqlConfigFromEnv, type Db } from "../server/data";
 import { AuditStore } from "../server/data/repos/audit";
 import { CUTOVER_STORES, CutoverRefused, addLazyColumns, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
@@ -93,6 +95,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
         }
         return 0;
       }
+      if ((cmd === "wipe" || cmd === "run") && (Object.keys(readStoreMarker(env)).length || readCutoverMarker(env) || requestedStores(env).length)) {
+        log(`${cmd}: refused, the application already runs on these databases (a switch setting or record exists); they hold the live data`);
+        return 1;
+      }
       if (cmd === "wipe") {
         const names = await Promise.all(plans.map(async (p) => ((await p.target.get<{ d: string }>("SELECT DATABASE() AS d"))!).d));
         if ((value("--confirm") ?? "") !== names.join(",")) { log(`to empty the targets give --confirm ${names.join(",")}`); return 2; }
@@ -133,4 +139,4 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   }
 }
 
-if (/cutover\.ts$/.test(process.argv[1] ?? "")) process.exit(await main(process.argv.slice(2)));
+if (/cutover\.(ts|cjs)$/.test(process.argv[1] ?? "")) main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(String((e as Error).message)); process.exit(2); });

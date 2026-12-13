@@ -9,6 +9,7 @@ import "dotenv/config";
 import path from "node:path";
 import { migrate } from "../server/civic/core";
 import { createBackup, resolveBackupKey } from "../server/civic/backup";
+import { requestedStores } from "../server/civic/core/storeSwitch";
 import { planAuditBackup } from "../server/data/auditBackupPlan";
 import { backupDatabases, mysqlTools, parseLogin } from "../server/shared/mysqlBackup";
 
@@ -33,6 +34,9 @@ async function main(): Promise<number> {
       console.log(`backup: ${store.padEnd(8)} ${e.file} (${e.bytes} bytes, sha256 ${e.sha256.slice(0, 16)}...) rows=${Object.values(e.tables).reduce((a, b) => a + b, 0)}`);
     }
     console.log(`backup: manifest ${path.basename(r.manifestFile)} rotated=${r.rotated.length}`);
+    // S-256: a store running on MySQL has a frozen SQLite file, and this script does not dump it (deploy/mysql/dump.sh does). Never a success.
+    const moved = requestedStores();
+    if (moved.length) { console.error(`backup: the ${moved.join(", ")} store is on MySQL: the file above is FROZEN and the live data is NOT in this backup`); exitCode = 3; }
     if (plan.moved) {
       console.warn("backup: the audit log has moved to the data layer; the audit file above is FROZEN (its head is stale).");
       if (civicOnly) console.warn("backup: --civic-only: the live audit database was NOT dumped.");

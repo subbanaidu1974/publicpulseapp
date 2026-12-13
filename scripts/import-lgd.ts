@@ -6,9 +6,11 @@
  *   --demo        explicitly load the DEMO fixture (dev only; never implied)
  * Codes are namespaced per level (S-, D-, M-, V-, AC-); see server/civic/geo/real.ts. Re-running is idempotent.
  */
+import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate } from "../server/civic/core";
+import { enableStores } from "../server/civic/core/storeSwitch";
 import { buildRealGeoDataset, hasRealGeo } from "../server/civic/geo/real";
 import { importGeoAsync, loadDemoGeoAsync, type GeoDataset } from "../server/civic/geo/service";
 
@@ -16,6 +18,11 @@ async function main() {
   const args = process.argv.slice(2);
   const get = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   migrate();
+  const stores = await enableStores(); // a switched store is written on MySQL; a dropped switch refuses, as at server start
+  try { await load(args, get); } finally { await stores.close(); }
+}
+
+async function load(args: string[], get: (k: string) => string | undefined) {
   if (args.includes("--demo")) { await loadDemoGeoAsync(); console.log("Loaded DEMO fixture (not real LGD data)."); return; }
   let data: GeoDataset | undefined;
   const file = get("--file"), url = get("--url");

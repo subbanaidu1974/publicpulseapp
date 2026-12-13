@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Encrypted dump of the MySQL databases, run from the deploy folder:  bash mysql/dump.sh [output-folder]
+# A trigger whose stored body ends in ";" is written by mysqldump as "...; */;;", which does not load; the sed takes that ";" out.
+# The triggers are defined by pp_migrate: restore into a server initialised by mysql/setup.sh, which creates that user.
+# Restore into an EMPTY server:  openssl enc -d -aes-256-cbc -pbkdf2 -pass file:mysql/secrets/backup.key -in <file> | gunzip | mysql ...
+# This writes to this server only. Copy the file AND a copy of mysql/secrets/backup.key somewhere else, or losing the server loses both.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT="${1:-mysql/dumps}"; mkdir -p "$OUT"; chmod 700 "$OUT"
+FILE="$OUT/pp-$(date -u +%Y%m%dT%H%M%SZ).sql.gz.enc"
+read -r -a DC <<<"${DC:-docker compose -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml}"
+umask 077
+"${DC[@]}" exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --databases pp_identity pp_issues pp_survey pp_audit' \
+  | sed 's|;\( *\*/;;\)$|\1|' \
+  | gzip | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:mysql/secrets/backup.key -out "$FILE.partial"
+mv "$FILE.partial" "$FILE"
+echo "$FILE"
