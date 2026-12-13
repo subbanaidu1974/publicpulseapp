@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS photo_submissions (
 CREATE INDEX IF NOT EXISTS photo_submissions_status ON photo_submissions(status, created_at);
 `);
 
+registerMigration("photo_submissions_002_media_id", `
+ALTER TABLE photo_submissions ADD COLUMN media_id TEXT;
+`);
+
 const repo = () => new PhotoSubmissions(identityDb());
 
 export const MAX_BYTES = 2_000_000;
@@ -180,7 +184,7 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
       submissions: rows.map((r) => {
         let contact: string | null;
         try { contact = getKeys().decrypt("photo_contact", String(r.contact_enc)); } catch { contact = null; }
-        const { contact_enc: _c, file: _f, ...rest } = r;
+        const { contact_enc: _c, file: _f, media_id: _m, ...rest } = r;
         return { ...rest, contact, fileUrl: `/api/v1/photos/admin/submissions/${r.id}/file` };
       }),
     });

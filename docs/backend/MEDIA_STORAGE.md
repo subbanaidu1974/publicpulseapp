@@ -85,6 +85,8 @@ Monthly cost is roughly `stored GB x storage price + requests x request price + 
 ## 9. Migrating what exists (S-259)
 Read each encrypted local file, verify it decrypts, write it to the private bucket with a `media_object` row (copying its hash and retention), point the owning row at `media_id`, then verify counts and checksums before removing the local copy. Run twice (a dry run first); keep the local copy for a rollback window.
 
+As built: `npm run media:migrate -- --apply` sets `media_id` on the photo submission or consultation recording it copied (an issue's `photo_ref` already is `media:<id>`). Files are still read from the local copies, so the last step above is not done. The job `mediaErasedPurge` removes a copy whose owning row is gone or whose submission is no longer approved (`server/media/owners.ts`); more than 200 such rows of one source in one run are held and audited instead. No code path deletes an issue or a consultation, so there is nothing to purge for those. The consultation audio retention rule is still not decided.
+
 ## 10. Not decided here
 Provider and region, whether video upload is in the first release, size caps, CDN vendor, the scanner (a managed scanning service or a self-run ClamAV worker), and cross-region replication. These are S-246, S-257, S-260 and S-261. Owner answers so far (provider Google Cloud Storage, users' photos only, local folder until launch) are in [DECISIONS.md](DECISIONS.md).
 

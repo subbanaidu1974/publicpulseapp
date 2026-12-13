@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS `consultation_audio_files` (
   `path` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `uploader_pseudonym` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
   `uploaded_at` MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL,
+  `media_id` MEDIUMTEXT COLLATE utf8mb4_bin,
   PRIMARY KEY (`id`),
   UNIQUE KEY (`consultation_id`, `file_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

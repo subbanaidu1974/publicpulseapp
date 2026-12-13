@@ -5,8 +5,8 @@
  *   apply              the same checks, then copies: object written, read back and checked, row added (`ready`, with its source in `source_ref`)
  *   rollback           removes what the tool copied (objects and rows). It never touches a local file or an owning row.
  *
- * The local files are never deleted or changed, and the owning rows (issue, submission, consultation) are not pointed at the new object: that
- * is a later step. Run it twice: the second run finds everything done and reports it. Counts and checksums are checked after an apply.
+ * The local files are never deleted or changed. An apply points the owning photo submission or recording at its object (`media_id`, owners.ts);
+ * an issue already refers to its file by the same id. Nothing reads `media_id` yet: files are still served from the local copies. Run it twice: the second run finds everything done and reports it. Counts and checksums are checked after an apply.
  * Issue media files are re-encrypted with a fresh IV under the same key; the other two sources are encrypted for the first time where the
  * purpose requires it (consultation audio). Upload type rules are not applied: these files already exist.
  */
@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import { decryptMedia, encryptMedia } from "../civic/issues/media";
 import { contentDb } from "./db";
 import type { ObjectStore } from "./objectStore";
+import { linkOwner, unlinkOwner } from "./owners";
 import { extFor, RULES } from "./purposes";
 import { remove } from "./purge";
 import { MediaRepo } from "./repo";
@@ -90,6 +91,7 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
           if (done) {
             // Already copied: it still has to be the same bytes.
             if (done.sha256 !== sha256(plain)) throw new Problem("changed_since_copy");
+            if (apply && done.state === "ready") await linkOwner(item.source, item.ref, done.id); // rows copied before the column existed
             rep.alreadyDone++;
             continue;
           }
@@ -109,6 +111,7 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
               object_key: key, created_at: item.createdAt, completed_at: at, retention_until: item.retentionUntil, source_ref: ref,
             });
           } catch (e) { await store.delete(key); throw e; }
+          await linkOwner(item.source, item.ref, item.mediaId);
           rep.migrated++; rep.bytes += plain.length;
         } catch (e) {
           rep.failed++;
@@ -136,14 +139,14 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
   return report;
 }
 
-/** Remove what the tool copied (all sources, or the chosen ones). Local files and owning rows are not touched. Returns how many were removed. */
+/** Remove what the tool copied (all sources, or the chosen ones) and clear `media_id` on the owning rows. Local files are not touched. Returns how many were removed. */
 export async function rollbackMigration(o: { sources?: SourceName[]; store?: ObjectStore; repo?: MediaRepo } = {}): Promise<{ removed: number; failed: number }> {
   const repo = o.repo ?? new MediaRepo(await contentDb());
   const store = o.store ?? objectStore();
   let removed = 0, failed = 0;
   for (const name of o.sources ?? SOURCE_NAMES) {
     for (const row of await repo.migrated(name + ":")) {
-      try { await remove(repo, store, row); removed++; } catch { failed++; }
+      try { await unlinkOwner(name, row.source_ref!.slice(name.length + 1)); await remove(repo, store, row); removed++; } catch { failed++; }
     }
   }
   return { removed, failed };

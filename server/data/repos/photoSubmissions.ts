@@ -7,9 +7,9 @@ import type { Db } from "../types";
 export interface PhotoSubmissionRow {
   id: string; created_at: string; state: string; ac_no: number; year: number; candidate: string; claimed_name: string; relationship: string; holder: string;
   contact_enc: string; file: string; mime: string; bytes: number; sha256: string; status: "pending" | "approved" | "rejected";
-  decided_at: string | null; decided_by: string | null; note: string | null;
+  decided_at: string | null; decided_by: string | null; note: string | null; media_id?: string | null;
 }
-export type NewPhotoSubmission = Omit<PhotoSubmissionRow, "status" | "decided_at" | "decided_by" | "note">;
+export type NewPhotoSubmission = Omit<PhotoSubmissionRow, "status" | "decided_at" | "decided_by" | "note" | "media_id">;
 
 export class PhotoSubmissions {
   constructor(private db: Db) {}

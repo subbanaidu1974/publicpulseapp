@@ -206,3 +206,8 @@ CREATE TABLE consultation_audio_files (
 );
 ALTER TABLE consultation_feedback ADD COLUMN mod_rejected INTEGER NOT NULL DEFAULT 0;
 `, "survey");
+
+// S-262: the media object a recording was copied to (server/media/owners.ts).
+registerMigration("consult_003_audio_media_id", `
+ALTER TABLE consultation_audio_files ADD COLUMN media_id TEXT;
+`, "survey");
