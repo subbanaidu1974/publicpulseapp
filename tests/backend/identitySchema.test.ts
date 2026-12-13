@@ -45,7 +45,7 @@ if (URL_) {
     it("applies once, re-running does nothing, and a changed baseline is reported as drift", async () => {
       const { db, done } = await fresh();
       try {
-        expect((await migrate(db, identityMysqlMigrations())).applied).toEqual(["identity_mysql_001_baseline"]);
+        expect((await migrate(db, identityMysqlMigrations())).applied).toEqual(identityMysqlMigrations().map((m) => m.id)); // the baseline and every upgrade
         expect((await migrate(db, identityMysqlMigrations())).applied).toEqual([]);
         expect((await migrationStatus(db, [{ id: "identity_mysql_001_baseline", sql: { mysql: "SELECT 1" } }])).drift).toEqual(["identity_mysql_001_baseline"]);
       } finally { await done(); }
