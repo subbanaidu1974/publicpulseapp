@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Moves the staging app's four civic stores to the MySQL container: audit (S-253), identity, issues and survey (S-256). Run it from anywhere,
 # AFTER the cutover copy has been verified (docs/backend/MYSQL_ON_VPS.md). The settings go into staging.env and the certificate authority into
-# the app's volume, so an ordinary deploy (docker-compose.staging.yml alone) keeps them. One way: after the first start with them the app
-# refuses to start without them.
+# the app's volume, so an ordinary deploy (docker-compose.staging.yml alone) keeps them. After the first start with them the app
+# refuses to start without them; the way back is "cutover back" (docs/backend/MYSQL_ON_VPS.md, "Going back").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f mysql/secrets/app.env ] || { echo "mysql/secrets/app.env is missing: run mysql/setup.sh first" >&2; exit 1; }
