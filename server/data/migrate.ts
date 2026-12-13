@@ -10,8 +10,10 @@ import type { Db } from "./types";
  *  - MySQL DDL commits implicitly, so a failed migration cannot be rolled back there: write migrations as expand steps that are safe to
  *    re-run (CREATE TABLE IF NOT EXISTS ...), and a failure stops the run with the migration id so it can be fixed and re-run.
  * Expand then contract: a migration that adds comes first; code switches; a later migration removes. Never edit an applied migration.
+ *  - a migration with `rows` changes rows only (S-256). On MySQL its statements run one by one in a transaction with the record of it, and they
+ *    are skipped (only recorded) on a database that had no migration yet: its rows come from the copy, which already has the change.
  */
-export interface Migration { id: string; sql: string | { sqlite?: string; mysql?: string } }
+export interface Migration { id: string; sql: string | { sqlite?: string; mysql?: string }; rows?: string[] }
 
 export const checksumOf = (sql: string): string => crypto.createHash("sha256").update(sql).digest("hex");
 
@@ -46,15 +48,19 @@ export async function migrate(db: Db, list: Migration[], opts: { allowDrift?: bo
     const st = await migrationStatus(db, list);
     if (st.drift.length && !opts.allowDrift) throw new Error(`migration drift: applied migration(s) changed after being applied: ${st.drift.join(", ")} (never edit an applied migration; add a new one)`);
     const applied: string[] = [];
+    const creating = st.applied === 0;
+    const record = (h: Db, id: string, sql: string) => h.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", [id, new Date().toISOString(), checksumOf(sql)]);
     for (const m of list) {
       const sql = sqlFor(m, db.engine);
       if (sql === null || !st.pending.includes(m.id)) continue;
       try {
         if (db.engine === "sqlite") {
-          await db.tx(async (tx) => { await tx.exec(sql); await tx.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", [m.id, new Date().toISOString(), checksumOf(sql)]); });
+          await db.tx(async (tx) => { await tx.exec(sql); await record(tx, m.id, sql); });
+        } else if (m.rows) {
+          await db.tx(async (tx) => { if (!creating) for (const s of m.rows!) await tx.run(s); await record(tx, m.id, sql); });
         } else {
           await db.exec(sql);
-          await db.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", [m.id, new Date().toISOString(), checksumOf(sql)]);
+          await record(db, m.id, sql);
         }
       } catch (e) {
         throw new Error(`migration ${m.id} failed: ${(e as Error).message}`);
@@ -63,4 +69,15 @@ export async function migrate(db: Db, list: Migration[], opts: { allowDrift?: bo
     }
     return { applied };
   } finally { if (release) await release(); }
+}
+
+/** Read-only look at whether a database has the migrations `expected` names, unchanged. Unlike `migrationStatus` it needs no right to create the table. */
+export async function migrationGaps(db: Db, expected: { id: string; checksum: string }[]): Promise<{ pending: string[]; drift: string[]; unknown: string[] }> {
+  const have = new Map((await db.all<{ id: string; checksum: string }>("SELECT id, checksum FROM migrations")).map((r) => [r.id, r.checksum]));
+  const known = new Set(expected.map((m) => m.id));
+  return {
+    pending: expected.filter((m) => !have.has(m.id)).map((m) => m.id),
+    drift: expected.filter((m) => have.has(m.id) && have.get(m.id) !== m.checksum).map((m) => m.id),
+    unknown: [...have.keys()].filter((id) => !known.has(id)),
+  };
 }

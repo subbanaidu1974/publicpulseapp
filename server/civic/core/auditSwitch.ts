@@ -1,5 +1,7 @@
 import { AUDIT_GENESIS, MysqlDb, mysqlConfigFromEnv, type Db, type MysqlConfig, type SecretEnv } from "../../data";
+import { checksumOf, migrationGaps } from "../../data/migrate";
 import { observeDb } from "../../data/observe";
+import { auditMigrations } from "../../data/schema/audit";
 import { auditDb } from "./asyncBridge";
 import { auditWriterActive, useAuditWriter } from "./index";
 
@@ -18,8 +20,9 @@ import { auditWriterActive, useAuditWriter } from "./index";
  *   3. The SQLite store's last entry (seq, hash) is in the target at the same seq with the same hash. That is no gap (the target is not
  *      behind) and no fork (the target is not a different history). The target may be AHEAD: that is a restart after the switch, when the
  *      SQLite store is frozen at the cutover head. An empty SQLite log needs nothing.
+ *   3a. The target has every audit migration of this release, unchanged (S-256).
  * 4. The redaction user (PP_DB_AUDIT_REDACT_URL, a different user from PP_DB_AUDIT_URL) is set, connects, and may read the head and UPDATE audit rows.
- * Only after all four does it call useAuditWriter, from which point the synchronous audit() refuses to run.
+ * Only after all of these does it call useAuditWriter, from which point the synchronous audit() refuses to run.
  *
  * The target is checked cheaply (one row), not re-verified from the start: running `AuditStore.verify()` is the verifier's job (docs).
  */
@@ -65,6 +68,24 @@ export async function checkAuditTarget(db: Db, from: Head): Promise<Head> {
   if (head.seq < from.seq) throw new AuditSwitchRefused(`the target holds ${head.seq} entries but the SQLite audit store holds ${from.seq}: copy the log first (npm run cutover) and call AuditStore.adoptHead()`);
   if (from.seq > 0 && (await at(from.seq)) !== from.hash) throw new AuditSwitchRefused(`entry ${from.seq} of the target is not the entry ${from.seq} of the SQLite audit store: the chains have forked; do not switch until the owner has explained why`);
   return head;
+}
+
+/**
+ * Throws AuditSwitchRefused when the target lacks an audit migration of this release. An application user granted before S-256 may not read the
+ * `migrations` table: that is accepted only while the release has nothing after the baseline, whose tables checkAuditTarget has already read.
+ */
+export async function checkAuditMigrations(db: Db): Promise<void> {
+  const expected = auditMigrations().flatMap((m) => {
+    const sql = typeof m.sql === "string" ? m.sql : m.sql[db.engine];
+    return sql === undefined ? [] : [{ id: m.id, checksum: checksumOf(sql) }];
+  });
+  let state;
+  try { state = await migrationGaps(db, expected); } catch (e) {
+    if (expected.length === 1) return;
+    throw new AuditSwitchRefused(`the migrations table of the audit database cannot be read (${((e as Error).message || "error").slice(0, 120)}); run the database migration job (db:migrate), then the grants (db-users)`);
+  }
+  if (state.drift.length) throw new AuditSwitchRefused(`the audit database applied a different version of these migrations: ${state.drift.join(", ")}`);
+  if (state.pending.length) throw new AuditSwitchRefused(`the audit database is behind this release (not applied: ${state.pending.join(", ")}); run the database migration job (db:migrate) and start again`);
 }
 
 /**
@@ -117,6 +138,7 @@ export async function enableAuditStore(opts: { env?: SecretEnv; db?: Db; redactD
     }
     const from = await legacyHead(); // also settles the SQLite store and its pre-split import, which still writes through audit(), before the writer changes
     const head = await checkAuditTarget(db, from);
+    await checkAuditMigrations(db);
     await checkRedactorHandle(redactor);
     useAuditWriter(db, redactor);
     return { mode, engine: db.engine, head, legacyHead: from };

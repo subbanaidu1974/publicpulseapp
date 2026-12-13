@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Migration } from "../migrate";
+import { upgradeMigrations } from "./upgrades";
 
 /**
- * MySQL schema of the issues store (S-251). The DDL file is GENERATED from the SQLite migrations by scripts/issues-mysql-schema.ts
- * (npm run backend:schema) and tests/backend/issuesSchema.test.ts fails when it is stale. One baseline for the not-yet-live database: once a
- * production MySQL exists (S-256), changes become new migrations after this one and the baseline is never regenerated again.
+ * MySQL schema of the issues store (S-251): the baseline file, then the numbered upgrades of upgrades.ts (S-256). The baseline was translated
+ * from the SQLite store (scripts/issues-mysql-schema.ts) and is FROZEN: databases have applied it. A later change is an entry in upgrades.ts.
  */
 export const issuesMysqlSqlPath = path.join(import.meta.dirname ?? __dirname, "issues.mysql.sql");
-export const issuesMysqlMigrations = (): Migration[] => [{ id: "issues_mysql_001_baseline", sql: { mysql: fs.readFileSync(issuesMysqlSqlPath, "utf8").replace(/\r\n/g, "\n") } }];
+export const issuesMysqlMigrations = (): Migration[] => [{ id: "issues_mysql_001_baseline", sql: { mysql: fs.readFileSync(issuesMysqlSqlPath, "utf8").replace(/\r\n/g, "\n") } }, ...upgradeMigrations("issues")];

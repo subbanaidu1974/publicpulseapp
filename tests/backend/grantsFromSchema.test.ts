@@ -25,7 +25,8 @@ describe("grants generated from the schema", () => {
   it("every table named in an audit grant exists in the audit migration, and every audit table is covered", () => {
     const ddl = auditMigrations().map((m) => (typeof m.sql === "string" ? m.sql : m.sql.mysql ?? "")).join("\n");
     const tables = [...ddl.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]).sort();
-    const granted = [...new Set([...auditGrants("pp_audit", a.audit).join("\n").matchAll(/ON pp_audit\.(\w+) /g)].map((m) => m[1]))].sort();
+    // `migrations` is the runner's own table, not part of the audit DDL; the application only reads it (S-256)
+    const granted = [...new Set([...auditGrants("pp_audit", a.audit).join("\n").matchAll(/ON pp_audit\.(\w+) /g)].map((m) => m[1]))].filter((t) => t !== "migrations").sort();
     expect(granted).toEqual(tables);
   });
 

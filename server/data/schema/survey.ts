@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Migration } from "../migrate";
+import { upgradeMigrations } from "./upgrades";
 import { translateSqlite, type SqliteObject } from "./translate";
 
 /**
@@ -11,11 +12,12 @@ import { translateSqlite, type SqliteObject } from "./translate";
  *  - every SQLite trigger has a hand-written MySQL twin below, and translation fails when the two sets differ.
  * Frozen-wording triggers compare the bytes (CAST AS BINARY) because utf8mb4_bin ignores trailing spaces. One known difference: SQLite also
  * refuses `SET status` on a completed consultation to the same value; MySQL cannot tell which columns an UPDATE named, so it lets that no-op pass.
- * The generated survey.mysql.sql (npm run backend:schema) is committed by the integrator; tests build the DDL from the SQLite store.
+ * survey.mysql.sql is the baseline and is FROZEN (S-256): later changes are entries in upgrades.ts, a new trigger in both places.
+ * `surveyMysqlMigrations(ddl)` with a DDL text builds that database alone, without the upgrades (tests).
  */
 export const surveyMysqlSqlPath = path.join(import.meta.dirname ?? __dirname, "survey.mysql.sql");
 export const surveyMysqlMigrations = (ddl?: string): Migration[] =>
-  [{ id: "survey_mysql_001_baseline", sql: { mysql: ddl ?? fs.readFileSync(surveyMysqlSqlPath, "utf8").replace(/\r\n/g, "\n") } }];
+  [{ id: "survey_mysql_001_baseline", sql: { mysql: ddl ?? fs.readFileSync(surveyMysqlSqlPath, "utf8").replace(/\r\n/g, "\n") } }, ...(ddl === undefined ? upgradeMigrations("survey") : [])];
 
 const refuse = (code: string) => `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '${code}'`;
 const always = (name: string, event: string, table: string, code: string) => `CREATE TRIGGER \`${name}\` BEFORE ${event} ON \`${table}\` FOR EACH ROW ${refuse(code)};`;

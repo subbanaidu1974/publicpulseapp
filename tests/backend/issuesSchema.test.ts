@@ -1,17 +1,13 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import mysql from "mysql2/promise";
 import { issuesMysqlDdl, issuesSqliteObjects } from "../../scripts/issues-schema-lib";
 import { MysqlDb, parseMysqlUrl, migrate } from "../../server/data";
-import { issuesMysqlMigrations, issuesMysqlSqlPath } from "../../server/data/schema/issues";
+import { issuesMysqlMigrations } from "../../server/data/schema/issues";
 import { getStore, STORE_TABLES } from "../../server/civic/core/stores";
 
 /** S-251: the MySQL schema of the issues store is generated from the SQLite migrations and must keep the same tables, columns, keys and indexes. */
 describe("issues store MySQL schema is current @E2E-272", () => {
-  it("server/data/schema/issues.mysql.sql matches what the migrations produce (npm run backend:schema)", () => {
-    expect(fs.readFileSync(issuesMysqlSqlPath, "utf8").replace(/\r\n/g, "\n")).toBe(issuesMysqlDdl());
-  });
   it("covers every issues table except the migrations bookkeeping table, and every table the store registry says it owns", () => {
     const tables = issuesSqliteObjects().filter((o) => o.type === "table" && o.name !== "migrations" && !o.name.startsWith("sqlite_")).map((o) => o.name).sort();
     const ddl = issuesMysqlDdl();

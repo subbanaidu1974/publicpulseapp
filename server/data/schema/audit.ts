@@ -1,5 +1,6 @@
 import type { Migration } from "../migrate";
 import { AUDIT_GENESIS } from "../auditChain";
+import { upgradeMigrations } from "./upgrades";
 
 /**
  * The audit store on the data layer (S-253). `audit_log` and `audit_anchors` have the columns, in the order, of the legacy SQLite store
@@ -33,4 +34,5 @@ CREATE TABLE IF NOT EXISTS audit_head (id TINYINT NOT NULL PRIMARY KEY, seq BIGI
 INSERT IGNORE INTO audit_head (id, seq, hash) VALUES (1, 0, '${AUDIT_GENESIS}');`,
     },
   },
+  ...upgradeMigrations("audit"),
 ];

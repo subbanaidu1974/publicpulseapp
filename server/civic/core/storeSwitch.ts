@@ -6,16 +6,19 @@
  *
  * The start is refused (nothing is switched) when
  *   - the URL is missing or the database cannot be reached;
- *   - a table of the SQLite store is missing there, or its columns differ (the MySQL schema is older than this release);
+ *   - a MySQL migration of this release is missing there or was edited after it was applied (run the db:migrate job);
+ *   - a table of the SQLite store is missing there, or its columns differ;
  *   - the store is switched for the FIRST time and the database is not an exact copy of the SQLite file (`npm run cutover`);
  *   - a store that was switched before is not asked for again. Its SQLite file has been frozen since then: writing to it would split the data.
  * The last one rests on a marker file beside the store files (PP_STORE_CUTOVER_MARKER), written after a successful first switch.
  *
- * Schema changes and data migrations registered for SQLite do NOT reach a switched store: see docs/backend/MYSQL_ON_VPS.md.
+ * SQLite migrations do not reach a switched store. Their MySQL counterparts (server/data/schema/upgrades.ts) are applied by the db:migrate job.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { MysqlDb, SqliteDb, mysqlConfigFromEnv, type Db, type SecretEnv } from "../../data";
+import { migrationGaps } from "../../data/migrate";
+import { expectedMigrations } from "../../data/schema/upgrades";
 import { schemaGaps, verifyStore } from "../../data/cutover";
 import { observeDb } from "../../data/observe";
 import { migrate } from "./index";
@@ -79,6 +82,10 @@ export async function enableStores(opts: { env?: SecretEnv; open?: (s: Switchabl
         db = new MysqlDb(cfg);
       }
       opened.set(store, db);
+      let state: Awaited<ReturnType<typeof migrationGaps>>;
+      try { state = await migrationGaps(db, expectedMigrations(store)); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read, or has never been migrated (${String((e as Error).message).slice(0, 120)}); run the database migration job (db:migrate)`); }
+      if (state.drift.length) throw new StoreSwitchRefused(`the ${store} database applied a different version of these migrations: ${state.drift.join(", ")}. An applied migration was edited: find out why before going on`);
+      if (state.pending.length) throw new StoreSwitchRefused(`the ${store} database is behind this release (not applied: ${state.pending.slice(0, 5).join(", ")}); run the database migration job (db:migrate) and start again`);
       const source = SqliteDb.open(storeFile(store), { readOnly: true });
       try {
         let gaps: string[];
