@@ -8,7 +8,7 @@
  *    same time (two deploy pipelines, a retry) wait for each other, and the second finds nothing left to apply;
  *  - it stops at the first failure and reports the databases it did not reach, so a half-migrated set is visible;
  *  - an applied migration that was edited afterwards is drift: the job refuses and says which, it never rewrites;
- *  - MySQL DDL cannot be rolled back (docs/backend/MIGRATIONS.md): a failed migration leaves what it did; fix it and run the job again.
+ *  - MySQL DDL cannot be rolled back (docs/backend/MIGRATIONS.md): a failed migration leaves what it did; fix the cause and run the job again, which finishes it.
  * It has no connection settings of its own: the caller passes open `Db` handles.
  */
 import { migrate, migrationStatus, type Migration } from "./migrate";
