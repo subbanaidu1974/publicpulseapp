@@ -80,6 +80,21 @@ describe.skipIf(!bash)("database password rotation script @E2E-312", { timeout: 
     expect(run("begin", "identity").status).toBe(0);
   });
 
+  it("rotates a password kept in the app volume's file: the file gets it on standard input and the app is restarted", () => {
+    // the stand-in keeps what is piped into the container that writes the file
+    fs.writeFileSync(at("fake.sh"), 'echo "$*" >>calls\ncase "$*" in exec*) cat >>sql ;; *"mv -f"*) cat >written ;; esac\n');
+    const line = "PP_DB_IDENTITY_PASSWORD_FILE=/var/lib/pulse/db-secrets/PP_DB_IDENTITY_PASSWORD";
+    fs.writeFileSync(at("staging.env"), `PP_IDENTITY_STORE=data\n${line}\n`);
+    const r = run("begin", "identity");
+    expect(r.status, r.stderr).toBe(0);
+    const next = value("mysql/secrets/users.env", "PP_DB_IDENTITY_PASSWORD")!;
+    expect(next).not.toBe(OLD);
+    expect(read("written")).toBe(next);
+    expect(read("staging.env")).toBe(`PP_IDENTITY_STORE=data\n${line}\n`);
+    expect(read("calls")).toMatch(/^restart app$/m);
+    expect(r.stdout + r.stderr + read("calls")).not.toContain(next);
+  });
+
   it("gives a rotated migration password to the jobs and to the first-start SQL of a rebuilt server", () => {
     const r = run("begin", "migrate");
     expect(r.status, r.stderr).toBe(0);
