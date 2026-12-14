@@ -45,7 +45,7 @@ function sendError(res: Response, e: unknown): void {
   res.setHeader("Cache-Control", "no-store");
   if (e instanceof MediaError) return sendApiError(res, e.status, typeof e.extra?.code === "string" ? e.extra.code : DEFAULT_CODES[e.status] ?? (e.status < 500 ? "bad_request" : "error"), e.message, { error: e.message, ...e.extra });
   // The broadcast rules (text, limits, who may approve) answer in their own codes.
-  if (e instanceof Bad) return sendApiError(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400, e.code, e.message, { error: e.message });
+  if (e instanceof Bad) return sendApiError(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending", "library_full"].includes(e.code) ? 409 : 400, e.code, e.message, { error: e.message });
   console.error("[media]", (e as Error).message);
   sendApiError(res, 500, "error", "server error", { error: "server error" });
 }

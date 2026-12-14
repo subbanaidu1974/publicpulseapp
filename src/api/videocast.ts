@@ -7,7 +7,7 @@ export interface AdminVideo extends VideoItem { status: "pending" | "live" | "sc
 export const videocastApi = {
   list: () => call<{ items: VideoItem[]; corrections: Correction[] }>("/videocast", { fresh: true }),
   view: (id: string) => call<{ ok: true }>(`/videocast/${encodeURIComponent(id)}/view`, { method: "POST" }),
-  adminList: () => call<{ items: AdminVideo[]; registered_users: number }>("/videocast/admin", { fresh: true }),
+  adminList: () => call<{ items: AdminVideo[]; registered_users: number; library: { count: number; max: number | null } }>("/videocast/admin", { fresh: true }),
   adminCreate: (body: Record<string, unknown>) => call<VideoItem>("/videocast/admin", { method: "POST", body }),
   adminApprove: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   adminReject: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/reject`, { method: "POST" }),

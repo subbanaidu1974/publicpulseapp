@@ -44,6 +44,12 @@ export const MIN_VIEWS_SHOWN = 10; // play counts are hidden below this, like po
 const MAX_PENDING = 20, MAX_LIVE_LISTED = 30;
 const VIDEO_EXT = /\.(mp4|m4v|webm|ogv)$/i, AUDIO_EXT = /\.(mp3|m4a|ogg|oga|opus|wav)$/i;
 
+/** MEDIA_LIBRARY_MAX_ITEMS (S-233): most items the Watch library may hold, waiting ones included. Unset: no limit. 30 is the recommended figure. */
+export function libraryMax(): number | null {
+  const v = (process.env.MEDIA_LIBRARY_MAX_ITEMS ?? "").trim();
+  return /^[1-9]\d{0,5}$/.test(v) ? Number(v) : null;
+}
+
 export class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
 const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
@@ -94,6 +100,8 @@ export async function createVideo(adminId: string, body: Record<string, unknown>
     if (t.getTime() > now.getTime()) publish_at = t.toISOString();
   }
   if ((await st().pendingCount()) >= MAX_PENDING) throw new Bad("too_many_pending", `at most ${MAX_PENDING} items can wait for approval; decide some first`);
+  const max = libraryMax();
+  if (library && max !== null && (await st().libraryCount()) >= max) throw new Bad("library_full", `the Watch library is full (at most ${max} items); take one down or recall one first`);
   const id = crypto.randomUUID();
   await st().insert({ id, title_en, title_te, note_en, note_te, media_url: url, kind, credit, created_by: adminId, at: now.toISOString(), publish_at, library, transcript });
   await auditAsync(adminId, "videocast.propose", "vcast:" + id, { kind });
@@ -191,7 +199,7 @@ export const videocastRouter = Router();
 videocastRouter.use(express.json({ limit: "16kb" }));
 const wrap = (fn: (req: express.Request, res: express.Response) => void | Promise<void>) => async (req: express.Request, res: express.Response): Promise<void> => {
   try { await fn(req, res); } catch (e) {
-    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400, e.code, e.message);
+    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending", "library_full"].includes(e.code) ? 409 : 400, e.code, e.message);
     else { console.error(e); fail(res, 500, "error", "server error"); }
   }
 };
@@ -201,7 +209,7 @@ videocastRouter.post("/admin", ...adminOnly, wrap(async (req, res) => { const r 
 videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const now = new Date().toISOString();
   const rows = await st().listAdmin();
-  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers() });
+  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() } });
 }));
 videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
 videocastRouter.post("/admin/:id/reject", ...adminOnly, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
