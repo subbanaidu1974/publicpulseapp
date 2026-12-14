@@ -60,8 +60,7 @@ const scanner = (timeoutMs = 2000, p = port) => new ClamdScanner({ host: "127.0.
 
 describe("clamd INSTREAM adapter @E2E-339", () => {
   it("sends the whole file in chunks and passes only a clean answer", async () => {
-    const big = crypto.randomBytes(3 * 1024 * 1024);
-    big.fill(0, 0, 8);
+    const big = Buffer.from(Uint8Array.from({ length: 3 * 1024 * 1024 }, (_, i) => i % 251)); // fixed bytes: random ones can spell a pattern the built-in check refuses
     expect(await scanner().scan(big, ctx)).toEqual({ ok: true });
     expect(received[0].equals(big)).toBe(true);
     expect(await scanner().scan(Buffer.from("xx " + BAD), ctx)).toEqual({ ok: false, reason: "virus_found" });

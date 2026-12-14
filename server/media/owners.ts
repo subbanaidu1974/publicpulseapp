@@ -22,6 +22,7 @@ import type { Db } from "../data";
 import { contentDb } from "./db";
 import { hasContent, remove } from "./purge";
 import { MediaRepo, type MediaObjectRow } from "./repo";
+import { restorePhotoFile } from "./sources";
 import { objectStore } from "./service";
 
 const CHUNK = 500;
@@ -53,6 +54,14 @@ export const resetOwnerPurgeHolds = (): void => audited.clear();
 /** Sources whose limit the operator has lifted: PP_MEDIA_OWNER_PURGE_ALLOW, comma separated. */
 const allowed = (): Set<string> => new Set((process.env.PP_MEDIA_OWNER_PURGE_ALLOW ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
+/** A submission that is only no longer approved keeps its picture: the local file is written back first, if finalize had removed it. */
+async function keepLocalPhoto(row: MediaObjectRow, ref: string): Promise<void> {
+  const data = row.object_key ? await objectStore().get(row.object_key) : null;
+  if (!data) return; // nothing left to keep
+  if (crypto.createHash("sha256").update(data).digest("hex") !== row.sha256) throw new Error("the stored photo does not match its checksum"); // kept for a person to look at
+  await restorePhotoFile(ref, data);
+}
+
 export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPurgeReport> {
   const r: OwnerPurgeReport = { purged: 0, held: 0, failed: 0 };
   if (!hasContent()) return r;
@@ -81,6 +90,7 @@ export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPu
       audited.delete(source); // no hold now: the next one is news again
       for (const g of gone) {
         try {
+          if (source === "photo_submission") await keepLocalPhoto(g.row, g.ref);
           await unlinkOwner(source, g.ref); // first: a row must never point at an object that is gone
           await remove(repo, objectStore(), g.row);
           r.purged++; ids.push(g.row.id);

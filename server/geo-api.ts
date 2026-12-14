@@ -31,6 +31,7 @@ import type { StateCode } from "../src/lib/states";
 import { photoGate } from "./people-api";
 import { asyncRoute } from "./data/http";
 import { approvedUploadPath, approvedUploads } from "./photo-submissions";
+import { readStored } from "./media/serve";
 import { splitVotingReport } from "../src/lib/splitvoting";
 import { loadSegments } from "../pipeline/lsmap/segments";
 import { loadRegistry, selectSet, VersionError } from "../pipeline/geo/versions";
@@ -224,6 +225,12 @@ export function createGeoApiRouter(data: Datasets, opts: { baseDir?: string } = 
     const listed = [...(await visibleWinners()).photos, ...(await visibleLeaders()).photos].some((p) => p.file === file);
     if (!/^([A-Z]{2}-\d{4}-\d+|leader-[A-Z]{2,6}|upload-ph_[0-9a-f]{16})\.(jpg|jpeg|png|webp)$/.test(file) || !listed) return err(res, 404, "no_photo", "No such photo");
     const target = file.startsWith("upload-") ? await approvedUploadPath(file) : path.join(photoDir, file);
+    if (target && file.startsWith("upload-")) {
+      // a migrated photo comes from the object store (S-259); the approval check above still decides whether it is shown at all
+      const copy = await readStored("photo_submission", file.slice("upload-".length, file.lastIndexOf(".")));
+      if (copy.state === "withdrawn") return err(res, 404, "no_photo", "No such photo");
+      if (copy.state === "stored") return void res.set({ "Cache-Control": "no-store", "Content-Type": file.endsWith(".png") ? "image/png" : "image/jpeg" }).send(copy.data);
+    }
     if (!target || !fs.existsSync(target)) return err(res, 404, "no_photo", "No such photo");
     res.set("Cache-Control", "no-store").sendFile(path.resolve(target));
   }));

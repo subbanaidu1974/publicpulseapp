@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -5,7 +6,9 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApiRouter, loadDatasets } from "../../server/api";
 import { getStore } from "../../server/civic/core";
+import { purgeOwnerRemoved } from "../../server/media/owners";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
 import { PhotoSubmissions } from "../../server/data/repos/photoSubmissions";
@@ -19,7 +22,7 @@ import { admin, call, callRaw, draft, endWorld, freshWorld, openConsultation, st
 
 /** Migrated files are served from the object store, with the local file as fallback, and local copies go only through finalize (S-259). */
 let root = "";
-let photos: Server; let base = "";
+let photos: Server; let base = ""; let api = "";
 const saved = { ...process.env };
 const DAY = 86_400_000;
 
@@ -27,8 +30,10 @@ beforeAll(async () => {
   await startServer();
   const app = express();
   app.use("/identity", createProfilePhotoRouter((req, _res, next) => { req.person = { id: "p1", tier: "T1" }; next(); }));
+  app.use("/api/v1", createApiRouter(loadDatasets()));
   photos = app.listen(0, "127.0.0.1"); await new Promise((r) => photos.once("listening", r));
   base = `http://127.0.0.1:${(photos.address() as AddressInfo).port}/identity/photo`;
+  api = `http://127.0.0.1:${(photos.address() as AddressInfo).port}/api/v1`;
 });
 afterAll(async () => { photos.close(); await stopServer(); });
 beforeEach(async () => {
@@ -36,6 +41,7 @@ beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "pp-serve-"));
   for (const [k, d] of [["CIVIC_MEDIA_DIR", "issues"], ["PHOTO_SUBMISSIONS_DIR", "photos"], ["CONSULT_AUDIO_DIR", "audio"], ["MEDIA_STORE_DIR", "store"]]) { process.env[k] = path.join(root, d); fs.mkdirSync(process.env[k]!, { recursive: true }); }
   process.env.MEDIA_UPLOADS_ENABLED = "1";
+  process.env.PEOPLE_BLACKOUT = "0"; // the election-period pause would hide every photo
 });
 afterEach(async () => { endWorld(); (await contentDb()).close(); setContentDb(null); fs.rmSync(root, { recursive: true, force: true }); process.env = { ...saved }; });
 
@@ -97,15 +103,48 @@ describe("serving migrated files (S-259) @E2E-397", () => {
   });
 });
 
+const PHOTO = "ph_0000000000000001";
+async function approvedPhoto() {
+  fs.writeFileSync(path.join(process.env.PHOTO_SUBMISSIONS_DIR!, PHOTO + ".jpg"), jpeg);
+  const subs = new PhotoSubmissions(identityDb());
+  await subs.insert({ id: PHOTO, created_at: "2026-11-27T10:00:00.000Z", state: "TG", ac_no: 5, year: 2023, candidate: "C", claimed_name: "N", relationship: "candidate", holder: "H", contact_enc: "enc", file: PHOTO + ".jpg", mime: "image/jpeg", bytes: jpeg.length, sha256: createHash("sha256").update(jpeg).digest("hex") });
+  await subs.decide(PHOTO, "approved", "admin", null, "2026-11-28T10:00:00.000Z");
+}
+const publicPhoto = async () => { const r = await fetch(api + `/photos/upload-${PHOTO}.jpg`); return { status: r.status, type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) }; };
+
+describe("the public photo of an approved submission (S-259) @E2E-397", () => {
+  it("is served from the store once the local file is gone, answers 404 when withdrawn, and a rejection keeps the picture for the reviewer", async () => {
+    await approvedPhoto();
+    const before = await publicPhoto();
+    expect([before.status, before.type]).toEqual([200, "image/jpeg"]);
+    await migrateMedia({ apply: true, sources: ["photo_submission"] });
+    await finalizeMigration({ apply: true, windowDays: 0, sources: ["photo_submission"] });
+    expect(localFiles("PHOTO_SUBMISSIONS_DIR")).toEqual([]);
+    expect(await publicPhoto()).toEqual(before);
+
+    // No longer approved: hidden at once; when the job removes the public copy, the picture is written back beside the submission.
+    await new PhotoSubmissions(identityDb()).decide(PHOTO, "rejected", "admin", null, new Date().toISOString());
+    expect((await publicPhoto()).status).toBe(404);
+    expect(await purgeOwnerRemoved()).toMatchObject({ purged: 1, failed: 0 });
+    expect(await row("photo_submission")).toBeUndefined();
+    expect(fs.readFileSync(path.join(process.env.PHOTO_SUBMISSIONS_DIR!, PHOTO + ".jpg")).equals(jpeg)).toBe(true);
+  });
+
+  it("answers 404 for a copy that was taken down, even while the local file is still there", async () => {
+    await approvedPhoto();
+    await migrateMedia({ apply: true, sources: ["photo_submission"] });
+    expect((await publicPhoto()).status).toBe(200);
+    await new MediaRepo(await contentDb()).softDelete((await row("photo_submission")).id, new Date().toISOString());
+    expect(localFiles("PHOTO_SUBMISSIONS_DIR")).toEqual([PHOTO + ".jpg"]);
+    expect((await publicPhoto()).status).toBe(404);
+  });
+});
+
 describe("removing local copies (S-259) @E2E-397", () => {
   async function seed() {
     await putPhoto();
     const play = await recording();
-    const id = "ph_0000000000000001";
-    fs.writeFileSync(path.join(process.env.PHOTO_SUBMISSIONS_DIR!, id + ".jpg"), jpeg);
-    const { createHash } = await import("node:crypto");
-    await new PhotoSubmissions(identityDb()).insert({ id, created_at: "2026-11-27T10:00:00.000Z", state: "TG", ac_no: 5, year: 2023, candidate: "C", claimed_name: "N", relationship: "candidate", holder: "H", contact_enc: "enc", file: id + ".jpg", mime: "image/jpeg", bytes: jpeg.length, sha256: createHash("sha256").update(jpeg).digest("hex") });
-    await new PhotoSubmissions(identityDb()).decide(id, "approved", "admin", null, "2026-11-28T10:00:00.000Z");
+    await approvedPhoto();
     await migrateMedia({ apply: true });
     return play;
   }
@@ -125,8 +164,11 @@ describe("removing local copies (S-259) @E2E-397", () => {
     const dry = await finalizeMigration({ windowDays: 7, now: later });
     expect(dry.mode).toBe("dry-run");
     expect(dry.sources.issue_media).toMatchObject({ wouldRemove: 1, removed: 0 });
-    expect(dry.sources.photo_submission).toMatchObject({ refused: "not_served_from_store", seen: 0 });
-    expect(formatFinalizeReport(dry)).toContain("photo_submission: refused");
+    expect(dry.sources.photo_submission).toMatchObject({ wouldRemove: 1, removed: 0, refused: null });
+    // A source that is not served from the store is refused, whatever else holds.
+    const unserved = await finalizeMigration({ apply: true, windowDays: 0, served: ["issue_media"], sources: ["photo_submission"] });
+    expect(unserved.sources.photo_submission).toMatchObject({ refused: "not_served_from_store", seen: 0, removed: 0 });
+    expect(formatFinalizeReport(unserved)).toContain("photo_submission: refused");
     expect(all()).toEqual(before);
 
     const audio = await row("consultation_audio");
@@ -138,16 +180,16 @@ describe("removing local copies (S-259) @E2E-397", () => {
     await objectStore().put(audio.object_key!, good!);
 
     const done = await finalizeMigration({ apply: true, windowDays: 7, now: later });
-    expect([done.sources.issue_media!.removed, done.sources.consultation_audio!.removed]).toEqual([1, 1]);
-    expect(all()).toEqual([[], [], before[2]]); // the submitted photo stays
+    expect([done.sources.issue_media!.removed, done.sources.consultation_audio!.removed, done.sources.photo_submission!.removed]).toEqual([1, 1, 1]);
+    expect(all()).toEqual([[], [], []]);
     expect([(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes]).toEqual(served);
-    expect(getStore("audit").prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'media.local_removed'").get()).toMatchObject({ n: 2 });
+    expect(getStore("audit").prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'media.local_removed'").get()).toMatchObject({ n: 3 });
 
     // Run again: nothing left to do, and the migration still reports the copies as done.
     expect((await finalizeMigration({ apply: true, windowDays: 0 })).sources.issue_media).toMatchObject({ removed: 0, alreadyRemoved: 1 });
     expect((await migrateMedia({ apply: true })).sources.issue_media).toMatchObject({ alreadyDone: 1, failed: 0 });
-    // Rollback no longer may remove the only copy of the two finalized files; the photo's copy still has its local file.
-    expect(await rollbackMigration()).toEqual({ removed: 1, failed: 0, kept: 2 });
+    // Rollback may no longer remove the only copy of a finalized file.
+    expect(await rollbackMigration()).toEqual({ removed: 0, failed: 0, kept: 3 });
     expect([(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes]).toEqual(served);
   });
 });

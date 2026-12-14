@@ -17,10 +17,10 @@ import { SOURCES, SOURCE_NAMES, sourceRef, type SourceItem, type SourceName, typ
 import { objectStore } from "./storeSelect";
 
 /**
- * Every route that reads these files asks the store first (serve.ts). Photo submissions are NOT here: the public photo of an approved submission
- * is still sent from the local file (`approvedUploadPath`, server/geo-api.ts), so removing it would break that page.
+ * Sources whose every reading route asks the store first (serve.ts). A source is added here only when that is true: finalize refuses the others,
+ * since removing their local files would break a page.
  */
-export const SERVED_FROM_STORE: readonly SourceName[] = ["issue_media", "consultation_audio"];
+export const SERVED_FROM_STORE: readonly SourceName[] = ["issue_media", "photo_submission", "consultation_audio"];
 
 const DAY = 86_400_000;
 const sha256 = (b: Buffer): string => crypto.createHash("sha256").update(b).digest("hex");
@@ -42,11 +42,13 @@ export interface FinalizeSourceReport {
   seen: number; removed: number; wouldRemove: number; alreadyRemoved: number; failed: number;
   /** Local files kept, by reason. */
   kept: Record<string, number>;
-  /** Set when nothing of this source may be removed at all. */
+  /** Set when nothing of this source may be removed at all (it is not in SERVED_FROM_STORE). */
   refused: "not_served_from_store" | null;
 }
 export interface FinalizeReport { mode: "dry-run" | "apply"; windowDays: number | null; sources: Partial<Record<SourceName, FinalizeSourceReport>> }
 export interface FinalizeOptions {
+  /** Which sources are served from the store; only tests change it. */
+  served?: readonly SourceName[];
   apply?: boolean; windowDays?: number; sources?: SourceName[]; now?: Date; store?: ObjectStore; repo?: MediaRepo; readers?: Partial<Record<SourceName, SourceReader>>;
 }
 
@@ -61,7 +63,7 @@ export async function finalizeMigration(o: FinalizeOptions = {}): Promise<Finali
 
   for (const name of o.sources ?? [...SOURCE_NAMES]) {
     const rep: FinalizeSourceReport = (report.sources[name] = { seen: 0, removed: 0, wouldRemove: 0, alreadyRemoved: 0, failed: 0, kept: {}, refused: null });
-    if (!SERVED_FROM_STORE.includes(name)) { rep.refused = "not_served_from_store"; continue; }
+    if (!(o.served ?? SERVED_FROM_STORE).includes(name)) { rep.refused = "not_served_from_store"; continue; }
     const src = o.readers?.[name] ?? SOURCES[name];
     const keep = (why: string): void => { rep.kept[why] = (rep.kept[why] ?? 0) + 1; };
     for (let offset = 0; ; offset += 200) {

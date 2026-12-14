@@ -107,4 +107,16 @@ const consultationAudio: SourceReader = {
   },
 };
 
+/**
+ * Write a submitted photo's local file back if it is gone (finalize removed it). Used before the copy of a photo that is no longer approved is
+ * removed (owners.ts): the submission still exists, so its picture must not be lost with the public copy.
+ */
+export async function restorePhotoFile(ref: string, data: Buffer): Promise<void> {
+  const row = await (await identityDb()).get<{ file: string }>("SELECT file FROM photo_submissions WHERE id = ?", [ref]);
+  const file = row ? inside(photosDir(), path.basename(row.file)) : null;
+  if (!file) return;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  try { await fs.writeFile(file, data, { mode: 0o600, flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+}
+
 export const SOURCES: Record<SourceName, SourceReader> = { issue_media: issueMedia, photo_submission: photoSubmissions, consultation_audio: consultationAudio };
