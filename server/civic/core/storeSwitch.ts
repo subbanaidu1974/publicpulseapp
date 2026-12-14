@@ -7,7 +7,8 @@
  * The start is refused (nothing is switched) when
  *   - the URL is missing or the database cannot be reached;
  *   - a MySQL migration of this release is missing there or was edited after it was applied (run the db:migrate job);
- *   - a table of the SQLite store is missing there, or its columns differ;
+ *   - a table of the SQLite store is missing there, or its columns differ (a database that a newer release has migrated may have more
+ *     columns, each nullable or with a default, so that the release before it can be put back);
  *   - the store is switched for the FIRST time and the database is not an exact copy of the SQLite file (`npm run cutover`);
  *   - a store that was switched before is not asked for again. Its SQLite file has been frozen since then: writing to it would split the data.
  * The last one rests on a marker file beside the store files (PP_STORE_CUTOVER_MARKER), written after a successful first switch.
@@ -81,6 +82,7 @@ function asked(env: SecretEnv): { wanted: SwitchableStore[]; marker: Partial<Rec
  */
 async function openChecked(wanted: SwitchableStore[], marker: Partial<Record<SwitchableStore, string>>, env: SecretEnv, open?: (s: SwitchableStore) => Db): Promise<Map<SwitchableStore, Db>> {
   const opened = new Map<SwitchableStore, Db>();
+  const newer = new Set<SwitchableStore>(); // migrated by a newer release than this one: we are being rolled back to
   try {
     for (const store of wanted) {
       let db: Db;
@@ -95,6 +97,7 @@ async function openChecked(wanted: SwitchableStore[], marker: Partial<Record<Swi
       try { state = await migrationGaps(db, expectedMigrations(store)); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read, or has never been migrated (${String((e as Error).message).slice(0, 120)}); run the database migration job (db:migrate)`); }
       if (state.drift.length) throw new StoreSwitchRefused(`the ${store} database applied a different version of these migrations: ${state.drift.join(", ")}. An applied migration was edited: find out why before going on`);
       if (state.pending.length) throw new StoreSwitchRefused(`the ${store} database is behind this release (not applied: ${state.pending.slice(0, 5).join(", ")}); run the database migration job (db:migrate) and start again`);
+      if (state.unknown.length) newer.add(store);
     }
     for (const [store, db] of opened) {
       // a copy holds personal data, so it is made beside the store files (same protection) and removed at once
@@ -105,7 +108,7 @@ async function openChecked(wanted: SwitchableStore[], marker: Partial<Record<Swi
         const source = SqliteDb.open(previewStore(store, scratch), { readOnly: true });
         try {
           let gaps: string[];
-          try { gaps = await schemaGaps(source, db); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read (${String((e as Error).message).slice(0, 120)})`); }
+          try { gaps = await schemaGaps(source, db, { newerTarget: newer.has(store) }); } catch (e) { throw new StoreSwitchRefused(`the ${store} database cannot be read (${String((e as Error).message).slice(0, 120)})`); }
           if (gaps.length) throw new StoreSwitchRefused(`the ${store} database does not have this release's schema: ${gaps.slice(0, 5).join("; ")}`);
           if (!marker[store]) {
             const v = await verifyStore({ store, source, target: db });

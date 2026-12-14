@@ -145,3 +145,56 @@ describe.skipIf(!MYSQL_URL)("a second server on a switched issues store @E2E-350
     await r.close();
   });
 });
+
+describe.skipIf(!MYSQL_URL)("the previous release on a database a newer one has migrated @E2E-350", { timeout: 120_000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-switch-back-"));
+  const name = "pp_switch_" + randomUUID().replace(/-/g, "").slice(0, 16);
+  const saved = process.env.CIVIC_DB;
+  const env = { PP_ISSUES_STORE: "data", PP_DB_ISSUES_URL: "", PP_STORE_CUTOVER_MARKER: path.join(dir, "m.json") };
+  let admin: MysqlDb;
+  let target: MysqlDb;
+  const newerMigration = () => target.run("INSERT INTO migrations (id, applied_at, checksum) VALUES (?, ?, ?)", ["issues_mysql_900_from_a_newer_release", new Date().toISOString(), "x"]);
+  const start = async () => { clearSwitchedStores(); const r = await enableStores({ env }); await r.close(); return r.switched; };
+
+  beforeAll(async () => {
+    admin = new MysqlDb({ ...parseMysqlUrl(MYSQL_URL!), poolSize: 1 });
+    await admin.exec(`CREATE DATABASE ${name}`);
+    const url = new URL(MYSQL_URL!); url.pathname = "/" + name; env.PP_DB_ISSUES_URL = url.toString();
+    target = new MysqlDb({ ...parseMysqlUrl(env.PP_DB_ISSUES_URL), poolSize: 2 });
+    await migrate(target, issuesMysqlMigrations());
+    fs.writeFileSync(env.PP_STORE_CUTOVER_MARKER, JSON.stringify({ issues: "2026-12-13T00:00:00.000Z" }));
+    process.env.CIVIC_DB = path.join(dir, "civic.db"); closeStores(); // the file never saw the newer release
+  });
+  afterAll(async () => {
+    clearSwitchedStores(); closeStores();
+    await target?.close();
+    await admin?.exec(`DROP DATABASE IF EXISTS ${name}`);
+    await admin?.close();
+    if (saved === undefined) delete process.env.CIVIC_DB; else process.env.CIVIC_DB = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses an extra column that no newer migration explains (a hand edit)", async () => {
+    await target.exec("ALTER TABLE hamlet ADD COLUMN added_later TEXT");
+    await expect(start()).rejects.toThrow(/table hamlet has different columns/);
+  });
+
+  it("starts once a newer release is recorded, and can still write to the table", async () => {
+    await target.exec("ALTER TABLE hamlet ADD COLUMN added_with_default INT NOT NULL DEFAULT 7");
+    await newerMigration();
+    expect(await start()).toEqual(["issues"]);
+    const columns = (await target.all<{ n: string; t: string }>("SELECT column_name AS n, data_type AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'hamlet' ORDER BY ordinal_position"))
+      .filter((c) => !c.n.startsWith("added_")); // what the previous release inserts
+    await target.run(`INSERT INTO hamlet (${columns.map((c) => c.n).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, columns.map((c) => (/int|double|decimal/.test(c.t) ? 1 : "1")));
+    expect(await target.get("SELECT added_later, added_with_default FROM hamlet")).toEqual({ added_later: null, added_with_default: 7 });
+  });
+
+  it("still refuses a column that must be given, and a column this release knows being gone or renamed", async () => {
+    await target.exec("ALTER TABLE hamlet ADD COLUMN must_be_given INT NOT NULL");
+    await expect(start()).rejects.toThrow(/table hamlet has different columns/);
+    await target.exec("ALTER TABLE hamlet DROP COLUMN must_be_given");
+    const last = (await target.all<{ n: string }>("SELECT column_name AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'hamlet' ORDER BY ordinal_position")).map((r) => r.n).filter((n) => !n.startsWith("added_")).pop()!;
+    await target.exec(`ALTER TABLE hamlet RENAME COLUMN ${last} TO renamed_by_newer`);
+    await expect(start()).rejects.toThrow(/table hamlet has different columns/);
+  });
+});
