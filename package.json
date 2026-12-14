@@ -72,6 +72,7 @@
     "media:backup": "tsx scripts/media-backup.ts",
     "load:otp": "tsx scripts/load/otp-flood.ts",
     "load:civic": "tsx scripts/load/civic-hot.ts",
+    "load:d7": "tsx scripts/load/d7.ts",
     "test:mysql": "tsx scripts/test-mysql.ts",
     "test:mysql:app": "vitest run -c vitest.mysql-app.config.ts",
     "load:count": "tsx scripts/load/count-day.ts",

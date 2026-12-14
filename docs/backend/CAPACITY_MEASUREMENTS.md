@@ -35,7 +35,7 @@ All other queries already use a key and stay under 2 ms on MySQL and under 1 ms 
 | 8 | 1,153 | 65 ms | 15,370 | 5.6 ms |
 | 16 | 1,902 | 44 ms | 20,836 | 4.1 ms |
 
-Throughput of spends grows in step with the pool (each spend holds a connection for about 5 ms, dominated by the commit), so the pool, not the server CPU, is what limits it at these sizes. The adapter's default is 10 (`MysqlConfig.poolSize`) and its wait queue holds 200 requests, so more than pool plus 200 simultaneous database calls are refused. **No default changed:** the right size depends on the number of app instances sharing the server (the container allows 151 connections in total and was shared with other work while this ran), and no load target has been agreed (S-271). Rule of thumb from the table: a spend needs a connection for about 5 ms, so 10 connections carry roughly 1,500 spends per second per instance on this machine.
+Throughput of spends grows in step with the pool (each spend holds a connection for about 5 ms, dominated by the commit), so the pool, not the server CPU, is what limits it at these sizes. The adapter's default is 10 (`MysqlConfig.poolSize`) and its wait queue held 200 requests when this was measured, so more than pool plus 200 simultaneous database calls were refused (the queue is 5,000 since section 5). **No default changed:** the right size depends on the number of app instances sharing the server (the container allows 151 connections in total and was shared with other work while this ran), and no load target has been agreed (S-271). Rule of thumb from the table: a spend needs a connection for about 5 ms, so 10 connections carry roughly 1,500 spends per second per instance on this machine.
 
 ## 3. Id format: VARCHAR(36), CHAR(36) or BINARY(16)
 
@@ -103,9 +103,53 @@ The **rate limit check** is the slowest keyed path (12 to 16 ms): one transactio
 
 Reads gain little beyond 16 connections; writes keep gaining because each waits for a commit. **The default stays 10 per store:** no load target has been agreed, the server's connection limit (151 by default) is shared by every store, instance and tool (this script itself hit it when it left its pools open), and server-class disks change the write numbers completely. Set it from a load test on the real server.
 
+## 5. The agreed load, D7 (14 December 2026)
+
+Target, agreed and unchanged (S-271): identity, issues, survey and audit on MySQL, 30 mixed requests a second for 10 minutes and bursts of 300 at once; p95 under 500 ms for reads and 1.5 s for writes; no 5xx (an intended 429 does not count).
+
+```
+D7_MYSQL_URL=mysql://root:<password>@127.0.0.1:<port> npm run load:d7
+```
+
+`scripts/load/d7.ts` starts the application (`tsx`, as `scripts/e2e-mysql-server.ts` does), makes 3,000 people, 2,000 issues, 5 surveys and 5 consultations through the routes, then sends 80 percent reads and 20 percent writes, with five bursts of 300.
+
+**Not met yet. The run that counts is still to be made**, on the integration branch on a quiet machine. Both runs so far were on the developer laptop of the other sections, busy with other containers, against a MySQL 8.4 container of its own with default settings on the Docker Desktop disk.
+
+| p95 (limit) | 1: before the changes, host CPU about 96% | 2: after, host CPU 73% on average, 100% at most |
+|---|---|---|
+| steady reads (500 ms) | 2,806 ms | 300 ms |
+| steady writes (1,500 ms) | 10,370 ms | 1,101 ms |
+| burst reads (500 ms) | 2,428 ms | 3,484 ms |
+| burst writes (1,500 ms) | 4,960 ms | 8,630 ms |
+| 5xx | 6, and 33 more answered as 401 | 0 |
+
+The two runs are not a before-and-after of speed: the machine was loaded differently. What the changes fixed is the errors. The pool's queue of 200 refused calls ("Queue limit reached"), and the session check answered that as 401, which signs a person out; the queue is now 5,000 and a failed check is 503.
+
+**Where the time goes** (server statement statistics of run 2):
+
+| Statement | Calls | Average | Total |
+|---|---|---|---|
+| lock of the audit chain head (`SELECT ... FOR UPDATE`) | 8,112 | 132 ms | 1,069 s |
+| `COMMIT` (all forms) | about 28,000 | 29 ms | about 790 s |
+| each single-statement insert or update of identity and issues | 3,000 to 4,000 | 29 ms | 70 to 120 s each |
+| geography unit by code | 97,286 | 0.2 ms | 24 s |
+
+A durable write costs about 29 ms on this disk, and every audit entry is appended one at a time behind one row lock that is held over that commit, so writes queue behind each other. The buffer pool was not short (1,076 disk reads in 17.6 million requests) and at most 41 connections were open.
+
+Diagnostic runs of 90 seconds with three bursts (`-- --seconds 90 --bursts 3`; they are not the D7 load, and the host CPU differed between them):
+
+| Setting | burst reads p95 | burst writes p95 | host CPU average |
+|---|---|---|---|
+| pool 10 per store (the default), first | 781 ms | 1,745 ms | 69% |
+| pool 30 per store | 582 ms | 1,421 ms | 46% |
+| pool 10, commits not flushed to disk (`innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`; unsafe, only to isolate the disk) | 255 ms | 340 ms | 24% |
+| pool 10, again | 858 ms | 1,842 ms | 74% |
+
+So the commit on this disk and the machine's load decide the result here; the pool of 30 may help but its run also had less other load. **No pool default changed.** To be checked in this order if the quiet run still misses: a disk where a commit takes a few milliseconds; a larger pool for identity (there is no setting for it yet); a shorter hold of the audit head lock.
+
 ## Not measured
 
 - Partitioning of high-volume tables: nothing here is large enough to need it (the biggest, responses, is a few hundred thousand rows in any plausible first year).
 - A server-class machine, a network between app and database, TLS, a warm production buffer pool, or several app instances.
 - Writes under contention on the same counters (covered for correctness by the repository tests, not for speed).
-- A server-class run of section 4, the write cost of its indexes, and the whole request (HTTP, rate limits, audit) under load.
+- A server-class run of section 4 or 5, and the write cost of the indexes of section 4.

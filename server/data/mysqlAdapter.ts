@@ -6,6 +6,8 @@ export interface MysqlConfig {
   host: string; port?: number; user: string; password: string; database: string;
   /** Connections per instance (default 10). */
   poolSize?: number;
+  /** Calls that may wait for a connection before the next one is refused (default 5000). */
+  queueLimit?: number;
   /** TLS. Always on for another machine (it cannot be switched off); optional, and off by default, for a database on this machine. */
   ssl?: boolean;
   /** PEM text of the certificate authority that signed the server certificate; without it the system authorities are used. */
@@ -118,7 +120,9 @@ export class MysqlDb implements Db {
   constructor(cfg: MysqlConfig) {
     const opts: PoolOptions = {
       host: cfg.host, port: cfg.port ?? 3306, user: cfg.user, password: cfg.password, database: cfg.database,
-      connectionLimit: cfg.poolSize ?? 10, waitForConnections: true, queueLimit: 200, connectTimeout: 10_000,
+      // A burst waits for a connection instead of failing: with a queue of 200, the agreed load of 300 requests at once was refused (S-271).
+      // The queue is still bounded, so a database that stops answering cannot take all the memory.
+      connectionLimit: cfg.poolSize ?? 10, waitForConnections: true, queueLimit: cfg.queueLimit ?? 5000, connectTimeout: 10_000,
       charset: "utf8mb4", timezone: "Z",
       // CLIENT_FOUND_ROWS: an UPDATE that sets a column to its current value still counts as a matched row, as in SQLite.
       flags: ["+FOUND_ROWS"],
