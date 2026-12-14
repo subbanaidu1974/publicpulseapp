@@ -27,12 +27,11 @@ export function clamdInstream(data: Buffer, address: ClamdAddress, timeoutMs: nu
     const done = (v: ScanVerdict | Error): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       socket.destroy();
       if (v instanceof Error) reject(v); else resolve(v);
     };
     // One deadline for the whole scan, so a daemon that dribbles cannot hold an upload for ever.
-    const timer = setTimeout(() => done(new Error("virus scanner timed out")), timeoutMs);
+    AbortSignal.timeout(timeoutMs).addEventListener("abort", () => done(new Error("virus scanner timed out")));
     socket.on("error", () => done(new Error("virus scanner is unreachable")));
     socket.on("data", (d) => {
       reply += d.toString("utf8");
