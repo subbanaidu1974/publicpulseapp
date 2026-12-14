@@ -1,0 +1,48 @@
+/**
+ * Reading a migrated file from the object store (S-259). The routes that serve issue photos, consultation recordings and submitted photos ask
+ * here first and fall back to the local file. The routes keep their own access checks; this only chooses where the bytes come from.
+ *
+ *   stored     the copy exists, is `ready` and hashes to what was recorded: serve it
+ *   withdrawn  the copy was taken down or erased: serve nothing, not even the local file
+ *   local      not copied, or the copy cannot be read just now: the local file, as before
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { decryptMedia } from "../civic/issues/media";
+import { contentDb, contentDbFile } from "./db";
+import { RULES, type Purpose } from "./purposes";
+import { MediaRepo } from "./repo";
+import type { SourceName } from "./sources";
+import { objectStore } from "./storeSelect";
+
+export type StoredCopy = { state: "stored"; data: Buffer } | { state: "withdrawn" } | { state: "local" };
+const LOCAL: StoredCopy = { state: "local" };
+
+/** Nothing is opened or created when there is no content database. */
+const hasCopies = (): boolean => process.env.MEDIA_UPLOADS_ENABLED === "1" || !!process.env.MEDIA_DB_URL || (contentDbFile() !== ":memory:" && fs.existsSync(contentDbFile()));
+
+export async function readStored(source: SourceName, ref: string): Promise<StoredCopy> {
+  if (!hasCopies()) return LOCAL;
+  try {
+    const row = await new MediaRepo(await contentDb()).bySource(`${source}:${ref}`);
+    if (!row) return LOCAL;
+    if (row.state === "deleted") return { state: "withdrawn" };
+    if (row.state !== "ready" || !row.object_key) return LOCAL;
+    const stored = await objectStore().get(row.object_key);
+    if (!stored) return LOCAL;
+    let data = stored;
+    if (RULES[row.purpose as Purpose].appEncrypt) {
+      if (stored.subarray(0, 4).toString("latin1") !== "PPM1") return LOCAL;
+      data = decryptMedia(stored, row.id);
+    }
+    return crypto.createHash("sha256").update(data).digest("hex") === row.sha256 ? { state: "stored", data } : LOCAL;
+  } catch (e) {
+    console.error("[media] a stored copy could not be read:", (e as Error).message);
+    return LOCAL;
+  }
+}
+
+export async function storedOrLocal(source: SourceName, ref: string, local: () => Buffer | null): Promise<Buffer | null> {
+  const copy = await readStored(source, ref);
+  return copy.state === "stored" ? copy.data : copy.state === "withdrawn" ? null : local();
+}

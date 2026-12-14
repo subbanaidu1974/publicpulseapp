@@ -154,9 +154,9 @@ describe("migrating existing files into the object store (S-258 S-259) @E2E-397"
     await seed();
     const before = localFiles();
     await migrateMedia({ apply: true, now: T0 });
-    expect(await rollbackMigration({ sources: ["consultation_audio"] })).toEqual({ removed: 1, failed: 0 });
+    expect(await rollbackMigration({ sources: ["consultation_audio"] })).toEqual({ removed: 1, failed: 0, kept: 0 });
     expect(await new MediaRepo(await contentDb()).count()).toBe(3);
-    expect(await rollbackMigration()).toEqual({ removed: 3, failed: 0 });
+    expect(await rollbackMigration()).toEqual({ removed: 3, failed: 0, kept: 0 });
     expect(await listed()).toEqual([]);
     expect(await new MediaRepo(await contentDb()).count()).toBe(0);
     expect(localFiles()).toEqual(before);

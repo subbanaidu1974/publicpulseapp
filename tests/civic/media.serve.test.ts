@@ -1,0 +1,153 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { getStore } from "../../server/civic/core";
+import { identityDb } from "../../server/civic/core/asyncBridge";
+import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
+import { PhotoSubmissions } from "../../server/data/repos/photoSubmissions";
+import { contentDb, setContentDb } from "../../server/media/db";
+import { finalizeMigration, formatFinalizeReport } from "../../server/media/finalize";
+import { migrateMedia, rollbackMigration } from "../../server/media/migrate";
+import { MediaRepo } from "../../server/media/repo";
+import { readStored } from "../../server/media/serve";
+import { objectStore } from "../../server/media/storeSelect";
+import { admin, call, callRaw, draft, endWorld, freshWorld, openConsultation, startServer, stopServer } from "./consultations/helpers";
+
+/** Migrated files are served from the object store, with the local file as fallback, and local copies go only through finalize (S-259). */
+let root = "";
+let photos: Server; let base = "";
+const saved = { ...process.env };
+const DAY = 86_400_000;
+
+beforeAll(async () => {
+  await startServer();
+  const app = express();
+  app.use("/identity", createProfilePhotoRouter((req, _res, next) => { req.person = { id: "p1", tier: "T1" }; next(); }));
+  photos = app.listen(0, "127.0.0.1"); await new Promise((r) => photos.once("listening", r));
+  base = `http://127.0.0.1:${(photos.address() as AddressInfo).port}/identity/photo`;
+});
+afterAll(async () => { photos.close(); await stopServer(); });
+beforeEach(async () => {
+  await freshWorld();
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "pp-serve-"));
+  for (const [k, d] of [["CIVIC_MEDIA_DIR", "issues"], ["PHOTO_SUBMISSIONS_DIR", "photos"], ["CONSULT_AUDIO_DIR", "audio"], ["MEDIA_STORE_DIR", "store"]]) { process.env[k] = path.join(root, d); fs.mkdirSync(process.env[k]!, { recursive: true }); }
+  process.env.MEDIA_UPLOADS_ENABLED = "1";
+});
+afterEach(async () => { endWorld(); (await contentDb()).close(); setContentDb(null); fs.rmSync(root, { recursive: true, force: true }); process.env = { ...saved }; });
+
+const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0]), Buffer.from("scan-serve"), Buffer.from([0xff, 0xd9])]);
+const ogg = () => { const b = Buffer.alloc(4000, 7); b.write("OggS", 0, "latin1"); return b; };
+const localFiles = (k: string): string[] => fs.readdirSync(process.env[k]!, { recursive: true }).map(String).filter((f) => !f.endsWith(".gitignore") && fs.statSync(path.join(process.env[k]!, f)).isFile());
+const getPhoto = async () => { const r = await fetch(base); return { status: r.status, bytes: Buffer.from(await r.arrayBuffer()) }; };
+const putPhoto = async () => expect((await fetch(base, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: new Uint8Array(jpeg) })).status).toBe(200);
+const row = async (prefix: string) => (await new MediaRepo(await contentDb()).migrated(prefix + ":"))[0];
+/** Move the local files aside, so only the store can answer. */
+const hide = (k: string) => { fs.renameSync(process.env[k]!, process.env[k]! + ".aside"); fs.mkdirSync(process.env[k]!); return () => { fs.rmSync(process.env[k]!, { recursive: true }); fs.renameSync(process.env[k]! + ".aside", process.env[k]!); }; };
+
+async function recording() {
+  const d = draft();
+  (d.clauses[0] as { audio?: unknown }).audio = [{ group: "farmers", file_id: "aud-001", duration_s: 42, status: "recorded" }];
+  const { id, creator } = await openConsultation(d as never);
+  expect((await callRaw(creator, "POST", `/${id}/audio/upload?clause=1&group=farmers`, ogg(), { "content-type": "audio/ogg" })).status).toBe(201);
+  expect((await call(await admin(), "POST", `/${id}/audio/review`, { clause: 1, group: "farmers" })).status).toBe(200);
+  return `/${id}/clauses/1/audio/farmers`;
+}
+
+describe("serving migrated files (S-259) @E2E-397", () => {
+  it("an issue-media file comes from the store once copied, from the local file when the store cannot answer, and not at all once taken down", async () => {
+    await putPhoto();
+    const before = await getPhoto();
+    expect(before.status).toBe(200);
+    await migrateMedia({ apply: true });
+    const copy = await row("issue_media");
+    expect((await readStored("issue_media", copy.id)).state).toBe("stored");
+
+    const restore = hide("CIVIC_MEDIA_DIR");
+    expect(await getPhoto()).toEqual(before); // served from the store
+    restore();
+
+    await objectStore().delete(copy.object_key!);
+    expect((await readStored("issue_media", copy.id)).state).toBe("local");
+    expect(await getPhoto()).toEqual(before); // local fallback
+
+    await new MediaRepo(await contentDb()).softDelete(copy.id, new Date().toISOString());
+    expect((await getPhoto()).status).toBe(404);
+  });
+
+  it("a consultation recording is served from the store with ranges, and from the local file when the copy is damaged", async () => {
+    const play = await recording();
+    const before = await callRaw(null, "GET", play);
+    expect(before.status).toBe(200);
+    await migrateMedia({ apply: true, sources: ["consultation_audio"] });
+
+    const restore = hide("CONSULT_AUDIO_DIR");
+    const served = await callRaw(null, "GET", play);
+    expect(served.status).toBe(200);
+    expect(served.bytes).toEqual(before.bytes);
+    const part = await callRaw(null, "GET", play, undefined, { range: "bytes=0-3" });
+    expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 0-3/4000"]);
+    restore();
+
+    await objectStore().put((await row("consultation_audio")).object_key!, Buffer.from("damaged"));
+    expect((await callRaw(null, "GET", play)).bytes).toEqual(before.bytes);
+  });
+});
+
+describe("removing local copies (S-259) @E2E-397", () => {
+  async function seed() {
+    await putPhoto();
+    const play = await recording();
+    const id = "ph_0000000000000001";
+    fs.writeFileSync(path.join(process.env.PHOTO_SUBMISSIONS_DIR!, id + ".jpg"), jpeg);
+    const { createHash } = await import("node:crypto");
+    await new PhotoSubmissions(identityDb()).insert({ id, created_at: "2026-11-27T10:00:00.000Z", state: "TG", ac_no: 5, year: 2023, candidate: "C", claimed_name: "N", relationship: "candidate", holder: "H", contact_enc: "enc", file: id + ".jpg", mime: "image/jpeg", bytes: jpeg.length, sha256: createHash("sha256").update(jpeg).digest("hex") });
+    await new PhotoSubmissions(identityDb()).decide(id, "approved", "admin", null, "2026-11-28T10:00:00.000Z");
+    await migrateMedia({ apply: true });
+    return play;
+  }
+  const all = () => ["CIVIC_MEDIA_DIR", "CONSULT_AUDIO_DIR", "PHOTO_SUBMISSIONS_DIR"].map(localFiles);
+
+  it("is a dry run by default, waits for the stated window, refuses sources not served from the store, and keeps what does not verify", async () => {
+    const play = await seed();
+    const before = all();
+    const served = [(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes];
+    const later = new Date(Date.now() + 8 * DAY);
+
+    await expect(finalizeMigration({ apply: true })).rejects.toThrow(/rollback window/);
+    const noWindow = await finalizeMigration();
+    expect(noWindow.sources.issue_media).toMatchObject({ wouldRemove: 0, kept: { window_not_set: 1 } });
+    const early = await finalizeMigration({ apply: true, windowDays: 7 });
+    expect(early.sources.issue_media).toMatchObject({ removed: 0, kept: { in_rollback_window: 1 } });
+    const dry = await finalizeMigration({ windowDays: 7, now: later });
+    expect(dry.mode).toBe("dry-run");
+    expect(dry.sources.issue_media).toMatchObject({ wouldRemove: 1, removed: 0 });
+    expect(dry.sources.photo_submission).toMatchObject({ refused: "not_served_from_store", seen: 0 });
+    expect(formatFinalizeReport(dry)).toContain("photo_submission: refused");
+    expect(all()).toEqual(before);
+
+    const audio = await row("consultation_audio");
+    const good = await objectStore().get(audio.object_key!);
+    await objectStore().put(audio.object_key!, Buffer.from("damaged"));
+    const unverified = await finalizeMigration({ apply: true, windowDays: 7, now: later, sources: ["consultation_audio"] });
+    expect(unverified.sources.consultation_audio).toMatchObject({ removed: 0, kept: { copy_not_verified: 1 } });
+    expect(all()).toEqual(before);
+    await objectStore().put(audio.object_key!, good!);
+
+    const done = await finalizeMigration({ apply: true, windowDays: 7, now: later });
+    expect([done.sources.issue_media!.removed, done.sources.consultation_audio!.removed]).toEqual([1, 1]);
+    expect(all()).toEqual([[], [], before[2]]); // the submitted photo stays
+    expect([(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes]).toEqual(served);
+    expect(getStore("audit").prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'media.local_removed'").get()).toMatchObject({ n: 2 });
+
+    // Run again: nothing left to do, and the migration still reports the copies as done.
+    expect((await finalizeMigration({ apply: true, windowDays: 0 })).sources.issue_media).toMatchObject({ removed: 0, alreadyRemoved: 1 });
+    expect((await migrateMedia({ apply: true })).sources.issue_media).toMatchObject({ alreadyDone: 1, failed: 0 });
+    // Rollback no longer may remove the only copy of the two finalized files; the photo's copy still has its local file.
+    expect(await rollbackMigration()).toEqual({ removed: 1, failed: 0, kept: 2 });
+    expect([(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes]).toEqual(served);
+  });
+});

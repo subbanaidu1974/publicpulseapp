@@ -24,6 +24,7 @@ import { PhotoSubmissions } from "./data/repos/photoSubmissions";
 import { asyncRoute } from "./data/http";
 import { getMediaScanner } from "./civic/issues/media";
 import { rateLimiter, sharedLimit } from "./security";
+import { readStored } from "./media/serve";
 
 registerMigration("photo_submissions_001", `
 CREATE TABLE IF NOT EXISTS photo_submissions (
@@ -193,7 +194,11 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
   router.get("/photos/admin/submissions/:id/file", requireRole("admin"), asyncRoute(async (req, res) => {
     const row = await repo().fileAndMime(String(req.params.id));
     if (!row) return err(res, 404, "No such submission", "not_found");
-    res.set({ "Cache-Control": "no-store", "Content-Type": row.mime }).sendFile(path.join(dir(), row.file));
+    const copy = await readStored("photo_submission", String(req.params.id)); // a migrated photo comes from the object store (S-259)
+    if (copy.state === "withdrawn") return err(res, 404, "No such submission", "not_found");
+    res.set({ "Cache-Control": "no-store", "Content-Type": row.mime });
+    if (copy.state === "stored") return void res.send(copy.data);
+    res.sendFile(path.join(dir(), row.file));
   }));
 
   router.post("/photos/admin/submissions/:id/decide", requireRole("admin"), express.json({ limit: "4kb" }), asyncRoute(async (req, res) => {

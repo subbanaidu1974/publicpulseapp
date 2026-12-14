@@ -5,13 +5,16 @@
  *   npx tsx scripts/media-migrate.ts --source issue_media --limit 20
  *   npx tsx scripts/media-migrate.ts --apply                 copy (twice is safe), then verify counts and checksums
  *   npx tsx scripts/media-migrate.ts --rollback              remove what this tool copied and clear media_id on the owning rows; local files are not touched
+ *   npx tsx scripts/media-migrate.ts --finalize              dry run of removing local copies that are verified in the store
+ *   npx tsx scripts/media-migrate.ts --finalize --apply --window-days N    remove them, for copies at least N days old (no default)
  *   --json                                                   the report as JSON
  *
  * The store switches (PP_<STORE>_STORE, storeSwitch.ts) apply here as in the server, so a switched store is not read from its frozen file.
- * Local copies are kept. Production with only the local-folder store is refused for --apply and --rollback (nothing real to copy to).
+ * Only --finalize --apply removes a local file. Production with only the local-folder store is refused for --apply and --rollback (nothing real to copy to).
  */
 import { enableStores } from "../server/civic/core/storeSwitch";
 import { isProductionEnv } from "../server/civic/guards";
+import { finalizeMigration, formatFinalizeReport } from "../server/media/finalize";
 import { formatMigrateReport, migrateMedia, rollbackMigration } from "../server/media/migrate";
 import { storeKind } from "../server/media/service";
 import { SOURCE_NAMES, type SourceName } from "../server/media/sources";
@@ -30,9 +33,19 @@ async function main(): Promise<number> {
   if (writes && isProductionEnv() && storeKind() === "local") { console.error("refused: production with the local-folder object store (an S3-compatible store is needed first, S-257)"); return 2; }
   if (flag("--apply") && flag("--rollback")) { console.error("choose --apply or --rollback"); return 2; }
 
+  if (flag("--finalize")) {
+    if (flag("--rollback")) { console.error("choose --finalize or --rollback"); return 2; }
+    const raw = value("--window-days") ?? process.env.MEDIA_ROLLBACK_WINDOW_DAYS;
+    const windowDays = raw === undefined || raw.trim() === "" ? undefined : Number(raw);
+    if (windowDays !== undefined && !(Number.isFinite(windowDays) && windowDays >= 0)) { console.error("--window-days must be a number of days, 0 or more"); return 2; }
+    if (flag("--apply") && windowDays === undefined) { console.error("refused: state the rollback window with --window-days N (or MEDIA_ROLLBACK_WINDOW_DAYS)"); return 2; }
+    const r = await finalizeMigration({ apply: flag("--apply"), sources, windowDays });
+    console.log(flag("--json") ? JSON.stringify(r, null, 2) : formatFinalizeReport(r));
+    return Object.values(r.sources).some((s) => s!.failed > 0) ? 1 : 0;
+  }
   if (flag("--rollback")) {
     const r = await rollbackMigration({ sources });
-    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed. Local files were not touched.`);
+    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed, ${r.kept} kept (no matching local file). Local files were not touched.`);
     return r.failed ? 1 : 0;
   }
   const report = await migrateMedia({ apply: flag("--apply"), sources, limit });
