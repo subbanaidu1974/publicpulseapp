@@ -1,6 +1,6 @@
 # Public datasets: files or MySQL (S-255)
 
-**Decision (December 2026): no public read moves to MySQL. The JSON and GeoJSON files stay authoritative and versioned in git, the history API keeps using the history store (SQLite by default, MySQL when `HISTORY_DB_URL` is set), and the other election routes keep answering from the files held in memory.** The measurements below show no latency or size gain from MySQL on the history-heavy reads that would justify a second serving path.
+**Decision (December 2026): no public read moves to MySQL. The JSON and GeoJSON files stay authoritative and versioned in git, the history API keeps using the history store (SQLite by default, MySQL when `HISTORY_DB_URL` is set), and the other election routes keep answering from the files held in memory.** The measurements below show no latency, size, throughput or memory gain from MySQL on the history-heavy reads that would justify a second serving path. A CDN, if one is added, sits in front of files only: it is a way to deliver the files, not a third place for the data.
 
 ## What was measured
 
@@ -50,6 +50,41 @@ Building the store took about 0.7 s into SQLite and 6.0 to 6.3 s into MySQL.
 - **What matters for payload is answering the question on the server**: about 1.5 KB gzipped instead of 543 KB for one seat. The app already does this, from memory or from the history store.
 - **MySQL is for deployment shape, not speed**: it lets several app instances share one history store with its append-only revision log. That is what `HISTORY_DB_URL` is for.
 
+## Concurrency and memory (13 December 2026)
+
+Each way of serving ran in a Node process of its own, with the load generator in another, for 5 seconds at each step, then the process was asked what it holds. MySQL was a local 8.4.13 container used by nothing else, API pool of 10.
+
+```
+MEASURE_MYSQL_URL=mysql://<user>:<password>@127.0.0.1:<port> MEASURE_MYSQL_CONTAINER=<container> npx tsx scripts/measure-datasets.ts 100
+```
+
+Requests a second (p95, ms) with 1, 16 and 64 callers at once. No request failed.
+
+| Way of serving | Read | 1 | 16 | 64 |
+|---|---|---|---|---|
+| whole files (static, both election files, 8.9 MB a request) | any | 45 (34) | 68 (374) | 65 (1,395) |
+| memory | one seat | 1,697 (0.8) | 3,498 (6) | 3,792 (19) |
+| memory | one party | 1,468 (0.9) | 2,114 (9) | 2,037 (39) |
+| history, SQLite | one seat | 421 (4) | 464 (44) | 454 (152) |
+| history, SQLite | one party | 226 (7) | 246 (83) | 252 (274) |
+| history, MySQL | one seat | 120 (14) | 977 (25) | 1,121 (68) |
+| history, MySQL | one party | 195 (8) | 1,260 (16) | 1,486 (52) |
+
+| Memory | Size |
+|---|---|
+| a bare Express process | 113 MiB resident |
+| plus static files, after load | 126 MiB |
+| with the election files parsed (memory), at start / after load | 119 / 132 MiB (heap 24 to 26 MiB against 20 bare) |
+| history API on SQLite, after load | 134 MiB |
+| history API on MySQL, after load | 177 MiB (driver and pool) |
+| the MySQL server container, before / after the load | 474 / 515 MiB (128 MiB buffer pool; almost all of it is there with no data) |
+| storage: source files / SQLite file / MySQL tables | 8.6 / 3.1 / 6.9 MiB |
+
+- **Holding the files in the server costs about 6 MiB of heap.** Memory is not a reason to move them.
+- **In-memory filtering has the highest throughput**, 2 to 3.4 times MySQL at 64 callers.
+- **MySQL carries more concurrent load than SQLite** (2.5 to 6 times at 64 callers): the SQLite query runs on the application's event loop, one at a time. This matters if `/api/v1/history/*` ever becomes busy; then set `HISTORY_DB_URL`, or serve those answers from memory. It does not change where the files live.
+- **Whole files are limited by their size**, about 600 MB a second over loopback here; on a real link this is what a CDN is for, and only for this: caching the files (and, with cache headers, finished responses) closer to readers. It cannot filter or query them.
+
 ## Consequences
 
 | Data | Where it is served from |
@@ -65,8 +100,8 @@ No source, licence or provenance value changes, and no response shape changes.
 ## Not measured
 
 - A CDN: none exists for this project, so edge caching, transfer over a real network and cache hit rates are unknown.
-- Concurrency and throughput: requests were sequential.
-- Memory use of holding the files in the server process.
+- Concurrency beyond one laptop: the load generator, the server and MySQL shared it, over loopback, for 5 seconds a step.
+- Memory of the application's own election handlers: the script's in-memory handlers stand in for them.
 - A managed or remote MySQL, where each query also pays network time; this would make the MySQL column worse for reads that issue several queries.
 
 ## When to look again

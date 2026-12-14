@@ -3,14 +3,17 @@
  *
  *   npx tsx scripts/read-perf.ts [rows]             default 200000 issues, SQLite in memory (CIVIC_DB is forced to :memory:)
  *   npx tsx scripts/read-perf.ts --mysql [rows]     the same on the MySQL server of MYSQL_TEST_URL, in a new database that is dropped afterwards
+ *                                                   (name: MEASURE_DB_PREFIX, default pp_measure_, then a random part)
+ *   ... --rebuttal-every=N                          one officer rebuttal in N issues (default 50)
  *
  * What it does, in this order:
  *  1. Fills an issues store (the real migrations; on MySQL the generated baseline) with INVENTED rows: about three events, one appeal in
- *     twenty, and one rebuttal in fifty per issue, a few thousand villages. Nothing here is election or person data.
+ *     twenty, and one rebuttal in fifty per issue (--rebuttal-every), a few thousand villages. Nothing here is election or person data.
  *  2. Runs every hot read through `observeDb` (server/data/observe.ts, the slow query log of S-267) with a low threshold, so what it prints as
  *     "slow" is what the log would show: statement text with literals masked.
  *  3. Prints, per read, the query plan of the statement the read sent and the median of several runs.
  *  4. Creates the candidate indexes (server/civic/issues/readIndexes.ts) and prints the same again, before and after ANALYZE.
+ *  5. Creates the officer_rebuttal index (REBUTTAL_INDEX, its MySQL form from upgrades.ts) on top and prints the same again.
  *
  * It measures this machine only. Numbers from a laptop are evidence for "this scans a table", not for production latency
  * (docs/backend/READ_PERFORMANCE.md). The MySQL account needs the right to create and drop a database.
@@ -25,6 +28,7 @@ process.env.CIVIC_SLOW_QUERY_MS ??= "0";
 const args = process.argv.slice(2);
 const onMysql = args.includes("--mysql");
 const rows = Math.max(1000, Number(args.find((a) => /^\d+$/.test(a))) || 200_000);
+const every = Math.max(1, Number(args.find((a) => a.startsWith("--rebuttal-every="))?.split("=")[1]) || 50);
 
 /** The database to measure, and how to remove it again. */
 async function openStore(): Promise<{ raw: Db; label: string; drop: () => Promise<void> }> {
@@ -40,7 +44,7 @@ async function openStore(): Promise<{ raw: Db; label: string; drop: () => Promis
   const { MysqlDb, migrate, parseMysqlUrl } = await import("../server/data");
   const { issuesMysqlMigrations } = await import("../server/data/schema/issues");
   const admin = new MysqlDb({ ...parseMysqlUrl(url, "mysql"), poolSize: 1 });
-  const name = "pp_w4_perf_" + crypto.randomBytes(5).toString("hex");
+  const name = (process.env.MEASURE_DB_PREFIX || "pp_measure_") + "perf_" + crypto.randomBytes(5).toString("hex");
   await admin.run(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
   const raw = new MysqlDb({ ...parseMysqlUrl(url, name), poolSize: 2 });
   const drop = async () => { await raw.close(); await admin.run(`DROP DATABASE ${name}`); await admin.close(); };
@@ -61,7 +65,9 @@ async function insert(db: Db, table: string, cols: string[], values: Param[][]):
 async function measure(raw: Db, label: string): Promise<void> {
   const { IssueReads } = await import("../server/data/repos/issueReads");
   const { observeDb } = await import("../server/data/observe");
-  const { READ_INDEXES } = await import("../server/civic/issues/readIndexes");
+  const { READ_INDEXES, REBUTTAL_INDEX } = await import("../server/civic/issues/readIndexes");
+  const { UPGRADES } = await import("../server/data/schema/upgrades");
+  const REBUTTAL_INDEX_MYSQL = UPGRADES.issues.find((u) => u.sqlite === "issues_006_rebuttal_index")!.schema!;
 
   /* ---- invented volume ---- */
   const villages = Array.from({ length: 4000 }, (_, i) => "V-" + String(i).padStart(5, "0"));
@@ -81,7 +87,7 @@ async function measure(raw: Db, label: string): Promise<void> {
       issues.push([issue, cat, "invented report " + n, village, dept, status, moderation, "pseud-" + (n % 50_000), iso(n), iso(n), iso(n + 60 * 24 * 3), 0, n % 40 === 0 ? "assisted" : "app", 0]);
       for (let e = 0; e < 3; e++) events.push([issue, e === 0 ? "reported" : "status", status, village, cat, dept, iso(n + e)]);
       if (n % 20 === 0) appeals.push([id(n, "a"), issue, "pseud-" + n, "invented", n % 40 === 0 ? "pending" : "decided", iso(n + 5)]);
-      if (n % 50 === 0) rebuttals.push([id(n, "r"), issue, "officer-" + (n % 300), "invented answer", iso(n + 9)]);
+      if (n % every === 0) rebuttals.push([id(n, "r"), issue, "officer-" + (n % 300), "invented answer", iso(n + 9)]);
     }
     await raw.tx(async (tx) => {
       await insert(tx, "issue", ["id", "category", "desc_en", "village_lgd", "department", "status", "moderation", "reporter_id", "created_at", "updated_at", "sla_due", "esc_level", "channel", "mod_escalated"], issues);
@@ -112,6 +118,7 @@ async function measure(raw: Db, label: string): Promise<void> {
     { name: "public list, a later page", run: () => reads.publicList([], [], { created: iso(Math.floor(rows / 2)), id: "ffffffff" }) },
     { name: "issue timeline (detail page)", run: () => reads.timeline(mid) },
     { name: "officer rebuttals of one issue", run: () => reads.rebuttalsOf(mid) },
+    { name: "rebuttal time-tie check (on insert)", run: () => recording.all("SELECT 1 AS x FROM officer_rebuttal WHERE issue_id = ? AND at = ?", [mid, iso(0)]) },
     { name: "appeals of one issue", run: () => reads.appealsOf(mid) },
     { name: "moderation queue (held)", run: () => reads.heldPage("held", null, 50) },
     { name: "open queue by due date", run: () => reads.openQueue(0, 50) },
@@ -140,6 +147,7 @@ async function measure(raw: Db, label: string): Promise<void> {
   const analyze = async () => { await raw.all(raw.engine === "sqlite" ? "ANALYZE" : "ANALYZE TABLE issue, issue_event, issue_appeal, officer_rebuttal"); };
   // The migration already made the indexes: take them away so "before" is the store as it was.
   for (const i of index) await raw.exec(raw.engine === "sqlite" ? `DROP INDEX IF EXISTS ${i.name}` : `DROP INDEX ${i.name} ON ${i.table}`);
+  await raw.exec(raw.engine === "sqlite" ? "DROP INDEX IF EXISTS officer_rebuttal_issue" : "DROP INDEX officer_rebuttal_issue ON officer_rebuttal").catch(() => undefined);
   if (raw.engine === "mysql") await analyze(); // MySQL keeps statistics of its own; refresh them so "before" is not judged on an empty table
   const before = await pass("before: no candidate index");
   console.log("\nslow query log at 5 ms (statement text, literals masked):");
@@ -150,8 +158,18 @@ async function measure(raw: Db, label: string): Promise<void> {
   const fresh = await pass("after: candidate indexes created, statistics not refreshed");
   await analyze();
   const after = await pass("after: candidate indexes created and ANALYZE run");
-  console.log("\nbefore -> after -> after ANALYZE (median of 7 runs, ms):");
-  for (const q of qs) console.log(`  ${q.name.padEnd(38)} ${before.get(q.name)!.toFixed(2).padStart(9)} -> ${fresh.get(q.name)!.toFixed(2).padStart(9)} -> ${after.get(q.name)!.toFixed(2).padStart(9)}`);
+  // what the index costs a write: 2000 rebuttals inserted in one transaction each way
+  const writes = async (tag: string) => { const t = performance.now(); await raw.tx((tx) => insert(tx, "officer_rebuttal", ["id", "issue_id", "officer_tag", "text", "at"], Array.from({ length: 2000 }, (_, n) => [id(n, tag), id(n, "i"), "officer-x", "invented answer", iso(n)]))); const ms = performance.now() - t; await raw.run("DELETE FROM officer_rebuttal WHERE officer_tag = 'officer-x'"); return ms; };
+  const writeWithout = await writes("w0");
+  const t = performance.now();
+  await raw.exec(raw.engine === "sqlite" ? REBUTTAL_INDEX : REBUTTAL_INDEX_MYSQL);
+  const built = performance.now() - t;
+  const writeWith = await writes("w1");
+  await analyze();
+  const last = await pass("after: officer_rebuttal index too");
+  console.log(`\nofficer_rebuttal: ${Math.ceil(rows / every)} rows; index built in ${built.toFixed(0)} ms; 2000 inserts ${writeWithout.toFixed(0)} ms without, ${writeWith.toFixed(0)} ms with`);
+  console.log("\nbefore -> after -> after ANALYZE -> with the rebuttal index (median of 7 runs, ms):");
+  for (const q of qs) console.log(`  ${q.name.padEnd(38)} ${before.get(q.name)!.toFixed(2).padStart(9)} -> ${fresh.get(q.name)!.toFixed(2).padStart(9)} -> ${after.get(q.name)!.toFixed(2).padStart(9)} -> ${last.get(q.name)!.toFixed(2).padStart(9)}`);
 }
 
 async function main(): Promise<void> {

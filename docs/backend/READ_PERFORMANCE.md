@@ -1,6 +1,6 @@
 # Read performance of the issues store (S-268)
 
-What this is: the public and queue reads of the issues store that scanned a whole table, the indexes added for them, and the numbers before and after. What it is not: a measurement of production. Every number below is a **laptop number** from invented rows, from `npm run perf:reads` (`scripts/read-perf.ts`): SQLite in memory, and since S-268's second pass MySQL 8.4 in a local container (`npm run perf:reads -- --mysql`). No real data, no read replica and no load test was involved, and nothing here has run under real traffic.
+What this is: the public and queue reads of the issues store that scanned a whole table, the indexes added for them, and the numbers before and after. What it is not: a measurement of production. Every number below is a **laptop number** from invented rows, from `npm run perf:reads` (`scripts/read-perf.ts`): SQLite in memory, and since S-268's second pass MySQL 8.4 in a local container (`npm run perf:reads -- --mysql`). No real data was involved and nothing here has run under real traffic. No read replica is provisioned; one was rehearsed on one machine (the last section).
 
 ## How the reads were found
 
@@ -25,7 +25,7 @@ The query plans for those four were `SCAN` of the whole table, with a temporary 
 
 All are plain `CREATE INDEX IF NOT EXISTS` (expand only; nothing is dropped or renamed), so the migration is safe to run twice. They add write cost: each new issue, event or appeal writes one to three more index entries. This was not measured; the issues store has far more reads than writes.
 
-Measured and left out: an index on `created_at` alone (the planner did not use it once `issue_moderation` existed), and one on `officer_rebuttal (issue_id)`: 0.2 ms at 200,000 issues, below the slow-query threshold.
+Measured and left out: an index on `created_at` alone (the planner did not use it once `issue_moderation` existed). The one on `officer_rebuttal` was added later (below).
 
 ## Numbers (median of 7 runs, milliseconds, 200,000 issues, SQLite in memory, one laptop)
 
@@ -61,7 +61,7 @@ The indexes are in the baseline (`issues.mysql.sql`: the indexed text columns be
 | appeals of one issue | `ALL`, no key, 9,755 rows, filesort | `ref`, 1 row, filesort | `issue_appeal_issue` |
 | moderation queue (held) | `ALL`, 184,372 rows, filesort, and three `ALL` of `issue_appeal` per row | `ref`, 2,000 rows; the three appeal lookups `ref`, 1 row | `issue_moderation`, `issue_appeal_issue` |
 | officer queue | `ALL`, no key, 184,372 rows, filesort | `ref`, 92,186 rows, no filesort | `issue_due` |
-| officer rebuttals of one issue | `ALL`, no key, 3,971 rows, filesort | the same (no index for it) | none |
+| officer rebuttals of one issue | `ALL`, no key, 3,971 rows, filesort | the same (this run was before its index, below) | none |
 | public feed after the newest events | `range` on `PRIMARY`, 100 rows | the same | not one of the five |
 
 MySQL uses each of the five. The estimated row counts of the list and queue reads are the size of the matching range; the reads stop at their `LIMIT`.
@@ -82,18 +82,78 @@ MySQL uses each of the five. The estimated row counts of the list and queue read
 
 The one-village regression seen on SQLite (below the SQLite table) did not appear on MySQL.
 
-**One candidate for later, not added:** the rebuttals of one issue scan `officer_rebuttal` on MySQL too. It took 2 to 4 ms with 4,000 rebuttals and crossed the 5 ms slow-query threshold at least once; the cost grows with the table. An index on `officer_rebuttal (issue_id)` would be a schema change and has not been measured on MySQL.
+## Officer rebuttals by issue (13 December 2026, measured on MySQL and added)
+
+The issue page reads the rebuttals of one issue, and `insertRebuttal` looks for a rebuttal with the same time before it writes. Both scanned `officer_rebuttal`. The cost grows with the table, so it was measured at two sizes: 4,000 rebuttals (one issue in 50) and 100,000 (`--rebuttal-every=2`).
+
+```
+MYSQL_TEST_URL=mysql://root:<password>@127.0.0.1:3307 MEASURE_DB_PREFIX=pp_measure_ npx tsx scripts/read-perf.ts --mysql 200000 --rebuttal-every=2
+npx tsx scripts/read-perf.ts 200000 --rebuttal-every=2
+```
+
+| Median of 7, ms | MySQL 4,000: without / with | MySQL 100,000: without / with | SQLite 100,000: without / with |
+|---|---|---|---|
+| rebuttals of one issue | 1.8 / 0.51 | 26.5 / 0.80 | 4.5 / 0.02 |
+| time-tie check on insert | 2.0 / 0.35 | 23.8 / 0.81 | 4.5 / 0.01 |
+
+At 100,000 rows both reads are far over the 5 ms slow-query threshold, so the index was added: migration `issues_006_rebuttal_index` (`(issue_id, at)`), and on MySQL the upgrade entry in `server/data/schema/upgrades.ts` (`(issue_id(190), at(32))`, a prefix index, because both columns are `MEDIUMTEXT` in the frozen baseline; a release with it needs `db:migrate` on a switched store). Building it on 100,000 rows took 0.6 s on MySQL. Write cost on MySQL, 2,000 inserts in one transaction: 58 ms without and 254 ms with at 100,000 rows (about 0.1 ms per rebuttal; officers write few), and noise at 4,000.
 
 ## Not measured
 
 - **Real volume.** The MySQL plans above are for invented rows with an invented spread; take them again with real volume after the cutover.
-- Writes (the cost of the indexes), concurrent load, a disk-backed store, and the other stores (identity, survey, history, media hub): not looked at here. The survey and history reads are in S-274.
+- Writes of the five first indexes, and a disk-backed SQLite store. Concurrent load and the identity store's hot paths are in docs/backend/CAPACITY_MEASUREMENTS.md (S-274).
 - The slow query log wrapper (S-267) is not yet on the integrated `Db` handles, so there is no log from a running server to read: the log in this document is the script's own.
 
 ## Read-only database for public reads
 
-`server/data/readonly.ts`, switched on by `CIVIC_ISSUES_READ_DB_URL` (`mysql://...` with a user that has SELECT only, or `sqlite:<file>` opened read-only). Used by the public issue list and feed only (`feedPage`, `pageIssues` in `server/civic/issues/public.ts`); unset, which is the default, they use the primary as before.
+`server/data/readonly.ts`, switched on by `CIVIC_ISSUES_READ_DB_URL` (`mysql://...` with a user that has SELECT only, or `sqlite:<file>` opened read-only). Used by the public issue list and feed only (`feedPage`, `pageIssues` in `server/civic/issues/public.ts`); unset, which is the default, they use the primary as before. The single issue page and everything about a person's own data always use the primary.
 
-- **No read replica exists.** The setting is the switch for when one does. What was tested: a SQLite file opened read-only beside the primary (tests/backend/readonly.test.ts): reads answered, every write and a second statement refused, a handle that cannot be opened or that throws falls back to the primary with a log line. The MySQL branch of `openReadOnly` is exercised on MySQL 8.4 (tests/backend/readonlyMysql.test.ts, E2E-436): reads answered, writes refused by the handle (even with an account that may write) and by the server for a SELECT-only user, and a read the second connection cannot answer (no right to the table, no server on the port) repeated on the primary. That "replica" is the same database on the same server.
-- Replica lag: a public issue taken down on the primary stays in the replica's list until it catches up. The list is already cached by browsers and proxies for 60 seconds, but a lag longer than that, for a takedown, is a decision for the owner before a replica is used. The single issue page (`publicIssue`) and everything about a person's own data stay on the primary for that reason.
-- Not tested: a route-level request answered from a read-only database (the issues store of the tests is in memory, which cannot be opened a second time).
+**No replica is provisioned.** The switch was rehearsed against a real one on 13 December 2026:
+
+```
+npx tsx scripts/read-perf-replica.ts
+```
+
+It starts two containers of its own from the local `mysql:8.4` image (GTID replication, default durability and 4 applier workers), seeds 20,000 invented issues, points the issues store at the primary and `CIVIC_ISSUES_READ_DB_URL` at the replica with a SELECT-only user, measures, and removes the containers (about 7 minutes). Both servers were on one laptop under Docker Desktop, so there is no network between them: the lag below is a floor, and the write rates are what this disk does, not what a server does.
+
+### Lag and takedown visibility
+
+"Takedown visibility" is the time from the commit of a takedown on the primary until the public list query, on the replica, no longer returns the issue. Milliseconds; two runs.
+
+| | run 1 | run 2 |
+|---|---|---|
+| idle: row visible on the replica, p50 / p95 / max (200) | 30 / 61 / 367 | 23 / 40 / 59 |
+| idle: takedown gone, p50 / p95 / max (50) | 29 / 64 / 107 | 24 / 38 / 43 |
+| one UPDATE of all 20,000 rows: replica behind by | 415 | 453 |
+
+Under one-row writes from 16 writers, one takedown after 30 s of load:
+
+| Writes per second (offered) | takedown gone, run 1 | run 2 | `Seconds_Behind_Source` at the takedown |
+|---|---|---|---|
+| 50 | 30 ms | 39 ms | 0 to 1 |
+| 100 | 78 ms | 30 ms | 0 |
+| 250 | 22 s | 27 s | 13 to 16 |
+| 500 (reached 338 to 364) | 40 s | 42 s | 18 to 19 |
+| unpaced (323 to 368) | 37 s | 45 s | 16 to 19 |
+
+Up to 100 writes a second the replica keeps up. From 250 the applier cannot keep pace and the backlog grows for as long as the load lasts: a takedown then stays in the public list for tens of seconds, and longer under a longer burst. `Seconds_Behind_Source` reads lower than the delay a takedown really sees.
+
+### When the replica fails
+
+Time for one `listIssues` request (which also resolves each row's place, so a normal one takes 150 to 240 ms here in run 2).
+
+| Replica | Result |
+|---|---|
+| container stopped | every request answered by the primary, p50 178 ms, worst 316 ms; after a restart it is used again |
+| container paused (holds connections, answers nothing) | **before the fix:** requests hung; 45 s with no answer (the script's limit). **After:** the first request takes 2.2 s, the next ones 0.18 s; all 10 answered |
+| replication stopped, server still answering | **the taken-down issue stays in the public list, for as long as replication is stopped**; no error, no fallback; `Seconds_Behind_Source` is NULL. The single issue page (primary) already answers 404. It left the list 32 to 45 ms after replication was restarted |
+
+**The fix the rehearsal led to:** a read the replica has not answered within `CIVIC_ISSUES_READ_TIMEOUT_MS` (default 2000) goes to the primary, and after any failure the replica is left alone for 10 s, then tried by one request at a time.
+
+### Before a replica is used (owner and operator)
+
+- **Lag is not checked by the application.** Alert on `Replica_IO_Running`, `Replica_SQL_Running` and the lag (better a heartbeat row than `Seconds_Behind_Source`), and unset the URL when a replica is behind or stopped. The list is already cached by browsers and proxies for 60 seconds; whether a longer delay for a takedown is acceptable is the owner's decision. Default stays off.
+- Measure again on the real servers: network delay, their disks and their write rate.
+- Not measured: more than one replica, semi-synchronous replication, a route-level HTTP request (the script calls `listIssues`, which the route calls), a network partition that drops packets (the deadline covers it; the paused container is the closest rehearsal).
+
+The SQLite and single-server tests stay in `tests/backend/readonly.test.ts` and `tests/backend/readonlyMysql.test.ts` (E2E-436).

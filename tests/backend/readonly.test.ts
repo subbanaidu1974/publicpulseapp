@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SqliteDb, type Db } from "../../server/data";
 import { closeReadOnlyForTests, publicReadDb, readOnly, withFallback } from "../../server/data/readonly";
 
-/** The optional read-only database for public reads (S-268). No replica exists: the second handle here is the SAME database file opened read-only. */
+/** The optional read-only database for public reads (S-268). No replica here: the second handle is the SAME database file opened read-only. */
 let dir = "";
 let primary: Db | null = null;
 afterEach(async () => {
@@ -67,5 +67,22 @@ describe("read-only database for public reads (S-268) @E2E-359", () => {
     expect(await both.all("SELECT v FROM t")).toEqual([{ v: "one" }]);
     expect(await both.get("SELECT v FROM t")).toEqual({ v: "one" });
     expect(failures).toHaveLength(2);
+  });
+
+  it("a replica that does not answer is given up after the deadline, left alone for a while, and used again once it answers", async () => {
+    const { db } = await fileDb();
+    let asked = 0, frozen = true;
+    const replica: Db = { ...readOnly(db), all: async <T>() => { asked++; if (frozen) return new Promise<T[]>(() => undefined); return [{ v: "replica" }] as T[]; } };
+    const failures: unknown[] = [];
+    const pub = withFallback(replica, db, (e) => failures.push(e), { timeoutMs: 30, skipMs: 150 });
+    expect(await pub.all("SELECT v FROM t")).toEqual([{ v: "one" }]); // after 30 ms
+    expect(String(failures[0])).toMatch(/did not answer in 30 ms/);
+    expect(await pub.all("SELECT v FROM t")).toEqual([{ v: "one" }]); // at once, without asking it
+    expect(asked).toBe(1);
+    frozen = false;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await pub.all("SELECT v FROM t")).toEqual([{ v: "replica" }]);
+    expect(await pub.all("SELECT v FROM t")).toEqual([{ v: "replica" }]);
+    expect(asked).toBe(3);
   });
 });

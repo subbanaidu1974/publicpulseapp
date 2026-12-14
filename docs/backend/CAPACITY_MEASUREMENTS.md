@@ -6,7 +6,7 @@
 MEASURE_MYSQL_URL=mysql://<user>:<password>@127.0.0.1:<port> npx tsx scripts/measure-capacity.ts [explain,pool,ids]
 ```
 
-Rule followed: something changes only where the number supports it. One thing changed (the response index below); everything else is recorded as "no change".
+Rule followed: something changes only where the number supports it. What changed is named where it was measured (the response index in section 1; four indexes and the public list batch in section 4); everything else is recorded as "no change".
 
 ## 1. EXPLAIN of the hottest survey and history queries
 
@@ -49,9 +49,63 @@ Throughput of spends grows in step with the pool (each spend holds a connection 
 
 BINARY(16) is 2.4 times smaller in the indexes and 23 percent smaller in the data, and inserts 16 percent faster; point lookups are not faster (slightly slower here, since every value passes through a buffer conversion). **No change:** the ids in the code are prefixed random strings, not UUIDs, in `VARCHAR(190)` columns, and a switch would touch every repository, every SQL text and every export for a saving that matters only at tens of millions of rows. Revisit if a table passes that size or the buffer pool stops holding the indexes.
 
+## 4. Identity and issues hot paths (13 December 2026)
+
+```
+MEASURE_MYSQL_URL=mysql://<user>:<password>@127.0.0.1:<port> npx tsx scripts/measure-capacity.ts identity,issues
+```
+
+The statements are captured from the repositories while they run (`scripts/measure-capacity-hot.ts`), then explained. Same laptop, a MySQL 8.4.13 container used by nothing else, default settings (128 MiB buffer pool), on the Docker Desktop disk, where a commit is slow. Invented rows: identity 200,000 persons, 400,000 sessions, 50,000 households, 100,000 members, 50,000 enrolments; issues 200,000 issues, 600,000 events, 400,000 support marks, 100,000 rebuttals. Two runs on one evening; the absolute throughput of the second was often 2 to 3 times lower than of the first at small pool sizes (other work on the machine), so only the plans and large ratios are conclusions.
+
+### Identity
+
+Keyed already, 0.45 to 1.7 ms: the signed-in request (session join person, then roles), session touch and list, role check, sign-in by phone, one-time code read, PIN lock check.
+
+Scanned a whole table, and got an index (p50, before and after):
+
+| Read | Before | After |
+|---|---|---|
+| household of a head | `ALL` of 54k rows, 10 ms | `idx_hh_household_head`, 0.5 ms |
+| household members | `ALL` of 104k rows, 27 ms | `idx_hh_member_household`, 0.6 ms |
+| household pending invites | `ALL` of 16k rows, 6 ms | `idx_hh_invite_household`, 0.6 ms |
+| enrolment by activation code | `ALL` of 53k rows, 18 ms | `idx_enrolments_code`, 0.6 ms |
+
+Migrations `households_004_indexes` and `identity_005_enrolment_code_index` with their MySQL upgrades (prefix indexes, because the baseline columns are `MEDIUMTEXT`). A release with them needs `db:migrate` on a switched identity store. Their write cost was not measured.
+
+The **rate limit check** is the slowest keyed path (12 to 16 ms): one transaction of delete, locked count, insert, commit. Its time is the commit, so its throughput grows with the pool: 68 (pool 1), 320 (8), 720 (16) a second in the second run. No change: an index cannot help, and it is the same commit cost as the survey spend in section 2.
+
+### Issues
+
+| Path | p50 | Note |
+|---|---|---|
+| issue page (row, timeline, support, rebuttals) | 3 to 4 ms | all four by index |
+| has this person supported it, merge candidates of a new report | 0.7 to 1.2 ms | by index |
+| public list, newest page, 500 rows read (before the change below) | 5 to 7 ms | by index |
+| public list, 51 rows | 2.3 ms | the same plan |
+| public feed from the start (500 events) | 2 ms | primary key range |
+| support counts of 500 issues | 4 to 5 ms | by primary key |
+| **all visible issues** (department and state metrics) | **0.5 to 1.6 s** | loads every visible issue into the process; no index can help |
+| **moderation metrics, all time** (admin) | **0.16 to 0.33 s** | full scans, by design of the figures |
+
+**Change made: the public list reads only the page it shows.** It read 500 rows, each with a support count, to show 50. Throughput of that query with 64 callers in the second run, pages a second (500 rows against 51 rows): pool 1: 69 / 296, pool 4: 160 / 1,083, pool 16: 721 / 4,741, pool 32: 606 / 4,494. `pageIssues` now asks for the page plus one row; a list filtered by mandal, district or constituency still reads 500 at a time, because that filter runs in the application.
+
+**Found, not changed:** the department and state metrics load every visible issue on each call. At this volume that is half a second or more and a large allocation per request; it needs an aggregate query or a cached figure, a change to the metrics code and its privacy thresholds, not an index or a pool size.
+
+### Pool size
+
+| Pool | signed-in requests/s | issue pages/s | support taps/s |
+|---|---|---|---|
+| 1 | 380 to 410 | 80 to 250 | 23 to 48 |
+| 4 | 1,460 to 1,770 | 230 to 1,120 | 135 to 160 |
+| 8 | 2,900 to 3,300 | 810 to 1,790 | 240 to 250 |
+| 16 | 4,400 to 5,600 | 2,360 to 3,170 | 450 to 560 |
+| 32 | 3,900 to 5,200 | 2,450 to 3,770 | 740 to 820 |
+
+Reads gain little beyond 16 connections; writes keep gaining because each waits for a commit. **The default stays 10 per store:** no load target has been agreed, the server's connection limit (151 by default) is shared by every store, instance and tool (this script itself hit it when it left its pools open), and server-class disks change the write numbers completely. Set it from a load test on the real server.
+
 ## Not measured
 
 - Partitioning of high-volume tables: nothing here is large enough to need it (the biggest, responses, is a few hundred thousand rows in any plausible first year).
 - A server-class machine, a network between app and database, TLS, a warm production buffer pool, or several app instances.
 - Writes under contention on the same counters (covered for correctness by the repository tests, not for speed).
-- The identity and issues stores (other developers' areas).
+- A server-class run of section 4, the write cost of its indexes, and the whole request (HTTP, rate limits, audit) under load.

@@ -110,6 +110,12 @@ CREATE TABLE IF NOT EXISTS hh_transfer (
 CREATE INDEX IF NOT EXISTS idx_hh_transfer_household ON hh_transfer(household_id, status);
 `);
 
+// S-274: the household page and the invite checks scanned these tables (docs/backend/CAPACITY_MEASUREMENTS.md).
+registerMigration("households_004_indexes", `
+CREATE INDEX IF NOT EXISTS idx_hh_household_head ON hh_household(head_person_id);
+CREATE INDEX IF NOT EXISTS idx_hh_member_household ON hh_member(household_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_hh_invite_household ON hh_invite(household_id, status);`);
+
 type Row = Record<string, unknown>;
 const st = (): HouseholdStore => new HouseholdStore(identityDb());
 const fail = (res: Response, code: number, error: string, extra: Record<string, unknown> = {}) => { res.status(code).json({ error, ...extra }); };

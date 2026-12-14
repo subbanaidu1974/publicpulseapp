@@ -5,7 +5,7 @@
  */
 export const READ_INDEXES: string[] = [
   // issue detail: the timeline by issue; and appeals by issue (the moderation queue reads the pending appeal of every row it lists).
-  // Rebuttals by issue were measured too: 0.2 ms on 200,000 issues, under the slow-query threshold, so no index.
+  // Rebuttals by issue got their index later (REBUTTAL_INDEX below): this list is frozen, databases have applied it.
   "CREATE INDEX IF NOT EXISTS issue_event_issue ON issue_event(issue_id, seq)",
   "CREATE INDEX IF NOT EXISTS issue_appeal_issue ON issue_appeal(issue_id, status, at)",
   // the public list (visible issues newest first, with its keyset cursor) and the moderation queue (one state, oldest first) both read one
@@ -17,3 +17,11 @@ export const READ_INDEXES: string[] = [
   // the officer queue: visible issues in due order
   "CREATE INDEX IF NOT EXISTS issue_due ON issue(moderation, sla_due, id)",
 ];
+
+/**
+ * Officer rebuttals of one issue: the issue page reads them and every new rebuttal checks them for a time tie, and both scanned the whole table
+ * (docs/backend/READ_PERFORMANCE.md). A migration of its own, because the list above has been applied. On MySQL the two columns are MEDIUMTEXT
+ * in the frozen baseline, so the upgrade indexes a prefix (an issue id is shorter than 190 characters, an ISO time is 24) instead of rebuilding
+ * the table.
+ */
+export const REBUTTAL_INDEX = "CREATE INDEX IF NOT EXISTS officer_rebuttal_issue ON officer_rebuttal(issue_id, at)";

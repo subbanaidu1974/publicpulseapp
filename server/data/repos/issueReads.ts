@@ -14,10 +14,10 @@ export interface HeldRow {
 const PENDING_APPEAL = (col: string) => `(SELECT a.${col} FROM issue_appeal a WHERE a.issue_id = i.id AND a.status = 'pending' ORDER BY a.at, a.id LIMIT 1)`;
 const LIST_COLS = "i.id, i.category, i.department, i.status, i.village_lgd, i.created_at, i.updated_at, i.resolved_at, i.esc_level, i.lat, i.lon, i.desc_en, i.desc_te, i.photo_ref, i.voice_ref, (SELECT COUNT(*) FROM issue_me_too m WHERE m.issue_id = i.id) AS support";
 /** The public list query (newest first, keyset cursor). `where` holds fixed clauses chosen by the caller; every value is a parameter. */
-export function publicListSql(where: string[], params: (string | number)[], after: { created: string; id: string } | null): { sql: string; params: (string | number)[] } {
+export function publicListSql(where: string[], params: (string | number)[], after: { created: string; id: string } | null, batch = 500): { sql: string; params: (string | number)[] } {
   const all = ["i.moderation = 'ok'", "i.channel <> 'assisted'", ...where];
   if (after) all.push("(i.created_at < ? OR (i.created_at = ? AND i.id < ?))");
-  return { sql: `SELECT ${LIST_COLS} FROM issue i WHERE ${all.join(" AND ")} ORDER BY i.created_at DESC, i.id DESC LIMIT 500`, params: after ? [...params, after.created, after.created, after.id] : params };
+  return { sql: `SELECT ${LIST_COLS} FROM issue i WHERE ${all.join(" AND ")} ORDER BY i.created_at DESC, i.id DESC LIMIT ${lim(batch)}`, params: after ? [...params, after.created, after.created, after.id] : params };
 }
 
 export class IssueReads {
@@ -44,9 +44,9 @@ export class IssueReads {
   }
   /** Visible issues for counts and department metrics: assisted reports are never part of any figure (S-49). */
   visible(): Promise<IssueRow[]> { return this.db.all<Row>("SELECT * FROM issue WHERE moderation = 'ok' AND channel <> 'assisted'") as Promise<IssueRow[]>; }
-  /** One page of the public list (at most 500 rows; the caller applies place filters SQL cannot express). */
-  async publicList(where: string[], params: (string | number)[], after: { created: string; id: string } | null): Promise<Row[]> {
-    const q = publicListSql(where, params, after);
+  /** One batch of the public list (at most `batch` rows; the caller applies place filters SQL cannot express). */
+  async publicList(where: string[], params: (string | number)[], after: { created: string; id: string } | null, batch = 500): Promise<Row[]> {
+    const q = publicListSql(where, params, after, batch);
     return (await this.db.all<Row>(q.sql, q.params)).map((r) => ({ ...r, support: Number(r.support) }));
   }
   timeline(issueId: string): Promise<{ type: string; status: string | null; at: string }[]> {
