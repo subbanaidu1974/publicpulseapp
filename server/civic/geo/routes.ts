@@ -1,6 +1,6 @@
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { hasRoleAsync, requireAuth } from "../core";
+import { authUnavailable, hasRoleAsync, requireAuth } from "../core";
 import { ancestorsAsync, electionConstituency, ensureGeoAsync, getUnitAsync, listHamlets, reviewHamlet, search, villageConstituenciesAsync } from "./service";
 import { asyncRoute } from "../../data/http";
 import type { HamletStatus } from "./service";
@@ -44,7 +44,7 @@ const requireReviewer = (req: Request, res: Response, next: NextFunction): void 
     Promise.all([id ? hasRoleAsync(id, "moderator") : false, id ? hasRoleAsync(id, "admin") : false]).then(([m, a]) => {
       if (!id || !(m || a)) { res.status(403).json({ error: "forbidden: moderator role required" }); return; }
       next();
-    }, () => { res.status(401).json({ error: "authentication failed" }); });
+    }, (e) => authUnavailable(res, e)).catch(next);
   });
 };
 
