@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/read-perf-replica.ts [rows]          default 20000 invented issues
  *
- * It starts two containers of its own from the LOCAL image mysql:8.4 (--pull never): pp-dev4-primary on 127.0.0.1:3341 and pp-dev4-replica on
+ * It starts two containers of its own from the LOCAL image mysql:8.4 (--pull never): pp-replica-primary on 127.0.0.1:3341 and pp-replica-replica on
  * 127.0.0.1:3342 (change with REPLICA_PREFIX and REPLICA_PORT), on a network of their own, and removes all three at the end. It refuses to run
  * if a container of that name exists. The public list it reads is the application's own `listIssues` with CIVIC_ISSUES_READ_DB_URL set.
  * Nothing here says anything about a network between machines: the lag measured is the floor, not what a real replica will show.
@@ -24,7 +24,7 @@ const { IssueReads } = await import("../server/data/repos/issueReads");
 type MyDb = InstanceType<typeof MysqlDb>;
 
 const rows = Math.max(1000, Number(process.argv[2]) || 20_000);
-const prefix = process.env.REPLICA_PREFIX || "pp-dev4";
+const prefix = process.env.REPLICA_PREFIX || "pp-replica";
 const port = Number(process.env.REPLICA_PORT) || 3341;
 const names = { net: `${prefix}-net`, primary: `${prefix}-primary`, replica: `${prefix}-replica` };
 const password = crypto.randomBytes(12).toString("hex");
