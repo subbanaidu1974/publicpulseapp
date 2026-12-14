@@ -1,0 +1,12 @@
+# Fails, and runs BACKUP_ALERT_HOOK, when the last backup failed or the last good one is too old (a timer that stopped running fails nothing
+# by itself). It runs on the same server: a server that is down needs a check from outside.
+[Unit]
+Description=Check that the People Pulse MySQL backup is recent
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/apps/people-pulse/deploy
+EnvironmentFile=-/etc/people-pulse-backup.env
+ExecStart=/bin/bash /opt/apps/people-pulse/deploy/mysql/backup-run.sh check
+UMask=0077
+TimeoutStartSec=300

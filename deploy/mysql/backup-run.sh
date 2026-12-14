@@ -8,7 +8,9 @@
 #   BACKUP_KEEP            good dumps to keep (default 14)
 #   BACKUP_MAX_AGE_HOURS   for "check" (default 36)
 #   BACKUP_COPY_HOOK       an executable of your own that copies the file given as $1 off this server; a non-zero exit fails the backup.
-#                          Not set: nothing leaves this server, and every run says so.
+#                          Not set: nothing leaves this server, and every run says so. Example: mysql/copy-hook-s3.sh.
+#   BACKUP_ALERT_HOOK      an executable of your own that tells a person; $1 is one line saying what failed. Run when a backup or "check"
+#                          fails. Its own failure is reported and does not change the result. Not set: the failure shows on this server only.
 # In BACKUP_DIR: LAST_SUCCESS (time and file of the last good run), and FAILED while the last run did not succeed.
 set -euo pipefail
 umask 077
@@ -17,7 +19,14 @@ OUT="${BACKUP_DIR:-mysql/dumps}"
 KEEP="${BACKUP_KEEP:-14}"
 MAX_AGE="${BACKUP_MAX_AGE_HOURS:-36}"
 say() { echo "mysql backup: $*"; }
-die() { echo "mysql backup FAILED: $*" >&2; exit 1; }
+# at most one minute, and never a reason to change the result of the run
+alert() {
+  [ -n "${BACKUP_ALERT_HOOK:-}" ] || return 0
+  local limit=()
+  ! command -v timeout >/dev/null || limit=(timeout 60)
+  "${limit[@]}" "$BACKUP_ALERT_HOOK" "People Pulse MySQL backup FAILED on $(hostname): $*" || echo "mysql backup: the alert hook failed, nobody was told" >&2
+}
+die() { echo "mysql backup FAILED: $*" >&2; alert "$*"; exit 1; }
 [[ $KEEP =~ ^[1-9][0-9]*$ ]] || die "BACKUP_KEEP must be a whole number of 1 or more"
 [[ $MAX_AGE =~ ^[1-9][0-9]*$ ]] || die "BACKUP_MAX_AGE_HOURS must be a whole number of 1 or more"
 
@@ -45,6 +54,7 @@ finish() {
   if [ "$code" != 0 ]; then
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $reason" >"$OUT/FAILED"
     echo "mysql backup FAILED: $reason" >&2
+    alert "$reason"
   fi
 }
 trap finish EXIT

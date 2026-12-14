@@ -7,7 +7,7 @@
  *   tsx scripts/mysql-backup.ts pitr    --file <set>.manifest.json --database identity --into identity_restored --until 2026-12-05T10:15:00Z
  *   tsx scripts/mysql-backup.ts drill   --prefix drill_ [--rows 20000]
  *
- * Env: MYSQL_BACKUP_URL (mysql://user:password@host:port, required), MYSQL_BACKUP_CONTAINER (run the MySQL tools with `docker exec` in this
+ * Env: MYSQL_BACKUP_URL (mysql://user:password@host:port, required; or MYSQL_BACKUP_URL_FILE, a file that holds it), MYSQL_BACKUP_CONTAINER (run the MySQL tools with `docker exec` in this
  * container; unset: from PATH), CIVIC_BACKUP_KEY (required in production), MYSQL_BACKUP_DIR (default data/backups/mysql).
  * Exit codes: 0 done; 1 failed; 3 the point-in-time part could not run because mysqlbinlog is missing. Never prints a password or key.
  */
@@ -16,6 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveBackupKey } from "../server/civic/backup";
+import { readSecret } from "../server/data/secrets";
 import { backupDatabases, mysqlTools, parseLogin, readSet, restoreDatabase, restoreToPointInTime, ToolMissing, verifyFile } from "../server/shared/mysqlBackup";
 import { binaryLogsOf, createDatabaseOn, openServer, runDrill } from "../server/shared/mysqlDrill";
 
@@ -38,8 +39,9 @@ async function main(): Promise<number> {
     for (const d of readSet(need("file")).databases) { await verifyFile(need("file"), d.name, key); console.log(`mysql-backup: ${d.name} OK (${d.bytes} bytes)`); }
     return 0;
   }
-  if (!process.env.MYSQL_BACKUP_URL) throw new Error("MYSQL_BACKUP_URL is required (mysql://user:password@host:port)");
-  const login = parseLogin(process.env.MYSQL_BACKUP_URL);
+  const url = readSecret("MYSQL_BACKUP_URL");
+  if (!url) throw new Error("MYSQL_BACKUP_URL is required (mysql://user:password@host:port)");
+  const login = parseLogin(url);
   const tools = mysqlTools(login, process.env.MYSQL_BACKUP_CONTAINER || undefined);
   const dir = path.resolve(arg("dir") || process.env.MYSQL_BACKUP_DIR || "data/backups/mysql");
 

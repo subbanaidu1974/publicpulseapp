@@ -92,3 +92,55 @@ describe.skipIf(!bash)("scheduled MySQL backup @E2E-501", { timeout: 120_000 }, 
     expect(r.stderr).toContain("older than 36 hours");
   });
 });
+
+describe.skipIf(!bash)("backup alert hook and S3 copy hook @E2E-501", { timeout: 120_000 }, () => {
+  let dir = "";
+  const at = (...p: string[]) => path.join(dir, ...p);
+  const run = (env: Record<string, string>, ...args: string[]) =>
+    spawnSync(bash!, ["mysql/backup-run.sh", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, DC: "bash fake-compose.sh", ...env } });
+  const script = (name: string, body: string) => fs.writeFileSync(at(name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+  const alerts = () => (fs.existsSync(at("alerts")) ? fs.readFileSync(at("alerts"), "utf8").trim().split("\n") : []);
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-alert-"));
+    fs.mkdirSync(at("mysql", "secrets"), { recursive: true });
+    for (const f of ["dump.sh", "backup-run.sh", "copy-hook-s3.sh"]) fs.copyFileSync(path.join(root, "deploy", "mysql", f), at("mysql", f));
+    fs.writeFileSync(at("mysql", "secrets", "backup.key"), "test-only-key\n");
+    script("fake-compose.sh", 'echo "-- Dump completed on 2026-12-13"');
+    script("alert.sh", 'echo "$1" >> alerts');
+  });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it("is silent while all is well, and tells what failed on a failed run and a failed check", () => {
+    const env = { BACKUP_ALERT_HOOK: "./alert.sh" };
+    expect(run(env).status).toBe(0);
+    expect(run(env, "check").status).toBe(0);
+    expect(alerts()).toEqual([]);
+    script("fake-compose.sh", "exit 2");
+    expect(run(env).status).not.toBe(0);
+    expect(run(env, "check").status).toBe(1);
+    expect(alerts()).toHaveLength(2);
+    expect(alerts()[0]).toMatch(/FAILED on .+: the dump did not finish/);
+    expect(alerts()[1]).toContain("the last run did not succeed");
+  });
+
+  it("keeps the result of the run when the alert hook itself fails", () => {
+    script("fake-compose.sh", "exit 2");
+    script("broken.sh", "exit 9");
+    const r = run({ BACKUP_ALERT_HOOK: "./broken.sh" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("the alert hook failed");
+    expect(fs.existsSync(at("mysql", "dumps", "FAILED"))).toBe(true);
+  });
+
+  it("the S3 hook refuses plain http to another machine, a missing key and a key given twice, without repeating it", () => {
+    fs.writeFileSync(at("f.enc"), "x");
+    const hook = (env: Record<string, string>) => spawnSync(bash!, ["mysql/copy-hook-s3.sh", "f.enc"], { cwd: dir, encoding: "utf8", env: { ...process.env, S3_COPY_BUCKET: "b", S3_COPY_ENDPOINT: "https://s3.invalid", ...env } });
+    expect(hook({ S3_COPY_ENDPOINT: "http://s3.invalid" }).stderr).toContain("must use https");
+    expect(hook({}).stderr).toContain("S3_COPY_ACCESS_KEY is not set");
+    const twice = hook({ S3_COPY_ACCESS_KEY: "SHOWNOT", S3_COPY_ACCESS_KEY_FILE: "f.enc" });
+    expect(twice.status).not.toBe(0);
+    expect(twice.stderr).toContain("both set");
+    expect(twice.stderr).not.toContain("SHOWNOT");
+  });
+});

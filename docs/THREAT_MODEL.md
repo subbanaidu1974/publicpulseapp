@@ -111,7 +111,8 @@ Machine-checked by `tests/gate/traceability.test.ts` (@E2E-80). Columns: **Code*
 | T-51 | Cohort anomaly review before publishing and published anomaly statistics | - | - | NOT BUILT |
 | T-52 | OTP-flood and count-day load tests with measured numbers (localhost, one process) | `scripts/load/otp-flood.ts`, `scripts/load/count-day.ts`, `docs/PERFORMANCE.md:43-120` | `tests/load/load.smoke.test.ts#@E2E-90` | PARTIAL (measured on a developer machine against localhost with dev stand-ins; not on target hardware) |
 | T-53 | One least-privilege MySQL user per store: data statements on its own schema only, no DDL, no cross-schema grant; the audit store has separate application, redaction and verifier users | `server/data/grants.ts:21-69`, `scripts/db-grants.ts` | `tests/backend/dbSecurity.test.ts#@E2E-312`, `tests/backend/audit.repo.test.ts#@E2E-304` | PARTIAL (SQL generator tested on a local MySQL 8.4; no server has these users, and the running application uses SQLite) |
-| T-54 | TLS to a database on another machine cannot be switched off and checks the certificate chain and the host name | `server/data/mysqlAdapter.ts:15-30` | `tests/backend/dbSecurity.test.ts#@E2E-313` | PARTIAL (chain check tried against a local container; the host name check has not been exercised against a real server) |
+| T-54 | TLS to a database on another machine cannot be switched off and checks the certificate chain and the host name | `server/data/mysqlAdapter.ts:15-30` | `tests/backend/dbSecurity.test.ts#@E2E-313` | PARTIAL (chain check tried against a local container, host name check against a local container with a certificate that names it; neither against a real provider's server) |
+| T-55 | Database secrets read in one place, from the environment or from mounted files, never repeated in an error; password, certificate authority and leaked-password procedures as scripts | `server/data/secrets.ts`, `deploy/mysql/rotate-password.sh`, `deploy/mysql/rotate-ca.sh` | `tests/backend/secrets.test.ts#@E2E-313` | PARTIAL (the scripts were rehearsed on one machine with `deploy/mysql/drills/rehearse.sh`, never on a server; no secrets manager) |
 
 ## 5. What secrecy does NOT guarantee
 
@@ -142,7 +143,10 @@ These apply once a store runs on MySQL (`docs/backend/DB_SECURITY.md`). Today th
 | Injection through SQL | Bound parameters; identifiers pass `ident()`; the application user has no DDL, file or server privilege | A mistake in a new query within the granted schema |
 | One schema's grant covering another by a wildcard | The generator escapes `_` and a test creates a look-alike schema (T-53) | A hand-written grant; a server with `partial_revokes` on needs the unescaped form |
 | Denial of service by connections or slow queries | Pool limits per instance | No per-user resource limits are generated; sizing is S-274 |
-| Secrets in files or logs | One reader that never repeats a value in errors; secret scan (T-45) | No secrets manager; environment variables are readable by anyone who controls the host |
+| Secrets in files or logs | One reader that never repeats a value in errors; mounted files (`<NAME>_FILE`) instead of variables (T-55); secret scan (T-45) | No secrets manager. The set-up on the staging server keeps passwords in `mysql/secrets/` and `staging.env`, readable by anyone who controls the host or Docker |
+| A database password leaks | `mysql/rotate-password.sh leaked` changes it, discards the old one and ends that user's sessions (T-55) | A few seconds without the app; what was read before cannot be taken back, and MySQL keeps no log of reads |
+| The server and its backups are lost together | Encrypted dumps with an off-server copy hook (S-273) | No destination is set up, and no point-in-time restore: today everything since the last dump is lost, and everything if the dump never left the server |
+| A replica or a second database server widens what can be attacked | TLS with host name check on replication, its own certificate from the same authority | The replica holds all the data; its host needs the same protection |
 
 ## 6. Residual risk register
 
