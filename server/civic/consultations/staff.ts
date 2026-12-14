@@ -14,14 +14,15 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
-import { requireAuth } from "../core";
+import { auditAsync, requireAuth } from "../core";
+import { registerJob } from "../jobs";
 import { rateAllowAsync } from "../identity/service";
 import { surveyTx } from "../surveys/db";
 import { registryNow } from "../surveys/types";
 import { consultations, currentContent, getConsultation, isOwner, logEvent, staffRole, visible } from "./registry";
 import { consultActor, fail, isRefusal, iso, lim, refusal, str, trim, wrap } from "./types";
 import type { ClauseContent, ConsultationContent } from "./types";
-import { readStored } from "../../media/serve";
+import { readStored, withdrawCopy } from "../../media/serve";
 
 export const staffRouter = Router();
 
@@ -140,6 +141,44 @@ staffRouter.post("/:id/audio/upload", requireAuth, rawAudio, wrap(async (req, re
   if (out.replaced) unlinkStored(out.replaced);
   res.status(201).json({ ok: true, clause: n, group, file_id: a.file_id, mime: kind.mime, bytes: body.length, sha256: sha, status: a.status, reviewed: false, hint: "playable only after a panel reviewer marks it reviewed" });
 }));
+
+// Removal and retention (S-262). Recordings go with their consultation; no code path deletes a consultation today, and the foreign key on
+// consultation_audio_files means one that does must call this first. CONSULT_AUDIO_RETENTION_DAYS (unset: kept) removes them that long after the
+// consultation closed. 180 is the recommended value; a counsel figure replaces it.
+
+/** Days after close that recordings are kept, or null to keep them. Anything that is not a whole number of days, 1 or more, keeps them. */
+export function audioRetentionDays(): number | null {
+  const v = (process.env.CONSULT_AUDIO_RETENTION_DAYS ?? "").trim();
+  return /^[1-9]\d{0,4}$/.test(v) ? Number(v) : null;
+}
+
+/** Every recording of one consultation: the copy in the object store is withdrawn first, then the file, then the row. */
+export async function removeConsultationAudio(consultationId: string): Promise<number> {
+  const files = await consultations().audioFiles(consultationId);
+  const root = audioDir() + path.sep;
+  for (const f of files) {
+    await withdrawCopy("consultation_audio", f.id);
+    const abs = path.join(audioDir(), f.path);
+    if (abs.startsWith(root)) fs.rmSync(abs, { force: true }); // throws when the file cannot be removed, so the row stays for the next run
+    await consultations().deleteAudioFile(f.id);
+  }
+  return files.length;
+}
+
+export async function purgeClosedConsultationAudio(now: Date = new Date()): Promise<{ consultations: number; files: number; failed: number }> {
+  const out = { consultations: 0, files: 0, failed: 0 };
+  const days = audioRetentionDays();
+  if (days === null) return out;
+  for (const id of await consultations().closedWithAudio(new Date(now.getTime() - days * 86_400_000).toISOString(), 100)) {
+    try {
+      const n = await removeConsultationAudio(id);
+      out.consultations++; out.files += n;
+      await auditAsync("system", "consultation.audio.retention", "consultation:" + id, { files: n, days });
+    } catch (e) { out.failed++; console.error("[consultations] audio retention", (e as Error).message); }
+  }
+  return out;
+}
+registerJob({ name: "consultationAudioRetention", intervalMs: 3_600_000, run: (now) => purgeClosedConsultationAudio(now) });
 
 /** `Range: bytes=a-b` -> [start, end] inclusive; null = no/ignored header; "bad" = unsatisfiable. */
 export function parseRange(h: string | undefined, size: number): [number, number] | null | "bad" {

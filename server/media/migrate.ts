@@ -107,7 +107,8 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
           if (!apply) { rep.wouldMigrate++; rep.bytes += plain.length; continue; }
           const rule = RULES[item.purpose];
           const digest = sha256(plain);
-          const key = rule.visibility === "public" ? `public/${digest}-${item.mediaId}.${extFor(item.mime)}` : `private/${item.mediaId}`;
+          // Submitted photos stay private (D5): they are served by their own route, never by a public link.
+          const key = rule.visibility === "public" && item.source !== "photo_submission" ? `public/${digest}-${item.mediaId}.${extFor(item.mime)}` : `private/${item.mediaId}`;
           const stored = rule.appEncrypt ? encryptMedia(plain, item.mediaId) : plain;
           await store.put(key, stored, { contentType: item.mime });
           const back = await store.get(key);

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
@@ -125,5 +125,26 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
     expect(acts).toEqual(expect.arrayContaining(["videocast.propose", "videocast.approve", "videocast.recall"]));
     for (let i = 0; i < 20; i++) expect((await propose(a)).status).toBe(201); // the first item is already live, so 20 can wait
     const over = await propose(a); expect(over.status).toBe(409); expect(over.json.code).toBe("too_many_pending");
+  });
+});
+
+describe("the Watch library cap (S-233) @E2E-221", () => {
+  afterEach(() => { delete process.env.MEDIA_LIBRARY_MAX_ITEMS; });
+  it("has no limit unset; set, it counts waiting and live library items and frees a place when one is recalled", async () => {
+    const a = await admin(), b = await admin();
+    for (const v of [undefined, "", "0", "many"]) {
+      if (v === undefined) delete process.env.MEDIA_LIBRARY_MAX_ITEMS; else process.env.MEDIA_LIBRARY_MAX_ITEMS = v;
+      expect((await propose(a, { library: true })).status).toBe(201);
+    }
+    expect((await call("GET", "/admin", a.token)).json.library).toEqual({ count: 4, max: null });
+    process.env.MEDIA_LIBRARY_MAX_ITEMS = "5";
+    const id = (await propose(a, { library: true })).json.id;
+    const full = await propose(a, { library: true });
+    expect([full.status, full.json.code]).toEqual([409, "library_full"]);
+    expect((await propose(a)).status).toBe(201); // a plain broadcast is not a library item
+    expect((await call("POST", `/admin/${id}/approve`, b.token)).status).toBe(200);
+    expect((await propose(a, { library: true })).status).toBe(409);
+    expect((await call("POST", `/admin/${id}/recall`, b.token, {})).status).toBe(200);
+    expect((await propose(a, { library: true })).status).toBe(201);
   });
 });

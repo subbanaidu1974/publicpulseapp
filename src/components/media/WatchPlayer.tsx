@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ReportButton from "./ReportButton";
+import { VideoSources } from "./VideoCards";
 import { mediaApi, type NewsItem } from "../../api/mediahub";
 import { videocastApi, type VideoItem } from "../../api/videocast";
 import { useT } from "../../i18n";
@@ -63,7 +64,7 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
   }, [state, attempt]);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" });
   const list = useMemo(() => recentOnly(buildPlaylist(
-    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null, at: v.live_at }))],
+    [...own.map((v): WatchEntry => ({ key: "own:" + v.id, kind: "own", title: (lang === "te" && v.title_te) || v.title_en, by: v.credit, src: v.media_url, media: v.kind, note: (lang === "te" && v.note_te) || v.note_en, when: v.live_at ? when(v.live_at) : null, at: v.live_at, captions: v.captions, poster: v.poster_url, hls: v.hls_url }))],
     news.filter((n) => n.youtube).map((n): WatchEntry => ({ key: "yt:" + n.youtube, id: n.id, kind: "youtube", title: n.title, by: (lang === "te" && n.outlet_te) || n.outlet_en, src: n.youtube!, note: n.snippet, when: when(n.published_at), at: n.published_at })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), Date.now(), hours), [own, news, lang, hours]);
@@ -128,8 +129,10 @@ export default function WatchPlayer({ own, autoStart = false }: { own: VideoItem
             {!cur && <div className="aspect-video w-full overflow-hidden rounded-xl bg-black text-white grid place-items-center p-4 text-center text-sm" data-testid="wp-placeholder">{t("m.wp.pick")}</div>}
             {cur?.kind === "youtube" && <iframe key={cur.key + (cur.key === auto ? ":auto" : "")} data-testid="wp-yt-frame" ref={frame} onLoad={listen} title={cur.title} src={`https://www.youtube-nocookie.com/embed/${cur.src}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}${cur.key === auto ? "&autoplay=1" : ""}`} referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; autoplay" allowFullScreen className="w-full aspect-video rounded-xl border-0 bg-black" />}
             {cur?.kind === "own" && (
-              <video key={cur.key + (cur.key === auto ? ":auto" : "")} data-testid="wp-video" aria-label={cur.title} src={cur.src} controls autoPlay={cur.key === auto} onEnded={() => advanceRef.current()} preload="metadata" playsInline className={cur.media === "audio" ? "w-full h-14 rounded-xl bg-black" : "w-full aspect-video rounded-xl bg-black"}
-                onPlay={() => { if (counted.current !== cur.key) { counted.current = cur.key; if (cur.key.startsWith("own:")) videocastApi.view(cur.key.slice(4)).catch(() => undefined); } }} onError={() => setErr(true)} />
+              <video key={cur.key + (cur.key === auto ? ":auto" : "")} data-testid="wp-video" aria-label={cur.title} src={cur.hls ? undefined : cur.src} poster={cur.poster} controls autoPlay={cur.key === auto} onEnded={() => advanceRef.current()} preload="metadata" playsInline className={cur.media === "audio" ? "w-full h-14 rounded-xl bg-black" : "w-full aspect-video rounded-xl bg-black"}
+                onPlay={() => { if (counted.current !== cur.key) { counted.current = cur.key; if (cur.key.startsWith("own:")) videocastApi.view(cur.key.slice(4)).catch(() => undefined); } }} onError={() => setErr(true)}>
+                <VideoSources hls={cur.hls} file={cur.src} captions={cur.captions} lang={lang} onError={() => setErr(true)} />
+              </video>
             )}
             {cur && cur.key === auto && <p className="text-xs" data-testid="wp-auto-note">{t(cur.kind === "youtube" ? "m.wp.auto.yt" : "m.wp.auto")}</p>}
             {cur && <label className="inline-flex items-center gap-2 min-h-[44px] text-sm"><input type="checkbox" data-testid="wp-playnext" checked={playNext} onChange={(e) => setPlayNext(e.target.checked)} />{t("m.wp.playnext")}</label>}

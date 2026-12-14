@@ -43,6 +43,7 @@ export class LibraryRepo {
     await this.db.run("INSERT INTO media_library_video (video_id, media_id, replaces, created_at) VALUES (?,?,?,?)", [l.video_id, l.media_id, l.replaces, l.created_at]);
   }
   byVideo(videoId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE video_id = ?", [videoId]); }
+  async replacementsOf(videoId: string): Promise<string[]> { return (await this.db.all<{ video_id: string }>("SELECT video_id FROM media_library_video WHERE replaces = ?", [videoId])).map((r) => r.video_id); }
   byMedia(mediaId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE media_id = ?", [mediaId]); }
   async setTranscode(videoId: string, state: TranscodeState, error: string | null): Promise<boolean> {
     return (await this.db.run("UPDATE media_library_video SET transcode_state = ?, transcode_error = ? WHERE video_id = ?", [state, error, videoId])).changes === 1;
@@ -73,6 +74,19 @@ export class LibraryRepo {
       : await this.db.all<LibraryListRow>(`${sel} ORDER BY l.created_at DESC, l.video_id DESC LIMIT ${n}`);
     return rows.map((r) => ({ ...r, size_bytes: Number(r.size_bytes) }));
   }
+}
+
+export class CaptionRepo {
+  constructor(private db: Db) {}
+  async langs(videoId: string): Promise<("en" | "te")[]> { return (await this.db.all<{ lang: "en" | "te" }>("SELECT lang FROM media_caption WHERE video_id = ? ORDER BY lang", [videoId])).map((r) => r.lang); }
+  async get(videoId: string, lang: string): Promise<string | undefined> { return (await this.db.get<{ vtt: string }>("SELECT vtt FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]))?.vtt; }
+  async set(videoId: string, lang: "en" | "te", vtt: string, now: string): Promise<void> {
+    await this.db.tx(async (tx) => {
+      await tx.run("DELETE FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]);
+      await tx.run("INSERT INTO media_caption (video_id, lang, vtt, updated_at) VALUES (?,?,?,?)", [videoId, lang, vtt, now]);
+    });
+  }
+  async remove(videoId: string, lang: string): Promise<void> { await this.db.run("DELETE FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]); }
 }
 
 export class MediaRepo {

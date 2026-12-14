@@ -26,6 +26,7 @@ import "./transcode/queue"; // registers the transcode job (does nothing unless 
 import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
 import { usageReport } from "./usage"; // also registers the daily budget check
+import { videoRouter } from "./videoServe";
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
@@ -45,7 +46,7 @@ function sendError(res: Response, e: unknown): void {
   res.setHeader("Cache-Control", "no-store");
   if (e instanceof MediaError) return sendApiError(res, e.status, typeof e.extra?.code === "string" ? e.extra.code : DEFAULT_CODES[e.status] ?? (e.status < 500 ? "bad_request" : "error"), e.message, { error: e.message, ...e.extra });
   // The broadcast rules (text, limits, who may approve) answer in their own codes.
-  if (e instanceof Bad) return sendApiError(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400, e.code, e.message, { error: e.message });
+  if (e instanceof Bad) return sendApiError(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending", "library_full"].includes(e.code) ? 409 : 400, e.code, e.message, { error: e.message });
   console.error("[media]", (e as Error).message);
   sendApiError(res, 500, "error", "server error", { error: "server error" });
 }
@@ -88,6 +89,7 @@ export function createMediaStoreRouter(): Router {
   const scanner = scannerFromEnv();
   if (scanner) setMediaScanner(scanner);
   const mediaStoreRouter = Router();
+  mediaStoreRouter.use(videoRouter(handle, sendBytes)); // S-260: off unless MEDIA_VIDEO_SERVING=1
   mediaStoreRouter.use((_req, _res, next) => (uploadsEnabled() ? next() : next("router")));
 
   mediaStoreRouter.post("/uploads", requireAuth, express.json({ limit: "4kb" }), handle(async (req, res) => {

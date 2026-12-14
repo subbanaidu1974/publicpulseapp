@@ -14,6 +14,7 @@ export default function VideosAdmin() {
   const [f, setF] = useState({ title_en: "", title_te: "", note_en: "", note_te: "", media_url: "", credit: "", publish_at: "" });
   const [neutral, setNeutral] = useState(false), [rights, setRights] = useState(false), [library, setLibrary] = useState(false), [transcript, setTranscript] = useState("");
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
+  const [read, setRead] = useState<{ id: string; text: string; hash: string } | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((c) => ({ ...c, [k]: v }));
 
   const propose = async () => {
@@ -37,10 +38,12 @@ export default function VideosAdmin() {
         <Field id="va-note" label="Short note (optional)"><TextInput id="va-note" data-testid="va-note" value={f.note_en} maxLength={400} onChange={(e) => set("note_en", e.target.value)} /></Field>
         <Field id="va-note-te" label="Short note (Telugu, optional)"><TextInput id="va-note-te" data-testid="va-note-te" value={f.note_te} maxLength={600} onChange={(e) => set("note_te", e.target.value)} /></Field>
         <Field id="va-url" label="Address of the video or audio file (https, straight to an mp4, webm, mp3, m4a, ogg or wav file)"><TextInput id="va-url" data-testid="va-url" inputMode="url" value={f.media_url} maxLength={500} onChange={(e) => set("media_url", e.target.value)} /></Field>
+        <p className="text-xs" data-testid="va-size-guide">Size guide: under 20 MB, 360p and under 3 minutes, so it plays on a slow phone connection. This app keeps only the link.</p>
         <Field id="va-credit" label="Credit line (who made it, and the licence or permission)"><TextInput id="va-credit" data-testid="va-credit" value={f.credit} maxLength={160} onChange={(e) => set("credit", e.target.value)} /></Field>
         <Field id="va-at" label="Start at (optional, within 30 days; empty means as soon as it is approved)"><input id="va-at" data-testid="va-at" type="datetime-local" className={inputCls} value={f.publish_at} onChange={(e) => set("publish_at", e.target.value)} /></Field>
         <Field id="va-transcript" label="Transcript (optional, shown under the video, no links)"><textarea id="va-transcript" data-testid="va-transcript" className={inputCls} rows={4} maxLength={4000} value={transcript} onChange={(e) => setTranscript(e.target.value)} /></Field>
         <label className="flex items-start gap-3 min-h-[44px]"><input type="checkbox" data-testid="va-library" checked={library} onChange={(e) => setLibrary(e.target.checked)} /><span className="text-sm">Also keep it in the Watch library (an explainer people can come back to).</span></label>
+        {data?.library && <p className="text-xs" data-testid="va-library-count">{data.library.max === null ? `${data.library.count} in the library.` : `${data.library.count} of ${data.library.max} library places used.`}</p>}
         {/* copy-lint-allow: the neutrality rule itself says the video must not ask anyone how to vote */}
         <label className="flex items-start gap-3 min-h-[44px]"><input type="checkbox" data-testid="va-neutral" checked={neutral} onChange={(e) => setNeutral(e.target.checked)} /><span className="text-sm">This video does not promote or attack a party or candidate, and does not ask anyone how to vote.</span></label>
         <label className="flex items-start gap-3 min-h-[44px]"><input type="checkbox" data-testid="va-rights" checked={rights} onChange={(e) => setRights(e.target.checked)} /><span className="text-sm">We made it, or we have the right to show it to {data ? data.registered_users : "all"} registered members.</span></label>
@@ -58,9 +61,20 @@ export default function VideosAdmin() {
               <span>{v.views === null ? `plays hidden under ${v.views_hidden_below}` : `${v.views} plays`}</span>
               {v.status === "pending" && (
                 <>
-                  <Btn data-testid="va-approve" disabled={v.mine} title={v.mine ? "A different admin must approve it" : undefined} onClick={() => act(() => videocastApi.adminApprove(v.id), "Approved. Members can see it now.")}>Approve</Btn>
+                  <Btn data-testid="va-approve" disabled={v.mine} title={v.mine ? "A different admin must approve it" : undefined} onClick={() => act(() => videocastApi.adminApprove(v.id, read?.id === v.id ? read.hash : ""), "Approved. Members can see it now.")}>Approve</Btn>
                   <Btn secondary data-testid="va-reject" onClick={() => act(() => videocastApi.adminReject(v.id), "Refused.")}>{v.mine ? "Withdraw" : "Refuse"}</Btn>
                   {v.mine && <span className="text-xs">You proposed this; another admin must approve it.</span>}
+                  {v.mine && data?.video_serving && v.kind === "video" && ([["en", "English"], ["te", "Telugu"]] as const).map(([lang, name]) => (
+                    <label key={lang} className="text-xs">Captions, {name} (.vtt){" "}
+                      <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => videocastApi.adminCaptions(v.id, lang, await file.text()), `${name} captions saved.`); }} />
+                    </label>
+                  ))}
+                  {data?.video_serving && (
+                    <>
+                      <Btn secondary data-testid="va-cap-read" onClick={() => act(async () => { const r = await videocastApi.adminReadCaptions(v.id); setRead({ id: v.id, text: Object.values(r.captions).join("\n\n") || "No captions have been added.", hash: r.captions_hash }); }, "Captions shown below the item.")}>Read captions</Btn>
+                      {read?.id === v.id && <pre data-testid="va-cap-text" className="w-full whitespace-pre-wrap break-words text-xs">{read.text}</pre>}
+                    </>
+                  )}
                 </>
               )}
               {(v.status === "live" || v.status === "scheduled") && <Btn secondary data-testid="va-recall" onClick={() => act(() => videocastApi.adminRecall(v.id), "Recalled. Members no longer see it.")}>Recall</Btn>}

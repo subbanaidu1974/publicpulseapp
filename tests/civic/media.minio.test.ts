@@ -8,6 +8,7 @@ import { issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
 import { deleteAccountAsync } from "../../server/civic/identity/service";
 import { readMediaFile, getMediaAsync, storeMedia } from "../../server/civic/issues/media";
 import { IssueMedia } from "../../server/data/repos/issueMedia";
+import { bucketRules, NONCURRENT_DAYS, RULE_ID } from "../../server/media/bucketRules";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { purgeErased } from "../../server/media/erasure";
 import { finalizeMigration } from "../../server/media/finalize";
@@ -62,6 +63,16 @@ describe.skipIf(!endpoint)("the S3 adapter against a real S3-compatible server @
     for (const k of await everything()) await store.delete(k);
   });
   afterEach(async () => { (await contentDb()).close(); setContentDb(null); fs.rmSync(dir, { recursive: true, force: true }); process.env = { ...saved }; });
+
+  it("turns versioning and the 7-day expiry of old versions on, reads them back, and leaves other people's lifecycle rules alone", async () => {
+    const fresh = new S3ObjectStore(s3ConfigFromEnv({ ...env, MEDIA_S3_BUCKET: bucket + "-rules" }).config!);
+    await fresh.createBucket();
+    expect(await bucketRules(fresh, false)).toMatchObject({ versioning: null, rules: [], ok: false, changed: [] });
+    expect(await bucketRules(fresh, true)).toMatchObject({ versioning: "Enabled", ok: true, problems: [], changed: ["versioning", "lifecycle"], rules: [{ id: RULE_ID, enabled: true, noncurrentDays: NONCURRENT_DAYS }] });
+    expect(await bucketRules(fresh, true)).toMatchObject({ ok: true, changed: [] });
+    await fresh.putNoncurrentExpiry("someone-elses-rule", 30);
+    expect(await bucketRules(fresh, true)).toMatchObject({ ok: false, changed: [], rules: [{ id: "someone-elses-rule", noncurrentDays: 30 }] });
+  });
 
   it("is selected by the environment, and a half-configured choice is refused rather than falling back to the folder", () => {
     expect(storeKind()).toBe("s3");

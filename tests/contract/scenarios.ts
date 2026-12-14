@@ -28,7 +28,7 @@ export interface Sample { key: string; status: number; type: string; body: unkno
 export type Inspect = (base: string, samples: Sample[]) => Promise<void>;
 export interface Run { samples: Sample[]; unanswered: Map<string, string> }
 
-const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT", "MEDIA_UPLOADS_ENABLED", "MEDIA_STORE_DIR"];
+const ENV = ["CIVIC_SURVEY_MIN_ACCOUNT_DAYS", "CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "SURVEY_PUBLISH_DELAY_HOURS", "CIVIC_E2E_SEED", "CIVIC_DEMO_PERSONAS", "ASSISTED_ENABLED", "ASSISTED_SUNSET_DATE", "CIVIC_IVR_WEBHOOK_SECRET", "CIVIC_TOTP_WINDOW", "HISTORY_DB", "COUNTDAY_DIR", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_OTP_IP_LIMIT", "CIVIC_OTP_NET_LIMIT", "MEDIA_UPLOADS_ENABLED", "MEDIA_STORE_DIR", "MEDIA_VIDEO_SERVING"];
 
 /** "GET /api/v1/civic/media/news" -> "GET /civic/media/news", parameters written {name}. */
 export const contractKey = (key: string): string => key.replace(" /api/v1", " ").replace(/ {2}/, " ").replace(/:([A-Za-z_]\w*)(\([^)]*\))?/g, "{$1}");
@@ -218,7 +218,7 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
 
   /* the v2 media reads (S-270): a library video approved by a second admin, and both lists a page at a time */
   const clip = await ask(`POST ${C}/videocast/admin`, as(admin.token, { title_en: "Contract test library video", title_te: "పరీక్ష వీడియో", note_en: "Invented for a contract test", credit: "Invented for a contract test", media_url: "http://localhost/contract.mp4", library: true, confirm_neutral: true, confirm_rights: true }));
-  if (clip.json.id) await ask(`POST ${C}/videocast/admin/:id/approve`, as(second.token, {}, { params: { id: String(clip.json.id) } }));
+  if (clip.json.id) await ask(`POST ${C}/videocast/admin/:id/approve`, as(second.token, { captions_hash: "" }, { params: { id: String(clip.json.id) } }));
   await ask(`GET ${C}/media/videos`, as(member.token));
   await ask(`GET ${C}/media/news`, { query: "limit=1" });
 

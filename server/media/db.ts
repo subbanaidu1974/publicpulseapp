@@ -88,6 +88,17 @@ export const MEDIA_MIGRATIONS: Migration[] = [
       mysql: "ALTER TABLE media_library_video ADD COLUMN transcode_started_at VARCHAR(24) NULL, ADD COLUMN transcode_attempts INT NOT NULL DEFAULT 0;",
     },
   },
+  // S-260: captions of broadcast items (identity store, vcast_videos.id), one WebVTT text per language. No person.
+  {
+    id: "media_006_captions",
+    sql: `CREATE TABLE IF NOT EXISTS media_caption (
+  video_id VARCHAR(36) NOT NULL,
+  lang VARCHAR(2) NOT NULL CHECK (lang IN ('en','te')),
+  vtt TEXT NOT NULL,
+  updated_at VARCHAR(24) NOT NULL,
+  PRIMARY KEY (video_id, lang)
+);`,
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

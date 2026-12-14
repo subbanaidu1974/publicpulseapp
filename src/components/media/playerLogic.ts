@@ -56,7 +56,7 @@ export function youtubeLiveChannelOf(raw: string): string | null {
 }
 
 /** One row of the Watch playlist: our own broadcast video (plays from its file) or a YouTube video (plays in YouTube's own embed). */
-export interface WatchEntry { key: string; id?: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null; at?: string | null }
+export interface WatchEntry { key: string; id?: string; kind: "own" | "youtube"; title: string; by: string; src: string; media?: "video" | "audio"; note?: string | null; when?: string | null; at?: string | null; captions?: { lang: "en" | "te"; url: string }[]; poster?: string; hls?: string }
 /** Own videos first (newest first as given), then YouTube news; the same YouTube video is listed once. No history, no recommendation: the order is fixed. */
 export function buildPlaylist(own: WatchEntry[], yt: WatchEntry[]): WatchEntry[] {
   const seen = new Set<string>();
