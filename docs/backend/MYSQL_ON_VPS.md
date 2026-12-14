@@ -147,7 +147,7 @@ systemctl start pp-mysql-binlog.service && bash mysql/binlog-ship.sh check     #
 systemctl enable --now pp-mysql-binlog.timer
 ```
 
-Then take one dump (`bash mysql/backup-run.sh`): only a dump made by this version of `dump.sh` records where the logs continue from. Local copies are kept 15 days in `mysql/binlogs` (`BINLOG_KEEP_DAYS`); the destination's retention must keep logs at least as long as the oldest dump you may roll forward. A quiet server writes no new file. `binlog-ship.sh check` fails after 10 minutes without a complete run (`BINLOG_MAX_AGE_MINUTES`); no timer runs that check for you, so point the outside monitor at it. The logs hold account statements and resident records: the files are encrypted with `backup.key`, treat them like the dumps. The restore is in `docs/RUNBOOK.md` section 13.
+Then take one dump (`bash mysql/backup-run.sh`): only a dump made by this version of `dump.sh` records where the logs continue from. Local copies are kept 15 days in `mysql/binlogs` (`BINLOG_KEEP_DAYS`); the destination's retention must keep logs at least as long as the oldest dump you may roll forward. A quiet server writes no new file (not so with a read replica in use: its heartbeat writes every second). `binlog-ship.sh check` fails after 10 minutes without a complete run (`BINLOG_MAX_AGE_MINUTES`); no timer runs that check for you, so point the outside monitor at it. The logs hold account statements and resident records: the files are encrypted with `backup.key`, treat them like the dumps. The restore is in `docs/RUNBOOK.md` section 13.
 
 ## Not covered
 

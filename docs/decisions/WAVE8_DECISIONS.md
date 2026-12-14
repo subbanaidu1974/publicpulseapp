@@ -23,7 +23,7 @@ Reason: links cost the app no storage or bandwidth. The cap is left unset so tha
 **Lead-decided under the owner's delegation.**
 * Build serving, captions and limits behind a switch that is off by default.
 * This undoes the parking of the **build** only (2026-12-08). The **release** of video upload stays parked (D1).
-* Approval of a video is tied to a hash of the captions the approver read (being added to the build).
+* Approval of a video is tied to a hash of the captions the approver read.
 * Each video range request still loads the whole file into memory. **This must be fixed before video serving is turned on.**
 
 Reason: the work can be finished and tested while nothing changes for users, and the owner can switch it on later without a rushed build.
@@ -45,7 +45,7 @@ Reason: they are personal files of the same kind as the photos the owner already
 **Lead-decided under the owner's delegation.**
 * Lose at most 5 minutes of data. Recover within 1 hour.
 
-Reason: this confirms the standing proposal. **The set-up does not meet the first target yet**: the scheduled backup is a daily dump, and point-in-time restore from the binary log has never been run.
+Reason: this confirms the standing proposal. **No server meets the first target yet.** Point-in-time restore with shipped binary logs was rehearsed on one machine; it has no off-server destination and is not installed anywhere.
 
 ## D7. Load target (S-271)
 **Lead-decided under the owner's delegation.**
@@ -53,6 +53,8 @@ Reason: this confirms the standing proposal. **The set-up does not meet the firs
 * p95 under 500 ms for reads and under 1.5 s for writes. No 5xx. Intended 429 answers are not counted as failures.
 
 Reason: a concrete pilot-sized target that can be run on one machine, so the load criterion can be tested. It is not a forecast of launch traffic.
+
+**Required before any store is switched to MySQL on a server (S-256):** a wait deadline of about 10 seconds for a database connection, answered with 503. The pool queue is now 5,000 statements with no deadline, so a stalled database leaves requests waiting.
 
 ## D8. Read replica and lag (S-268)
 **Lead-decided under the owner's delegation.**
