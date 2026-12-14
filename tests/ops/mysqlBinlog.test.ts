@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cutBinlog, parseUntil, report } from "../../deploy/mysql/binlog-cut.mjs";
+import { createCutter, cutBinlog, parseUntil, report } from "../../deploy/mysql/binlog-cut.mjs";
 
 /**
  * Binary log shipping and the point-in-time cut (S-273): deploy/mysql/binlog-cut.mjs on built events, and deploy/mysql/binlog-ship.sh with a
@@ -50,6 +50,14 @@ describe("binlog-cut @E2E-501", () => {
     for (const bad of ["2026-12-14T10:00:00", "yesterday", ""]) expect(() => parseUntil(bad)).toThrow("time with a zone");
   });
 
+  it("reads a log in pieces of any size, so a large one does not have to fit in memory", () => {
+    for (const size of [1, 7, 4096]) {
+      const cutter = createCutter(parseUntil("2026-12-14T10:00:01Z"));
+      for (let i = 0; i < log.length; i += size) cutter.push(log.subarray(i, i + size));
+      expect(report(cutter.end())).toBe(`cut ${secondAt} 2026-12-14T10:00:00.500Z ${written}`);
+    }
+  });
+
   it("works as a program given as text to node, the way pitr.sh runs it", () => {
     const code = fs.readFileSync(path.join(root, "deploy", "mysql", "binlog-cut.mjs"), "utf8");
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, "--", "latest"], { input: log, encoding: "utf8", env: { ...process.env, PP_BINLOG_CUT: "1" } });
@@ -94,6 +102,21 @@ esac`);
     expect(fs.existsSync(at("flushes"))).toBe(false);
     expect(run().stdout).toContain("0 new log(s)");
     expect(run({}, "check").status).toBe(0);
+  });
+
+  it("copies nothing from the open log on, also when MySQL rotates between the two questions", () => {
+    // MySQL says binlog.000003 is the open log, and by the time the logs are listed there is a newer one
+    script("fake-compose.sh", `q="\${@: -1}"
+case "$q" in
+  *server_uuid*) echo ${uuid} ;;
+  "SHOW BINARY LOG STATUS") printf 'binlog.000003\\t158\\n' ;;
+  "SHOW BINLOG EVENTS"*) printf 'a\\nb\\n' ;;
+  "SHOW BINARY LOGS") printf 'binlog.000002\\nbinlog.000003\\nbinlog.000004\\n' ;;
+  *) echo "events of $q" ;;
+esac`);
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(out()).toEqual([`pp-binlog-${uuid}-binlog.000002.gz.enc`]);
   });
 
   it("keeps a log whose copy failed, tries it again, and tells a person once, not every few minutes", () => {

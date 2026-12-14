@@ -18,7 +18,7 @@ FILE="$OUT/pp-$(date -u +%Y%m%dT%H%M%SZ).sql.gz.enc"
 read -r -a DC <<<"${DC:-docker compose -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml}"
 umask 077
 read -r -a DATABASES <<<"${DUMP_DATABASES:-pp_identity pp_issues pp_survey pp_audit}"
-"${DC[@]}" exec -T "${DUMP_SERVICE:-mysql}" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; printf -- "-- PP-SERVER-UUID "; mysql -uroot -N -e "SELECT @@server_uuid" || exit 1; pos=; [ "$(mysql -uroot -N -e "SELECT @@log_bin")" != 1 ] || pos=--source-data=2; exec mysqldump -uroot --single-transaction $pos --routines --triggers --databases "$@"' sh "${DATABASES[@]}" \
+"${DC[@]}" exec -T "${DUMP_SERVICE:-mysql}" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; printf -- "-- PP-SERVER-UUID "; mysql -uroot -N -e "SELECT @@server_uuid" || exit 1; bin=$(mysql -uroot -N -e "SELECT @@log_bin") || exit 1; pos=; [ "$bin" != 1 ] || pos=--source-data=2; exec mysqldump -uroot --single-transaction $pos --routines --triggers --databases "$@"' sh "${DATABASES[@]}" \
   | sed 's|;\( *\*/;;\)$|\1|' \
   | gzip | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:mysql/secrets/backup.key -out "$FILE.partial"
 mv "$FILE.partial" "$FILE"

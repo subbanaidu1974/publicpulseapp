@@ -81,7 +81,9 @@ reason="the list of logs cannot be read"
 logs=$(sql "SHOW BINARY LOGS" | cut -f1)
 shipped=0
 for log in $logs; do
-  [ "$log" != "$current" ] || continue
+  # the list is in order. Stop at the open log: MySQL may have rotated since it was asked, and a log after that one may still be written to;
+  # a copy of an unfinished log would never be taken again, and its later changes would be missing from a restore without anyone knowing
+  [ "$log" != "$current" ] || break
   [[ $log =~ ^[A-Za-z0-9_-]+\.[0-9]+$ ]] || { reason="unexpected log name"; exit 1; }
   name="pp-binlog-$uuid-$log.gz.enc"
   [ ! -e "$OUT/$name" ] || continue
@@ -99,7 +101,7 @@ for log in $logs; do
   shipped=$((shipped + 1))
 done
 find "$OUT" -maxdepth 1 -name 'pp-binlog-*.gz.enc' -mtime "+$KEEP_DAYS" -delete
-echo "$covered ${logs##*$'\n'}" >"$OUT/LAST_SUCCESS"
+echo "$covered" >"$OUT/LAST_SUCCESS"
 rm -f "$OUT/FAILED" "$OUT/ALERTED"
 [ -n "${BACKUP_COPY_HOOK:-}" ] || echo "binlog ship: no BACKUP_COPY_HOOK: these logs exist on this server only"
 echo "binlog ship: $shipped new log(s), complete up to $covered"

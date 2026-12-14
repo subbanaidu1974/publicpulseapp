@@ -57,6 +57,16 @@ describe.skipIf(!bash)("scheduled MySQL backup @E2E-501", { timeout: 120_000 }, 
     }
   });
 
+  it("fails the dump when the server cannot be asked whether it has a binary log", () => {
+    script("fake-compose.sh", 'export PATH="$PWD/bin:$PATH"; MYSQL_ROOT_PASSWORD=x; export MYSQL_ROOT_PASSWORD; while [ "$1" != sh ]; do shift; done; shift; exec sh "$@"');
+    fs.mkdirSync(at("bin"));
+    fs.writeFileSync(at("bin", "mysqldump"), '#!/bin/sh\necho "-- Dump completed"\n', { mode: 0o755 });
+    fs.writeFileSync(at("bin", "mysql"), '#!/bin/sh\ncase "$*" in *log_bin*) exit 1 ;; *) echo 11111111-2222-3333-4444-555555555555 ;; esac\n', { mode: 0o755 });
+    const r = run();
+    expect(r.status).not.toBe(0);
+    expect(dumps()).toEqual([]);
+  });
+
   it("keeps the newest BACKUP_KEEP dumps", () => {
     fs.mkdirSync(at("mysql", "dumps"));
     for (const day of ["01", "02", "03"]) fs.writeFileSync(at("mysql", "dumps", `pp-202601${day}T000000Z.sql.gz.enc`), "old");

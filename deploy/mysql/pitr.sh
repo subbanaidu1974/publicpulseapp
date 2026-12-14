@@ -8,6 +8,7 @@
 # Restore into a new server, never the live one. Refuses a server that has People Pulse tables, a moment before the dump, a missing or gapped
 # run of logs, and a log that is cut short. Only the pp_
 # databases are replayed; users and grants are not: run the db-users job afterwards, then take a new dump at once.
+# PITR_TIMEOUT_SECONDS (default 3600) ends the wait for a replay that does not finish.
 # APP_IMAGE must name an app image (Node reads the logs; ../release.env names it on the server). DC, DB_SERVICE as in mysql/dump.sh.
 set -euo pipefail
 here=$(pwd)
@@ -96,7 +97,11 @@ server_id=$(client "SELECT @@server_id")
 # a server skips changes that carry its own id, and the logs carry the id of the server they came from
 client "SET GLOBAL server_id = 4000000001; CHANGE REPLICATION FILTER REPLICATE_WILD_DO_TABLE = ('pp\\\\_%.%'); CHANGE REPLICATION SOURCE TO RELAY_LOG_FILE = '$name.000001', RELAY_LOG_POS = $first_pos, SOURCE_HOST = 'pitr-none'; START REPLICA SQL_THREAD UNTIL RELAY_LOG_FILE = '$last_part', RELAY_LOG_POS = $end"
 status() { "${COMPOSE[@]}" exec -T "$SERVICE" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "SHOW REPLICA STATUS\G"' | tr -d '\r' | sed -n "s/^ *$1: //p"; }
-while [ "$(status Replica_SQL_Running)" = Yes ]; do sleep 1; done
+limit=$(($(date +%s) + ${PITR_TIMEOUT_SECONDS:-3600}))
+while [ "$(status Replica_SQL_Running)" = Yes ]; do
+  [ "$(date +%s)" -lt "$limit" ] || die "the replay has not ended after ${PITR_TIMEOUT_SECONDS:-3600} s (at $(status Relay_Log_File) $(status Relay_Log_Pos)). It is still running: look at SHOW REPLICA STATUS. A longer PITR_TIMEOUT_SECONDS needs a new start on an empty server"
+  sleep 1
+done
 error=$(status Last_SQL_Errno) at_file=$(status Relay_Log_File) at_pos=$(status Relay_Log_Pos)
 [ "$error" = 0 ] || die "the replay stopped with error $error: $(status Last_SQL_Error). The databases are incomplete: start again on an empty server"
 [ "$at_file" = "$last_part" ] && [ "$at_pos" -ge "$end" ] || die "the replay stopped at $at_file $at_pos, not at $last_part $end: the databases are incomplete"
