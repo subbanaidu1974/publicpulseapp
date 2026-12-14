@@ -44,8 +44,10 @@ async function attached(issueId: string): Promise<string> {
 }
 /** An issue row with just what the table needs. */
 async function issueRow(id: string): Promise<void> {
-  const cols = await issuesDb().all<{ name: string; type: string; notnull: number; dflt_value: unknown }>("SELECT name, type, \"notnull\", dflt_value FROM pragma_table_info('issue')");
-  const need = cols.filter((c) => c.name === "id" || (c.notnull && c.dflt_value === null));
+  const db = issuesDb();
+  const sql = db.engine === "sqlite" ? "SELECT name, type, (\"notnull\" = 1 AND dflt_value IS NULL) AS needed FROM pragma_table_info('issue')"
+    : "SELECT column_name AS name, data_type AS type, (is_nullable = 'NO' AND column_default IS NULL) AS needed FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'issue'";
+  const need = (await db.all<{ name: string; type: string; needed: number }>(sql)).filter((c) => c.name === "id" || Number(c.needed));
   await issuesDb().run(`INSERT INTO issue (${need.map((c) => c.name).join(",")}) VALUES (${need.map(() => "?").join(",")})`, need.map((c) => (c.name === "id" ? id : /INT|REAL/i.test(c.type) ? 0 : "x")));
 }
 
