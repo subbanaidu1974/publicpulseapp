@@ -174,7 +174,7 @@ async function makeThumb(store: ObjectStore, id: string, rule: (typeof RULES)[Pu
 
 export interface MediaView { id: string; purpose: string; state: string; content_type: string; size_bytes: number; url: string | null; variants: { variant: string; width: number | null; height: number | null; url: string | null }[]; created_at: string }
 
-export const isPublicRow = (row: MediaObjectRow): boolean => RULES[row.purpose as Purpose].visibility === "public";
+export const isPublicRow = (row: MediaObjectRow): boolean => RULES[row.purpose as Purpose].visibility === "public" && !row.object_key?.startsWith("private/");
 
 export async function describeMedia(actor: Actor, id: string): Promise<MediaView> {
   const r = await repo();

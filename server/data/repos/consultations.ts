@@ -180,6 +180,12 @@ export class ConsultationStore {
   audioFile(consultationId: string, fileId: string): Promise<AudioFileRow | undefined> {
     return this.db.get<AudioFileRow>("SELECT * FROM consultation_audio_files WHERE consultation_id = ? AND file_id = ?", [consultationId, fileId]);
   }
+  audioFiles(consultationId: string): Promise<AudioFileRow[]> { return this.db.all<AudioFileRow>("SELECT * FROM consultation_audio_files WHERE consultation_id = ?", [consultationId]); }
+  /** Consultations closed at or before `cutoff` (ISO) that still have a recording. */
+  async closedWithAudio(cutoff: string, limit: number): Promise<string[]> {
+    return (await this.db.all<{ id: string }>(`SELECT DISTINCT c.id AS id FROM consultations c JOIN consultation_audio_files f ON f.consultation_id = c.id WHERE c.closed_at IS NOT NULL AND c.closed_at <= ? ORDER BY c.id LIMIT ${Math.floor(limit)}`, [cutoff])).map((r) => r.id);
+  }
+  async deleteAudioFile(id: string): Promise<void> { await this.db.run("DELETE FROM consultation_audio_files WHERE id = ?", [id]); }
   async replaceAudioFile(f: AudioFileRow): Promise<void> {
     await this.db.run("DELETE FROM consultation_audio_files WHERE consultation_id = ? AND file_id = ?", [f.consultation_id, f.file_id]);
     await this.insert("consultation_audio_files", { ...f });

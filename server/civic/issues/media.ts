@@ -359,11 +359,33 @@ async function removeRowsAsync(rows: { id: string; file: string }[]): Promise<nu
   }
   return rows.length;
 }
+/** More than this many uploads without their issue is taken for a wrong or half-restored issues table: nothing is removed. */
+const MISSING_ISSUE_LIMIT = 200;
+/**
+ * Media goes with its issue (S-262). No code path deletes an issue today, so this compares the two tables instead of hooking a delete: whatever
+ * removed the issue row, its uploads (files, rows and any copy in the object store) are removed by the next hourly run. A takedown keeps the issue
+ * row and can be reversed, so it removes nothing. Held when the issues table is empty, or when more than the limit would go
+ * (PP_MEDIA_OWNER_PURGE_ALLOW=issues lifts the limit, not the empty-table hold).
+ */
+export async function removeMediaOfDeletedIssues(): Promise<number> {
+  const m = media();
+  const lifted = (process.env.PP_MEDIA_OWNER_PURGE_ALLOW ?? "").split(",").map((s) => s.trim()).includes("issues");
+  const rows = await m.missingIssue(lifted ? 5000 : MISSING_ISSUE_LIMIT + 1);
+  if (!rows.length) return 0;
+  if (!(await m.anyIssue()) || (!lifted && rows.length > MISSING_ISSUE_LIMIT)) {
+    console.error(`[media] ${rows.length} upload(s) refer to issues that are not there; nothing was removed (check the issues table)`);
+    return 0;
+  }
+  const { withdrawCopy } = await import("../../media/serve");
+  for (const r of rows) await withdrawCopy("issue_media", r.id);
+  await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length, reason: "issue_gone" });
+  return removeRowsAsync(rows);
+}
 /** The same purge on the async data layer (the hourly job). */
 export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> {
   const rows = await media().expired(now.toISOString(), new Date(now.getTime() - retentionPolicy().unattached_media_hours * 3600_000).toISOString());
   if (rows.length) await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length });
-  return removeRowsAsync(rows);
+  return (await removeRowsAsync(rows)) + (await removeMediaOfDeletedIssues());
 }
 
 /** Stage two on the data layer: the person's uploads (rows and files) go; `db` is the issues-store transaction of the erasure. */

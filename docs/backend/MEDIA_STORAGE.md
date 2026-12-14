@@ -48,7 +48,7 @@ Recommendation: managed transcode first, since volume is low and staff time is d
 | purpose | who may upload | max size | types | scan | encryption | retention |
 |---|---|---|---|---|---|---|
 | `issue_photo` | signed-in member, own report | 8 MB in, re-encoded smaller | JPEG, PNG, WebP, HEIC (converted) | virus scan, image decode check, EXIF and GPS removed | app AES-GCM | follows the issue's retention; purged with the issue or on erasure |
-| `consultation_audio` | member | 10 MB, 120 s | WebM, MP3, M4A | scan, duration check | app AES-GCM | existing consultation rule |
+| `consultation_audio` | member | 10 MB, 120 s | WebM, MP3, M4A | scan, duration check | app AES-GCM | `CONSULT_AUDIO_RETENTION_DAYS` after close; unset keeps them (recommended 180) |
 | `video` | admin, two-person approval to show | owner sets (proposal 500 MB) | MP4, WebM, MOV | scan, probe | SSE in private bucket; public HLS after approval | until taken down |
 | `video_poster` | admin | 2 MB | JPEG, PNG, WebP | scan | none (public) | with the video |
 | `source_logo` | admin | 500 KB | PNG, SVG sanitised, WebP | scan, SVG scripts stripped | none | with the source |
@@ -115,12 +115,16 @@ Not built, or weaker than the table above:
 
 ## 12. Retention and purge (S-262, partly)
 `server/media/purge.ts`, job `mediaPurge`, hourly. It also runs when uploads are switched off but a content database exists, so retention never stops silently.
-- Each row has a `retention_until` taken from an existing rule: `issue_photo` the issue-media period (180 days today, `data/civic/retention-policy.json`). Consultation audio has no stated retention period in the code or in RETENTION.md, so none is set (kept until taken down). Published material is kept until taken down. **No new retention period was introduced.**
+- Each row has a `retention_until` taken from an existing rule: `issue_photo` the issue-media period (180 days today, `data/civic/retention-policy.json`). Consultation audio has its own setting, below; unset, it is kept until taken down. Published material is kept until taken down. **No new retention period was introduced.**
 - Past its date a ready object is soft-deleted (unreadable). A citizen's private file is then removed at once (as issue media today); material an administrator published keeps `MEDIA_RECOVERY_DAYS` (default 7, the example in section 7) before its bytes go.
 - Uploads that never became ready (waiting, stuck while scanning, rejected) are purged after the existing unattached window (24 hours).
 - Orphan sweeper: objects older than that window that no row refers to. It stops and reports (`orphansHeld`) when the table is empty or more than 200 would go, since that points to the wrong database rather than leftovers.
 - `purgeMediaNow(id)` is the takedown purge: bytes and rows at once. The audit log records ids and counts (`media.purge`, `media.purged`), never content.
-- On a versioned bucket every removal deletes **all versions and delete markers** of the key (section 20), so a purge, takedown or erasure leaves nothing behind in the bucket. Not wired: deleting media with the issue or consultation it belongs to (no code path deletes either).
+- On a versioned bucket every removal deletes **all versions and delete markers** of the key (section 20), so a purge, takedown or erasure leaves nothing behind in the bucket. 
+- **Media goes with its issue.** No code path deletes an issue, so the hourly issue-media purge compares the tables: an upload whose issue row is gone loses its file, row and stored copy. A takedown keeps the row (it can be reversed) and removes nothing. Held when the issue table is empty or more than 200 uploads would go (`PP_MEDIA_OWNER_PURGE_ALLOW=issues` lifts the limit).
+- **Recordings go with their consultation** through `removeConsultationAudio` (`server/civic/consultations/staff.ts`). No code path deletes a consultation; one that does must call it first (the foreign key requires it).
+- **Consultation audio retention:** `CONSULT_AUDIO_RETENTION_DAYS`, unset by default (kept), recommended 180 days after close. Job `consultationAudioRetention`, hourly: file, row and stored copy. A counsel figure replaces the recommendation.
+- **Submitted photos stay private** in the bucket: their copies are under `private/` and are served by their own route, never by a public link.
 
 ## 13. Migration tool (S-259, partly)
 `npm run media:migrate` (`scripts/media-migrate.ts`, logic in `server/media/migrate.ts`). Dry run unless `--apply`; `--source issue_media|photo_submission|consultation_audio`, `--limit N`, `--json`, `--rollback`.
@@ -193,7 +197,8 @@ Code: `server/media/erasure.ts`. A member's files (issue photos, consultation au
 - put (multipart above `MEDIA_S3_PART_BYTES`, aborted on failure), get, head, list, list versions, delete, presigned put and get, optional `x-amz-server-side-encryption`.
 - The presigned upload URL signs the content type, the content length (and the encryption header), so the bucket refuses another type or size. As with any presigned URL it is not single use; the checksum at completion protects the content.
 - `delete` removes every version and delete marker of exactly that key. A provider that answers "not implemented" to the version listing gets a plain delete; any other failure (including a missing `ListBucketVersions` or `DeleteObjectVersion` permission) keeps the row for the next run. Bucket versioning therefore protects only against accidents outside this application; the recovery window after a takedown is the database soft delete.
-- Recommended bucket rules (set by the operator, not by the code): no public access, versioning with a short non-current expiry, abort incomplete multipart uploads, expire `quarantine/` after a day.
+- Bucket rules: versioning and removal of old versions after 7 days are set and checked by `npm run media:bucket` (reads only; `-- --apply` sets what is missing and never replaces lifecycle rules it did not make). The operator still sets: no public access, abort incomplete multipart uploads, expire `quarantine/` after a day. The one bucket is private and holds consultation audio and submitted photos (under `private/`).
+- The script is proven on a local MinIO (rules written and read back; the expiry itself takes 7 days and was not observed). Google Cloud Storage uses its own lifecycle format, so this script is not expected to set that rule there; set it with the provider's tools and check it.
 - Public objects are served through this site's content route, or from `MEDIA_PUBLIC_BASE_URL` when a CDN is set.
 - **Tested** against a local MinIO with versioning and SSE (`MEDIA_TEST_S3_*`; the suite is skipped without them). **Not tested** against any provider: the owner's choice (Google Cloud Storage, DECISIONS.md) has its own interoperability mode, whose version listing differs and must be checked before use.
 

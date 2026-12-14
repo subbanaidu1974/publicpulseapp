@@ -36,5 +36,10 @@ export class IssueMedia {
     }
     return out;
   }
+  /** Uploads attached to an issue that no longer exists. An id with ":" is a marker (profile photo, officer application), not an issue. */
+  missingIssue(limit: number): Promise<{ id: string; file: string }[]> {
+    return this.db.all<{ id: string; file: string }>(`SELECT id, file FROM issue_media WHERE issue_id IS NOT NULL AND issue_id NOT LIKE '%:%' AND NOT EXISTS (SELECT 1 FROM issue i WHERE i.id = issue_media.issue_id) ORDER BY id LIMIT ${Math.floor(limit)}`);
+  }
+  async anyIssue(): Promise<boolean> { return !!(await this.db.get("SELECT id FROM issue LIMIT 1")); }
   async delete(id: string): Promise<void> { await this.db.run("DELETE FROM issue_media WHERE id = ?", [id]); }
 }
