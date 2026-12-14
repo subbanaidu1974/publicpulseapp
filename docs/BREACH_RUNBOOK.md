@@ -35,6 +35,7 @@ Never ask users for OTPs, PINs or links to log in in a breach message; use the i
 
 ## 5. Recover and review
 - Restore from clean state, re-verify audit log integrity, monitor for reuse of leaked data.
+- Data changed or deleted by an attacker (stores on MySQL): restore into a new server or volume to the moment just before the first bad change, keeping the damaged one as evidence (`bash mysql/pitr.sh`, `docs/RUNBOOK.md` section 13; rehearsed locally, never on a server). It also drops every later good change, so the IC decides. Ship the logs first (`bash mysql/binlog-ship.sh`). An attacker with control of the server could have altered logs that had not yet left it.
 - Blameless post-mortem within 7 days: root cause, timeline, what detection missed, actions with owners. Publish a redacted version per the disclosure policy.
 - Update the threat model and retention table if the cause was over-retention.
 

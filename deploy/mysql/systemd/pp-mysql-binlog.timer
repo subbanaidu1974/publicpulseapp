@@ -1,0 +1,12 @@
+[Unit]
+Description=Ship the People Pulse MySQL binary logs every 4 minutes
+
+[Timer]
+# 4 minutes, so that the time a run takes still keeps the worst loss under 5 (D6)
+OnBootSec=2min
+OnUnitActiveSec=4min
+# the default accuracy of a minute would eat the margin
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

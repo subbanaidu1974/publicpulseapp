@@ -72,7 +72,7 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 8. MySQL backup, point-in-time restore and drill
 
-This is the tool `npm run backup:mysql`, for any MySQL server it can reach. The staging set-up on the VPS has its own dump, restore and timer (section 13). **Targets are a proposal the owner has not confirmed: lose less than 5 minutes of data, recover in under 1 hour.**
+This is the tool `npm run backup:mysql`, for any MySQL server it can reach. The staging set-up on the VPS has its own dump, restore and timer (section 13). **Targets (decision D6): lose at most 5 minutes of data, recover within 1 hour.** How the staging set-up works toward them is in section 13.
 
 ```
 # env: MYSQL_BACKUP_URL, MYSQL_BACKUP_CONTAINER (when the tools are in a container), CIVIC_BACKUP_KEY
@@ -85,8 +85,8 @@ npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic dat
 
 - A restore always goes into a NEW database; point the app at it only after checking it. Key custody is as in section 2.
 - Each dump is one consistent snapshot of its database (the stores have no cross-database joins). Recording the binary log position takes a global read lock for a moment at the start of each dump.
-- `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **Point-in-time restore is blocked and has never run:** neither MySQL image on the development machine ships `mysqlbinlog` (`mysql:8.4`, 8.4.13, and `mysql:8.0.42`, checked 2026-12-13), and none was downloaded. It needs the owner's approval to get the tool (Oracle's client package or a managed service's own recovery). The drill says so and exits 3. Until then, a restore loses everything since the last dump: up to a day with the daily timer, against a proposed target of 5 minutes. A schema change that names the database inside its statement is not redirected to the new database.
-- Point-in-time restore reads the binary logs ON the server. Losing the server's disk loses them. Meeting a 5 minute loss target after that needs the logs copied off the host continuously (`mysqlbinlog --read-from-remote-server --raw --stop-never`, or the managed service's own recovery): not built.
+- `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **This tool's point-in-time restore is blocked and has never run** (the staging set-up has its own, without `mysqlbinlog`: section 13): neither MySQL image on the development machine ships `mysqlbinlog` (`mysql:8.4`, 8.4.13, and `mysql:8.0.42`, checked 2026-12-13), and none was downloaded. It needs the owner's approval to get the tool (Oracle's client package or a managed service's own recovery). The drill says so and exits 3. With this tool alone, a restore loses everything since the last dump. A schema change that names the database inside its statement is not redirected to the new database.
+- Point-in-time restore reads the binary logs ON the server. Losing the server's disk loses them. Meeting a 5 minute loss target after that needs the logs copied off the host every few minutes: `mysql/binlog-ship.sh` does that for the staging set-up (section 13).
 - Not in a dump: MySQL users and grants, server settings, uploaded files on disk, key material.
 - Schedule `backup` at least daily from the host and keep `binlog_expire_logs_seconds` longer than the oldest backup you may roll forward. Alerting for the scheduled dump of the staging set-up is `BACKUP_ALERT_HOOK` (section 13); this tool has none.
 - Measured on a developer laptop on 2026-12-05 with synthetic data (100,000 + 100,000 rows, 22 MB of dump): backup 0.5 s, restore 2.9 s, comparing every row 7.6 s. This says nothing about production size or hardware. Run the drill monthly on the real infrastructure and record the result.
@@ -171,6 +171,21 @@ For the set-up of `docs/backend/MYSQL_ON_VPS.md`, in the `deploy` folder, with `
 1. the dumps (`mysql/dump.sh`, daily by timer), and `mysql/secrets/backup.key`, apart from each other;
 2. the app volume (`bash mysql/app-volume.sh save`): the SQLite files the stores were switched from, the record of the switch, and every store still on SQLite. Take it after the switch and after every release; `npm run backup` in the app covers the live SQLite stores daily;
 3. `staging.env` and `mysql/secrets/` (the passwords, the authority's key, and `CIVIC_DEV_MASTER_KEY`, without which the restored data cannot be read).
+
+**Point-in-time restore** (rehearsed on one machine: `rehearse.sh pitr`). `mysql/binlog-ship.sh`, every 4 minutes by timer (`docs/backend/MYSQL_ON_VPS.md`), closes the binary log, encrypts it and hands it to `BACKUP_COPY_HOOK`. `mysql/pitr.sh` loads a dump and replays those logs with MySQL's own replication applier, up to the newest one or up to a moment.
+
+After losing the server, fetch the newest dump, the app volume copy and every `pp-binlog-*` file into one folder, then use these in place of the `restore.sh` line below:
+
+```sh
+export APP_IMAGE=<image of the release>                                  # pitr.sh reads the logs with its Node
+$DC up -d --wait mysql                                                   # empty
+bash mysql/pitr.sh <folder>/pp-<stamp>.sql.gz.enc <folder> latest        # or a time: 2026-12-14T10:15:00Z
+$DC run --rm db-users                                                    # then the app volume, start, check, and a new dump at once
+```
+
+To undo damage (a wrong delete, a tampered table) while the old server still exists: stop the app, run `bash mysql/binlog-ship.sh` so the latest changes are in a copy, and restore into a NEW server or a new database volume (keep the old one), with the time just before the damage. Only what was committed before that time comes back; everything after it, including good changes, is lost. `pitr.sh` refuses: a server with People Pulse tables, a time before the dump, a time the copied logs do not reach, a missing or gapped run of logs, a cut-short file, and a dump made before 2026-12-14 (it records no log position). With `latest` it cannot know of a log you did not fetch: compare the last file with the destination's listing.
+
+**How much can be lost.** A committed change waits for the next run: up to 4 minutes, plus the run and the upload. With no copy hook the logs stay on the server and losing it loses them: then D6 is not met, however often the timer runs. A failed upload also widens the gap until a later run succeeds; the alert hook is told at the first failure and hourly after that.
 
 **Alerting and the off-server copy.** `BACKUP_ALERT_HOOK` and `BACKUP_COPY_HOOK` in `/etc/people-pulse-backup.env` (`docs/backend/MYSQL_ON_VPS.md`). Neither is configured: the owner has chosen no destination.
 

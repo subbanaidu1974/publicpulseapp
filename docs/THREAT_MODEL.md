@@ -145,7 +145,7 @@ These apply once a store runs on MySQL (`docs/backend/DB_SECURITY.md`). Today th
 | Denial of service by connections or slow queries | Pool limits per instance | No per-user resource limits are generated; sizing is S-274 |
 | Secrets in files or logs | One reader that never repeats a value in errors; mounted files (`<NAME>_FILE`) instead of variables (T-55); secret scan (T-45) | No secrets manager. The set-up on the staging server keeps passwords in `mysql/secrets/` and `staging.env`, readable by anyone who controls the host or Docker |
 | A database password leaks | `mysql/rotate-password.sh leaked` changes it, discards the old one and ends that user's sessions (T-55) | A few seconds without the app; what was read before cannot be taken back, and MySQL keeps no log of reads |
-| The server and its backups are lost together | Encrypted dumps with an off-server copy hook (S-273) | No destination is set up, and no point-in-time restore: today everything since the last dump is lost, and everything if the dump never left the server |
+| The server and its backups are lost together | Encrypted dumps and binary logs shipped every 4 minutes through an off-server copy hook, point-in-time restore rehearsed (S-273, E2E-501) | No destination is set up and nothing is installed: today everything on the server is lost with it |
 | A replica or a second database server widens what can be attacked | TLS with host name check on replication, its own certificate from the same authority | The replica holds all the data; its host needs the same protection |
 
 ## 6. Residual risk register

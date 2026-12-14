@@ -133,6 +133,20 @@ systemctl daemon-reload && systemctl enable --now pp-mysql-backup-check.timer
 
 To stop: `systemctl disable --now pp-mysql-backup.timer`.
 
+### Point-in-time restore: shipping the binary logs
+
+For the target of decision D6 (lose at most 5 minutes) the logs must leave the server between two dumps. Set `BACKUP_COPY_HOOK` first (the same hook and settings file as the dumps), then as root:
+
+```sh
+cd /opt/apps/people-pulse/deploy
+cp mysql/systemd/pp-mysql-binlog.service mysql/systemd/pp-mysql-binlog.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl start pp-mysql-binlog.service && bash mysql/binlog-ship.sh check     # exit 0
+systemctl enable --now pp-mysql-binlog.timer
+```
+
+Then take one dump (`bash mysql/backup-run.sh`): only a dump made by this version of `dump.sh` records where the logs continue from. Local copies are kept 15 days in `mysql/binlogs` (`BINLOG_KEEP_DAYS`); the destination's retention must keep logs at least as long as the oldest dump you may roll forward. A quiet server writes no new file. `binlog-ship.sh check` fails after 10 minutes without a complete run (`BINLOG_MAX_AGE_MINUTES`); no timer runs that check for you, so point the outside monitor at it. The logs hold account statements and resident records: the files are encrypted with `backup.key`, treat them like the dumps. The restore is in `docs/RUNBOOK.md` section 13.
+
 ## Not covered
 
-No point-in-time restore (`mysqlbinlog` is in no image here: `docs/RUNBOOK.md` section 8), no replica, no monitoring of the MySQL container, no automatic certificate renewal (the certificate lasts 825 days; `mysql/server-cert.sh` signs a new one, `mysql/rotate-ca.sh` replaces the authority: `docs/RUNBOOK.md` section 11), no load test on the server, and no review of concurrent writes beyond the existing tests (SQLite allowed one writer at a time; MySQL does not).
+No off-server destination yet (without one, point-in-time restore does not survive losing the server), no replica, no monitoring of the MySQL container, no automatic certificate renewal (the certificate lasts 825 days; `mysql/server-cert.sh` signs a new one, `mysql/rotate-ca.sh` replaces the authority: `docs/RUNBOOK.md` section 11), no load test on the server, and no review of concurrent writes beyond the existing tests (SQLite allowed one writer at a time; MySQL does not).
