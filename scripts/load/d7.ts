@@ -3,7 +3,8 @@
  * 30 mixed requests a second for 10 minutes, with bursts of 300 requests at once, and judges the result:
  *
  *   p95 under 500 ms for reads and under 1.5 s for writes, no 5xx, no connection error or timeout. An intended 429 is counted apart and is not a
- *   failure. The limits are fixed here; do not change them to fit a result.
+ *   failure. A 401 "authentication failed" is a server error in disguise (the session check answers it when the database call fails), so it
+ *   counts as a 5xx. The limits are fixed here; do not change them to fit a result.
  *
  *   D7_MYSQL_URL=mysql://root:<password>@127.0.0.1:<port> npm run load:d7                 the full run (about 15 minutes with the set-up)
  *   ... npm run load:d7 -- --smoke                                                          a short run that only shows the script works
@@ -177,7 +178,12 @@ const WRITES: [number, Op][] = [
 const weighted = (list: [number, Op][]): Op => { let n = crypto.randomInt(list.reduce((s, [x]) => s + x, 0)); for (const [x, op] of list) if ((n -= x) < 0) return op; return list[0][1]; };
 const nextOp = () => (Math.random() < 0.8 ? weighted(READS) : weighted(WRITES));
 
-async function run(w: World): Promise<{ samples: Sample[]; lateMs: number }> {
+const cpuTimes = () => os.cpus().reduce((a, c) => ({ idle: a.idle + c.times.idle, all: a.all + c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq }), { idle: 0, all: 0 });
+
+async function run(w: World): Promise<{ samples: Sample[]; lateMs: number; hostCpu: { average: number; max: number } }> {
+  const busy: number[] = [];
+  let last = cpuTimes();
+  const meter = setInterval(() => { const now = cpuTimes(); busy.push(Math.round(100 * (1 - (now.idle - last.idle) / Math.max(1, now.all - last.all)))); last = now; }, 10_000);
   const samples: Sample[] = [];
   const flying = new Set<Promise<void>>();
   const start = (phase: Sample["phase"]) => {
@@ -198,7 +204,8 @@ async function run(w: World): Promise<{ samples: Sample[]; lateMs: number }> {
     await new Promise((r) => setTimeout(r, 5));
   }
   await Promise.all(flying);
-  return { samples, lateMs };
+  clearInterval(meter);
+  return { samples, lateMs, hostCpu: { average: Math.round(busy.reduce((a, b) => a + b, 0) / Math.max(1, busy.length)), max: Math.max(0, ...busy) } };
 }
 
 // ---------- the verdict ----------
@@ -209,7 +216,7 @@ export function summarise(samples: Sample[]) {
     const all = samples.filter((s) => s.phase === phase && s.kind === kind);
     const measured = all.filter((s) => s.status !== 429).map((s) => s.ms).sort((a, b) => a - b); // a refusal by a limiter is not a served request
     const limit = kind === "read" ? LIMITS.readP95Ms : LIMITS.writeP95Ms;
-    const fiveXX = all.filter((s) => s.status >= 500).length, noAnswer = all.filter((s) => s.status === 0).length;
+    const fiveXX = all.filter((s) => s.status >= 500 || (s.status === 401 && s.code === "authentication failed")).length, noAnswer = all.filter((s) => s.status === 0).length;
     const p95 = pct(measured, 0.95);
     rows.push({ phase, kind, requests: all.length, p50: pct(measured, 0.5), p95, p99: pct(measured, 0.99), max: pct(measured, 1), limit, fiveXX, noAnswer,
       refused429: all.filter((s) => s.status === 429).length, other4xx: all.filter((s) => s.status >= 400 && s.status < 500 && s.status !== 429).length,
@@ -245,13 +252,13 @@ async function main(): Promise<void> {
     const w = await buildWorld();
     console.log(`${w.persons.length} people, ${w.issues.length} issues, ${w.surveys.length} surveys, ${w.consultations.length} consultations, ${w.villages.length} villages; load starts ${new Date().toISOString()}`);
     const startedAt = new Date().toISOString();
-    const { samples, lateMs } = await run(w);
+    const { samples, lateMs, hostCpu } = await run(w);
     const s = summarise(samples);
     const cpus = os.cpus();
     const result = { label: arg("label") ?? "unlabelled: say what machine this was", startedAt, finishedAt: new Date().toISOString(), smoke, node: process.version,
       machine: `${os.platform()} ${os.release()}, ${cpus[0].model.trim()} x ${cpus.length}, ${Math.round(os.totalmem() / 2 ** 30)} GiB`,
-      load: { ...LIMITS, seconds: RUN.seconds, bursts: RUN.bursts, persons: w.persons.length, issues: w.issues.length }, sentLateByAtMostMs: Math.round(lateMs), ...s };
-    console.log(`\n${smoke ? "SMOKE RUN (not the D7 load)" : "D7 run"}: ${result.label}\n${result.machine}; the sender was at most ${result.sentLateByAtMostMs} ms late`);
+      load: { ...LIMITS, seconds: RUN.seconds, bursts: RUN.bursts, persons: w.persons.length, issues: w.issues.length }, sentLateByAtMostMs: Math.round(lateMs), hostCpu, ...s };
+    console.log(`\n${smoke ? "SMOKE RUN (not the D7 load)" : "D7 run"}: ${result.label}\n${result.machine}; the sender was at most ${result.sentLateByAtMostMs} ms late; host CPU ${hostCpu.average}% on average, ${hostCpu.max}% at most`);
     for (const r of s.rows) console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.phase} ${r.kind}s: ${r.requests} requests, p50 ${r.p50} ms, p95 ${r.p95} ms (limit ${r.limit}), p99 ${r.p99} ms, max ${r.max} ms, 5xx ${r.fiveXX}, no answer ${r.noAnswer}, 429 ${r.refused429}, other 4xx ${r.other4xx}`);
     console.log("by request (p50 / p95 ms):");
     for (const b of s.byName.sort((a, b) => b.p95 - a.p95)) console.log(`  ${b.name}: ${b.n}, ${b.p50} / ${b.p95}`);
