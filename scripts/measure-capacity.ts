@@ -1,8 +1,9 @@
 /**
  * S-274 measurements on synthetic volume in throwaway databases: (1) EXPLAIN and timing of the hottest survey and history queries,
  * with and without an index on the response tables' survey_id, (2) connection pool size under concurrent spends and reads,
- * (3) id columns as VARCHAR(36), CHAR(36) or BINARY(16). All rows are generated junk; nothing here is election or citizen data.
- * Usage: MEASURE_MYSQL_URL=mysql://user:pass@127.0.0.1:3307 npx tsx scripts/measure-capacity.ts [explain,pool,ids]
+ * (3) id columns as VARCHAR(36), CHAR(36) or BINARY(16), (4) EXPLAIN, timing and pool size for the hot paths of the identity and issues stores,
+ * called through the real repositories ("identity" and "issues", S-274). All rows are generated junk; nothing here is election or citizen data.
+ * Usage: MEASURE_MYSQL_URL=mysql://user:pass@127.0.0.1:3307 npx tsx scripts/measure-capacity.ts [explain,pool,ids,identity,issues]
  * It creates databases with the prefix MEASURE_DB_PREFIX (default pp_measure_) and drops them at the end.
  */
 import crypto from "node:crypto";
@@ -23,7 +24,7 @@ type Param = import("../server/data").Param;
 
 const url = process.env.MEASURE_MYSQL_URL;
 if (!url) { console.error("set MEASURE_MYSQL_URL"); process.exit(1); }
-const parts = (process.argv[2] || "explain,pool,ids").split(",");
+const parts = (process.argv[2] || "explain,pool,ids,identity,issues").split(",");
 const u = parseMysqlUrl(url);
 const root = await mysql.createConnection({ host: u.host, port: u.port, user: u.user, password: u.password });
 const made: string[] = [];
@@ -191,6 +192,11 @@ try {
   if (parts.includes("explain")) report.explain = await explain(tmp);
   if (parts.includes("pool")) report.pool = await pool();
   if (parts.includes("ids")) report.ids = await ids();
+  if (parts.includes("identity") || parts.includes("issues")) {
+    const hot = await import("./measure-capacity-hot");
+    if (parts.includes("identity")) report.identity = await hot.identity(connect, database);
+    if (parts.includes("issues")) report.issues = await hot.issues(connect, database);
+  }
   console.log(JSON.stringify(report, null, 1));
 } finally {
   for (const db of open) await db.close().catch(() => {});
