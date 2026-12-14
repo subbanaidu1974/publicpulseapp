@@ -134,6 +134,21 @@ jobs:
         run: npm run lint:eslint
       - name: Docs check (.env.example covers every env var the code reads)
         run: npm run check:docs
+      # the object-store tests (@E2E-338 @E2E-339 @E2E-397) are skipped without an S3 server, and the tracker gate refuses a done story with a skipped test.
+      # A throwaway MinIO with keys made for this run; --user 0 because the image's own user cannot create its data folder.
+      - name: Local object store (MinIO) for the S3 tests
+        run: |
+          key=ci$(openssl rand -hex 8); secret=$(openssl rand -hex 24); kms=$(openssl rand -base64 32)
+          echo "::add-mask::$secret"; echo "::add-mask::$kms"
+          docker run -d --name ci-minio --user 0 -p 127.0.0.1:9100:9000 -e MINIO_ROOT_USER=$key -e MINIO_ROOT_PASSWORD=$secret \
+            -e MINIO_KMS_SECRET_KEY=ci:$kms cgr.dev/chainguard/minio@sha256:37919418497f2f8ac6ef5c18760fcd01d1c8f2d17d36723fae0cb2fae67d8093 server /tmp/data
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:9100/minio/health/live
+          {
+            echo MEDIA_TEST_S3_ENDPOINT=http://127.0.0.1:9100
+            echo MEDIA_TEST_S3_ACCESS_KEY_ID=$key
+            echo MEDIA_TEST_S3_SECRET_ACCESS_KEY=$secret
+            echo MEDIA_TEST_S3_SSE=AES256
+          } >> "$GITHUB_ENV"
       - name: "Unit and API tests with coverage (thresholds: server/civic, src/lib)"
         run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest.json
       - name: Both-engine suites on MySQL 8.4 (report for the story tracker gate)
