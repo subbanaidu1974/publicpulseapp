@@ -206,6 +206,9 @@ CREATE UNIQUE INDEX idx_rechecks_enrolment ON enrolment_rechecks(enrolment_id);
 CREATE INDEX idx_rechecks_status ON enrolment_rechecks(status, due_at);
 `);
 
+// S-274: activation looks an enrolment up by its code, which scanned the table (docs/backend/CAPACITY_MEASUREMENTS.md).
+registerMigration("identity_005_enrolment_code_index", "CREATE INDEX IF NOT EXISTS idx_enrolments_code ON enrolments(code_hash);");
+
 registerErasureHookAsync("identity.enrolment_rechecks", (personId, db) => new EnrolmentStore(db).eraseRechecksOf(personId));
 
 export const recheckDueDays = () => Number(process.env.CIVIC_RECHECK_DUE_DAYS || 14);

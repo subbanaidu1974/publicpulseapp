@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrate, resetDbForTests } from "../../server/civic/core";
-import { issuesDb } from "../../server/civic/core/asyncBridge";
+import { identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 import "../../server/civic/issues/service";
 import { READ_INDEXES, REBUTTAL_INDEX } from "../../server/civic/issues/readIndexes";
 
@@ -44,5 +44,18 @@ describe("officer rebuttals by issue (S-268) @E2E-359", () => {
     expect(await plan(list, ["i1"])).toMatch(/INDEX officer_rebuttal_issue \(issue_id=\?\)/);
     expect(await plan("SELECT 1 AS x FROM officer_rebuttal WHERE issue_id = ? AND at = ?", ["i1", "t"])).toMatch(/officer_rebuttal_issue \(issue_id=\? AND at=\?\)/);
     expect(await db.all(list, ["i1"])).toEqual([{ text: "r1" }, { text: "r2" }]);
+  });
+});
+
+describe("household and enrolment lookups (S-274) @E2E-340", () => {
+  it("are found by index in the identity store", async () => {
+    await import("../../server/civic/households/routes");
+    await import("../../server/civic/identity/enrolment");
+    resetDbForTests(); migrate();
+    const plan = async (sql: string) => (await identityDb().all<{ detail: string }>("EXPLAIN QUERY PLAN " + sql, ["x"])).map((r) => r.detail).join(" | ");
+    expect(await plan("SELECT * FROM hh_household WHERE head_person_id = ?")).toMatch(/INDEX idx_hh_household_head/);
+    expect(await plan("SELECT id FROM hh_member WHERE household_id = ? ORDER BY created_at")).toMatch(/INDEX idx_hh_member_household/);
+    expect(await plan("SELECT id FROM hh_invite WHERE household_id = ? AND status = 'pending'")).toMatch(/INDEX idx_hh_invite_household/);
+    expect(await plan("SELECT * FROM enrolments WHERE code_hash = ?")).toMatch(/INDEX idx_enrolments_code/);
   });
 });

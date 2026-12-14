@@ -5,7 +5,7 @@ import { checksumOf, type Migration } from "../migrate";
  *
  *  - BASELINE: the SQLite migrations the MySQL baseline of each store already contains, with the sha256 of their SQL, and the sha256 of the
  *    baseline itself. FROZEN: databases have applied it, so neither the list nor the files are ever regenerated.
- *  - UPGRADES: one entry for every SQLite migration registered after the baseline, in registration order, appended and never edited. The
+ *  - UPGRADES: one entry for every SQLite migration added after the baseline, appended in the order it was added and never edited. The
  *    db:migrate job applies them as numbered MySQL migrations, and the app refuses to start on a database that does not have them all.
  *
  * tests/backend/schemaUpgrades.test.ts fails for a SQLite migration that is in neither list. How to write an entry: docs/backend/MIGRATIONS.md.
@@ -30,6 +30,17 @@ export const UPGRADES: Record<UpgradeStore, Upgrade[]> = {
   identity: [{
     sqlite: "photo_submissions_002_media_id", sqliteSha256: "b16b11ca5bf31fb8d1f020f048d2bb90255e57d591321d96db6c1a97a87c8249",
     schema: "ALTER TABLE photo_submissions ADD COLUMN media_id MEDIUMTEXT COLLATE utf8mb4_bin;",
+  }, {
+    // S-274: reads that scanned a table; prefix indexes where the baseline column is MEDIUMTEXT
+    sqlite: "households_004_indexes", sqliteSha256: "23237b282010d5cca4d24d3b504c4877abdacdb0deef644265d7e3fb76e7a433",
+    schema: [
+      "CREATE INDEX idx_hh_household_head ON hh_household (head_person_id(190));",
+      "CREATE INDEX idx_hh_member_household ON hh_member (household_id(190), created_at);",
+      "CREATE INDEX idx_hh_invite_household ON hh_invite (household_id(190), status(16));",
+    ].join("\n"),
+  }, {
+    sqlite: "identity_005_enrolment_code_index", sqliteSha256: "568d893f11fb4328bebb356f96fa713ffd03f143697ac67a8ffba82f5b4ea002",
+    schema: "CREATE INDEX idx_enrolments_code ON enrolments (code_hash(190));",
   }],
   issues: [{
     // officer rebuttals by issue (S-268); a prefix index, because both columns are MEDIUMTEXT in the baseline

@@ -14,7 +14,7 @@ import { PinFailureStore } from "../server/data/repos/pinFailures";
 import { HouseholdStore } from "../server/data/repos/households";
 import { EnrolmentStore } from "../server/data/repos/enrolment";
 import { IssueCore } from "../server/data/repos/issueCore";
-import { IssueReads } from "../server/data/repos/issueReads";
+import { IssueReads, publicListSql } from "../server/data/repos/issueReads";
 
 export type Connect = (name: string, poolSize?: number) => MysqlDb;
 export type Database = () => Promise<string>;
@@ -77,6 +77,7 @@ async function pools(connect: Connect, name: string, ops: [string, number, (d: D
       row[label] = { perSec: Math.round(total / ((performance.now() - t0) / 1000)), p95: quantile(ms, 0.95) };
     }
     out.push(row);
+    await db.close(); // pools left open add up to the server's connection limit
   }
   return out;
 }
@@ -139,12 +140,14 @@ export async function issues(connect: Connect, database: Database) {
 
   const core = (d: Db) => new IssueCore(d), reads = (d: Db) => new IssueReads(d);
   const mid = (i: number) => id((i * 7919) % N);
+  const shortList = publicListSql([], [], null, 51); // a page of 50 and one to tell whether more follow
   const detail = async (d: Db, i: number) => { await core(d).get(mid(i)); await reads(d).timeline(mid(i)); await core(d).support(mid(i)); await reads(d).rebuttalsOf(mid(i)); };
   const result = await paths(db, [
     ["issue page (row, timeline, support, rebuttals)", (d) => detail(d, 1)],
     ["has this person supported it", (d) => core(d).hasMeToo(mid(1), "u5")],
     ["merge candidates of a new report", (d) => core(d).openCandidates(village(11), "water")],
     ["public list, newest page", (d) => reads(d).publicList([], [], null)],
+    ["public list, only the 51 rows a page shows", (d) => d.all(shortList.sql, shortList.params)],
     ["public feed, from the start", (d) => reads(d).feed(0, 500)],
     ["support counts of 500 issues", (d) => reads(d).supportOf(Array.from({ length: 500 }, (_x, i) => id(i)))],
     ["all visible issues (department and state metrics)", (d) => reads(d).visible()],
@@ -154,6 +157,7 @@ export async function issues(connect: Connect, database: Database) {
   const pool = await pools(connect, name, [
     ["issuePage", 3000, detail],
     ["publicList", 600, (d) => reads(d).publicList([], [], null)],
+    ["publicList51", 3000, (d) => d.all(shortList.sql, shortList.params)],
     ["support", 3000, (d, i) => d.tx(async (t) => { await core(t).addMeToo(mid(i), "pool-" + added++, iso(i), 0); await core(t).addEvent(mid(i), "me_too", null, iso(i)); })],
   ]);
   return { rows: { issues: N, events: N * 3, support: N * 2, rebuttals: N / 2 }, paths: result, pool };
