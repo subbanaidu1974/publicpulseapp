@@ -44,6 +44,17 @@ describe("every SQLite migration of a switchable store has a MySQL counterpart @
     expect(Object.fromEntries(registered.map((m) => [m.id, checksumOf(m.sql)])), "a SQLite migration was edited, removed or renamed: never do that, add a new one").toEqual(expected);
   });
 
+  // Databases have applied these as <store>_mysql_002.. : add new ids to the end of the list here too, never insert or reorder.
+  const PINNED: Record<UpgradeStore, string[]> = {
+    identity: ["photo_submissions_002_media_id", "households_004_indexes", "identity_005_enrolment_code_index"],
+    issues: ["issues_006_rebuttal_index"],
+    survey: ["consult_003_audio_media_id"],
+    audit: [],
+  };
+  it.each(STORE_NAMES)("%s: released upgrade entries keep their places", (store) => {
+    expect(UPGRADES[store].map((u) => u.sqlite).slice(0, PINNED[store].length)).toEqual(PINNED[store]);
+  });
+
   it.each(STORE_NAMES)("%s: the baseline that databases applied has not been regenerated", (store) => {
     const first = LISTS[store]()[0];
     expect(first.id).toBe(BASELINE_ID[store]);
