@@ -162,7 +162,7 @@ Not decided and so not in this document: the MySQL provider and region, managed 
 
 Both send `Cache-Control: no-store` and are kept out of the request log. Behaviour on stop: on SIGTERM or SIGINT (`server/shutdown.ts`) the server stops accepting connections, closes idle keep-alive connections, lets requests in flight finish and exits 0; anything still open after `SHUTDOWN_GRACE_MS` (default 25 s) is cut and the exit code is 1. Keep `stop_grace_period` above it. Before this change the process ignored SIGTERM as PID 1 and was killed after the grace period, dropping requests.
 
-**Migration job:** run once per release, before any server of that release starts (section 8). It takes a per-database advisory lock, so two jobs started together are safe; the second finds nothing to do. Servers never migrate MySQL.
+**Migration job:** run once per release, before any server of that release starts (section 8). It takes a per-database advisory lock, so two jobs started together are safe; the second finds nothing to do. Servers never migrate the identity, issues, survey or audit databases; the shared and content stores still bring themselves up to date on open if their user may change the schema.
 
 **TLS to the database:** refused at startup in production unless every connection uses TLS (`docs/backend/DB_SECURITY.md`, "Startup validation").
 
