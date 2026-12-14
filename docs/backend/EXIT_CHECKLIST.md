@@ -43,8 +43,8 @@ Meaning: **met** = a test or command shows it, within the limits above; **partly
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Backup restore timed in a drill and meeting the targets (lose 5 min, recover 1 h, D6) | not met | Recovery time was measured on a laptop with synthetic data (`docs/RUNBOOK.md`). The loss target is not met: the scheduled dump is daily and this checklist has no run of point-in-time restore. |
-| Load test hit the agreed numbers (D7) | not met | The numbers are now set; no run against them is recorded here. `scripts/load/shared-limits.ts` proves limits, not capacity. |
+| Backup restore timed in a drill and meeting the targets (lose 5 min, recover 1 h, D6) | not met | Point-in-time restore rehearsed on one machine (229 s lost, 121 s to recover). No off-server destination and nothing installed, so no server meets the loss target. |
+| Load test hit the agreed numbers (D7) | not met | 2026-12-14, combined branch, busy laptop: steady traffic and burst writes passed, burst reads p95 542 ms against 500, no 5xx. |
 | Least-privilege database user per store | met (local) | Ran today on MySQL 8.4: `tests/backend/dbSecurity.test.ts`, `tests/backend/grantsFromSchema.test.ts`. |
 | Rolling deploy and rollback rehearsed | met (one machine) | Ran today: `bash scripts/deploy-rehearsal.sh` with `REHEARSAL_BASE_IMAGE` (the `Dockerfile` build path was not run): three servers on MySQL; 212 and 97 probes during the update and 163 and 74 during the rollback, none failed. Probes are reads. Never on a server. |
 | Readiness review signed (S-277) | not met | Unsigned. |
