@@ -59,6 +59,8 @@ $DC run --rm cutover window off
 DC="$DC" bash mysql/switch.sh            # writes staging.env, starts the app
 ```
 
+Optional: `SECRET_FILES=1 DC="$DC" bash mysql/switch.sh` keeps the database passwords out of the app's environment (`docs/backend/DB_SECURITY.md`).
+
 The settings are in `staging.env`; the certificate authority and the records of the switch are in the app's volume, so an ordinary deploy keeps them. The MySQL container keeps running across deploys.
 
 If the copy fails part way, the app is untouched: switch the window off, start the app, fix the cause, then empty the targets with `cutover wipe` ([CUTOVER.md](CUTOVER.md)). If `switch.sh` fails because the app refuses to start, restore `staging.env.before-mysql` and start the app: nothing has been switched (no record is written until every store has passed its checks).
