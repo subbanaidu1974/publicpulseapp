@@ -50,6 +50,9 @@ export function libraryMax(): number | null {
   return /^[1-9]\d{0,5}$/.test(v) ? Number(v) : null;
 }
 
+/** MEDIA_VIDEO_SERVING=1 (S-260): captions, and signed addresses for stored videos (server/media/videoServe.ts). Off by default. */
+export const videoServing = (): boolean => process.env.MEDIA_VIDEO_SERVING === "1";
+
 export class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
 const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
@@ -83,6 +86,11 @@ function cleanText(label: string, v: unknown, min: number, max: number, required
 const mine = (r: Row, me: string) => r.created_by === me;
 const status = (r: Row, now: string) => (r.status === "live" && r.live_at && r.live_at > now ? "scheduled" : r.status);
 const member = (r: Row) => ({ library: r.library === 1, transcript: r.transcript, id: r.id, title_en: r.title_en, title_te: r.title_te, note_en: r.note_en, note_te: r.note_te, media_url: r.media_url, kind: r.kind, credit: r.credit, live_at: r.live_at });
+
+export type MemberItem = ReturnType<typeof member> & { captions?: { lang: "en" | "te"; url: string }[]; poster_url?: string; hls_url?: string };
+/** server/media registers this; it depends on this module, not the other way round. */
+let decorate: (items: MemberItem[]) => Promise<MemberItem[]> = async (items) => items;
+export function setMemberItemDecorator(f: typeof decorate): void { decorate = f; }
 
 /** `trusted` is a file this server holds itself (server/media, S-269): its address is not checked against the outside host list. */
 export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio" }): Promise<Row> {
@@ -209,7 +217,7 @@ videocastRouter.post("/admin", ...adminOnly, wrap(async (req, res) => { const r 
 videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const now = new Date().toISOString();
   const rows = await st().listAdmin();
-  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() } });
+  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() }, video_serving: videoServing() });
 }));
 videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
 videocastRouter.post("/admin/:id/reject", ...adminOnly, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
@@ -217,5 +225,5 @@ videocastRouter.post("/admin/:id/recall", ...adminOnly, wrap(async (req, res) =>
 videocastRouter.get("/admin/windows", ...adminOnly, wrap(async (_req, res) => { res.json({ windows: await activeWindows() }); }));
 videocastRouter.post("/admin/windows", ...adminOnly, wrap(async (req, res) => { res.status(201).json(await addWindow(req.person!.id, req.body ?? {})); }));
 videocastRouter.post("/admin/windows/:id/end", ...adminOnly, wrap(async (req, res) => { await endWindow(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
-videocastRouter.get("/", requireAuth, wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: await liveFor(), corrections: await correctionsFor() }); }));
+videocastRouter.get("/", requireAuth, wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: await decorate(await liveFor()), corrections: await correctionsFor() }); }));
 videocastRouter.post("/:id/view", requireAuth, wrap(async (req, res) => { await countView(String(req.params.id)); res.json({ ok: true }); }));

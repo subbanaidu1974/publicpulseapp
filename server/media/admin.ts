@@ -8,7 +8,7 @@
  */
 import { auditAsync } from "../civic/core";
 import { identityDb } from "../civic/core/asyncBridge";
-import { createVideo, recallVideo, rejectVideo, Bad } from "../civic/videocast";
+import { createVideo, recallVideo, rejectVideo, videoServing, Bad } from "../civic/videocast";
 import { VideoStore, type VideoRow } from "../data/repos/videocast";
 import { MediaError } from "../civic/issues/media";
 import { contentDb } from "./db";
@@ -16,7 +16,9 @@ import { purgeMediaNow } from "./purge";
 import { RENDITIONS } from "./transcode/args";
 import { transcoder } from "./transcode/transcoder";
 import { LibraryRepo, MediaRepo, type LibraryLink, type MediaObjectRow } from "./repo";
-import { deleteMedia, isMediaId, type Actor } from "./service";
+import { deleteMedia, isMediaId, objectStore, type Actor } from "./service";
+import { videoSeconds } from "./videoProbe";
+import { videoMaxSeconds } from "./videoServe";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isVideoId = (v: string): boolean => UUID.test(v);
@@ -38,11 +40,20 @@ async function readyVideoObject(mediaId: unknown): Promise<MediaObjectRow> {
   return row;
 }
 
+async function checkLength(file: MediaObjectRow): Promise<void> {
+  const data = await objectStore().get(file.object_key!);
+  if (!data) throw err(409, "not_ready", "the file is not in the store");
+  const max = videoMaxSeconds(), seconds = videoSeconds(data, file.content_type);
+  if (seconds === null) throw err(422, "length_unknown", `the file does not say how long it is; save it again as an MP4 of at most ${max} seconds`);
+  if (seconds > max) throw err(422, "video_too_long", `the video is ${Math.ceil(seconds)} seconds long; the limit is ${max}`);
+}
+
 const TEXT_FIELDS = ["title_en", "title_te", "note_en", "note_te", "credit", "transcript", "publish_at", "confirm_neutral", "confirm_rights"] as const;
 
 /** Make a ready upload a broadcast item waiting for a second admin's approval. The text rules and the pending limit are the broadcast ones. */
 export async function registerLibraryVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), replaces: string | null = null): Promise<{ video_id: string; media_id: string; status: string }> {
   const file = await readyVideoObject(body.media_id);
+  if (videoServing()) await checkLength(file); // S-260: the length limit
   const text: Record<string, unknown> = { library: true };
   for (const k of TEXT_FIELDS) if (body[k] !== undefined) text[k] = body[k];
   const v = await createVideo(adminId, text, now, { url: contentPath(file.id), kind: "video" });

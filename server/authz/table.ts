@@ -162,6 +162,15 @@ at(`${CIVIC}/media`, {
   "POST /admin/library-videos/:videoId/takedown": ["admin+mfa", UPLOADS_NOTE],
 });
 
+/** Video for members (S-260, server/media/videoServe.ts): every route answers like an unknown path unless MEDIA_VIDEO_SERVING=1. */
+const SERVING_NOTE = "answers 404 unless MEDIA_VIDEO_SERVING=1";
+at(`${CIVIC}/media`, {
+  "GET /play/:token/:videoId/:name": ["public", "the signed address is the authority, live items only; " + SERVING_NOTE],
+  "GET /play/:token/:videoId/:label/:name": ["public", "the signed address is the authority, live items only; " + SERVING_NOTE],
+  "GET /admin/videos/:videoId/captions": ["admin", SERVING_NOTE],
+  "PUT /admin/videos/:videoId/captions/:lang": ["admin+mfa", SERVING_NOTE], "DELETE /admin/videos/:videoId/captions/:lang": ["admin+mfa", SERVING_NOTE],
+});
+
 at(`${CIVIC}/officers`, {
   "GET /domains": "public", "POST /applications": "member", "GET /applications/mine": "member", "POST /applications/:id/email/resend": "member",
   "POST /applications/:id/email/confirm": "member", "POST /applications/:id/withdraw": "member",

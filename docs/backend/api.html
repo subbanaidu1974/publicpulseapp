@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:#1a1a1a}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left;vertical-align:top}th{background:#f2f2f2}code{font-size:13px}</style></head>
 <body><h1>People Pulse API</h1>
-<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 393 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
+<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 398 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
 <table><thead><tr><th>Method</th><th>Path</th><th>Operation</th><th>Summary</th><th>Parameters</th><th>Answers</th></tr></thead><tbody>
 <tr><td>GET</td><td><code>/analytics/candidates/{state}</code></td><td>get_api_v1_analytics_candidates_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/analytics/compare/{state}</code></td><td>get_api_v1_analytics_compare_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
@@ -226,12 +226,17 @@
 <tr><td>POST</td><td><code>/civic/media/admin/sources/{id}/stream</code></td><td>post_api_v1_civic_media_admin_sources_id_stream</td><td></td><td>id</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/admin/usage</code></td><td>get_api_v1_civic_media_admin_usage</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/admin/videos</code></td><td>post_api_v1_civic_media_admin_videos</td><td></td><td></td><td>201, 4XX</td></tr>
+<tr><td>GET</td><td><code>/civic/media/admin/videos/{videoId}/captions</code></td><td>get_api_v1_civic_media_admin_videos_videoId_captions</td><td></td><td>videoId</td><td>200, 4XX</td></tr>
+<tr><td>DELETE</td><td><code>/civic/media/admin/videos/{videoId}/captions/{lang}</code></td><td>delete_api_v1_civic_media_admin_videos_videoId_captions_lang</td><td></td><td>videoId, lang</td><td>200, 4XX</td></tr>
+<tr><td>PUT</td><td><code>/civic/media/admin/videos/{videoId}/captions/{lang}</code></td><td>put_api_v1_civic_media_admin_videos_videoId_captions_lang</td><td></td><td>videoId, lang</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/admin/videos/{videoId}/transcode</code></td><td>getTranscodeState</td><td>Admin view of processing state for an uploaded video</td><td>videoId</td><td>200, 403, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/blob</code></td><td>get_api_v1_civic_media_blob</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>PUT</td><td><code>/civic/media/blob</code></td><td>put_api_v1_civic_media_blob</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/click</code></td><td>post_api_v1_civic_media_click</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/live</code></td><td>get_api_v1_civic_media_live</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/news</code></td><td>get_api_v1_civic_media_news</td><td></td><td>#/components/parameters/Limit, #/components/parameters/Cursor, state, videos</td><td>200, 304, 400, 4XX</td></tr>
+<tr><td>GET</td><td><code>/civic/media/play/{token}/{videoId}/{label}/{name}</code></td><td>get_api_v1_civic_media_play_token_videoId_label_name</td><td></td><td>token, videoId, label, name</td><td>200, 4XX</td></tr>
+<tr><td>GET</td><td><code>/civic/media/play/{token}/{videoId}/{name}</code></td><td>get_api_v1_civic_media_play_token_videoId_name</td><td></td><td>token, videoId, name</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/preview</code></td><td>get_api_v1_civic_media_preview</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/report</code></td><td>post_api_v1_civic_media_report</td><td></td><td>#/components/parameters/IdempotencyKey</td><td>201, 409, 422, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/uploads</code></td><td>createUpload</td><td>Start an upload (step 1 of 2)</td><td>#/components/parameters/IdempotencyKey</td><td>201, 400, 401, 403, 413, 429, 4XX</td></tr>

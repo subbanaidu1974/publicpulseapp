@@ -75,6 +75,19 @@ export class LibraryRepo {
   }
 }
 
+export class CaptionRepo {
+  constructor(private db: Db) {}
+  async langs(videoId: string): Promise<("en" | "te")[]> { return (await this.db.all<{ lang: "en" | "te" }>("SELECT lang FROM media_caption WHERE video_id = ? ORDER BY lang", [videoId])).map((r) => r.lang); }
+  async get(videoId: string, lang: string): Promise<string | undefined> { return (await this.db.get<{ vtt: string }>("SELECT vtt FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]))?.vtt; }
+  async set(videoId: string, lang: "en" | "te", vtt: string, now: string): Promise<void> {
+    await this.db.tx(async (tx) => {
+      await tx.run("DELETE FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]);
+      await tx.run("INSERT INTO media_caption (video_id, lang, vtt, updated_at) VALUES (?,?,?,?)", [videoId, lang, vtt, now]);
+    });
+  }
+  async remove(videoId: string, lang: string): Promise<void> { await this.db.run("DELETE FROM media_caption WHERE video_id = ? AND lang = ?", [videoId, lang]); }
+}
+
 export class MediaRepo {
   constructor(private db: Db) {}
 

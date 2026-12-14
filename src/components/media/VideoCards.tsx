@@ -4,6 +4,17 @@ import { markSeen, videocastApi, type Correction, type VideoItem } from "../../a
 import { useT } from "../../i18n";
 import { mediaText as mt, type MediaKey } from "./mediaText";
 
+/** Inside a <video>: the HLS playlist first where there is one (a browser that cannot play it takes the file), and the caption tracks (S-260). */
+export function VideoSources({ hls, file, captions, lang, onError }: { hls?: string; file: string; captions?: VideoItem["captions"]; lang: string; onError: () => void }) {
+  return (
+    <>
+      {hls && <source src={hls} type="application/vnd.apple.mpegurl" />}
+      {hls && <source src={file} onError={onError} />}
+      {captions?.map((c) => <track key={c.lang} kind="captions" src={c.url} srcLang={c.lang} label={c.lang === "te" ? "తెలుగు" : "English"} default={c.lang === lang} />)}
+    </>
+  );
+}
+
 export function Card({ v, isNew }: { v: VideoItem; isNew: boolean }) {
   const { lang } = useT();
   const t = (k: MediaKey) => mt(lang, k);
@@ -20,11 +31,13 @@ export function Card({ v, isNew }: { v: VideoItem; isNew: boolean }) {
       {note && <p className="text-sm break-words">{note}</p>}
       {/* The browser's own controls; it never starts by itself. A play is counted once per card as a plain number, never against a person. */}
       <video
-        data-testid="video-media" aria-label={`${t("m.player")}: ${title}`} src={v.media_url} controls preload="none" playsInline
+        data-testid="video-media" aria-label={`${t("m.player")}: ${title}`} src={v.hls_url ? undefined : v.media_url} poster={v.poster_url} controls preload="none" playsInline
         className={v.kind === "audio" ? "w-full h-12 bg-black" : "w-full max-h-[60vh] bg-black"}
         onPlay={() => { if (!counted.current) { counted.current = true; videocastApi.view(v.id).catch(() => undefined); } }}
         onError={() => setErr(true)}
-      />
+      >
+        <VideoSources hls={v.hls_url} file={v.media_url} captions={v.captions} lang={lang} onError={() => setErr(true)} />
+      </video>
       {err && <p role="alert" data-testid="video-error" className="text-sm font-bold">{t("m.error.remote")}</p>}
       <p className="text-xs break-words">{t("m.credit")}: {v.credit}</p>
       {v.transcript && (

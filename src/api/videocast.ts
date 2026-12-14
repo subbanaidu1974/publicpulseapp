@@ -1,14 +1,15 @@
 import { call } from "./civic";
 
 /** Video broadcasts (S-230). Kept out of civic.ts so the lite civic bundle does not carry it. */
-export interface VideoItem { id: string; title_en: string; title_te: string | null; note_en: string | null; note_te: string | null; media_url: string; kind: "video" | "audio"; credit: string; live_at: string | null; library: boolean; transcript: string | null }
+export interface VideoItem { id: string; title_en: string; title_te: string | null; note_en: string | null; note_te: string | null; media_url: string; kind: "video" | "audio"; credit: string; live_at: string | null; library: boolean; transcript: string | null; captions?: { lang: "en" | "te"; url: string }[]; poster_url?: string; hls_url?: string }
 export interface Correction { id: string; title_en: string; title_te: string | null; note: string | null; withdrawn_at: string }
 export interface AdminVideo extends VideoItem { status: "pending" | "live" | "scheduled" | "recalled" | "rejected"; mine: boolean; publish_at: string | null; recall_note: string | null; views: number | null; views_hidden_below: number }
 export const videocastApi = {
   list: () => call<{ items: VideoItem[]; corrections: Correction[] }>("/videocast", { fresh: true }),
   view: (id: string) => call<{ ok: true }>(`/videocast/${encodeURIComponent(id)}/view`, { method: "POST" }),
-  adminList: () => call<{ items: AdminVideo[]; registered_users: number; library: { count: number; max: number | null } }>("/videocast/admin", { fresh: true }),
+  adminList: () => call<{ items: AdminVideo[]; registered_users: number; library: { count: number; max: number | null }; video_serving: boolean }>("/videocast/admin", { fresh: true }),
   adminCreate: (body: Record<string, unknown>) => call<VideoItem>("/videocast/admin", { method: "POST", body }),
+  adminCaptions: (id: string, lang: "en" | "te", vtt: string) => call<{ ok: true }>(`/media/admin/videos/${encodeURIComponent(id)}/captions/${lang}`, { method: "PUT", body: { vtt } }),
   adminApprove: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   adminReject: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/reject`, { method: "POST" }),
   adminRecall: (id: string, note?: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/recall`, { method: "POST", body: { note } }),

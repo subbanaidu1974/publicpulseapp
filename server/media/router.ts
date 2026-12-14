@@ -26,6 +26,7 @@ import "./transcode/queue"; // registers the transcode job (does nothing unless 
 import { transcodeProblems } from "./transcode/transcoder";
 import { MediaRepo } from "./repo";
 import { usageReport } from "./usage"; // also registers the daily budget check
+import { videoRouter } from "./videoServe";
 import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
@@ -88,6 +89,7 @@ export function createMediaStoreRouter(): Router {
   const scanner = scannerFromEnv();
   if (scanner) setMediaScanner(scanner);
   const mediaStoreRouter = Router();
+  mediaStoreRouter.use(videoRouter(handle, sendBytes)); // S-260: off unless MEDIA_VIDEO_SERVING=1
   mediaStoreRouter.use((_req, _res, next) => (uploadsEnabled() ? next() : next("router")));
 
   mediaStoreRouter.post("/uploads", requireAuth, express.json({ limit: "4kb" }), handle(async (req, res) => {
