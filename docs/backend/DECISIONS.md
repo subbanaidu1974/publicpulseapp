@@ -1,6 +1,17 @@
 # Backend decision record (S-246)
 
-Owner's answers, 2026-12-08. This records choices only; nothing is provisioned or changed by it.
+**Updated 2026-12-14.** The points the owner had deferred were decided by the lead under the owner's delegation ([WAVE8_DECISIONS.md](../decisions/WAVE8_DECISIONS.md), D1). The owner and counsel have not reviewed those decisions. This records choices only; nothing is provisioned, bought or changed by it.
+
+| Question | Decision now | Who decided | Revisit |
+|---|---|---|---|
+| Where the database runs, pilot | Self-run MySQL 8.4 on the current VPS | Lead, delegated (D1) | Before launch |
+| Where it runs, launch | Self-run MySQL in Google Cloud, Mumbai | Lead, delegated (D1) | Before provisioning |
+| Managed or self-run | Self-run for both | Lead, delegated (D1) | Before launch |
+| Monthly budget | **No new recurring spend is authorised.** No ceiling is set | Lead, delegated (D1) | The owner approves the launch cost before anything is created |
+| Redis | No | Lead, delegated (D1) | If a load test shows the need |
+| Video upload in the first release | No. Video stays as links. The S-260 build continues behind an off-by-default switch (D3) | Lead, delegated (D1, D3) | When the owner wants video upload |
+
+**The owner's own answers of 2026-12-08**, kept as given:
 
 | Question | Decision | Revisit |
 |---|---|---|
@@ -41,13 +52,15 @@ Owner's answers, 2026-12-08. Choices only; no account, bucket or key is created 
 
 ## Open points
 
+**2026-12-14, lead-decided under the owner's delegation (WAVE8_DECISIONS.md, D5):** consultation audio and photo submissions go in the same private bucket (Mumbai, versioning, old versions expire after 7 days). Nothing is provisioned. The first point below is the record of 2026-12-08.
+
 * Whether **consultation audio** and **candidate or people photo submissions** go in the same private bucket. The answer covers "users' photos" only; they stay on the local folder until decided.
 * The budget ceiling, and current Google prices (not checked).
 * Retention periods for files and how long backups may keep erased files (counsel, S-262).
 
 # Video pipeline (S-260)
 
-Parked by the owner, 2026-12-08. Nothing is built, run or deployed because of this record.
+Parked by the owner, 2026-12-08. **2026-12-14, lead-decided under the owner's delegation (WAVE8_DECISIONS.md, D3):** serving, captions and limits may be built behind a switch that is off by default; the release stays parked. The points below are the record of 2026-12-08.
 
 * **Why:** video upload in the first release was deferred (S-246) and object storage is for users' photos only, with no media files (S-257). Video stays as links to approved hosts.
 * **What exists:** the queue, the off-by-default transcoder switch and the ffmpeg command lines (`MEDIA_STORAGE.md` section 16). They have never run on a real encoder, and renditions are not served to members.
@@ -55,6 +68,8 @@ Parked by the owner, 2026-12-08. Nothing is built, run or deployed because of th
 * **To restart:** the owner decides that video upload is wanted, chooses managed or own transcoding, and sets a cost cap. Then S-257 needs a public bucket and CDN, and an approved ffmpeg path is needed for a real encode test.
 
 # Readiness review (S-277)
+
+**2026-12-14, lead-decided under the owner's delegation (WAVE8_DECISIONS.md, D6 to D9):** recovery targets are 5 minutes of loss and 1 hour to recover; the load target is D7; a replica more than 5 s behind or stopped is not read; mounted secret files are the secrets mechanism for the pilot. Who signs is still the owner's choice.
 
 Owner's answers, 2026-12-08. The review is not signed and the exit checklist ([EXIT_CHECKLIST.md](EXIT_CHECKLIST.md)) still has rows that are not met.
 

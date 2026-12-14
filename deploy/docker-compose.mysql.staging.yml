@@ -77,6 +77,12 @@ services:
       PP_DB_ISSUES_URL: mysql://pp_migrate@mysql:3306/pp_issues
       PP_DB_SURVEY_URL: mysql://pp_migrate@mysql:3306/pp_survey
       PP_DB_AUDIT_URL: mysql://pp_migrate@mysql:3306/pp_audit
+      # staging.env may name the app users' password files (switch.sh, SECRET_FILES=1); here the passwords of cutover.env count
+      PP_DB_IDENTITY_PASSWORD_FILE: ""
+      PP_DB_ISSUES_PASSWORD_FILE: ""
+      PP_DB_SURVEY_PASSWORD_FILE: ""
+      PP_DB_AUDIT_PASSWORD_FILE: ""
+      PP_DB_AUDIT_REDACT_PASSWORD_FILE: ""
 
 volumes:
   pulse-mysql:
