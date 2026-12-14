@@ -26,7 +26,7 @@ export class IdempotencyStore {
   constructor(private db: Db) {}
   static async migrated(db: Db): Promise<IdempotencyStore> { await migrate(db, IDEMPOTENCY_MIGRATIONS, { lockName: "pp_migrate_idempotency" }); return new IdempotencyStore(db); }
   /** For a database the db-migrate job may already have prepared: nothing is migrated (so no DDL right is needed) when every migration is there. */
-  static async prepare(db: Db): Promise<void> {
+  static async ensureSchema(db: Db): Promise<void> {
     const expected = IDEMPOTENCY_MIGRATIONS.map((m) => ({ id: m.id, checksum: checksumOf((m.sql as { mysql: string }).mysql) }));
     const gaps = await migrationGaps(db, expected).catch(() => null); // no migrations table yet
     if (!gaps || gaps.pending.length || gaps.drift.length) await IdempotencyStore.migrated(db); // drift is refused by the runner

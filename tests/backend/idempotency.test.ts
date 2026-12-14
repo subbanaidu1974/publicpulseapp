@@ -290,7 +290,7 @@ describe("the server's own idempotency database (S-265) @E2E-373", () => {
       await root.query(`CREATE DATABASE ${name}`);
       const url = new globalThis.URL(base); url.pathname = "/" + name;
       const admin = new MysqlDb({ ...parseMysqlUrl(url.toString()), poolSize: 2 });
-      await IdempotencyStore.prepare(admin); // what the db-migrate job does
+      await IdempotencyStore.ensureSchema(admin); // what the db-migrate job does
       await admin.close();
       await root.query(`CREATE USER '${user}'@'%' IDENTIFIED BY 'only_for_this_test_1'`);
       await root.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${name}.* TO '${user}'@'%'`);

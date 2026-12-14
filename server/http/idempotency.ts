@@ -59,7 +59,7 @@ export function idempotencyStore(): Promise<IdempotencyStore> {
     db = SqliteDb.open(key);
   }
   // migrate on the plain handle (the runner needs the engine's own class for its lock), then time the statements
-  const ready = url ? IdempotencyStore.prepare(db) : IdempotencyStore.migrated(db).then(() => undefined);
+  const ready = url ? IdempotencyStore.ensureSchema(db) : IdempotencyStore.migrated(db).then(() => undefined);
   const store = ready.then(() => new IdempotencyStore(observeDb(db, { store: "idempotency" })));
   const mine = { key, db, store };
   opened = mine;
