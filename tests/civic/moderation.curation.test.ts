@@ -5,12 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, grantRoleAsync as grantCoreRole, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { grantRoleAsync as grantCoreRole, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, grantRoleAsync } from "../../server/civic/issues/service";
 import { assessText, loadLexicon, resetLexiconCache } from "../../server/civic/issues/moderation";
+import { auditDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "civic-lex-"));
 const lexFile = path.join(tmp, "lexicon.json");
@@ -26,7 +27,7 @@ async function call(method: string, p: string, who?: string, body?: unknown) {
   return { status: r.status, body: text ? JSON.parse(text) : null, text };
 }
 const report = (who: string, b: object) => call("POST", "/", who, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply", ...b });
-const audits = (action: string) => getStore("audit").prepare("SELECT * FROM audit_log WHERE action=?").all(action) as any[];
+const audits = async (action: string) => await auditDb().all("SELECT * FROM audit_log WHERE action=?", [action]) as any[];
 const HELD = (n: string) => ({ description_en: `Mr Ramesh Kumar took a bribe ${n}` });
 
 beforeAll(async () => {
@@ -65,7 +66,7 @@ describe("held queue and decisions (S-142)", () => {
     expect(q.body.items[0].reasons.length).toBeGreaterThan(0);
     expect(q.body.items[0].reasons.every((r: string) => /^[a-z_]+$/.test(r))).toBe(true);
     expect(q.text).not.toContain("reporter-9");
-    expect(audits("read.sensitive").length).toBe(1);
+    expect((await audits("read.sensitive")).length).toBe(1);
   });
 
   it("@E2E-157 approve, reject and escalate are audited; escalated items need an admin", async () => {
@@ -77,9 +78,9 @@ describe("held queue and decisions (S-142)", () => {
     expect((await call("GET", `/${a}`)).status).toBe(200); // visible now
     expect((await call("POST", `/${b}/moderate`, "mod-1", { decision: "reject" })).body.decision).toBe("takedown");
     expect((await call("POST", `/${c}/moderate`, "mod-1", { decision: "escalate" })).body.decision).toBe("escalate");
-    expect(audits("issue.release")).toHaveLength(1);
-    expect(audits("issue.takedown")).toHaveLength(1);
-    expect(audits("issue.moderation_escalate")).toHaveLength(1);
+    expect(await audits("issue.release")).toHaveLength(1);
+    expect(await audits("issue.takedown")).toHaveLength(1);
+    expect(await audits("issue.moderation_escalate")).toHaveLength(1);
     const esc = await call("GET", "/moderation/queue?status=escalated", "mod-1");
     expect(esc.body.items.map((i: any) => i.id)).toEqual([c]);
     expect(esc.body.items[0].escalated).toBe(true);
@@ -88,8 +89,8 @@ describe("held queue and decisions (S-142)", () => {
     const admin = await createPersonAsync({ phone: "+919876511111", pin: "4821", consentVersion: "v1" });
     await grantCoreRole("system", admin.id, "admin");
     expect((await call("POST", `/${c}/moderate`, admin.id, { decision: "reject" })).body.decision).toBe("takedown");
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM moderation_action").get()).toMatchObject({ c: 4 });
-    expect(verifyAuditChain().ok).toBe(true);
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM moderation_action")).toMatchObject({ c: 4 });
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-157 metrics: hold rate, false-positive rate and appeal turnaround", async () => {
@@ -140,8 +141,8 @@ describe("lexicon curation (S-142)", () => {
     resetLexiconCache();
     const held = await report("r1", { description_en: `The ${term} situation at the pump is bad` });
     expect(held.body.held).toBe(true);
-    expect(audits("lexicon.propose")).toHaveLength(1);
-    expect(audits("lexicon.apply")).toHaveLength(1);
+    expect(await audits("lexicon.propose")).toHaveLength(1);
+    expect(await audits("lexicon.apply")).toHaveLength(1);
     expect((await call("POST", "/moderation/lexicon/changes", "mod-1", { op: "add", list: "abuse.en", term })).status).toBe(409); // already present
   });
 
@@ -179,7 +180,7 @@ describe("identical proposals (S-251)", () => {
     const propose = (who: string, term = "zorbleflax") => call("POST", "/moderation/lexicon/changes", who, { op: "add", list: "abuse.en", term });
     const both = await Promise.all([propose("mod-1"), propose("mod-2", " ZorbleFlax ")]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM lexicon_change WHERE status='pending'").get()).toMatchObject({ c: 1 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM lexicon_change WHERE status='pending'")).toMatchObject({ c: 1 });
     const id = both.find((r) => r.status === 201)!.body.id, other = both[0].status === 201 ? "mod-2" : "mod-1";
     expect((await call("POST", `/moderation/lexicon/changes/${id}/review`, other, { decision: "reject" })).body.status).toBe("rejected");
     const again = await propose("mod-3");

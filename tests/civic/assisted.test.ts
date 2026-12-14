@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { actorPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
@@ -15,6 +15,8 @@ import { setAssistedRandom } from "../../server/civic/assisted/service";
 import { exportRowsAsync, feedPage, listIssues, publicIssue, resetExportRate } from "../../server/civic/issues/public";
 import { departmentMetrics, officerQueue, grantRoleAsync as grantOfficer, clock } from "../../server/civic/issues/service";
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
+import { auditDb, identityDb, issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
+import { tableNames } from "./mysqlapp/tables";
 
 let server: Server, base = "";
 const T0 = new Date("2026-03-01T10:00:00Z");
@@ -40,7 +42,7 @@ afterEach(() => { delete process.env.CIVIC_TOTP_WINDOW; for (const k of ENV_KEYS
 
 async function person(roles: ("volunteer" | "assist_coordinator" | "assist_reviewer" | "admin")[] = [], jurisdiction: string | null = null) {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   for (const r of roles) await grantRoleAsync("system", id, r, r === "volunteer" || r === "admin" ? null : jurisdiction);
   return { id, token: await createSessionAsync(id) };
 }
@@ -67,7 +69,7 @@ async function setup(village = "DEMO-V-KLR") {
   return { coord, a, b, pairId: made.body.id as string };
 }
 const record = (a: P, b: P, body: Record<string, unknown> = entry()) => call(a.token, "POST", "/assisted/records", body, { "x-assist-partner-authorization": "Bearer " + b.token });
-const q = <T = Record<string, any>>(sql: string, ...args: unknown[]) => getStore("issues").prepare(sql).all(...(args as never[])) as T[];
+const q = async <T = Record<string, any>>(sql: string, ...args: unknown[]) => await issuesDb().all(sql, [...(args as never[])]) as T[];
 
 async function adminWithMfa() {
   const p = await person(["admin"]);
@@ -116,7 +118,7 @@ describe("pairs (coordinator)", () => {
     const ok = await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: b.id });
     expect(ok.status).toBe(201);
     expect((await call(coord.token, "POST", "/assisted/pairs", { village_lgd: "DEMO-V-KLR", member_a: a.id, member_b: (await person(["volunteer"])).id })).body.code).toBe("already_paired");
-    expect(JSON.stringify(q("SELECT * FROM assist_pair"))).not.toContain(a.id); // pseudonyms only
+    expect(JSON.stringify(await q("SELECT * FROM assist_pair"))).not.toContain(a.id); // pseudonyms only
     expect((await call(a.token, "GET", "/assisted/my-pair")).body).toMatchObject({ in_pair: true, pair_id: ok.body.id });
   });
 
@@ -128,7 +130,7 @@ describe("pairs (coordinator)", () => {
     expect((await call(coord.token, "POST", `/assisted/pairs/${pairId}/suspend`, { reason: "complaint from the village" })).status).toBe(200);
     const r = await record(a, b);
     expect(r.status).toBe(403); expect(r.body.code).toBe("pair_suspended");
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.suspend'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.suspend'")).toMatchObject({ c: 1 });
   });
 });
 
@@ -143,7 +145,7 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
     expect((await call(a.token, "POST", "/assisted/records", entry(), { "x-assist-partner-authorization": "Bearer " + a.token })).body.code).toBe("two_assistants_required"); // the same person twice
     expect((await record(a, outsider)).body.code).toBe("not_a_pair");
     expect((await record(outsider, a)).body.code).toBe("not_a_pair");
-    expect(q("SELECT * FROM assisted_record")).toEqual([]);
+    expect(await q("SELECT * FROM assisted_record")).toEqual([]);
     expect((await record(b, a)).status).toBe(201); // either order
   });
 
@@ -156,7 +158,7 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
     expect((await record(a, b, entry({ adult_attested: false }))).body.code).toBe("adult_required");
     expect((await record(a, b, entry({ adult_attested: undefined }))).body.code).toBe("adult_required");
     expect((await record(a, b, entry({ minor: true }))).body.code).toBe("adult_required");
-    expect(q("SELECT * FROM assisted_record")).toEqual([]);
+    expect(await q("SELECT * FROM assisted_record")).toEqual([]);
   });
 
   it("refuses any field about the person, media and GPS; stores no personal field; keeps the receipt only as a keyed hash", async () => {
@@ -170,18 +172,18 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
     expect(ok.status).toBe(201);
     expect(ok.body).toMatchObject({ channel: "assisted", held: false, pair_id: pairId });
     expect(ok.body.receipt_code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    const rec = q("SELECT * FROM assisted_record")[0];
+    const rec = (await q("SELECT * FROM assisted_record"))[0];
     expect(Object.keys(rec).sort()).toEqual(["consent_at", "consent_by_a", "consent_by_b", "created_at", "deleted_at", "flagged", "issue_id", "pair_id", "receipt_code_hash", "recheck_due", "recheck_state", "village_lgd"]);
-    const dump = JSON.stringify([q("SELECT * FROM assisted_record"), q("SELECT * FROM assist_pair"), q("SELECT * FROM issue"), q("SELECT * FROM assist_recheck")]);
+    const dump = JSON.stringify([await q("SELECT * FROM assisted_record"), await q("SELECT * FROM assist_pair"), await q("SELECT * FROM issue"), await q("SELECT * FROM assist_recheck")]);
     for (const secret of [ok.body.receipt_code, ok.body.receipt_code.replace(/-/g, ""), a.id, b.id]) expect(dump).not.toContain(secret);
     expect(rec.receipt_code_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(rec.consent_by_a).toBe(actorPseudonym(a.id)); expect(rec.consent_by_b).toBe(actorPseudonym(b.id));
-    expect(q("SELECT reporter_id, channel FROM issue")[0]).toEqual({ reporter_id: "assisted", channel: "assisted" });
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_me_too").get()).toMatchObject({ c: 0 });
-    expect(getDb().prepare("SELECT COUNT(*) c FROM issue_links").get()).toMatchObject({ c: 0 }); // nobody's "my issues" either
-    const acts = (getStore("audit").prepare("SELECT action, object FROM audit_log WHERE action LIKE 'assisted.%'").all() as { action: string; object: string }[]);
+    expect((await q("SELECT reporter_id, channel FROM issue"))[0]).toEqual({ reporter_id: "assisted", channel: "assisted" });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue_me_too")).toMatchObject({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM issue_links")).toMatchObject({ c: 0 }); // nobody's "my issues" either
+    const acts = (await auditDb().all("SELECT action, object FROM audit_log WHERE action LIKE 'assisted.%'") as { action: string; object: string }[]);
     expect(acts.map((x) => x.action)).toContain("assisted.record");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("holds party and candidate topics (and linter hits) for review: recorded, not shown", async () => {
@@ -191,8 +193,8 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
     expect(held.status).toBe(201); expect(held.body.held).toBe(true);
     const te = await record(a, b, entry({ description_en: undefined, description_te: "పార్టీ అభ్యర్థి బావి మరమ్మతు చేయాలి" }));
     expect(te.body.held).toBe(true);
-    expect(q("SELECT moderation, moderation_reason FROM issue WHERE id=?", held.body.id)[0]).toMatchObject({ moderation: "held" });
-    expect(q("SELECT moderation_reason r FROM issue WHERE id=?", held.body.id)[0].r).toContain("party_or_candidate_topic");
+    expect((await q("SELECT moderation, moderation_reason FROM issue WHERE id=?", held.body.id))[0]).toMatchObject({ moderation: "held" });
+    expect((await q("SELECT moderation_reason r FROM issue WHERE id=?", held.body.id))[0].r).toContain("party_or_candidate_topic");
     const seg = await call(null, "GET", "/assisted/segment");
     expect(seg.body.items).toEqual([]);
   });
@@ -237,7 +239,7 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect((await exportRowsAsync({})).rows.map((i: any) => i.id)).toEqual([organic.body.id]);
     expect((await call(null, "GET", "/issues/feed")).body.events.map((e: any) => e.issue_id)).toEqual([organic.body.id]);
     expect(JSON.stringify(await departmentMetrics())).not.toContain(rec.body.id);
-    expect(q("SELECT COUNT(*) c FROM issue WHERE channel='assisted' AND moderation='ok'")[0].c).toBe(1);
+    expect((await q("SELECT COUNT(*) c FROM issue WHERE channel='assisted' AND moderation='ok'"))[0].c).toBe(1);
     // detail carries the channel; the segment is separate and labelled
     expect((await call(null, "GET", `/issues/${rec.body.id}`)).body).toMatchObject({ channel: "assisted" });
     expect((await call(null, "GET", `/issues/${organic.body.id}`)).body.channel).toBe("app");
@@ -262,18 +264,19 @@ describe("exclusion: assisted records never reach counts, rankings, feed orderin
     expect(same.status).toBe(201); expect(same.body.merged).toBe(false); expect(same.body.id).not.toBe(rec.body.id);
     const mt = await call(org.token, "POST", `/issues/${rec.body.id}/me-too`);
     expect(mt.status).toBe(409); expect(mt.body.code).toBe("assisted_no_me_too");
-    expect(q("SELECT COUNT(*) c FROM issue_me_too WHERE issue_id=?", rec.body.id)[0].c).toBe(0);
+    expect((await q("SELECT COUNT(*) c FROM issue_me_too WHERE issue_id=?", rec.body.id))[0].c).toBe(0);
   });
 
   it("survey and consultation code never reads assisted data, and recording writes nothing to the survey store", async () => {
     on();
     const { a, b } = await setup();
-    const sv = getStore("survey"), tables = (sv.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((t) => t.name);
-    const count = () => tables.map((t) => (sv.prepare(`SELECT COUNT(*) c FROM "${t}"`).get() as { c: number }).c);
-    const before = count();
+    const tables = await tableNames(surveyDb());
+    expect(tables).toContain("surveys");
+    const count = () => Promise.all(tables.map(async (t) => Number((await surveyDb().get(`SELECT COUNT(*) c FROM ${t}`) as { c: number }).c)));
+    const before = await count();
     await record(a, b);
-    expect(count()).toEqual(before);
-    const hr = getDb().prepare("SELECT COUNT(*) c FROM has_responded").get();
+    expect(await count()).toEqual(before);
+    const hr = await identityDb().get("SELECT COUNT(*) c FROM has_responded");
     expect(hr).toMatchObject({ c: 0 });
     const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
     for (const root of ["server/civic/surveys", "server/civic/consultations"]) {
@@ -306,8 +309,8 @@ describe("re-check queue: sampling", () => {
     setAssistedRandom(() => 0.19); expect((await record(a, b)).body.recheck_queued).toBe(true); // under 20%
     setAssistedRandom(() => 0.21); expect((await record(a, b)).body.recheck_queued).toBe(false);
     process.env.ASSISTED_RECHECK_SAMPLE = "0.5"; setAssistedRandom(() => 0.4); expect((await record(a, b)).body.recheck_queued).toBe(true);
-    expect(q("SELECT COUNT(*) c FROM assisted_record WHERE recheck_state='queued'")[0].c).toBe(12);
-    expect(q("SELECT recheck_due, created_at FROM assisted_record WHERE recheck_state='queued' LIMIT 1")[0].recheck_due).toBeTruthy();
+    expect((await q("SELECT COUNT(*) c FROM assisted_record WHERE recheck_state='queued'"))[0].c).toBe(12);
+    expect((await q("SELECT recheck_due, created_at FROM assisted_record WHERE recheck_state='queued' LIMIT 1"))[0].recheck_due).toBeTruthy();
   });
 
   it("samples a pair in full once a record of it was flagged by the person", async () => {
@@ -316,7 +319,7 @@ describe("re-check queue: sampling", () => {
     const r1 = await record(a, b);
     expect(r1.body.recheck_queued).toBe(false);
     expect((await call(null, "POST", "/assisted/receipts/report", { code: r1.body.receipt_code })).body).toMatchObject({ reported: true });
-    expect(q("SELECT recheck_state, flagged FROM assisted_record WHERE issue_id=?", r1.body.id)[0]).toEqual({ recheck_state: "queued", flagged: 1 });
+    expect((await q("SELECT recheck_state, flagged FROM assisted_record WHERE issue_id=?", r1.body.id))[0]).toEqual({ recheck_state: "queued", flagged: 1 });
     expect((await record(a, b)).body.recheck_queued).toBe(true);
   });
 });
@@ -337,10 +340,10 @@ describe("reviewer re-check", () => {
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r.body.id}`, { outcome: "maybe" })).body.code).toBe("invalid_outcome");
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r.body.id}`, { outcome: "not_confirmed", note: "the person said these were not their words" })).status).toBe(200);
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${r.body.id}`, { outcome: "confirmed" })).body.code).toBe("not_queued"); // one outcome per record
-    expect(q("SELECT outcome, reviewer_id FROM assist_recheck")).toEqual([{ outcome: "not_confirmed", reviewer_id: actorPseudonym(reviewer.id) }]);
-    expect(q("SELECT moderation, moderation_reason FROM issue WHERE id=?", r.body.id)[0]).toEqual({ moderation: "held", moderation_reason: "assisted_not_confirmed" });
+    expect(await q("SELECT outcome, reviewer_id FROM assist_recheck")).toEqual([{ outcome: "not_confirmed", reviewer_id: actorPseudonym(reviewer.id) }]);
+    expect((await q("SELECT moderation, moderation_reason FROM issue WHERE id=?", r.body.id))[0]).toEqual({ moderation: "held", moderation_reason: "assisted_not_confirmed" });
     expect((await call(null, "GET", "/assisted/segment")).body.items).toEqual([]);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.recheck'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.recheck'")).toMatchObject({ c: 1 });
     expect((await call(reviewer.token, "GET", "/assisted/rechecks")).body.items).toEqual([]);
   });
 
@@ -377,9 +380,9 @@ describe("reviewer re-check", () => {
     expect((await check(ids[4], "confirmed")).body.pair_suspended).toBe(false); // 4 checked
     const last = await check(ids[5], "confirmed"); // 5 checked, 2 of 5 = 40% > 25%
     expect(last.body.pair_suspended).toBe(true);
-    expect(q("SELECT status, suspended_reason, suspended_by FROM assist_pair WHERE id=?", pairId)[0]).toMatchObject({ status: "suspended", suspended_by: "auto" });
+    expect((await q("SELECT status, suspended_reason, suspended_by FROM assist_pair WHERE id=?", pairId))[0]).toMatchObject({ status: "suspended", suspended_by: "auto" });
     expect((await record(a, b)).body.code).toBe("pair_suspended");
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.auto_suspend'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.auto_suspend'")).toMatchObject({ c: 1 });
   });
 
   it("does not suspend at or below the threshold (1 of 5 is 20%), and the threshold and minimum are configurable", async () => {
@@ -389,11 +392,11 @@ describe("reviewer re-check", () => {
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await record(a, b)).body.id);
     for (let i = 0; i < 5; i++) await call(reviewer.token, "POST", `/assisted/rechecks/${ids[i]}`, { outcome: i === 0 ? "not_confirmed" : "confirmed" });
-    expect(q("SELECT status FROM assist_pair WHERE id=?", pairId)[0].status).toBe("active");
+    expect((await q("SELECT status FROM assist_pair WHERE id=?", pairId))[0].status).toBe("active");
     process.env.ASSISTED_SUSPEND_THRESHOLD = "0.1"; process.env.ASSISTED_SUSPEND_MIN_CHECKED = "6";
     const more = (await record(a, b)).body.id;
     await call(reviewer.token, "POST", `/assisted/rechecks/${more}`, { outcome: "confirmed" }); // 6 checked, 1 of 6 = 16.7% > 10%
-    expect(q("SELECT status FROM assist_pair WHERE id=?", pairId)[0].status).toBe("suspended");
+    expect((await q("SELECT status FROM assist_pair WHERE id=?", pairId))[0].status).toBe("suspended");
   });
 });
 
@@ -410,8 +413,8 @@ describe("receipts: status, deletion, no phone and no account", () => {
     const del = await call(null, "POST", "/assisted/receipts/delete", { code });
     expect(del.body).toEqual({ deleted: true, already: false });
     expect((await call(null, "POST", "/assisted/receipts/delete", { code })).body).toEqual({ deleted: true, already: true });
-    expect(q("SELECT desc_en, desc_te, moderation, moderation_reason FROM issue WHERE id=?", r.body.id)[0]).toEqual({ desc_en: null, desc_te: null, moderation: "taken_down", moderation_reason: "deleted_by_receipt" });
-    expect(q("SELECT recheck_state, deleted_at FROM assisted_record WHERE issue_id=?", r.body.id)[0].recheck_state).toBe("deleted"); // stub kept for counts
+    expect((await q("SELECT desc_en, desc_te, moderation, moderation_reason FROM issue WHERE id=?", r.body.id))[0]).toEqual({ desc_en: null, desc_te: null, moderation: "taken_down", moderation_reason: "deleted_by_receipt" });
+    expect((await q("SELECT recheck_state, deleted_at FROM assisted_record WHERE issue_id=?", r.body.id))[0].recheck_state).toBe("deleted"); // stub kept for counts
     expect((await call(null, "GET", "/assisted/segment")).body.items).toEqual([]);
     expect((await call(null, "POST", "/assisted/receipts/status", { code })).body).toMatchObject({ deleted: true, state: "deleted", category: null });
     const reviewer = await person(["assist_reviewer"]);
@@ -420,7 +423,7 @@ describe("receipts: status, deletion, no phone and no account", () => {
     let last = 0;
     for (let i = 0; i < 6; i++) last = (await call(null, "POST", "/assisted/receipts/status", { code: "ZZZZ-ZZZZ-ZZZ" + i })).status;
     expect(last).toBe(429);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.delete'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.delete'")).toMatchObject({ c: 1 });
   });
 });
 
@@ -449,9 +452,9 @@ describe("kill switch under dual control", () => {
     expect(lift.status).toBe(201);
     expect((await call(admin1.token, "POST", `/assisted/switch/requests/${lift.body.id}/approve`, {}, admin1.mfa())).status).toBe(200);
     expect((await record(a, b)).status).toBe(201);
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'assisted.switch.%'").all() as { action: string }[]).map((x) => x.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'assisted.switch.%'") as { action: string }[]).map((x) => x.action);
     expect(acts).toEqual(expect.arrayContaining(["assisted.switch.request", "assisted.switch.approve", "assisted.switch.self_approval_refused"]));
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("the kill switch cannot re-enable what the environment turned off", async () => {
@@ -473,13 +476,13 @@ describe("lifting suspensions (S-49 a)", () => {
     expect((await call(coord.token, "POST", `/assisted/pairs/${pairId}/reinstate`, { reason: "x" })).status).toBe(400);
     expect((await call(coord.token, "POST", `/assisted/pairs/${pairId}/reinstate`, { reason: "training finished" })).body).toMatchObject({ status: "active" });
     expect((await record(a, b)).status).toBe(201);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.reinstate'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.reinstate'")).toMatchObject({ c: 1 });
     // automatic suspension: 2 of 5 not confirmed
     const reviewer = await person(["assist_reviewer"]);
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await record(a, b)).body.id);
     for (let i = 0; i < 5; i++) await call(reviewer.token, "POST", `/assisted/rechecks/${ids[i]}`, { outcome: i < 2 ? "not_confirmed" : "confirmed" });
-    expect(q("SELECT status, suspended_by FROM assist_pair WHERE id=?", pairId)[0]).toEqual({ status: "suspended", suspended_by: "auto" });
+    expect((await q("SELECT status, suspended_by FROM assist_pair WHERE id=?", pairId))[0]).toEqual({ status: "suspended", suspended_by: "auto" });
     const no = await call(coord.token, "POST", `/assisted/pairs/${pairId}/reinstate`, { reason: "I think it is fine" });
     expect(no.status).toBe(409); expect(no.body.code).toBe("auto_suspended_needs_dual_control");
     const admin1 = await adminWithMfa(), admin2 = await adminWithMfa();
@@ -487,14 +490,14 @@ describe("lifting suspensions (S-49 a)", () => {
     const req = await call(admin1.token, "POST", `/assisted/pairs/${pairId}/reinstate-request`, { reason: "reviewed the evidence" }, admin1.mfa());
     expect(req.status, JSON.stringify(req.body)).toBe(201);
     expect((await call(admin1.token, "POST", `/assisted/switch/requests/${req.body.id}/approve`, {}, admin1.mfa())).body.code).toBe("dual_control");
-    expect(q("SELECT status FROM assist_pair WHERE id=?", pairId)[0].status).toBe("suspended");
+    expect((await q("SELECT status FROM assist_pair WHERE id=?", pairId))[0].status).toBe("suspended");
     expect((await call(admin2.token, "POST", `/assisted/switch/requests/${req.body.id}/approve`, {}, admin2.mfa())).status).toBe(200);
-    expect(q("SELECT status FROM assist_pair WHERE id=?", pairId)[0].status).toBe("active");
+    expect((await q("SELECT status FROM assist_pair WHERE id=?", pairId))[0].status).toBe("active");
     expect((await record(a, b)).status).toBe(201);
     // earlier outcomes do not count against the fresh start: one more not-confirmed does not re-suspend
     const again = (await record(a, b)).body.id;
     expect((await call(reviewer.token, "POST", `/assisted/rechecks/${again}`, { outcome: "not_confirmed" })).body.pair_suspended).toBe(false);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.reinstate_request'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='assisted.pair.reinstate_request'")).toMatchObject({ c: 1 });
   });
 });
 
@@ -518,7 +521,7 @@ describe("area hold (S-49 b)", () => {
     expect((await record(p1.a, p1.b)).status).toBe(201);
     expect((await call(reviewer.token, "POST", "/assisted/areas/DEMO-V-KLR/suspend", { reason: "reviewer concern" })).status).toBe(200); // a reviewer may stop a village
     expect((await record(p1.a, p1.b)).body.code).toBe("village_suspended");
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'assisted.village.%' ORDER BY seq").all() as { action: string }[]).map((x) => x.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'assisted.village.%' ORDER BY seq") as { action: string }[]).map((x) => x.action);
     expect(acts).toEqual(["assisted.village.suspend", "assisted.village.resume", "assisted.village.suspend"]);
   });
 });
@@ -568,22 +571,22 @@ describe("a person who lost the receipt (S-49 d)", () => {
     const req = await call(coord.token, "POST", "/assisted/delete-requests", { record_id: r.body.id, reason: "the person lost the receipt, identified in person" });
     expect(req.status).toBe(201);
     expect((await call(coord.token, "POST", "/assisted/delete-requests", { record_id: r.body.id, reason: "again please" })).body.code).toBe("duplicate");
-    expect(q("SELECT desc_en FROM issue WHERE id=?", r.body.id)[0].desc_en).toBeTruthy(); // not yet
+    expect((await q("SELECT desc_en FROM issue WHERE id=?", r.body.id))[0].desc_en).toBeTruthy(); // not yet
     expect((await call(coord.token, "GET", "/assisted/delete-requests")).body.requests[0]).toMatchObject({ id: req.body.id, mine: true });
     const self = await call(coord.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {});
     expect(self.status).toBe(403); expect(self.body.code).toBe("dual_control");
     expect((await call(a.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {})).status).toBe(403);
     expect((await call(far.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {})).body.code).toBe("outside_scope");
-    expect(q("SELECT desc_en FROM issue WHERE id=?", r.body.id)[0].desc_en).toBeTruthy();
+    expect((await q("SELECT desc_en FROM issue WHERE id=?", r.body.id))[0].desc_en).toBeTruthy();
     const ok = await call(reviewer.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {});
     expect(ok.body).toMatchObject({ status: "approved", deleted: true });
-    expect(q("SELECT desc_en, desc_te, moderation FROM issue WHERE id=?", r.body.id)[0]).toEqual({ desc_en: null, desc_te: null, moderation: "taken_down" });
-    expect(q("SELECT deleted_at FROM assisted_record WHERE issue_id=?", r.body.id)[0].deleted_at).toBeTruthy();
+    expect((await q("SELECT desc_en, desc_te, moderation FROM issue WHERE id=?", r.body.id))[0]).toEqual({ desc_en: null, desc_te: null, moderation: "taken_down" });
+    expect((await q("SELECT deleted_at FROM assisted_record WHERE issue_id=?", r.body.id))[0].deleted_at).toBeTruthy();
     expect((await call(null, "GET", "/assisted/segment")).body.items).toEqual([]);
     expect((await call(coord2.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {})).body.code).toBe("already_decided");
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'assisted.delete%'").all() as { action: string }[]).map((x) => x.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'assisted.delete%'") as { action: string }[]).map((x) => x.action);
     expect(acts).toEqual(expect.arrayContaining(["assisted.delete_request", "assisted.delete_request.self_approval_refused", "assisted.delete_request.approve", "assisted.delete"]));
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("a rejected request deletes nothing", async () => {
@@ -593,7 +596,7 @@ describe("a person who lost the receipt (S-49 d)", () => {
     const reviewer = await person(["assist_reviewer"]);
     const req = await call(coord.token, "POST", "/assisted/delete-requests", { record_id: r.body.id, reason: "somebody asked on the phone" });
     expect((await call(reviewer.token, "POST", `/assisted/delete-requests/${req.body.id}/reject`, {})).body).toMatchObject({ status: "rejected", deleted: false });
-    expect(q("SELECT desc_en FROM issue WHERE id=?", r.body.id)[0].desc_en).toBeTruthy();
+    expect((await q("SELECT desc_en FROM issue WHERE id=?", r.body.id))[0].desc_en).toBeTruthy();
   });
 });
 void T0;

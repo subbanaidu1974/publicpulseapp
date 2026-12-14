@@ -2,9 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore } from "../../../server/civic/core";
+
 import { parseRange, sniffAudio } from "../../../server/civic/consultations/staff";
 import { admin, call, callRaw, citizen, draft, endWorld, freshWorld, officer, openConsultation, person, startServer, stopServer } from "./helpers";
+import { surveyDb } from "../../../server/civic/core/asyncBridge";
 
 let dir = "";
 beforeAll(startServer);
@@ -56,7 +57,7 @@ describe("reviewed audio (S-154)", () => {
     expect(up.status).toBe(201);
     expect(up.json()).toMatchObject({ mime: "audio/ogg", bytes: 4000, reviewed: false, file_id: "aud-001" });
     expect(up.json().sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(getStore("survey").prepare("SELECT sha256 FROM consultation_audio_files WHERE consultation_id = ?").get(id)).toMatchObject({ sha256: up.json().sha256 });
+    expect(await surveyDb().get("SELECT sha256 FROM consultation_audio_files WHERE consultation_id = ?", [id])).toMatchObject({ sha256: up.json().sha256 });
     expect(fs.readdirSync(path.join(dir, id))).toHaveLength(1);
     const early = await callRaw(null, "GET", play);
     expect(early.status).toBe(409);
@@ -140,11 +141,11 @@ describe("staff views (S-154)", () => {
     expect((await call(mod, "POST", `/${id}/comments/${fid}/moderate`, { decision: "reject" })).status).toBe(200);
     expect((await call(mod, "GET", `/${id}/comments/held`)).body.comments).toHaveLength(0);
     expect((await call(mod, "GET", `/${id}/comments/held?status=rejected`)).body.comments).toHaveLength(1);
-    expect(getStore("survey").prepare("SELECT mod_verdict FROM consultation_feedback WHERE id = ?").get(fid)).toMatchObject({ mod_verdict: "hold" });
+    expect(await surveyDb().get("SELECT mod_verdict FROM consultation_feedback WHERE id = ?", [fid])).toMatchObject({ mod_verdict: "hold" });
     await call(p, "POST", `/${id}/feedback`, { clause: 2, stance: "oppose", comment: "also reach me at 9876543210", public_ok: true });
     expect((await call(mod, "GET", `/${id}/comments/held`)).body.comments).toHaveLength(1);
     expect((await call(mod, "POST", `/${id}/comments/${fid}/moderate`, { decision: "release" })).status).toBe(200);
     expect((await call(mod, "GET", `/${id}/comments/held`)).body.comments).toHaveLength(0);
-    expect(getStore("survey").prepare("SELECT mod_verdict FROM consultation_feedback WHERE id = ?").get(fid)).toMatchObject({ mod_verdict: "released" });
+    expect(await surveyDb().get("SELECT mod_verdict FROM consultation_feedback WHERE id = ?", [fid])).toMatchObject({ mod_verdict: "released" });
   });
 });

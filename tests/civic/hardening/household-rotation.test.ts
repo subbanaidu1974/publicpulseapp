@@ -4,11 +4,12 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, getDb, migrate, resetDbForTests, setKeyProvider, smsOutbox } from "../../../server/civic/core";
+import { createSessionAsync, migrate, resetDbForTests, setKeyProvider, smsOutbox } from "../../../server/civic/core";
 import { householdRouter } from "../../../server/civic/households/routes";
 import { phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { setProviderLogger } from "../../../server/civic/providers/util";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 class LocalKms implements KmsBackend {
   readonly name = "local"; private kek = crypto.randomBytes(32);
@@ -36,8 +37,7 @@ afterEach(() => { kp.destroy(); setKeyProvider(null); setProviderLogger(null); r
 
 async function person(e164?: string): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, phone_hash, phone_enc, created_at, eligible_from) VALUES (?,?,?,?,?)")
-    .run(id, e164 ? phoneHash(e164) : null, e164 ? kp.encrypt("phone", e164) : null, now, now);
+  await identityDb().run("INSERT INTO persons (id, phone_hash, phone_enc, created_at, eligible_from) VALUES (?,?,?,?,?)", [id, e164 ? phoneHash(e164) : null, e164 ? kp.encrypt("phone", e164) : null, now, now]);
   return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string, method: string, path: string, body?: unknown) {
@@ -57,8 +57,8 @@ describe("household invites across a phone-key rotation (S-161)", () => {
     await kp.rotate("phone");
     expect(phoneHash(E164)).not.toBe(oldHash);
     // The invitee's identity row was lazily migrated to the new hash; the invite still holds the old one.
-    getDb().prepare("UPDATE persons SET phone_hash = ? WHERE id = ?").run(phoneHash(E164), spouse.id);
-    expect((getDb().prepare("SELECT phone_hash FROM hh_invite WHERE id=?").get(inv.body.inviteId) as { phone_hash: string }).phone_hash).toBe(oldHash);
+    await identityDb().run("UPDATE persons SET phone_hash = ? WHERE id = ?", [phoneHash(E164), spouse.id]);
+    expect((await identityDb().get("SELECT phone_hash FROM hh_invite WHERE id=?", [inv.body.inviteId]) as { phone_hash: string }).phone_hash).toBe(oldHash);
     expect((await call(spouse.token, "POST", "/invites/accept", { inviteId: inv.body.inviteId, pin: "4821" })).status).toBe(200);
   });
 

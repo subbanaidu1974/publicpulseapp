@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getStore, smsOutbox } from "../../../server/civic/core";
+import { smsOutbox } from "../../../server/civic/core";
 import { lintContent, notifyPolicy, processDeferred, pushOutbox, setNotifyClock } from "../../../server/civic/notify";
 import * as svc from "../../../server/civic/notify/service";
 import * as d from "../../../server/civic/notify/delivery";
 import { MSG, NIGHT, NOON, call, devPush, freshWorld, mkOrg, mkPerson, mkSender, opt, sendFull, serve } from "./helpers";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 beforeEach(freshWorld);
 const decl = { accepted: true, reason: "Emergency notice for public safety" };
@@ -42,7 +43,7 @@ describe("recipient controls @E2E-47", () => {
   it("delivers only to opted-in people, with the anti-phishing word, inbox, read state and unsubscribe", async () => {
     const { a, b } = await setup();
     const yes = await mkPerson(), no = await mkPerson();
-    opt(yes.id, "service");
+    await opt(yes.id, "service");
     await d.setAntiPhish(yes.id, "mango tree");
     const r = await sendFull(a, b);
     expect(r.stats).toMatchObject({ audience: 2, delivered: 1, opted_out: 1 });
@@ -65,7 +66,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("per-person daily caps per category", async () => {
     const { a, b } = await setup();
-    const p = await mkPerson(); opt(p.id, "service");
+    const p = await mkPerson(); await opt(p.id, "service");
     const cap = notifyPolicy().caps.service.daily;
     let delivered = 0, capped = 0;
     for (let i = 0; i < cap + 1; i++) { const r = await sendFull(a, b, { text_en: `Camp number ${i} at the hall.` }); delivered += (r.stats as any).delivered; capped += (r.stats as any).daily_cap; }
@@ -73,7 +74,7 @@ describe("recipient controls @E2E-47", () => {
   });
   it("quiet hours defer non-emergency messages until 07:00 IST; the job delivers them; emergency bypasses", async () => {
     const { a, b } = await setup();
-    const p = await mkPerson(); opt(p.id, "service");
+    const p = await mkPerson(); await opt(p.id, "service");
     setNotifyClock(() => NIGHT);
     const r = await sendFull(a, b);
     expect(r.stats).toMatchObject({ deferred: 1, delivered: 0 });
@@ -105,18 +106,18 @@ describe("recipient controls @E2E-47", () => {
   it("SMS fallback for non-emergency only when push fails AND the person allows SMS", async () => {
     const { a, b } = await setup();
     const p = await mkPerson(), q = await mkPerson();
-    for (const x of [p, q]) { opt(x.id, "service"); await d.registerDevice(x.id, "tok-" + x.id.slice(0, 10), "android"); }
+    for (const x of [p, q]) { await opt(x.id, "service"); await d.registerDevice(x.id, "tok-" + x.id.slice(0, 10), "android"); }
     await d.updatePrefs(p.id, { sms_ok: true });
     const t = devPush(); t.failNext = true;
     await sendFull(a, b);
     // the dev transport fails exactly once: whoever came first falls back (only if sms_ok)
-    const rows = getStore("identity").prepare("SELECT person_id, push_status, sms_status FROM notify_inbox").all() as { person_id: string; push_status: string; sms_status: string | null }[];
+    const rows = await identityDb().all("SELECT person_id, push_status, sms_status FROM notify_inbox") as { person_id: string; push_status: string; sms_status: string | null }[];
     const failed = rows.find((r) => r.push_status.startsWith("failed"))!;
     expect(failed).toBeTruthy();
     expect(!!failed.sms_status).toBe(failed.person_id === p.id);
-    const blocked = await mkPerson(); opt(blocked.id, "service"); await d.updatePrefs(blocked.id, { push_blocked: true, sms_ok: true });
+    const blocked = await mkPerson(); await opt(blocked.id, "service"); await d.updatePrefs(blocked.id, { push_blocked: true, sms_ok: true });
     await sendFull(a, b, { text_en: "Second camp tomorrow morning." });
-    const r2 = getStore("identity").prepare("SELECT push_status, sms_status FROM notify_inbox WHERE person_id = ?").get(blocked.id) as { push_status: string; sms_status: string };
+    const r2 = await identityDb().get("SELECT push_status, sms_status FROM notify_inbox WHERE person_id = ?", [blocked.id]) as { push_status: string; sms_status: string };
     expect(r2).toMatchObject({ push_status: "blocked", sms_status: "sent" });
   });
   it("targeting is geographic only", async () => {

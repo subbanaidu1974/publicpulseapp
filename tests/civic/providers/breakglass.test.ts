@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../../server/civic/core";
+import { migrate, resetDbForTests } from "../../../server/civic/core";
 import { BreakGlass } from "../../../server/civic/providers/breakglass";
 import { EnvelopeKeyProvider, type KmsBackend } from "../../../server/civic/providers/keys";
 import { setProviderLogger } from "../../../server/civic/providers/util";
+import { auditDb } from "../../../server/civic/core/asyncBridge";
 
 class LocalKms implements KmsBackend {
   readonly name = "local"; keks = new Map<string, Buffer>();
@@ -14,7 +15,7 @@ class LocalKms implements KmsBackend {
 
 const ADMINS = new Set(["admin-a", "admin-b", "admin-c"]);
 let kp: EnvelopeKeyProvider, kms: LocalKms, bg: BreakGlass, t: number;
-const auditRows = () => (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'keys.breakglass.%' ORDER BY seq").all() as { action: string }[]).map((r) => r.action);
+const auditRows = async () => (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'keys.breakglass.%' ORDER BY seq") as { action: string }[]).map((r) => r.action);
 
 beforeEach(async () => {
   resetDbForTests(); migrate(); setProviderLogger(() => undefined); t = Date.now();
@@ -37,6 +38,16 @@ describe("break-glass dual control (S-64)", () => {
     expect(await bg.approve(r.id, "admin-b")).toEqual({ approvals: 1, ready: false });
     await expect(bg.approve(r.id, "admin-b")).rejects.toThrow(/already/);
     expect(await bg.approve(r.id, "admin-c")).toEqual({ approvals: 2, ready: true });
+  });
+
+  it("@E2E-79 the same requests sent at once still count once: a second approval by the same admin and a second export are refused", async () => {
+    const r = await bg.request("admin-a", { purpose: "phone", version: 1, reason: "disaster recovery drill" });
+    const twice = await Promise.allSettled([bg.approve(r.id, "admin-b"), bg.approve(r.id, "admin-b")]);
+    expect(twice.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    await bg.approve(r.id, "admin-c");
+    const exports = await Promise.allSettled([bg.exportRecoveryBundle(r.id, "admin-b"), bg.exportRecoveryBundle(r.id, "admin-c")]);
+    expect(exports.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    expect((await auditRows()).filter((x) => x.endsWith(".approve"))).toHaveLength(2);
   });
 
   it("@E2E-79 one approval is not enough, and the approval count cannot be configured below two", async () => {
@@ -84,8 +95,8 @@ describe("break-glass dual control (S-64)", () => {
   it("@E2E-79 every step and every use is audited, without key material", async () => {
     const id = await approved();
     await bg.useKey(id, "admin-b", () => 1);
-    expect(auditRows()).toEqual(["keys.breakglass.request", "keys.breakglass.approve", "keys.breakglass.approve", "keys.breakglass.use"]);
-    const meta = (getStore("audit").prepare("SELECT meta FROM audit_log WHERE action = 'keys.breakglass.use'").get() as { meta: string }).meta;
+    expect(await auditRows()).toEqual(["keys.breakglass.request", "keys.breakglass.approve", "keys.breakglass.approve", "keys.breakglass.use"]);
+    const meta = (await auditDb().get("SELECT meta FROM audit_log WHERE action = 'keys.breakglass.use'") as { meta: string }).meta;
     expect(meta).toContain("phone");
   });
 

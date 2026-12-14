@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { audit, getDb, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, verifyAuditChain, getStore } from "../../server/civic/core";
+import { getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, auditAsync, verifyAuditChainAsync } from "../../server/civic/core";
 import { identityRouter, grantVolunteerAsync, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -55,19 +56,19 @@ describe("identity: sign-up (S-18)", () => {
     const me = await call("GET", "/me", undefined, v.json.token);
     expect(me.json.person.tier).toBe("T0");
     // stored value is the keyed hash
-    const row = getDb().prepare("SELECT phone_hash, phone_enc, pin_hash FROM persons WHERE id = ?").get(v.json.person.id) as { phone_hash: string; phone_enc: string; pin_hash: string };
+    const row = await identityDb().get("SELECT phone_hash, phone_enc, pin_hash FROM persons WHERE id = ?", [v.json.person.id]) as { phone_hash: string; phone_enc: string; pin_hash: string };
     expect(row.phone_hash).toBe(getKeys().hmac("phone", PHONE));
     expect(getKeys().decrypt("phone", row.phone_enc)).toBe(PHONE);
     expect(row.pin_hash).not.toContain("4821");
     // clear number and OTP appear nowhere in any table or any log line
-    const dump = JSON.stringify(["persons", "otps", "sessions", "audit_log", "consents", "rate_events", "attestations"].map((t) => (t === "audit_log" ? getStore("audit") : getDb()).prepare(`SELECT * FROM ${t}`).all()));
+    const dump = JSON.stringify(await Promise.all(["persons", "otps", "sessions", "audit_log", "consents", "rate_events", "attestations"].map(async (t) => await (t === "audit_log" ? auditDb() : identityDb()).all(`SELECT * FROM ${t}`))));
     expect(dump).not.toContain(PHONE);
     expect(dump).not.toContain(PHONE.slice(3));
     const logged = JSON.stringify([log.mock.calls, info.mock.calls, warn.mock.calls, err.mock.calls]);
     expect(logged).not.toContain(PHONE.slice(3));
     expect(logged).not.toContain(otp);
     // consent recorded, 14-day gate exposed
-    const c = getDb().prepare("SELECT purpose, version FROM consents WHERE person_id = ?").get(v.json.person.id) as { purpose: string; version: string };
+    const c = await identityDb().get("SELECT purpose, version FROM consents WHERE person_id = ?", [v.json.person.id]) as { purpose: string; version: string };
     expect(c).toEqual({ purpose: "signup", version: "v1" });
     const days = (Date.parse(v.json.person.eligible_from) - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(13.9);
@@ -77,7 +78,7 @@ describe("identity: sign-up (S-18)", () => {
   it("OTP: wrong code rejected, 5-minute expiry, no dev OTP unless exposed, per-phone rate limit", async () => {
     const rq = await call("POST", "/signup/request", { phone: PHONE });
     expect((await call("POST", "/signup/verify", { phone: PHONE, otp: rq.json.dev_otp === "000000" ? "111111" : "000000", pin: "4821" })).status).toBe(400);
-    getDb().prepare("UPDATE otps SET expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
+    await identityDb().run("UPDATE otps SET expires_at = ?", [new Date(Date.now() - 1000).toISOString()]);
     expect((await call("POST", "/signup/verify", { phone: PHONE, otp: rq.json.dev_otp, pin: "4821" })).status).toBe(400);
     process.env.CIVIC_EXPOSE_DEV_OTP = "0";
     const hidden = await call("POST", "/signup/request", { phone: PHONE });
@@ -114,7 +115,7 @@ describe("identity: shared SIM (S-19)", () => {
     expect(link.text).not.toContain("7345");
     const bId = link.json.person.id as string;
     expect(bId).not.toBe(a.id);
-    const rows = getDb().prepare("SELECT phone_hash FROM persons WHERE phone_hash = ?").all(getKeys().hmac("phone", PHONE));
+    const rows = await identityDb().all("SELECT phone_hash FROM persons WHERE phone_hash = ?", [getKeys().hmac("phone", PHONE)]);
     expect(rows).toHaveLength(2);
     // ambiguous login must name the person
     expect((await call("POST", "/login", { phone: PHONE, pin: "7345" })).status).toBe(400);
@@ -126,7 +127,7 @@ describe("identity: shared SIM (S-19)", () => {
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821", person_id: bId })).status).toBe(401);
     // each answers separately
     await markRespondedAsync(a.id, "S1"); await markRespondedAsync(bId, "S1");
-    expect(getDb().prepare("SELECT COUNT(*) AS c FROM has_responded WHERE survey_id = 'S1'").get()).toEqual({ c: 2 });
+    expect(await identityDb().get("SELECT COUNT(*) AS c FROM has_responded WHERE survey_id = 'S1'")).toEqual({ c: 2 });
     // another SIM does not see them
     const other = await signup(PHONE2);
     expect((await call("GET", "/sim/members", undefined, other.token)).json.members).toHaveLength(1);
@@ -152,7 +153,7 @@ describe("identity: shared SIM (S-19)", () => {
     expect(members.text).not.toMatch(/pin/i);
     // A is unaffected; unlock after the window
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821", person_id: a.id })).status).toBe(200);
-    getDb().prepare("UPDATE pin_failures SET locked_until = ? WHERE person_id = ?").run(new Date(Date.now() - 1000).toISOString(), bId);
+    await identityDb().run("UPDATE pin_failures SET locked_until = ? WHERE person_id = ?", [new Date(Date.now() - 1000).toISOString(), bId]);
     expect((await call("POST", "/login", { phone: PHONE, pin: "7345", person_id: bId })).status).toBe(200);
   });
 });
@@ -242,9 +243,9 @@ describe("identity: trust tiers (S-20)", () => {
     expect(me.json.person.tier).toBe("T2");
     expect(me.text).not.toContain(v1.id); expect(me.text).not.toContain(v2.id);
     // attestor identity is in the audit log
-    const rows = getStore("audit").prepare("SELECT actor FROM audit_log WHERE action = 'attest.residence'").all() as { actor: string }[];
+    const rows = await auditDb().all("SELECT actor FROM audit_log WHERE action = 'attest.residence'") as { actor: string }[];
     expect(rows.map((r) => r.actor)).toEqual([v1.id, v2.id]);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
 
     // per-volunteer daily quota
     process.env.CIVIC_ATTEST_DAILY_QUOTA = "1";
@@ -274,36 +275,36 @@ describe("identity: erasure and retention (S-43)", () => {
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1"); await markRespondedAsync(a.id, "S2");
-    audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
-    const before = (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
+    await auditAsync(a.id, "custom.event", "thing:" + a.id, { k: 1 });
+    const before = (await auditDb().get("SELECT COUNT(*) AS c FROM audit_log") as { c: number }).c;
 
     expect((await call("DELETE", "/me", { pin: "9999" }, a.token)).status).toBe(401);
     const del = await call("DELETE", "/me", { pin: "4821" }, a.token);
     expect(del.status).toBe(200);
     expect(hookSeen).toEqual([a.id]);
 
-    const p = getDb().prepare("SELECT phone_hash, phone_enc, pin_hash, residence_enc, label, deleted_at FROM persons WHERE id = ?").get(a.id) as Record<string, unknown>;
+    const p = await identityDb().get("SELECT phone_hash, phone_enc, pin_hash, residence_enc, label, deleted_at FROM persons WHERE id = ?", [a.id]) as Record<string, unknown>;
     expect(p.phone_enc).toBeNull(); expect(p.phone_hash).toBeNull(); expect(p.pin_hash).toBeNull(); expect(p.residence_enc).toBeNull();
     expect(p.deleted_at).not.toBeNull();
     // has_responded rows survive (turnout counts) but no longer reference the person
-    const hr = getDb().prepare("SELECT person_id FROM has_responded").all() as { person_id: string }[];
+    const hr = await identityDb().all("SELECT person_id FROM has_responded") as { person_id: string }[];
     expect(hr).toHaveLength(2);
     for (const r of hr) expect(r.person_id.startsWith("redacted:")).toBe(true);
     // audit rows are redacted, not removed; nothing references the id; chain verifies
-    const rows = getStore("audit").prepare("SELECT actor, object, meta, redacted FROM audit_log").all() as { actor: string; object: string; meta: string; redacted: number }[];
+    const rows = await auditDb().all("SELECT actor, object, meta, redacted FROM audit_log") as { actor: string; object: string; meta: string; redacted: number }[];
     expect(rows.length).toBeGreaterThanOrEqual(before);
     expect(JSON.stringify(rows)).not.toContain(a.id);
     expect(rows.filter((r) => r.redacted).length).toBeGreaterThan(0);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // old session is dead; the number can sign up again
     expect((await call("GET", "/me", undefined, a.token)).status).toBe(401);
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821" })).status).toBe(401);
     await signup(PHONE, "5739");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // re-marking a redacted row as unredacted without its audit.redact record is detected
-    const seq = (getStore("audit").prepare("SELECT seq FROM audit_log WHERE redacted = 1 LIMIT 1").get() as { seq: number }).seq;
-    getStore("audit").prepare("DELETE FROM audit_log WHERE action = 'audit.redact'").run();
-    expect(verifyAuditChain().ok).toBe(false);
+    const seq = (await auditDb().get("SELECT seq FROM audit_log WHERE redacted = 1 LIMIT 1") as { seq: number }).seq;
+    await auditDb().run("DELETE FROM audit_log WHERE action = 'audit.redact'");
+    expect((await verifyAuditChainAsync()).ok).toBe(false);
     expect(seq).toBeGreaterThan(0);
   });
 
@@ -312,15 +313,15 @@ describe("identity: erasure and retention (S-43)", () => {
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     const inWindow = await purgeExpiredAsync(new Date(Date.now() + 5 * 86400000));
     expect(inWindow.phone_copies).toBe(0); expect(inWindow.residence).toBe(0);
-    const row = () => getDb().prepare("SELECT phone_enc, residence_enc, phone_hash, phone_purged_at FROM persons WHERE id = ?").get(a.id) as Record<string, unknown>;
-    expect(row().phone_enc).not.toBeNull();
+    const row = async () => await identityDb().get("SELECT phone_enc, residence_enc, phone_hash, phone_purged_at FROM persons WHERE id = ?", [a.id]) as Record<string, unknown>;
+    expect((await row()).phone_enc).not.toBeNull();
     const out = await purgeExpiredAsync(new Date(Date.now() + 200 * 86400000));
     expect(out.phone_copies).toBe(1); expect(out.residence).toBe(1);
-    expect(row().phone_enc).toBeNull(); expect(row().residence_enc).toBeNull();
-    expect(row().phone_hash).not.toBeNull(); // login keeps working
-    expect(row().phone_purged_at).not.toBeNull();
+    expect((await row()).phone_enc).toBeNull(); expect((await row()).residence_enc).toBeNull();
+    expect((await row()).phone_hash).not.toBeNull(); // login keeps working
+    expect((await row()).phone_purged_at).not.toBeNull();
     expect(out.sessions).toBe(1); // 30-day session expired
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821" })).status).toBe(200);
   });
 
@@ -331,15 +332,15 @@ describe("identity: erasure and retention (S-43)", () => {
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(b.id, "S9");
     // A was active 100 days from now; B responded to a survey that closed 150 days from now
-    getDb().prepare("UPDATE persons SET last_active_at = ?, residence_declared_at = ? WHERE id = ?").run(new Date(Date.now() + 100 * day).toISOString(), new Date(Date.now() - 400 * day).toISOString(), a.id);
-    getDb().prepare("UPDATE persons SET last_active_at = ? WHERE id = ?").run(new Date(Date.now() - 400 * day).toISOString(), b.id);
-    getDb().prepare("UPDATE persons SET created_at = ? WHERE id IN (?, ?)").run(new Date(Date.now() - 400 * day).toISOString(), a.id, b.id);
+    await identityDb().run("UPDATE persons SET last_active_at = ?, residence_declared_at = ? WHERE id = ?", [new Date(Date.now() + 100 * day).toISOString(), new Date(Date.now() - 400 * day).toISOString(), a.id]);
+    await identityDb().run("UPDATE persons SET last_active_at = ? WHERE id = ?", [new Date(Date.now() - 400 * day).toISOString(), b.id]);
+    await identityDb().run("UPDATE persons SET created_at = ? WHERE id IN (?, ?)", [new Date(Date.now() - 400 * day).toISOString(), a.id, b.id]);
     await markSurveyClosedAsync("S9", new Date(Date.now() + 150 * day));
     expect((await purgeExpiredAsync(new Date(Date.now() + 200 * day))).phone_copies).toBe(0); // both anchored within 180 days
     const out = await purgeExpiredAsync(new Date(Date.now() + 290 * day)); // A idle 190d; B closed 140d ago
     expect(out.phone_copies).toBe(1);
-    const enc = (id: string) => (getDb().prepare("SELECT phone_enc FROM persons WHERE id = ?").get(id) as { phone_enc: string | null }).phone_enc;
-    expect(enc(a.id)).toBeNull(); expect(enc(b.id)).not.toBeNull();
+    const enc = async (id: string) => (await identityDb().get("SELECT phone_enc FROM persons WHERE id = ?", [id]) as { phone_enc: string | null }).phone_enc;
+    expect(await enc(a.id)).toBeNull(); expect(await enc(b.id)).not.toBeNull();
     expect((await purgeExpiredAsync(new Date(Date.now() + 400 * day))).phone_copies).toBe(1); // B too, once its close date ages out
   });
 
@@ -347,18 +348,18 @@ describe("identity: erasure and retention (S-43)", () => {
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1");
-    audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
+    await auditAsync(a.id, "custom.event", "thing:" + a.id, { k: 1 });
     registerErasureHookAsync("test.zz_fail", async () => { throw new Error("boom"); });
     try {
       const del = await call("DELETE", "/me", { pin: "4821" }, a.token);
       expect(del.status).toBe(500);
-      const p = getDb().prepare("SELECT phone_hash, phone_enc, residence_enc, deleted_at FROM persons WHERE id = ?").get(a.id) as Record<string, unknown>;
+      const p = await identityDb().get("SELECT phone_hash, phone_enc, residence_enc, deleted_at FROM persons WHERE id = ?", [a.id]) as Record<string, unknown>;
       expect(p.phone_hash).not.toBeNull(); expect(p.phone_enc).not.toBeNull(); expect(p.residence_enc).not.toBeNull(); expect(p.deleted_at).toBeNull();
-      expect((getDb().prepare("SELECT person_id FROM has_responded").get() as { person_id: string }).person_id).toBe(a.id); // earlier hook rolled back
-      expect((getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log WHERE redacted = 1").get() as { c: number }).c).toBe(0);
-      expect((getDb().prepare("SELECT COUNT(*) AS c FROM consents WHERE person_id = ?").get(a.id) as { c: number }).c).toBe(1);
+      expect((await identityDb().get("SELECT person_id FROM has_responded") as { person_id: string }).person_id).toBe(a.id); // earlier hook rolled back
+      expect((await auditDb().get("SELECT COUNT(*) AS c FROM audit_log WHERE redacted = 1") as { c: number }).c).toBe(0);
+      expect((await identityDb().get("SELECT COUNT(*) AS c FROM consents WHERE person_id = ?", [a.id]) as { c: number }).c).toBe(1);
       expect((await call("GET", "/me", undefined, a.token)).status).toBe(200); // session survives
-      expect(verifyAuditChain().ok).toBe(true);
+      expect((await verifyAuditChainAsync()).ok).toBe(true);
     } finally { registerErasureHookAsync("test.zz_fail", async () => {}); }
     expect((await call("DELETE", "/me", { pin: "4821" }, a.token)).status).toBe(200); // works once the hook is healthy
   });

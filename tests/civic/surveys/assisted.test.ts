@@ -7,14 +7,13 @@ import express from "express";
 import fs from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { getDb, getStore, migrate, resetDbForTests } from "../../../server/civic/core";
-import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPersonAsync } from "../../../server/civic/identity/service";
 import { createChannelsRouter, PROMPTS } from "../../../server/civic/channels/routes";
 import { ASSISTED_TOPICS, AssistedRefused, ivrReadable, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync, topicAllowedAssisted } from "../../../server/civic/surveys/assisted";
 import { flushResponsesAsync, responseCounts, setBatching, stopResponseTimer } from "../../../server/civic/surveys/responses";
 import { setOpenSurveyList, setSurveySource } from "../../../server/civic/surveys/source";
 import { call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
+import { identityDb, issuesDb, surveyDb } from "../../../server/civic/core/asyncBridge";
 
 const PHONE = "+919876500777", LOCAL = "9876500777", PIN = "4821";
 const OPEN = { opens_at: "2020-01-01T00:00:00.000Z", closes_at: "2099-01-01T00:00:00.000Z" };
@@ -41,7 +40,7 @@ beforeEach(async () => {
   await new Promise((r) => chanServer.once("listening", r));
   chan = `http://127.0.0.1:${(chanServer.address() as AddressInfo).port}/channels`;
   person = await createPersonAsync({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
-  getDb().prepare("UPDATE persons SET tier='T1', residence_unit='DEMO-V-KLR', created_at='2026-01-01T00:00:00.000Z' WHERE id=?").run(person.id);
+  await identityDb().run("UPDATE persons SET tier='T1', residence_unit='DEMO-V-KLR', created_at='2026-01-01T00:00:00.000Z' WHERE id=?", [person.id]);
 });
 afterEach(() => { chanServer.close(); stopResponseTimer(); setBatching(null); setSurveySource(null); setOpenSurveyList(null); });
 
@@ -72,12 +71,12 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
     await submitAssistedAsync(person.id, s.id, { q1: "b", q2: 2 });
     await flushResponsesAsync();
     expect(await responseCounts(s.id)).toEqual({ app: 0, assisted: 1 });
-    const row = getStore("survey").prepare("SELECT * FROM survey_response_assisted").get() as any;
+    const row = await surveyDb().get("SELECT * FROM survey_response_assisted") as any;
     expect(row).toMatchObject({ survey_id: s.id, channel: "assisted", platform_linkable: 1, tier: "T1", quality: "normal", mandal: "DEMO-M-KLP", age_band: "NA", gender: "NS" });
     expect(JSON.parse(row.answers)).toEqual({ q1: "b", q2: 2 });
     expect(JSON.stringify(row)).not.toContain(person.id); // the row names no person (the platform-linkability is via the call and has_responded, which the notice states)
-    expect((getStore("survey").prepare("SELECT COUNT(*) c FROM survey_response").get() as any).c).toBe(0);
-    expect(getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id=? AND survey_id=?").get(person.id, s.id)).toMatchObject({ c: 1 });
+    expect((await surveyDb().get("SELECT COUNT(*) c FROM survey_response") as any).c).toBe(0);
+    expect(await identityDb().get("SELECT COUNT(*) c FROM has_responded WHERE person_id=? AND survey_id=?", [person.id, s.id])).toMatchObject({ c: 1 });
   });
 
   it("@E2E-40 final: a second assisted answer is 409 already_responded, and an app credential is not issued afterwards", async () => {
@@ -95,11 +94,11 @@ describe("assisted storage: labelled, linkable by design, a separate stratum (S-
 
   it("@E2E-40 ineligible callers are refused with the same rules as the app (new account, outside scope, recycled number)", async () => {
     const s = phoneSurvey(); useSurveys(s);
-    getDb().prepare("UPDATE persons SET created_at=? WHERE id=?").run(new Date().toISOString(), person.id);
+    await identityDb().run("UPDATE persons SET created_at=? WHERE id=?", [new Date().toISOString(), person.id]);
     await expect(submitAssistedAsync(person.id, s.id, { q1: "a", q2: 5 })).rejects.toMatchObject({ code: "account_too_new" });
-    getDb().prepare("UPDATE persons SET created_at='2026-01-01T00:00:00.000Z', residence_unit='DEMO-V-HNK' WHERE id=?").run(person.id);
+    await identityDb().run("UPDATE persons SET created_at='2026-01-01T00:00:00.000Z', residence_unit='DEMO-V-HNK' WHERE id=?", [person.id]);
     await expect(submitAssistedAsync(person.id, s.id, { q1: "a", q2: 5 })).rejects.toMatchObject({ code: "outside_scope" });
-    getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', flags='[\"recently_reissued\"]' WHERE id=?").run(person.id);
+    await identityDb().run("UPDATE persons SET residence_unit='DEMO-V-KLR', flags='[\"recently_reissued\"]' WHERE id=?", [person.id]);
     await expect(submitAssistedAsync(person.id, s.id, { q1: "a", q2: 5 })).rejects.toMatchObject({ code: "number_recycled" });
     await expect(submitAssistedAsync(person.id, "00000000-0000-4000-8000-000000000000", {})).rejects.toMatchObject({ code: "survey_not_found" });
   });
@@ -142,11 +141,11 @@ describe("IVR: the survey branch of the voice menu (S-31)", () => {
     expect(done.body).toMatchObject({ state: "done" });
     expect(done.body.prompts.map((p: any) => p.id)).toEqual(["thanks", "goodbye"]);
     await flushResponsesAsync();
-    const row = getStore("survey").prepare("SELECT answers, channel, platform_linkable FROM survey_response_assisted").get() as any;
+    const row = await surveyDb().get("SELECT answers, channel, platform_linkable FROM survey_response_assisted") as any;
     expect(row).toMatchObject({ channel: "assisted", platform_linkable: 1 });
     expect(JSON.parse(row.answers)).toEqual({ q1: "c", q2: 4 });
     // the PIN and the keys never appear in the persisted call row once the call is over
-    const rows = getStore("issues").prepare("SELECT * FROM ivr_call").all();
+    const rows = await issuesDb().all("SELECT * FROM ivr_call");
     expect(JSON.stringify(rows)).not.toMatch(new RegExp(`(?<![0-9])${PIN}(?![0-9])`)); // a timestamp may contain the same digits inside a longer number
   }, 60_000);
 
@@ -167,7 +166,7 @@ describe("IVR: the survey branch of the voice menu (S-31)", () => {
     expect(r.body.state).toBe("done");
     expect(r.body.prompts.map((p: any) => p.id)).toEqual(["survey_none", "goodbye"]);
     await flushResponsesAsync();
-    expect((getStore("survey").prepare("SELECT COUNT(*) c FROM survey_response_assisted").get() as any).c).toBe(0);
+    expect((await surveyDb().get("SELECT COUNT(*) c FROM survey_response_assisted") as any).c).toBe(0);
   });
 
   it("@E2E-40 a caller who already answered hears that, and is not asked again; PIN is required even when CIVIC_IVR_PIN_ALWAYS=0", async () => {
@@ -191,7 +190,7 @@ describe("IVR: the survey branch of the voice menu (S-31)", () => {
     expect(r.body.prompts[0].id).toBe("survey");
     expect((await post("/ivr", { callId, digits: "1" })).body.state).toBe("done");
     await flushResponsesAsync();
-    expect((getStore("survey").prepare("SELECT COUNT(*) c FROM survey_response_assisted").get() as any).c).toBe(0);
+    expect((await surveyDb().get("SELECT COUNT(*) c FROM survey_response_assisted") as any).c).toBe(0);
   });
 
   it("@E2E-40 ivrSurveyStep is safe on a malformed or foreign state and refuses a topic switched to political mid-call", async () => {

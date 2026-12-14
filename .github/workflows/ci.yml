@@ -51,8 +51,11 @@ jobs:
         run: npm run test:mysql
         env:
           MYSQL_TEST_STRICT_LEAKS: '1'
+      # S-250 to S-253, S-271: tests/civic and tests/api with identity, issues, survey and audit on MySQL
+      - name: Application suites with the four stores on MySQL 8.4
+        run: npm run test:mysql:app
 
-  # S-271: the browser suite with identity, issues and survey on MySQL. E2E_MYSQL_URL reaches the server only through
+  # S-271: the browser suite with identity, issues, survey and audit on MySQL. E2E_MYSQL_URL reaches the server only through
   # scripts/e2e-mysql-server.ts; no PP_* variable is set here, so specs that start their own server stay on SQLite.
   appmysql:
     name: e2e with civic stores on MySQL 8.4
@@ -77,7 +80,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Stand-in map background (no map data)
         run: npx tsx tests/tooling/basemap-fixture.ts "$RUNNER_TEMP/ap-tg.pmtiles"
-      - name: E2E with identity, issues and survey on MySQL 8.4
+      - name: E2E with identity, issues, survey and audit on MySQL 8.4
         run: npx playwright test
         env:
           E2E_MYSQL_URL: mysql://root:pp_root@127.0.0.1:3307

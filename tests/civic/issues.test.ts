@@ -4,10 +4,11 @@ import { reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter, issuesRouter } from "../../server/civic/issues/routes";
 import { clock, grantRoleAsync, sweep, CONFIRM_WINDOW_HOURS, ME_TOO_PER_DAY } from "../../server/civic/issues/service";
+import { auditDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server, base: string, realBase: string, server2: Server;
 const T0 = new Date("2026-03-01T10:00:00Z");
@@ -21,7 +22,7 @@ async function call(method: string, p: string, who?: string, body?: unknown) {
   return { status: r.status, body: (await r.json()) as any };
 }
 const report = (who: string, b: object) => call("POST", "/", who, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply", ...b });
-const audits = (action: string) => (getStore("audit").prepare("SELECT * FROM audit_log WHERE action=?").all(action) as any[]);
+const audits = async (action: string) => (await auditDb().all("SELECT * FROM audit_log WHERE action=?", [action]) as any[]);
 
 beforeAll(async () => {
   const app = express();
@@ -115,7 +116,7 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     // skipping a step is refused
     expect((await call("POST", `/${id}/transition`, "off-kolluru", { to: "Resolved" })).status).toBe(409);
     for (const to of ["Verified", "Assigned", "InProgress", "Resolved"]) await call("POST", `/${id}/transition`, "off-kolluru", { to });
-    const sample = (getStore("issues").prepare("SELECT person_id FROM issue_sample WHERE issue_id=?").all(id) as any[]).map(r => r.person_id);
+    const sample = (await issuesDb().all("SELECT person_id FROM issue_sample WHERE issue_id=?", [id]) as any[]).map(r => r.person_id);
     expect(sample.sort()).toEqual(neighbours.map((n) => reporterPseudonym(id, n)).sort()); // pseudonyms: the issues store holds no person ids
     // an outsider cannot vote; two neighbours confirm, one says reopen; reporter says nothing
     expect((await call("POST", `/${id}/confirm`, "stranger", { vote: "confirm" })).status).toBe(403);
@@ -124,9 +125,9 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     await call("POST", `/${id}/confirm`, "n3", { vote: "reopen" });
     expect((await sweep(at(CONFIRM_WINDOW_HOURS - 1))).confirmed).toEqual([]); // window still open
     expect((await sweep(at(CONFIRM_WINDOW_HOURS + 1))).confirmed).toEqual([id]);
-    const row = getStore("issues").prepare("SELECT status, confirm_basis FROM issue WHERE id=?").get(id) as any;
+    const row = await issuesDb().get("SELECT status, confirm_basis FROM issue WHERE id=?", [id]) as any;
     expect(row).toMatchObject({ status: "Confirmed", confirm_basis: "neighbours" });
-    expect(audits("issue.confirmation_closed")).toHaveLength(1);
+    expect(await audits("issue.confirmation_closed")).toHaveLength(1);
   });
 
   it("@E2E-34 a reporter who reopens decides immediately; no votes at all is flagged lapsed, not counted as resolved", async () => {
@@ -135,7 +136,7 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     expect(r.body.status).toBe("Reopened");
     const id2 = await resolved("rep3");
     await sweep(at(CONFIRM_WINDOW_HOURS + 1));
-    expect(getStore("issues").prepare("SELECT confirm_basis b FROM issue WHERE id=?").get(id2)).toMatchObject({ b: "lapsed_unverified" });
+    expect(await issuesDb().get("SELECT confirm_basis b FROM issue WHERE id=?", [id2])).toMatchObject({ b: "lapsed_unverified" });
   });
 
   it("@E2E-34 out-of-jurisdiction issue is re-routed to the right department", async () => {
@@ -151,43 +152,43 @@ describe("workflow, SLA, confirmation (S-25)", () => {
     const rr = await call("POST", `/${w.body.id}/transition`, "off-roads", { action: "out_of_jurisdiction", department: "Rural Water Supply" });
     expect(rr.body).toMatchObject({ status: "Verified", department: "Rural Water Supply" });
     expect((await call("POST", `/${w.body.id}/transition`, "off-kolluru", { to: "Assigned" })).status).toBe(200);
-    expect(audits("issue.reroute")).toHaveLength(1);
+    expect(await audits("issue.reroute")).toHaveLength(1);
   });
 
   it("@E2E-34 SLA breach escalates up the hierarchy and is audited", async () => {
     const id = (await report("rep", {})).body.id as string;
     expect((await sweep(at(10))).escalated).toEqual([]);
     expect((await sweep(at(73))).escalated).toEqual([id]); // water SLA 72h: village -> mandal
-    expect(getStore("issues").prepare("SELECT jurisdiction_lgd j FROM issue WHERE id=?").get(id)).toMatchObject({ j: "DEMO-M-KLP" });
-    const where = () => getStore("issues").prepare("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?").get(id);
+    expect(await issuesDb().get("SELECT jurisdiction_lgd j FROM issue WHERE id=?", [id])).toMatchObject({ j: "DEMO-M-KLP" });
+    const where = async () => await issuesDb().get("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?", [id]);
     await sweep(at(73 + 73));
-    expect(where()).toMatchObject({ j: "DEMO-D-GNT", l: 2 });
+    expect(await where()).toMatchObject({ j: "DEMO-D-GNT", l: 2 });
     await sweep(at(73 + 146)); // district -> constituency liaison (Kolluru is in Tenali)
-    expect(where()).toMatchObject({ j: "DEMO-C-TNL", l: 3 });
+    expect(await where()).toMatchObject({ j: "DEMO-C-TNL", l: 3 });
     await sweep(at(73 + 220)); await sweep(at(73 + 300)); await sweep(at(73 + 400)); // state, then stays at the top
-    expect(where()).toMatchObject({ j: "DEMO-S-AP", l: 4 });
-    expect(audits("issue.escalate").length).toBe(4);
-    expect(audits("issue.escalate").map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);
+    expect(await where()).toMatchObject({ j: "DEMO-S-AP", l: 4 });
+    expect((await audits("issue.escalate")).length).toBe(4);
+    expect((await audits("issue.escalate")).map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);
     // district-level officer can act on an escalated issue
     expect((await call("POST", `/${id}/transition`, "off-district", { to: "Verified" })).status).toBe(200);
   });
 });
 
 describe("metrics, rebuttal, feed (S-26)", () => {
-  function bulk(n: number, village: string, dept = "Rural Water Supply", extra: Partial<{ officer: string; status: string }> = {}) {
-    const ins = getStore("issues").prepare(`INSERT INTO issue (id,category,desc_en,village_lgd,department,status,moderation,reporter_id,created_at,updated_at,assigned_officer,resolved_at,confirm_basis)
-      VALUES (?,?,?,?,?,?,'ok',?,?,?,?,?,?)`);
+  async function bulk(n: number, village: string, dept = "Rural Water Supply", extra: Partial<{ officer: string; status: string }> = {}) {
+    const ins = { run: (...p: (string | number | null)[]) => issuesDb().run(`INSERT INTO issue (id,category,desc_en,village_lgd,department,status,moderation,reporter_id,created_at,updated_at,assigned_officer,resolved_at,confirm_basis)
+      VALUES (?,?,?,?,?,?,'ok',?,?,?,?,?,?)`, p) };
     for (let i = 0; i < n; i++) {
       const done = extra.status === "Confirmed";
-      ins.run(`bulk-${village}-${dept}-${i}-${Math.random()}`, "water", "x", village, dept, extra.status ?? "Reported", `bulk-person-${i}`, T0.toISOString(), T0.toISOString(),
+      await ins.run(`bulk-${village}-${dept}-${i}-${Math.random()}`, "water", "x", village, dept, extra.status ?? "Reported", `bulk-person-${i}`, T0.toISOString(), T0.toISOString(),
         extra.officer ?? null, done ? at(24).toISOString() : null, done ? "reporter" : null);
     }
   }
 
   it("@E2E-35 department-level metrics roll small cells up to the parent and mask what stays under 30", async () => {
-    bulk(31, "DEMO-V-ANM");                       // published at village level
-    bulk(20, "DEMO-V-KLR"); bulk(15, "DEMO-V-BPL"); // each < 30, mandal total 35 -> published at mandal
-    bulk(5, "DEMO-V-HNK");                        // 5 in all -> never published
+    await bulk(31, "DEMO-V-ANM");                       // published at village level
+    await bulk(20, "DEMO-V-KLR"); await bulk(15, "DEMO-V-BPL"); // each < 30, mandal total 35 -> published at mandal
+    await bulk(5, "DEMO-V-HNK");                        // 5 in all -> never published
     const m = (await call("GET", "/metrics?level=department")).body;
     const cells = m.cells as any[];
     expect(cells.find(c => c.unit_lgd === "DEMO-V-ANM")).toMatchObject({ unit_level: "village", total: 31, includes_rolled_up: false });
@@ -200,7 +201,7 @@ describe("metrics, rebuttal, feed (S-26)", () => {
   });
 
   it("@E2E-35 officer view needs role plus a jurisdiction tag, and carries the rebuttal field", async () => {
-    bulk(32, "DEMO-V-KLR", "Rural Water Supply", { officer: "RWS Kolluru", status: "Confirmed" });
+    await bulk(32, "DEMO-V-KLR", "Rural Water Supply", { officer: "RWS Kolluru", status: "Confirmed" });
     expect((await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP")).status).toBe(401);
     expect((await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP", "citizen")).status).toBe(403);
     expect((await call("GET", "/metrics?level=officer", "off-kolluru")).status).toBe(400);
@@ -218,7 +219,7 @@ describe("metrics, rebuttal, feed (S-26)", () => {
     expect(row).toHaveProperty("rebuttal_field");
     expect(row.masked).toBe(false); // 33 reports >= 30
     expect(row.resolution_rate).toBeGreaterThan(0.9);
-    bulk(4, "DEMO-V-BPL", "Rural Water Supply", { officer: "Small Officer" });
+    await bulk(4, "DEMO-V-BPL", "Rural Water Supply", { officer: "Small Officer" });
     const o2 = (await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP", "off-kolluru")).body;
     const small = o2.officers.find((x: any) => x.officer_tag === "Small Officer");
     expect(small.masked).toBe(true);
@@ -262,9 +263,9 @@ describe("moderation and appeals (S-27)", () => {
     const h2 = await report("rep", { category: "roads", description_te: "శ్రీ రాజు గారు రోడ్డు పని చేయలేదు" });
     expect(h2.body.held).toBe(true);
     expect((await call("POST", `/${h2.body.id}/moderate`, "mod-1", { decision: "takedown" })).status).toBe(200);
-    expect(audits("issue.takedown")).toHaveLength(1);
-    expect(audits("issue.appeal")).toHaveLength(1);
-    expect(audits("issue.release")).toHaveLength(1);
+    expect(await audits("issue.takedown")).toHaveLength(1);
+    expect(await audits("issue.appeal")).toHaveLength(1);
+    expect(await audits("issue.release")).toHaveLength(1);
     const types = (await call("GET", "/feed")).body.events.map((e: any) => e.type);
     expect(types).toContain("taken_down");
   });
@@ -275,7 +276,7 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     const r = await fetch(base + p, { method, headers: { "content-type": "application/json", "x-person": who, ...(key ? { "idempotency-key": key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any, replayed: r.headers.get("idempotency-replayed"), rid: r.headers.get("x-request-id") };
   };
-  const issueCount = () => (getStore("issues").prepare("SELECT COUNT(*) AS c FROM issue").get() as { c: number }).c;
+  const issueCount = async () => (await issuesDb().get("SELECT COUNT(*) AS c FROM issue") as { c: number }).c;
   const mk = () => ({ category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply", lat: 16.24, lon: 80.15 });
 
   it("a report sent twice with one Idempotency-Key is one report and the same answer; a different body with that key is refused", async () => {
@@ -285,9 +286,9 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     const again = await send("POST", "/", "key-p1", mk(), key);
     expect(again).toMatchObject({ status: 201, replayed: "true" });
     expect(again.body).toEqual(first.body);
-    expect(issueCount()).toBe(1);
+    expect(await issueCount()).toBe(1);
     expect((await send("POST", "/", "key-p1", { ...mk(), description_en: "Something else entirely" }, key)).body).toMatchObject({ code: "idempotency_key_reused" });
-    expect(issueCount()).toBe(1);
+    expect(await issueCount()).toBe(1);
   });
 
   it("the same key from another person is another request, and a key that is not a UUID is refused before anything runs", async () => {
@@ -299,7 +300,7 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     expect(a.body.id).not.toBe(b.body.id);
     const bad = await send("POST", "/", "key-pa", mk(), "not-a-uuid");
     expect(bad).toMatchObject({ status: 400, body: { code: "bad_idempotency_key" } });
-    expect(issueCount()).toBe(2);
+    expect(await issueCount()).toBe(2);
   });
 
   it("simultaneous reports with one key make one report", async () => {
@@ -307,7 +308,7 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     const all = await Promise.all([1, 2, 3, 4].map(() => send("POST", "/", "key-conc", mk(), key)));
     expect(all.every((r) => r.status === 201 || (r.status === 409 && r.body.code === "idempotency_in_progress"))).toBe(true);
     expect(all.filter((r) => r.status === 201).length).toBeGreaterThanOrEqual(1);
-    expect(issueCount()).toBe(1);
+    expect(await issueCount()).toBe(1);
   });
 
   it("a me-too retried with its key gets the first answer; without a key the repeat is told it was not counted again, as before", async () => {
@@ -326,21 +327,21 @@ describe("shared API helpers on the issue routes (S-265) @E2E-358", () => {
     const id = a.body.id as string;
     for (const n of ["kn1", "kn2"]) await send("POST", `/${id}/me-too`, n);
     for (const to of ["Verified", "Assigned", "InProgress", "Resolved"]) expect((await send("POST", `/${id}/transition`, "off-kolluru", { to })).status).toBe(200);
-    const votes = () => getStore("issues").prepare("SELECT person_id, vote FROM issue_sample WHERE issue_id=? AND vote IS NOT NULL").all(id) as any[];
+    const votes = async () => await issuesDb().all("SELECT person_id, vote FROM issue_sample WHERE issue_id=? AND vote IS NOT NULL", [id]) as any[];
     const key = crypto.randomUUID();
     const first = await send("POST", `/${id}/confirm`, "kn1", { vote: "confirm" }, key);
     expect(first).toMatchObject({ status: 200, replayed: null, body: { recorded: true } });
     const retry = await send("POST", `/${id}/confirm`, "kn1", { vote: "confirm" }, key);
     expect(retry).toMatchObject({ status: 200, replayed: "true" });
     expect(retry.body).toEqual(first.body);
-    expect(votes()).toHaveLength(1);
+    expect(await votes()).toHaveLength(1);
     // same key, a different vote: refused, nothing changes
     expect((await send("POST", `/${id}/confirm`, "kn1", { vote: "reopen" }, key)).body).toMatchObject({ code: "idempotency_key_reused" });
-    expect(votes()).toEqual([{ person_id: reporterPseudonym(id, "kn1"), vote: "confirm" }]);
+    expect(await votes()).toEqual([{ person_id: reporterPseudonym(id, "kn1"), vote: "confirm" }]);
     // a new key by the same person is a new request: the vote already given is not replaced
     const other = await send("POST", `/${id}/confirm`, "kn1", { vote: "reopen" }, crypto.randomUUID());
     expect(other.replayed).toBeNull();
-    expect(votes().filter((v) => v.person_id === reporterPseudonym(id, "kn1"))).toHaveLength(1);
+    expect((await votes()).filter((v) => v.person_id === reporterPseudonym(id, "kn1"))).toHaveLength(1);
     // the same key from another person is its own request (not a replay of kn1's answer), and a stranger is still refused
     expect(await send("POST", `/${id}/confirm`, "kn2", { vote: "confirm" }, key)).toMatchObject({ status: 200, replayed: null });
     expect(await send("POST", `/${id}/confirm`, "stranger", { vote: "confirm" }, key)).toMatchObject({ status: 403, replayed: null });

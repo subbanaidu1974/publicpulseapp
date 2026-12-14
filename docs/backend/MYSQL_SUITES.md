@@ -9,36 +9,58 @@ MYSQL_TEST_URL=mysql://root:pp_root@127.0.0.1:3307 npm run test:mysql
 
 `scripts/test-mysql.ts` runs `tests/backend` and `tests/civic/jobs.lease.test.ts` (the two places with suites that take `MYSQL_TEST_URL`) one file at a time with vitest, then lists any `pp_*` database a suite left behind (`MYSQL_TEST_STRICT_LEAKS=1` turns a leak into a failing exit code). Every suite creates its own throw-away database and drops it. Without `MYSQL_TEST_URL` the command stops with exit code 2; the same suites still run on SQLite alone through `npm run test:backend`, with the MySQL halves skipped.
 
+## The application suites with the four stores on MySQL
+
+```
+MYSQL_TEST_URL=mysql://root:pp_root@127.0.0.1:3307 npm run test:mysql:app
+```
+
+`vitest.mysql-app.config.ts` runs `tests/civic` and `tests/api` with identity, issues, survey and audit on MySQL. The harness is `tests/civic/mysqlapp/`: the switched-store registry is replaced, so the async bridge answers with MySQL handles, and the audit writer points at a MySQL audit database. Each worker has its own four databases (prefix `MYSQL_TEST_PREFIX`, default `pp_`), `resetDbForTests()` empties and reseeds them before the next statement, and they are dropped after the run. `MYSQL_APP_WORKERS` (default 4) sets the number of workers. Without `MYSQL_TEST_URL` the command fails. The same files run on SQLite in `npx vitest run`.
+
+Left out of the MySQL run, each with its reason in `tests/civic/mysqlapp/excluded.ts`:
+
+| File | Reason |
+|---|---|
+| `tests/civic/audit.switch.test.ts` | It tests the start-up switch itself, which needs the SQLite audit store |
+| `tests/civic/issues.readIndexes.test.ts` | SQLite `EXPLAIN QUERY PLAN` |
+| `tests/civic/jobs.lease.test.ts` | Has its own MySQL half, run by `npm run test:mysql` |
+| `tests/civic/media.` `admin`, `erasure`, `idempotency`, `migrate`, `nopersist`, `s3sim`, `transcode` | Not converted yet: they still seed and check through the SQLite handle. The other `media.*` files run |
+
+Some cases inside files that do run are skipped on MySQL because their subject is SQLite itself: the old `officer_role` migration (`admin.test.ts`), the synchronous transaction and migration cases (`core.test.ts`) and the store-file and pre-split import cases (`stores.test.ts`).
+
+The run uses one database user (root) and does not test grants; see the next section and `tests/backend/dbSecurity.test.ts` for that.
+
 ## What this proves, and what it does not
 
-Proved: every repository that has been ported to the data layer (`server/data/repos`, the survey, identity, issues and audit schemas, the migration runner, the copy and the cutover tool) behaves the same on SQLite and MySQL 8.4, including the concurrency cases (last quota place, simultaneous panel decisions, a repeated credential request, two servers running a job).
+Proved: the repositories ported to the data layer behave the same on SQLite and MySQL 8.4 (`npm run test:mysql`), including the concurrency cases; and the civic application behind its routes, jobs and erasure passes the same tests with its four stores on MySQL (`npm run test:mysql:app`), apart from the exclusions above.
 
 NOT proved, and not claimed:
 
-- **The application on MySQL.** The running server, the routes and every test outside `tests/backend` use the legacy SQLite stores. 38 source files still read them directly (`tests/backend/legacy-sync-db-files.json` is the list, and `tests/backend/syncDbGuard.test.ts` fails when a new one appears). Until those are ported, "all suites on MySQL" is not possible and this command does not pretend otherwise. The files still on the list include `server/civic/consultations/*` (registry, feedback, report, staff, analysis, schema, about 90 SQL sites), `server/civic/identity/service.ts` and `enrolment.ts`, `server/civic/issues/service.ts`, `public.ts` and `media.ts`, `server/civic/core/*`, geography, scope, notifications, households, representatives, the assisted store and the IVR call store.
-- `tests/civic`, `tests/api`, `tests/history`, `tests/security` and (unless `E2E_MYSQL_URL` is set, below) the Playwright specs run on SQLite. They are the guard for behaviour; the `tests/backend` suites are the guard that the ported repositories match them on MySQL.
-- A production-like MySQL (TLS, separate users per store, replicas). The container is a single local server with a root user; the grants of docs/backend/DB_SECURITY.md are tested separately in `tests/backend/dbSecurity.test.ts`.
+- `tests/history` and `tests/security` run on SQLite only.
+- A production-like MySQL (TLS, replicas, network delay). The container is a single local server.
+- Speed. The real geography import (about 60,000 upserts, one statement each) takes minutes on MySQL; the two tests that run it have a longer limit there. Load numbers for S-271 are not agreed.
+- The cutover of real data (S-256) and counsel sign-off (S-277).
 
 ## CI
 
 `.github/workflows/ci.yml` runs these suites twice, each time against its own MySQL 8.4 service:
 
-- job `mysql` (`data layer on MySQL 8.4`): `npm run test:mysql` with `MYSQL_TEST_STRICT_LEAKS=1`, so a left-over database fails the build.
+- job `mysql` (`data layer on MySQL 8.4`): `npm run test:mysql` with `MYSQL_TEST_STRICT_LEAKS=1`, so a left-over database fails the build, then `npm run test:mysql:app` (not yet run on GitHub).
 - job `checks`: `npm run test:mysql` again, writing `vitest-mysql.json`. The story tracker gate reads it next to `vitest.json` (made without MySQL), so a tagged MySQL test of a `done` story has to have passed here.
 
 The earlier `mysql` job (`tests/backend` only) has run and passed on GitHub. The `npm run test:mysql` form and the second run in `checks` have not run on GitHub yet.
 
 Not run anywhere in CI: the dump and restore tests that also need `MYSQL_TEST_CONTAINER` (`tests/backend/mysqlBackup.repo.test.ts` and the MySQL part of `tests/civic/media.backup.test.ts`).
 
-## Playwright with identity, issues and survey on MySQL
+## Playwright with identity, issues, survey and audit on MySQL
 
 ```
 E2E_MYSQL_URL=mysql://root:pp_root@127.0.0.1:3307 npx playwright test
 ```
 
-The shared web server is then `scripts/e2e-mysql-server.ts`: it drops and recreates `e2e_<port>_identity`, `_issues` and `_survey` on that server, copies the fresh SQLite stores into them as the cutover does, and starts the app with `PP_<STORE>_STORE=data`. A server already listening on the port is not reused. The databases stay after the run.
+The shared web server is then `scripts/e2e-mysql-server.ts`: it drops and recreates `e2e_<port>_identity`, `_issues`, `_survey` and `_audit` on that server, copies the fresh SQLite stores into them as the cutover does, and starts the app with `PP_<STORE>_STORE=data`. The audit database is used through two users made for the run with the grants of `server/data/grants.ts`: the application user can only read and add log rows, the redaction user can blank them. A server already listening on the port is not reused. The databases stay after the run.
 
-The `PP_*` settings exist only in that server process. Specs that start their own server (`e2e/own-server.ts`, `e2e/degraded-helpers.ts`, `e2e/ops.spec.ts`) inherit the environment of the Playwright run and **stay on SQLite**, as does the audit store. The production bundle (`E2E_BUILT=1`) is not run this way.
+The `PP_*` settings exist only in that server process. Specs that start their own server (`e2e/own-server.ts`, `e2e/degraded-helpers.ts`, `e2e/ops.spec.ts`) inherit the environment of the Playwright run and **stay on SQLite**. The production bundle (`E2E_BUILT=1`) is not run this way.
 
 CI: job `appmysql` (`e2e with civic stores on MySQL 8.4`). Its results are not read by the story tracker gate. It has not run on GitHub yet.
 

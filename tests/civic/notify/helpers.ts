@@ -2,11 +2,12 @@ import crypto from "node:crypto";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSessionAsync, getDb, getKeys, grantRoleAsync, migrate, resetDbForTests, smsOutbox } from "../../../server/civic/core";
+import { createSessionAsync, getKeys, grantRoleAsync, migrate, resetDbForTests, smsOutbox } from "../../../server/civic/core";
 import { base32Encode, totp } from "../../../server/civic/admin/mfa";
 import { notifyRouter, setNotifyClock, setPushTransport, setWebAuthnConfig, setMccTemplates, setNotifyCalendar, pushOutbox, DevPushTransport } from "../../../server/civic/notify";
 import * as svc from "../../../server/civic/notify/service";
 import { setNotifyPolicy } from "../../../server/civic/notify/content";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 export const NOON = new Date("2026-06-01T06:30:00Z"); // 12:00 IST, outside quiet hours
 export const NIGHT = new Date("2026-06-01T17:00:00Z"); // 22:30 IST, inside quiet hours
@@ -82,8 +83,7 @@ let phoneSeq = 0;
 export async function mkPerson(o: { unit?: string | null; phone?: boolean } = {}): Promise<{ id: string; token: string }> {
   const id = crypto.randomUUID(), now = new Date().toISOString(), n = ++phoneSeq;
   const phone = `+91987${String(1000000 + n)}`;
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from, residence_unit, phone_hash, phone_enc) VALUES (?,?,?,?,?,?)")
-    .run(id, now, now, o.unit === undefined ? "U1" : o.unit, getKeys().hmac("phone", phone), o.phone === false ? null : getKeys().encrypt("phone", phone));
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from, residence_unit, phone_hash, phone_enc) VALUES (?,?,?,?,?,?)", [id, now, now, o.unit === undefined ? "U1" : o.unit, getKeys().hmac("phone", phone), o.phone === false ? null : getKeys().encrypt("phone", phone)]);
   return { id, token: await createSessionAsync(id) };
 }
 
@@ -93,7 +93,7 @@ export async function mkAdmin() {
   // An enrolled and confirmed second factor, written as the enrolment would (test setup only; the enrolment itself is async and has its own tests).
   const raw = crypto.randomBytes(20);
   const secret = raw;
-  getDb().prepare("INSERT INTO admin_mfa (person_id, secret_enc, confirmed, created_at, last_counter) VALUES (?,?,1,?,0)").run(p.id, getKeys().encrypt("totp", base32Encode(raw)), new Date().toISOString());
+  await identityDb().run("INSERT INTO admin_mfa (person_id, secret_enc, confirmed, created_at, last_counter) VALUES (?,?,1,?,0)", [p.id, getKeys().encrypt("totp", base32Encode(raw)), new Date().toISOString()]);
   let step = 0;
   return { ...p, code: () => totp(secret, Date.now() + 30_000 * ++step) };
 }
@@ -141,4 +141,4 @@ export async function call(base: string, method: string, p: string, o: { token?:
   const t = await r.text();
   return { status: r.status, body: (t ? JSON.parse(t) : {}) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-export const opt = (id: string, category: string, v = true) => svc && getDb().prepare("INSERT OR REPLACE INTO notify_prefs (person_id, category, opted_in, updated_at) VALUES (?,?,?,?)").run(id, category, v ? 1 : 0, new Date().toISOString());
+export const opt = async (id: string, category: string, v = true) => svc && await identityDb().upsert("notify_prefs", { person_id: id, category, opted_in: v ? 1 : 0, updated_at: new Date().toISOString() }, ["person_id", "category"]);

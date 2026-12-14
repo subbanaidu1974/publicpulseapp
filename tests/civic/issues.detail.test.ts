@@ -2,12 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, grantRoleAsync, sweep } from "../../server/civic/issues/service";
 import { resetExportRate, sanitizeDescription } from "../../server/civic/issues/public";
 import { CATEGORY_LIST } from "../../server/civic/issues/categories";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server, base: string;
 const T0 = new Date("2026-03-01T10:00:00Z");
@@ -194,13 +195,13 @@ describe("GPS rounding policy (S-147)", () => {
     const pub = await call("GET", `/${a.body.id}`);
     expect(pub.body.lat).toBe(16.24);
     expect(pub.body.lon).toBe(80.151);
-    const row = getStore("issues").prepare("SELECT lat, lon, gps_enc, gps_exact_until FROM issue WHERE id=?").get(a.body.id) as any;
+    const row = await issuesDb().get("SELECT lat, lon, gps_enc, gps_exact_until FROM issue WHERE id=?", [a.body.id]) as any;
     expect(row.gps_enc).toMatch(/^v1\./);
     expect(row.gps_enc).not.toContain("16.2404");
     expect(row.gps_exact_until).toBe(new Date(T0.getTime() + 30 * 86400_000).toISOString());
     clock.now = () => new Date(T0.getTime() + 31 * 86400_000);
     await sweep();
-    const after = getStore("issues").prepare("SELECT lat, gps_enc FROM issue WHERE id=?").get(a.body.id) as any;
+    const after = await issuesDb().get("SELECT lat, gps_enc FROM issue WHERE id=?", [a.body.id]) as any;
     expect(after.gps_enc).toBeNull();
     expect(after.lat).toBe(16.24); // the rounded public point stays
   });

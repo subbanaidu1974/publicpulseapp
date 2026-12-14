@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../../server/civic/core";
+import { migrate, resetDbForTests } from "../../../server/civic/core";
 import { defaultJobs, resetJobsForTests, runJob, startJobs } from "../../../server/civic/jobs";
 import {
   buildPublishedSnapshot, buildSnapshotData, getStoredFigures, publishDueSurveys, resultsRouter, setFigureSource, type FigureResponse, type FigureSurvey,
@@ -11,7 +11,8 @@ import {
 import { findBannedWording, policyFromEnv } from "../../../server/civic/surveys/publish";
 import { loadMarginals } from "../../../server/civic/surveys/weights";
 import { setRegistryClock } from "../../../server/civic/surveys/types";
-import "../../../server/civic/surveys/responses"; // registers the response tables
+import "../../../server/civic/surveys/responses";
+import { surveyDb } from "../../../server/civic/core/asyncBridge"; // registers the response tables
 
 const CLOSE = "2026-06-01T10:00:00Z";
 const AFTER = new Date("2026-06-03T00:00:00Z");
@@ -79,8 +80,8 @@ describe("publishing: no live counts (S-32 rule 4)", () => {
     expect((await publishDueSurveys(AFTER)).published).toEqual([]);
     const row = (await getStoredFigures("sv1"))!;
     expect(row.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(() => getStore("survey").prepare("UPDATE survey_results SET snapshot = '{}' WHERE survey_id = 'sv1'").run()).toThrow(/immutable/);
-    expect(() => getStore("survey").prepare("DELETE FROM survey_results WHERE survey_id = 'sv1'").run()).toThrow(/immutable/);
+    await expect(surveyDb().run("UPDATE survey_results SET snapshot = '{}' WHERE survey_id = 'sv1'")).rejects.toThrow(/immutable/);
+    await expect(surveyDb().run("DELETE FROM survey_results WHERE survey_id = 'sv1'")).rejects.toThrow(/immutable/);
     const a = await get("/sv1/results"), b = await get("/sv1/results", { "x-forwarded-for": "9.9.9.9" });
     expect(a.status).toBe(200);
     expect(await a.json()).toEqual(await b.json());
@@ -202,7 +203,7 @@ describe("query budget (S-32 rule 5)", () => {
     await get("/sv1/results"); await get("/sv1/results");
     expect((await get("/sv1/results")).status).toBe(429);
     // counters hold hashes only, never the address
-    const rows = getStore("survey").prepare("SELECT bucket FROM survey_query_budget").all() as { bucket: string }[];
+    const rows = await surveyDb().all("SELECT bucket FROM survey_query_budget") as { bucket: string }[];
     expect(rows.some((x) => x.bucket.includes("127.0.0.1"))).toBe(false);
   });
 });
@@ -268,10 +269,9 @@ describe("default source: the survey store response tables", () => {
   it("@E2E-42 reads app and assisted responses from their own tables and maps the low-quality flag to risk", async () => {
     const { setSurveySource } = await import("../../../server/civic/surveys/source");
     setSurveySource((id) => id !== "db1" ? null : { id: "db1", status: "closed", topic_class: "issue_service", scope: { state: "TG", units: {} }, opens_at: "2026-05-01T00:00:00Z", closes_at: CLOSE, wording_hash: "x", questions: [{ id: "q1", kind: "single", max_select: null, options: ["yes", "no"] }] });
-    const db = getStore("survey");
-    const ins = (table: string, i: number, g: string, a: string, q: string) => db.prepare(`INSERT INTO ${table} (id, survey_id, answers, age_band, gender, tier, quality, mandal${table.endsWith("assisted") ? ", channel, platform_linkable" : ""}) VALUES (?,?,?,?,?,?,?,?${table.endsWith("assisted") ? ",'assisted',1" : ""})`).run(`${table}-${i}`, "db1", JSON.stringify({ q1: a }), "25-34", g, "T2", q, "m9");
-    for (let i = 0; i < 60; i++) ins("survey_response", i, i % 2 ? "F" : "M", i % 3 ? "yes" : "no", i < 6 ? "low" : "normal");
-    for (let i = 0; i < 31; i++) ins("survey_response_assisted", i, "F", "yes", "normal");
+    const ins = async (table: string, i: number, g: string, a: string, q: string) => await surveyDb().run(`INSERT INTO ${table} (id, survey_id, answers, age_band, gender, tier, quality, mandal${table.endsWith("assisted") ? ", channel, platform_linkable" : ""}) VALUES (?,?,?,?,?,?,?,?${table.endsWith("assisted") ? ",'assisted',1" : ""})`, [`${table}-${i}`, "db1", JSON.stringify({ q1: a }), "25-34", g, "T2", q, "m9"]);
+    for (let i = 0; i < 60; i++) await ins("survey_response", i, i % 2 ? "F" : "M", i % 3 ? "yes" : "no", i < 6 ? "low" : "normal");
+    for (let i = 0; i < 31; i++) await ins("survey_response_assisted", i, "F", "yes", "normal");
     const out = await buildPublishedSnapshot("db1", AFTER);
     expect(out.status).toBe("published");
     const j = JSON.parse((await getStoredFigures("db1"))!.snapshot);

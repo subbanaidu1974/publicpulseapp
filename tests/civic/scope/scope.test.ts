@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { adminRouter } from "../../../server/civic/admin/routes";
@@ -13,6 +13,8 @@ import { issuesRouter } from "../../../server/civic/issues/routes";
 import { clock, reportIssue } from "../../../server/civic/issues/service";
 import { resetExportRate } from "../../../server/civic/issues/public";
 import { scopeCoversAsync, scopeRouter, validateGrantJurisdiction, validateGrantUnitAsync } from "../../../server/civic/scope";
+import { auditDb, identityDb, issuesDb } from "../../../server/civic/core/asyncBridge";
+import { columns } from "../mysqlapp/tables";
 
 let server: Server, base = "";
 beforeAll(async () => {
@@ -29,7 +31,7 @@ beforeEach(async () => { resetDbForTests(); migrate(); await loadDemoGeoAsync();
 
 async function person(role?: RoleName, jurisdiction?: string, department?: string) {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   if (role) await grantRoleAsync("system", id, role, jurisdiction ?? null, department ?? null);
   return { id, token: await createSessionAsync(id) };
 }
@@ -39,7 +41,7 @@ async function call(token: string | null, p: string, method = "GET", body?: unkn
   let json: any = null; try { json = JSON.parse(text); } catch { /* not json */ }
   return { status: r.status, text, json, headers: r.headers };
 }
-const auditRows = (action: string) => getStore("audit").prepare("SELECT actor, action, object, meta FROM audit_log WHERE action = ?").all(action) as { actor: string; action: string; object: string; meta: string }[];
+const auditRows = async (action: string) => await auditDb().all("SELECT actor, action, object, meta FROM audit_log WHERE action = ?", [action]) as { actor: string; action: string; object: string; meta: string }[];
 
 describe("scope model (S-40)", () => {
   it("@E2E-49 a constituency covers its villages and mandals, a district covers its units, boundary versions apply", async () => {
@@ -84,11 +86,11 @@ describe("scoped routes (S-40)", () => {
     expect(b.json.error).toBe("outside_scope");
     const state = await call(a.token, "/scope/issues/summary?unit=DEMO-S-AP"); // wider than the grant
     expect(state.status).toBe(403);
-    const denials = auditRows("scope.denied").filter((r) => r.actor === a.id);
+    const denials = (await auditRows("scope.denied")).filter((r) => r.actor === a.id);
     expect(denials.length).toBe(2);
     expect(denials[0].object).toBe("unit:DEMO-C-WGE");
     expect(JSON.parse(denials[0].meta).reason).toBe("outside_scope");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-49 a politician with no constituency, and a citizen with no role, get 403 role or scope errors", async () => {
@@ -100,7 +102,7 @@ describe("scoped routes (S-40)", () => {
     expect(c.status).toBe(403);
     expect(c.json.code).toBe("role_required");
     expect((await call(null, "/scope/me")).status).toBe(401);
-    expect(auditRows("scope.denied").length).toBe(2);
+    expect((await auditRows("scope.denied")).length).toBe(2);
   });
 
   it("@E2E-49 officer outside the department or jurisdiction is 403; own department works", async () => {
@@ -108,16 +110,16 @@ describe("scoped routes (S-40)", () => {
     expect((await call(o.token, "/scope/issues/summary")).status).toBe(200);
     expect((await call(o.token, "/scope/issues/summary?department=Roads%20and%20Buildings")).json.error).toBe("department_mismatch");
     expect((await call(o.token, "/scope/issues/summary?unit=DEMO-D-WGL")).json.error).toBe("outside_scope");
-    expect(auditRows("scope.denied").length).toBe(2);
+    expect((await auditRows("scope.denied")).length).toBe(2);
   });
 
   it("@E2E-49 small cells are withheld: named, never counted; a cell of 30 or more is shown", async () => {
     const o = await person("officer", "DEMO-D-GNT");
     await reportIssue("reporter-0", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Water supply failed for a week", lat: 16.2, lon: 80.1 } as never);
-    const d = getStore("issues"); // clone the row to reach the cell size without fighting the duplicate merger
-    const cols = (d.prepare("PRAGMA table_info(issue)").all() as { name: string }[]).map((c) => c.name).filter((c) => c !== "id");
-    const base = d.prepare("SELECT id FROM issue WHERE category='water'").get() as { id: string };
-    for (let i = 0; i < 30; i++) d.prepare(`INSERT INTO issue (id, ${cols.join(",")}) SELECT ?, ${cols.join(",")} FROM issue WHERE id = ?`).run("clone-" + i, base.id);
+    // clone the row to reach the cell size without fighting the duplicate merger
+    const cols = (await columns(issuesDb(), "issue")).map((c) => c.name).filter((c) => c !== "id");
+    const base = await issuesDb().get("SELECT id FROM issue WHERE category='water'") as { id: string };
+    for (let i = 0; i < 30; i++) await issuesDb().run(`INSERT INTO issue (id, ${cols.join(",")}) SELECT ?, ${cols.join(",")} FROM issue WHERE id = ?`, ["clone-" + i, base.id]);
     await reportIssue("reporter-x", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "A single pothole", lat: 16.9, lon: 80.9 } as never);
     const r = await call(o.token, "/scope/issues/summary");
     expect(r.status).toBe(200);
@@ -173,10 +175,10 @@ describe("scoped routes (S-40)", () => {
     const p = await person("politician", "DEMO-C-TNL"), e = await person("eci_liaison");
     await call(p.token, "/scope/issues/summary");
     await call(e.token, "/scope/audit/summary");
-    const reads = auditRows("read.sensitive");
+    const reads = await auditRows("read.sensitive");
     expect(reads.some((r) => r.actor === p.id && r.object.startsWith("scope:issues_summary"))).toBe(true);
     expect(reads.some((r) => r.actor === e.id && r.object === "scope:audit_summary")).toBe(true);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-49 /scope/me describes the caller's scope and dashboards", async () => {
@@ -247,7 +249,7 @@ describe("unit tree for the dashboard picker (S-156)", () => {
       expect(r.status, out).toBe(403);
       expect(r.json.code).toBe("outside_scope");
     }
-    expect(auditRows("scope.denied").some((x) => x.object === "unit:DEMO-C-WGE")).toBe(true);
+    expect((await auditRows("scope.denied")).some((x) => x.object === "unit:DEMO-C-WGE")).toBe(true);
     expect(codes(await call(a.token, "/scope/units?level=district"))).toEqual([]);
   });
 

@@ -2,10 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, listSessions, migrate, resetDbForTests } from "../../server/civic/core";
+import { listSessions, migrate, resetDbForTests } from "../../server/civic/core";
 import {
   devAttestationToken, hashPin, hashPinAsync, identityRouter, verifyPinAsync, weakPinReason, setAttestationVerifier,
 } from "../../server/civic/identity/routes";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -67,7 +68,7 @@ describe("identity hardening (S-59)", () => {
     expect(again.json.dev_otp).toBeUndefined();
     const rec = await call("POST", "/pin/recover/request", { phone: PHONE });
     expect(rec.json.already_sent).toBeUndefined();
-    expect(getDb().prepare("SELECT purpose FROM otps ORDER BY purpose").all()).toEqual([{ purpose: "recovery" }, { purpose: "signup" }]);
+    expect(await identityDb().all("SELECT purpose FROM otps ORDER BY purpose")).toEqual([{ purpose: "recovery" }, { purpose: "signup" }]);
     expect((await call("POST", "/signup/verify", { phone: PHONE, otp: first.json.dev_otp, pin: "4821" })).status).toBe(201); // signup code still valid
   });
 
@@ -128,13 +129,13 @@ describe("identity hardening (S-59)", () => {
 
   it("@E2E-74 sessions expire after the configured TTL (default 7 days) and refresh while in use", async () => {
     const a = await signup(PHONE);
-    const exp = () => new Date((getDb().prepare("SELECT expires_at FROM sessions").get() as { expires_at: string }).expires_at).getTime();
-    const days = (exp() - Date.now()) / 86400000;
+    const exp = async () => new Date((await identityDb().get("SELECT expires_at FROM sessions") as { expires_at: string }).expires_at).getTime();
+    const days = (await exp() - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(6.9); expect(days).toBeLessThanOrEqual(7);
-    getDb().prepare("UPDATE sessions SET expires_at = ?, last_seen_at = ?").run(new Date(Date.now() + 3600_000).toISOString(), new Date(Date.now() - 3600_000).toISOString());
+    await identityDb().run("UPDATE sessions SET expires_at = ?, last_seen_at = ?", [new Date(Date.now() + 3600_000).toISOString(), new Date(Date.now() - 3600_000).toISOString()]);
     expect((await call("GET", "/me", undefined, a.token)).status).toBe(200); // sliding refresh
-    expect((exp() - Date.now()) / 86400000).toBeGreaterThan(6.9);
-    getDb().prepare("UPDATE sessions SET expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
+    expect((await exp() - Date.now()) / 86400000).toBeGreaterThan(6.9);
+    await identityDb().run("UPDATE sessions SET expires_at = ?", [new Date(Date.now() - 1000).toISOString()]);
     expect((await call("GET", "/me", undefined, a.token)).status).toBe(401);
     expect(await listSessions(a.id)).toHaveLength(0);
   });
@@ -220,7 +221,7 @@ describe("async scrypt (S-73)", () => {
 describe("volunteer enrolment over /identity (S-136)", () => {
   it("@E2E-151 /volunteer/enrol takes {phone, context}, /activate takes {code, otp, pin}; /attest/requests lists residents; shared SIM login lists members", async () => {
     const vol = await signup("+919000000001", "7391");
-    getDb().prepare("UPDATE persons SET role='volunteer', org='orgQ' WHERE id=?").run(vol.id);
+    await identityDb().run("UPDATE persons SET role='volunteer', org='orgQ' WHERE id=?", [vol.id]);
     expect((await call("POST", "/volunteer/enrol", { phone: "9111111111", context: "household", pin: "4821" }, vol.token)).json.code).toBe("pin_not_allowed");
     expect((await call("POST", "/volunteer/enrol", { phone: "9111111111", context: "village" }, vol.token)).status).toBe(400);
     const en = await call("POST", "/volunteer/enrol", { phone: "9111111111", context: "household" }, vol.token);
@@ -236,7 +237,7 @@ describe("volunteer enrolment over /identity (S-136)", () => {
     // attest queue: a resident who declared a residence shows up for another volunteer, never for the enroller
     await call("POST", "/residence", { residence: "Rayavaram", unit_id: "v-1" }, act.json.token);
     const v2 = await signup("+919000000002", "7391");
-    getDb().prepare("UPDATE persons SET role='volunteer', org='orgR' WHERE id=?").run(v2.id);
+    await identityDb().run("UPDATE persons SET role='volunteer', org='orgR' WHERE id=?", [v2.id]);
     expect((await call("GET", "/attest/requests", undefined, v2.token)).json.requests).toEqual([{ person_id: act.json.person.id, label: null, village: "v-1" }]);
     expect((await call("GET", "/attest/requests", undefined, vol.token)).json.requests).toEqual([]);
     expect((await call("GET", "/attest/requests", undefined, act.json.token)).status).toBe(403);

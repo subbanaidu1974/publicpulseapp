@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
-import { auditAsync, registerMigration, requireRole } from "../core";
+import { auditAsync, registerMigration, registerStoreErasureHookAsync, requireRole } from "../core";
 import { issuesDb } from "../core/asyncBridge";
 import { actorPseudonym } from "../core/pseudonyms";
 import { EciBoard, REQ_STATUSES, STREAM_IDS, STREAM_STATUSES, type StreamId } from "../../data/repos/eciBoard";
@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS eci_requirement (id TEXT PRIMARY KEY, scope TEXT NOT 
 CREATE TABLE IF NOT EXISTS eci_budget_line (id TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT, label TEXT NOT NULL, planned_inr INTEGER NOT NULL, spent_inr INTEGER NOT NULL DEFAULT 0, note TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS eci_schedule_item (id TEXT PRIMARY KEY, state TEXT NOT NULL, election TEXT NOT NULL, phase TEXT NOT NULL, on_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'proposed', source_url TEXT, created_at TEXT NOT NULL);
 `, "issues");
+
+// Account erasure: the board's log keeps who wrote a note only as a keyed pseudonym; that link goes, the note stays.
+registerStoreErasureHookAsync("issues", "issues.eci_log", (subjects, db) => new EciBoard(db).eraseActors(subjects));
 
 const board = () => new EciBoard(issuesDb());
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, runErasureHooksAsync, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests, runErasureHooksAsync } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
@@ -13,6 +13,7 @@ import {
   HeuristicScanner, NoopScanner, decryptMedia, encryptMedia, getMediaAsync, imageDimensions, mediaRetentionDays, readMediaFile, retentionPolicy, roundCoord,
   setMediaScanner, sniff, unsupportedImage,
 } from "../../server/civic/issues/media";
+import { auditDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-media-fmt-"));
 process.env.CIVIC_MEDIA_DIR = dir;
@@ -86,7 +87,7 @@ describe("WebP and HEIC/HEIF photos (S-138)", () => {
     // a lying content type does not help: the bytes decide
     expect((await up("p1", webp(), { "content-type": "image/jpeg" })).body.code).toBe("convert_on_client");
     expect(fs.readdirSync(dir).filter((f) => f !== ".gitignore")).toEqual([]);
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media").get()).toMatchObject({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue_media")).toMatchObject({ c: 0 });
   });
 
   it("@E2E-153 the client re-encode spec exists and names the helper, the canvas steps and the error handling", () => {
@@ -157,7 +158,7 @@ describe("media hardening (S-147)", () => {
     const r = await up("p1", evil, { "content-type": "image/jpeg" });
     expect(r.status).toBe(422);
     expect(r.body.code).toBe("scan_rejected");
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action='issue.media_rejected'").get()).toMatchObject({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action='issue.media_rejected'")).toMatchObject({ c: 1 });
     expect(fs.readdirSync(dir).filter((f) => f !== ".gitignore")).toEqual([]);
   });
 
@@ -180,7 +181,7 @@ describe("media hardening (S-147)", () => {
     expect(fs.readFileSync("docs/RETENTION.md", "utf8")).toMatch(/Issue reports/);
     const r = await up("p1", jpeg(), { "content-type": "image/jpeg" });
     expect(Date.parse(r.body.retain_until) - T0.getTime()).toBe(pol.media_days * 86400_000);
-    getStore("issues").prepare("UPDATE issue_media SET issue_id='some-issue' WHERE id=?").run(r.body.id); // attached, so only the retention date applies
+    await issuesDb().run("UPDATE issue_media SET issue_id='some-issue' WHERE id=?", [r.body.id]); // attached, so only the retention date applies
     clock.now = () => new Date(T0.getTime() + (pol.media_days - 1) * 86400_000);
     expect((await sweep()).mediaPurged).toBe(0);
     clock.now = () => new Date(T0.getTime() + (pol.media_days + 1) * 86400_000);
