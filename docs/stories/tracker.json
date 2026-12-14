@@ -4074,7 +4074,7 @@
     },
     {
       "agent": "-",
-      "status": "in_progress",
+      "status": "done",
       "priority": "P1",
       "wave": "W10",
       "epic": "Media",
@@ -4084,7 +4084,7 @@
         "E2E-477"
       ],
       "source": "user request 2026-12-08 (the media tab shows nothing; daily news, latest news videos and live TV; videos must not persist)",
-      "notes": "Compose setting, smoke script and documents are ready on dev. NOT done: not pushed, not deployed, and teluguvoter.com not checked. Showing sources without permission carries legal risk even with the banner (owner decision 2026-12-08)."
+      "notes": "DONE 2026-12-13: dev (7d7fdff) deployed to teluguvoter.com. scripts/media-smoke.mjs passed: preview ON, 150 headlines, 120 videos, 29 live channels, 11 of 90 news sources stale; E2E-477 passed; News, Watch and Live open signed out with the preview banner. Playback not tried. Showing sources without permission carries legal risk even with the banner (owner decision 2026-12-08)."
     },
     {
       "agent": "-",
