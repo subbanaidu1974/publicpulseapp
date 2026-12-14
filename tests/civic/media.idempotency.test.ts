@@ -6,11 +6,12 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { closeIdempotencyStore } from "../../server/http/idempotency";
 import { createMediaStoreRouter } from "../../server/media/router";
 import { mkPerson } from "./notify/helpers";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 /** Upload completion with an Idempotency-Key (S-265 for S-258). All files are made up here. */
 let server: Server;
@@ -55,7 +56,7 @@ async function waiting(who: { token: string }, tail: string, tampered = false): 
 }
 const done = (id: string) => `${M}/uploads/${id}/complete`;
 const KEY = () => crypto.randomUUID();
-const audits = (): number => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'media.ready'").get() as { c: number }).c;
+const audits = async (): Promise<number> => (await auditDb().get("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'media.ready'") as { c: number }).c;
 
 describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-258) @E2E-358", () => {
   it("the same key gives the same answer again and completes once; without a key the second call is still refused", async () => {
@@ -66,7 +67,7 @@ describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-
     expect([first.status, first.json, first.replayed]).toEqual([200, { media_id: id, state: "ready" }, null]);
     const again = await call("POST", done(id), p.token, { key });
     expect([again.status, again.json, again.replayed]).toEqual([200, { media_id: id, state: "ready" }, "true"]);
-    expect(audits()).toBe(1); // the work was not repeated
+    expect(await audits()).toBe(1); // the work was not repeated
     const noKey = await call("POST", done(id), p.token);
     expect([noKey.status, noKey.json.code]).toEqual([409, "already_completed"]); // old clients unchanged
     const otherKey = await call("POST", done(id), p.token, { key: KEY() });
@@ -82,7 +83,7 @@ describe("upload completion is safe to repeat with an Idempotency-Key (S-265, S-
     expect(statuses[0]).toBe(200); // one ran
     expect([200, 409]).toContain(statuses[1]); // the other replayed it, or was told the first has not finished
     if (statuses[1] === 409) expect([x, y].find((r) => r.status === 409)!.json.code).toBe("idempotency_in_progress");
-    expect(audits()).toBe(1);
+    expect(await audits()).toBe(1);
     expect((await call("POST", done(id), p.token, { key })).replayed).toBe("true");
   });
 

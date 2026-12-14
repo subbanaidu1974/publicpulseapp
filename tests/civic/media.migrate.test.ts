@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 import { storeMedia } from "../../server/civic/issues/media";
 import { IssueMedia } from "../../server/data/repos/issueMedia";
@@ -22,6 +22,7 @@ import { defaultJobs } from "../../server/civic/jobs";
 import "../../server/media/erasure";
 import { openSealed } from "../../server/media/service";
 import { mkPerson } from "./notify/helpers";
+import { ON_MYSQL } from "./mysqlapp/tables";
 
 /** The migration tool (S-259) on made-up files in temporary folders. Nothing here touches a real data folder. */
 let root = "";
@@ -69,15 +70,18 @@ async function seed() {
   await photo(2, jpeg("p2"), "pending");
   await photo(3, jpeg("p3"), "approved", "0".repeat(64));
 
-  const survey = getStore("survey");
-  survey.exec("PRAGMA foreign_keys = OFF");
-  const audioRow = (n: number, data: Buffer) => {
+  // the audio rows stand alone here (no consultation behind them), so the foreign key check is off while they are written
+  if (!ON_MYSQL) await surveyDb().exec("PRAGMA foreign_keys = OFF");
+  const audioRow = async (n: number, data: Buffer) => {
     const rel = `c1/${n}.ogg`; fs.mkdirSync(path.join(process.env.CONSULT_AUDIO_DIR!, "c1"), { recursive: true }); fs.writeFileSync(path.join(process.env.CONSULT_AUDIO_DIR!, rel), data);
-    survey.prepare("INSERT INTO consultation_audio_files (id, consultation_id, clause_n, group_key, file_id, mime, bytes, sha256, path, uploader_pseudonym, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .run(`audio-row-${n}`, "c1", 1, "g", `f${n}`, "audio/ogg", data.length, sha(data), rel, "pseud-" + n, `2026-11-2${n}T10:00:00.000Z`);
+    await surveyDb().tx(async (t) => {
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 0");
+      await t.run("INSERT INTO consultation_audio_files (id, consultation_id, clause_n, group_key, file_id, mime, bytes, sha256, path, uploader_pseudonym, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [`audio-row-${n}`, "c1", 1, "g", `f${n}`, "audio/ogg", data.length, sha(data), rel, "pseud-" + n, `2026-11-2${n}T10:00:00.000Z`]);
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 1");
+    });
     return `audio-row-${n}`;
   };
-  const audio = audioRow(1, ogg("1"));
+  const audio = await audioRow(1, ogg("1"));
   return { a, b, corrupt, missing, loose, voice, approved, audio };
 }
 
@@ -201,7 +205,11 @@ describe("copies and their owning rows @E2E-396", () => {
 
     const audio = new ConsultationStore(surveyDb());
     const old = (await audio.audioFile("c1", "f1"))!;
-    await audio.replaceAudioFile({ ...old, id: "audio-row-new", media_id: null });
+    await surveyDb().tx(async (t) => { // no consultation behind these rows, as in seed()
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 0");
+      await new ConsultationStore(t).replaceAudioFile({ ...old, id: "audio-row-new", media_id: null });
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 1");
+    });
     await identityDb().run("UPDATE photo_submissions SET status = 'rejected' WHERE id = ?", [s.approved]);
     expect(await removeProfilePhotoAsync(person.id)).toBe(true);
 

@@ -24,7 +24,6 @@ Left out of the MySQL run, each with its reason in `tests/civic/mysqlapp/exclude
 | `tests/civic/audit.switch.test.ts` | It tests the start-up switch itself, which needs the SQLite audit store |
 | `tests/civic/issues.readIndexes.test.ts` | SQLite `EXPLAIN QUERY PLAN` |
 | `tests/civic/jobs.lease.test.ts` | Has its own MySQL half, run by `npm run test:mysql` |
-| `tests/civic/media.` `admin`, `erasure`, `idempotency`, `migrate`, `nopersist`, `s3sim`, `transcode` | Not converted yet: they still seed and check through the SQLite handle. The other `media.*` files run |
 
 Some cases inside files that do run are skipped on MySQL because their subject is SQLite itself: the old `officer_role` migration (`admin.test.ts`), the synchronous transaction and migration cases (`core.test.ts`) and the store-file and pre-split import cases (`stores.test.ts`).
 

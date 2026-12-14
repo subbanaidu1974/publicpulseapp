@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { deleteAccountAsync } from "../../server/civic/identity/service";
 import { setMediaScanner } from "../../server/civic/issues/media";
 import { SimulatedS3Store } from "../../server/civic/media/s3Simulator";
@@ -16,6 +16,7 @@ import { purgeMediaNow, runMediaPurge } from "../../server/media/purge";
 import { MediaRepo } from "../../server/media/repo";
 import { completeUpload, createUpload, deleteMedia, describeMedia, quarantineKey, readableRow, readBytes, setObjectStore, type Actor } from "../../server/media/service";
 import { mkPerson } from "./notify/helpers";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 /**
  * The media service against a simulated S3-compatible bucket (the client PUTs straight to the bucket), a simulated scanner and thumbnails (S-258),
@@ -150,7 +151,7 @@ describe("simulated scanner: nothing is readable until the scan passes", () => {
     expect(s3.keys()).toEqual([]);
     expect((await (await repo()).get(t.upload_id))!.state).toBe("rejected");
     // The audit entry names the reason, not the file.
-    const meta = (getStore("audit").prepare("SELECT meta FROM audit_log WHERE action = 'media.scan_rejected'").all() as { meta: string }[]).map((r) => r.meta).join();
+    const meta = (await auditDb().all("SELECT meta FROM audit_log WHERE action = 'media.scan_rejected'") as { meta: string }[]).map((r) => r.meta).join();
     expect(meta).toContain("simulated_marker");
     expect(meta).not.toContain(SIM_INFECTED_MARKER);
   });
@@ -249,7 +250,7 @@ describe("lifecycle on the S3 store (S-262) @E2E-396", () => {
     expect(s3.keys()).toEqual([]);
     expect(await (await repo()).get(id)).toBeUndefined();
     expect(await (await repo()).variants(id)).toEqual([]);
-    const meta = (getStore("audit").prepare("SELECT meta FROM audit_log WHERE action = 'media.purged'").all() as { meta: string }[]).map((r) => r.meta).join();
+    const meta = (await auditDb().all("SELECT meta FROM audit_log WHERE action = 'media.purged'") as { meta: string }[]).map((r) => r.meta).join();
     expect(meta).toContain("takedown");
   });
 
