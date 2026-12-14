@@ -44,8 +44,11 @@ export function sharedBuckets(o: SharedBucketOptions): SharedTake {
   let failures = 0, pausedUntil = 0, loggedAt = -LOG_EVERY_MS, purgedAt = 0;
   // One address flooding one server must not queue its requests on the bucket's row lock until they time out (the server would then limit by
   // itself and the address would get each server's full share). So one lookup per address runs at a time, and after a refusal the address is
-  // refused here, without asking, until a token can be back.
-  const held = new Map<string, { until: number; retryAfterSeconds: number }>(), queue = new Map<string, Promise<Take | null>>();
+  // refused here, without asking, until a token can be back. A store that is slow but answers must not build an endless backlog either: at most
+  // `burst` requests of one address wait for it, and one that has waited longer than the store's time limit is refused, not judged locally.
+  const held = new Map<string, { until: number; retryAfterSeconds: number }>(), queue = new Map<string, { tail: Promise<Take | null>; size: number }>();
+  const maxWaiting = Math.max(1, Math.floor(o.burst));
+  const overloaded = (): Take => ({ ok: false, retryAfterSeconds: 1 });
   const refused = (address: string, now: number): Take | null => {
     const h = held.get(address);
     return h && now < h.until ? { ok: false, retryAfterSeconds: h.retryAfterSeconds } : null;
@@ -81,9 +84,14 @@ export function sharedBuckets(o: SharedBucketOptions): SharedTake {
   return (address, now) => {
     const known = refused(address, now);
     if (known) return Promise.resolve(known);
-    const mine = (queue.get(address) ?? Promise.resolve(null)).then(() => ask(address, now));
-    queue.set(address, mine);
-    void mine.then(() => { if (queue.get(address) === mine) queue.delete(address); });
+    const q = queue.get(address) ?? { tail: Promise.resolve(null), size: 0 };
+    if (q.size >= maxWaiting) return Promise.resolve(overloaded());
+    const since = Date.now();
+    const mine = q.tail.then(() => refused(address, now) ?? (Date.now() - since > timeoutMs ? overloaded() : ask(address, now)));
+    q.tail = mine;
+    q.size++;
+    queue.set(address, q);
+    void mine.then(() => { if (--q.size === 0) queue.delete(address); });
     return mine;
   };
 }
