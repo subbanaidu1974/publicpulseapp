@@ -11,7 +11,7 @@
  *
  * Two holds, per source, for a civic database that is wrong rather than cleaned up:
  *   - the owner table has no rows at all while copies are due to go (a new or wrong database). Nothing overrides this one.
- *   - more than OWNER_PURGE_LIMIT copies would go in one run. An operator who has checked the database names the source in
+ *   - more than OWNER_PURGE_LIMIT copies would go in one run (tombstones, which hold no bytes, are not counted). An operator who has checked the database names the source in
  *     PP_MEDIA_OWNER_PURGE_ALLOW (unset by default).
  * A hold is audited when it starts or changes, not on every run (remembered per process).
  */
@@ -77,7 +77,7 @@ export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPu
       }
       const reason = !gone.length ? null
         : !(await o.db().get(`SELECT id FROM ${o.table} LIMIT 1`)) ? "owner_table_empty" as const
-        : gone.length > OWNER_PURGE_LIMIT && !allow.has(source) ? "over_limit" as const : null;
+        : gone.filter((g) => !isTombstone(g.row)).length > OWNER_PURGE_LIMIT && !allow.has(source) ? "over_limit" as const : null; // tombstones hold no bytes
       if (reason) {
         r.held += gone.length;
         const key = reason + ":" + crypto.createHash("sha256").update(gone.map((g) => g.row.id).sort().join()).digest("hex");

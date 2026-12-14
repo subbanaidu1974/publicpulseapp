@@ -8,7 +8,7 @@
  * Nothing is readable before `ready`, not even by the uploader. The scan runs inside completeUpload (no worker queue yet).
  */
 import crypto from "node:crypto";
-import { auditAsync, getKeys } from "../civic/core";
+import { auditAsync } from "../civic/core";
 import { linkPersonAsync, mediaOwnerPseudonym } from "../civic/core/pseudonyms";
 import { rateAllowAsync } from "../civic/identity/service";
 import { decryptMedia, encryptMedia, getMediaScanner, MediaError, mediaPerDay, type ScanVerdict } from "../civic/issues/media";

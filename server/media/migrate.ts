@@ -94,6 +94,8 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
             rep.alreadyDone++;
             continue;
           }
+          // Taken down or erased after finalize: there is no local file to check and nothing to copy, which is not a failure.
+          if (done && done.state === "deleted" && !(await item.read())) { bump(rep.skipped, "withdrawn"); continue; }
           const plain = await checked(item);
           if (done) {
             // Already copied: it still has to be the same bytes.

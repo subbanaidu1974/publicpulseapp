@@ -13,7 +13,7 @@ import { ClamdScanner } from "../../server/media/clamd";
 import { purgeErased } from "../../server/media/erasure";
 import { purgeMediaNow, runMediaPurge } from "../../server/media/purge";
 import { deleteMedia, setObjectStore } from "../../server/media/service";
-import { purgeOwnerRemoved } from "../../server/media/owners";
+import { OWNER_PURGE_LIMIT, purgeOwnerRemoved, resetOwnerPurgeHolds } from "../../server/media/owners";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
 import { PhotoSubmissions } from "../../server/data/repos/photoSubmissions";
@@ -47,6 +47,7 @@ beforeEach(async () => {
   for (const [k, d] of [["CIVIC_MEDIA_DIR", "issues"], ["PHOTO_SUBMISSIONS_DIR", "photos"], ["CONSULT_AUDIO_DIR", "audio"], ["MEDIA_STORE_DIR", "store"]]) { process.env[k] = path.join(root, d); fs.mkdirSync(process.env[k]!, { recursive: true }); }
   process.env.MEDIA_UPLOADS_ENABLED = "1";
   process.env.PEOPLE_BLACKOUT = "0"; // the election-period pause would hide every photo
+  resetOwnerPurgeHolds();
 });
 afterEach(async () => { endWorld(); (await contentDb()).close(); setContentDb(null); fs.rmSync(root, { recursive: true, force: true }); process.env = { ...saved }; });
 
@@ -184,6 +185,32 @@ describe("a taken-down migrated file stays gone while its owning row exists (S-2
     await putPhoto(); // the profile photo is replaced: its old row goes, and the table is not empty
     expect(await purgeOwnerRemoved()).toMatchObject({ purged: 1, failed: 0 });
     expect(await (await repo()).get(copies[1].id)).toBeUndefined();
+  });
+
+  it("tombstones whose owning row is gone do not count toward the per-run limit, but an empty owner table still holds them", async () => {
+    const r = await repo();
+    const at = new Date().toISOString();
+    for (let i = 0; i <= OWNER_PURGE_LIMIT; i++) {
+      const id = i.toString(16).padStart(32, "0");
+      await r.insertMigrated({ id, owner_id: "o", purpose: "issue_photo", content_type: "image/jpeg", size_bytes: 1, sha256: "0".repeat(64), owner_item: null, object_key: "private/" + id, created_at: at, completed_at: at, retention_until: null, source_ref: "issue_media:" + id });
+      await r.softDelete(id, at);
+      await r.tombstone(id);
+    }
+    expect(await purgeOwnerRemoved()).toMatchObject({ purged: 0, held: OWNER_PURGE_LIMIT + 1 }); // the table is empty
+    await putPhoto();
+    expect(await purgeOwnerRemoved()).toMatchObject({ purged: OWNER_PURGE_LIMIT + 1, held: 0, failed: 0 });
+  });
+
+  it("a file finalized and later taken down is skipped as withdrawn by a new run, not reported as missing", async () => {
+    await putPhoto();
+    await migrateMedia({ apply: true });
+    await finalizeMigration({ apply: true, windowDays: 0, sources: ["issue_media"] });
+    const copy = await row("issue_media");
+    await deleteMedia(adminActor, copy.id);
+    const skipped = { seen: 1, failed: 0, alreadyDone: 0, skipped: { withdrawn: 1 }, problems: {} };
+    expect((await migrateMedia({ apply: true })).sources.issue_media).toMatchObject(skipped);
+    await runMediaPurge(new Date(Date.now() + 30 * DAY));
+    expect((await migrateMedia({ apply: true })).sources.issue_media).toMatchObject(skipped);
   });
 
   it("rollback keeps a taken-down copy whose bytes are not purged yet", async () => {
