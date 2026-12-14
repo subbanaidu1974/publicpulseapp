@@ -108,7 +108,7 @@ export function parseConf(text) {
 
 const APP_KEYS = new Set(['APP_NAME', 'DOMAIN', 'WWW', 'PORT', 'REPO_URL', 'BRANCH', 'APP_DIR', 'COMPOSE_FILE', 'ENV_FILE', 'ENV_EXAMPLE',
   'GEN_SECRETS', 'HEALTH_PATH', 'BLOCK_PATHS', 'MAX_BODY', 'WEBROOT', 'MIN_FREE_MB', 'OTHER_SITES', 'BUILD', 'IMAGE',
-  'SOURCE', 'CONTAINER_PORT', 'SMOKE_ENV', 'SMOKE_PATHS', 'SMOKE_MEMORY', 'SMOKE_MAX_MB', 'CI_WORKFLOW']);
+  'DB_COMPOSE_FILE', 'SOURCE', 'CONTAINER_PORT', 'SMOKE_ENV', 'SMOKE_PATHS', 'SMOKE_MEMORY', 'SMOKE_MAX_MB', 'CI_WORKFLOW']);
 
 const words = (s) => String(s ?? '').split(/\s+/).filter(Boolean);
 
@@ -131,6 +131,7 @@ export function appSettings(text, app) {
     appDir: check('APP_DIR', required('APP_DIR'), SAFE.absDir).replace(/\/+$/, ''),
     composeFile: check('COMPOSE_FILE', required('COMPOSE_FILE'), SAFE.relFile),
     envExample: get('ENV_EXAMPLE') && check('ENV_EXAMPLE', get('ENV_EXAMPLE'), SAFE.relFile),
+    dbComposeFile: get('DB_COMPOSE_FILE') && check('DB_COMPOSE_FILE', get('DB_COMPOSE_FILE'), SAFE.relFile),
     source: get('SOURCE', 'git'),
     // the image repository is IMAGE without its tag (a registry port is not a tag)
     imageRepo: image.replace(/:[^:/]*$/, ''),
@@ -444,7 +445,9 @@ const releaseDir = (ctx) => `${ctx.settings.appDir}/releases/${ctx.run.revision.
 async function upload(ctx) {
   const { settings, run } = ctx;
   await runTooling(ctx, 'install-tools');
-  const files = [settings.composeFile, settings.envExample].filter(Boolean);
+  // app-deploy.sh upgrades the MySQL databases with the jobs of the release's own overlay, after a dump
+  const database = settings.dbComposeFile ? [settings.dbComposeFile, path.posix.join(path.posix.dirname(settings.dbComposeFile), 'mysql/dump.sh')] : [];
+  const files = [settings.composeFile, settings.envExample, ...database].filter(Boolean);
   const input = await withTempDir(async (temp) => {
     const dir = path.join(temp, 'release');
     fs.mkdirSync(dir);
