@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MysqlDb, parseMysqlUrl } from "../../server/data";
-import { closeReadOnlyForTests, openReadOnly, publicReadDb } from "../../server/data/readonly";
+import { checkReplicasNow, closeReadOnlyForTests, openReadOnly, publicReadDb } from "../../server/data/readonly";
 
 /**
  * The MySQL branch of the optional read-only database (S-268). No replica exists: the "replica" is a second connection to the SAME database on
@@ -22,7 +22,7 @@ describe.skipIf(!URL_)("read-only database on MySQL 8.4 (S-268) @E2E-436", { tim
     await admin.run(`CREATE USER '${user}'@'%' IDENTIFIED BY '${password}'`);
     await admin.run(`GRANT SELECT ON ${name}.* TO '${user}'@'%'`);
     primary = new MysqlDb({ ...parseMysqlUrl(URL_!, name), poolSize: 2 });
-    await primary.exec("CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(20) NOT NULL); INSERT INTO t VALUES (1, 'one')");
+    await primary.exec("CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(20) NOT NULL); INSERT INTO t VALUES (1, 'one'); CREATE TABLE read_heartbeat (id INT NOT NULL PRIMARY KEY, at BIGINT NOT NULL)");
     const u = new globalThis.URL(URL_!); u.pathname = "/" + name;
     rootUrl = u.toString();
     u.username = user; u.password = password;
@@ -61,6 +61,8 @@ describe.skipIf(!URL_)("read-only database on MySQL 8.4 (S-268) @E2E-436", { tim
     } finally { await reader.close(); }
     const pub = publicReadDb("issues", primary, { CIVIC_ISSUES_READ_DB_URL: readerUrl });
     expect(pub).not.toBe(primary);
+    await checkReplicasNow(); // the lag check, with the database's own clock
+    expect(await primary.get("SELECT COUNT(*) AS c FROM read_heartbeat")).toEqual({ c: 1 });
     expect(await pub.all("SELECT v FROM t")).toEqual([{ v: "one" }]);
     await pub.run("INSERT INTO t VALUES (2, 'two')");
     expect(await values()).toEqual(["one", "two"]);
@@ -68,10 +70,11 @@ describe.skipIf(!URL_)("read-only database on MySQL 8.4 (S-268) @E2E-436", { tim
 
   it("repeats a read on the primary when the read-only database fails", async () => {
     // a failure that only the replica has: its account may not see this table
+    await closeReadOnlyForTests();
+    const denied = publicReadDb("issues", primary, { CIVIC_ISSUES_READ_DB_URL: readerUrl });
+    await checkReplicasNow();
     await admin.run(`REVOKE SELECT ON ${name}.* FROM '${user}'@'%'`);
     try {
-      await closeReadOnlyForTests();
-      const denied = publicReadDb("issues", primary, { CIVIC_ISSUES_READ_DB_URL: readerUrl });
       expect(await denied.all("SELECT v FROM t WHERE id = 1")).toEqual([{ v: "one" }]);
     } finally { await admin.run(`GRANT SELECT ON ${name}.* TO '${user}'@'%'`); }
     // and a server that cannot be reached at all
