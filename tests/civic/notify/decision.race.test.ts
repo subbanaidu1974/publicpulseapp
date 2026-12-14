@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as svc from "../../../server/civic/notify/service";
 import { NotifyStore, type Row } from "../../../server/data/repos/notify";
+import { ON_MYSQL } from "../mysqlapp/tables";
 import { MSG, assertFor, freshWorld, mkAdmin, mkOrg, mkPerson, mkSender, sendFull } from "./helpers";
 
 beforeEach(freshWorld);
@@ -13,8 +14,10 @@ function bothRead(method: "org" | "sender" | "message" | "kill"): void {
   const waiting: (() => void)[] = [];
   let seen = 0;
   vi.spyOn(NotifyStore.prototype, method).mockImplementation(async function (this: NotifyStore, id: string) {
+    const nth = ++seen; // counted when asked, so "first" is the first call even when the database answers the second one sooner
     const row = await real.call(this, id);
-    if (++seen <= 2) await new Promise<void>((r) => { waiting.push(r); if (waiting.length === 2) waiting.forEach((f) => f()); });
+    // Both have the old row; the first then goes on a moment before the second (on MySQL their writes would otherwise arrive in either order).
+    if (nth <= 2) await new Promise<void>((r) => { waiting[nth - 1] = r; if (waiting.filter(Boolean).length === 2) { waiting[0](); setTimeout(waiting[1], ON_MYSQL ? 500 : 0); } });
     return row;
   });
 }

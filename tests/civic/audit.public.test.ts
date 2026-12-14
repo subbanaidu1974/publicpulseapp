@@ -93,7 +93,7 @@ describe("anchor sinks (S-144)", () => {
     setAnchorSink(sink);
     await auditAsync("a", "step", "o");
     const rec = (await anchorAuditHeadAsync())!;
-    await sleepTick(); await sleepTick();
+    await expect.poll(async () => (await sink.listAsync()).length, { timeout: 30_000 }).toBe(1); // delivered and acknowledged
     expect(w.calls()).toBe(3); // two 503s, then accepted
     expect(w.received[0].body).toEqual({ seq: rec.seq, hash: rec.hash, ts: rec.ts });
     expect(await sink.listAsync()).toEqual([{ seq: rec.seq, hash: rec.hash, ts: rec.ts }]);
@@ -107,7 +107,8 @@ describe("anchor sinks (S-144)", () => {
     setAnchorSink(sink);
     await auditAsync("a", "step", "o");
     await anchorAuditHeadAsync();
-    await new Promise((r) => setTimeout(r, 30));
+    await expect.poll(() => dead.calls(), { timeout: 30_000 }).toBe(2); // both attempts made
+    await new Promise((r) => setTimeout(r, 100)); // and the second failure written down
     expect(await sink.listAsync()).toEqual([]);
     expect(await sink.pendingCountAsync()).toBe(1);
     const alive = fakeWitness(0);
@@ -129,7 +130,7 @@ describe("anchor sinks (S-144)", () => {
     setAnchorSink(new HttpWitnessAnchorSink("http://witness.test/anchor", "s3", { fetchFn: w.fetchFn, baseDelayMs: 1 }));
     for (let i = 0; i < 4; i++) await auditAsync("a", "step", "obj:" + i);
     await anchorAuditHeadAsync();
-    await sleepTick();
+    await expect.poll(async () => (await anchorStatusAsync()).anchor_matches_chain, { timeout: 30_000 }).toBe(true); // the witness has acknowledged
     expect(await anchorStatusAsync()).toMatchObject({ sink: "http", anchor_matches_chain: true, unanchored_entries: 0, chain_ok: true });
     const ok = await get("/verify");
     expect(ok.status).toBe(200);

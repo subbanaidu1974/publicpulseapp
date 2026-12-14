@@ -12,10 +12,14 @@ import { geoRouter } from "../../server/civic/geo/routes";
 import { ancestorsAsync, electionConstituency, getUnitAsync, importGeoAsync, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
 import { AcLink } from "../../pipeline/geo/link";
 import { issuesDb } from "../../server/civic/core/asyncBridge";
+import { ON_MYSQL } from "./mysqlapp/tables";
 
 const ROOT = resolve(__dirname, "../..");
 let server: Server, base: string;
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, body: (await r.json()) as any }; };
+
+// The real import is some 60,000 upserts, one statement each: seconds on SQLite, minutes on a database server.
+const IMPORT_TIMEOUT = ON_MYSQL ? 300_000 : undefined;
 
 beforeAll(() => {
   const app = express(); app.use("/geo", geoRouter);
@@ -58,14 +62,14 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     expect(acs.map(a => a.name_en)).toEqual(["Boath"]);
     expect(electionConstituency(acs[0].lgd)).toMatchObject({ state: "TG", acNo: 8, name: expect.stringMatching(/boath/i) });
     expect((await getUnitAsync("D-508"))?.name_te).toBeTruthy();
-  });
+  }, IMPORT_TIMEOUT);
 
   it("geo route adds the election constituency (S-102) next to the LGD constituency", async () => {
     await importGeoAsync(buildRealGeoDataset(ROOT).data);
     const r = await get("/village/V-568945/constituency");
     expect(r.body.constituencies.map((c: any) => c.lgd)).toEqual(["AC-3161"]);
     expect(r.body.electionConstituencies).toEqual([expect.objectContaining({ state: "TG", acNo: 8, pcNo: 1, reservation: "ST" })]);
-  });
+  }, IMPORT_TIMEOUT);
 
   it("electionConstituency honours validity dates and unknown codes", () => {
     resetAcLinkForTests(new AcLink([{ state: "AP", acNo: 5, eci: 124, lgd: "77", name: "X", pcNo: 2, reservation: "GEN", validFrom: "2008-02-19", validTo: "2030-01-01", datesInferred: true }]));

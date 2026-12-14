@@ -4,8 +4,8 @@
  * It runs tests/backend and the civic suites that take MYSQL_TEST_URL, one file at a time (they create and drop their own throw-away databases),
  * then lists any `pp_*` database a suite left behind. `npm run db:mysql:up` starts the local server. Extra arguments go to vitest.
  *
- * This is NOT "the whole test suite on MySQL". The application itself still runs on the SQLite stores; only the repositories already ported are
- * exercised against MySQL here. What does not run on MySQL yet is listed in docs/backend/MYSQL_SUITES.md.
+ * These are the repository suites. The application's own suites (tests/civic, tests/api) on MySQL are `npm run test:mysql:app`
+ * (vitest.mysql-app.config.ts). What runs where is in docs/backend/MYSQL_SUITES.md.
  */
 import { spawnSync } from "node:child_process";
 import { MysqlDb, parseMysqlUrl } from "../server/data";

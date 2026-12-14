@@ -1,3 +1,4 @@
+import { ON_MYSQL } from "./mysqlapp/tables";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -52,7 +53,7 @@ describe("scheduled refresh: one pass, bounded, backing off (S-288) @E2E-455", (
     const slow: Fetcher = async (url) => {
       reads.push(url);
       most = Math.max(most, ++flying);
-      await new Promise((r) => setTimeout(r, 15));
+      await new Promise((r) => setTimeout(r, ON_MYSQL ? 200 : 15)); // long enough for four to be in flight despite the database writes between reads
       flying--;
       return answer(200, rss([]));
     };

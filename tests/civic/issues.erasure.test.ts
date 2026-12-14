@@ -121,7 +121,7 @@ describe("erasure completeness (S-143)", () => {
     const personTables = ["issue", "issue_me_too", "issue_sample", "issue_appeal", "issue_media", "officer_rebuttal", "moderation_action", "lexicon_change", "ivr_call", "rep_reply", "grievance_link", "assist_pair", "assisted_record", "assist_recheck", "assisted_switch_request"];
     for (const t of personTables) expect(before, `table ${t} should hold a pseudonym of the person before erasure`).toContain(t);
     const issueTables = await tableNames(issuesDb());
-    for (const t of issueTables) if (!["issue_event", "migrations", "admin_unit", "hamlet", "village_constituency"].includes(t)) expect(personTables, `new table ${t} needs a row in this test and an erasure hook`).toContain(t);
+    for (const t of issueTables) if (!["issue_event", "migrations", "admin_unit", "hamlet", "village_constituency", "eci_budget_line" /* election budget lines: scope, label and amounts, no person */, "eci_requirement", "eci_schedule_item", "eci_stream", "eci_stream_log" /* the writer link of the log is unlinked by issues.eci_log, tested in eci.test.ts */].includes(t)) expect(personTables, `new table ${t} needs a row in this test and an erasure hook`).toContain(t);
     const mediaFiles = fs.readdirSync(process.env.CIVIC_MEDIA_DIR!).filter((f) => f !== ".gitignore");
     expect(mediaFiles).toHaveLength(1);
 

@@ -196,7 +196,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
     startJobs({ force: true });
     runJob("verifyAuditChain", T0);
     runJob("expireInvites", T0);
-    await expect.poll(async () => (await actions()).filter((a) => a === "job.run").length).toBe(2);
+    await expect.poll(async () => (await actions()).filter((a) => a === "job.run").length, { timeout: 30_000 }).toBe(2);
     const got = await actions();
     expect(got).toContain("alarm.audit_chain_broken");
     expect(await oldCount()).toBe(before);

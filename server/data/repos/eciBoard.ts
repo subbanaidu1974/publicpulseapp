@@ -49,6 +49,13 @@ export class EciBoard {
     if (patch.progress !== undefined) { sets.push("progress = ?"); vals.push(patch.progress); }
     await this.db.run(`UPDATE eci_stream SET ${sets.join(", ")} WHERE id = ?`, [...vals, id]);
   }
+  /** Account erasure: replaces the writer's pseudonym in the stream log. Safe to run again. */
+  async eraseActors(subjects: string[]): Promise<void> {
+    for (let i = 0; i < subjects.length; i += 500) {
+      const c = subjects.slice(i, i + 500);
+      await this.db.run(`UPDATE eci_stream_log SET actor_id = 'erased' WHERE actor_id IN (${c.map(() => "?").join(",")})`, c);
+    }
+  }
   async addLog(streamId: string, actor: string, note: string, atIso: string): Promise<void> {
     await this.db.run("INSERT INTO eci_stream_log (stream_id, at, actor_id, note) VALUES (?,?,?,?)", [streamId, atIso, actor, note]);
   }

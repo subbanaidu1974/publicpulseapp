@@ -212,7 +212,8 @@ describe("shared API helpers on the admin lists (S-265) @E2E-357", () => {
       ids.push(r.body.id);
     }
     // make two requests share one creation time, so the tie-break by id is what keeps the order stable
-    await identityDb().run("UPDATE role_requests SET created_at = (SELECT created_at FROM role_requests WHERE id = ?) WHERE id = ?", [ids[1], ids[2]]);
+    const { created_at } = await identityDb().get("SELECT created_at FROM role_requests WHERE id = ?", [ids[1]]) as { created_at: string }; // MySQL does not allow a subquery on the updated table
+    await identityDb().run("UPDATE role_requests SET created_at = ? WHERE id = ?", [created_at, ids[2]]);
     const plain = await call(a.token, "GET", "/role-requests");
     expect(plain.body.requests).toHaveLength(5);
     expect(plain.body).not.toHaveProperty("next_cursor");

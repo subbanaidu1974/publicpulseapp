@@ -1,10 +1,10 @@
 /** S-159 (@E2E-183): scheduled re-check sampler with a task queue for independent volunteers, and the per-SIM adult cap (T-08). */
 import crypto from "node:crypto";
 import type { Server } from "node:http";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionAsync, migrate, resetDbForTests } from "../../../server/civic/core";
 import { createPersonAsync, grantVolunteerAsync, runRecheckSampler, deleteAccountAsync } from "../../../server/civic/identity/routes";
-import { defaultJobs, resetJobsForTests, runJob, startJobs, stopJobs } from "../../../server/civic/jobs";
+import { defaultJobs, resetJobsForTests, runJob, jobsStatus, startJobs, stopJobs } from "../../../server/civic/jobs";
 import { caller, serveIdentity, signupVia } from "./helpers";
 import { auditDb, identityDb } from "../../../server/civic/core/asyncBridge";
 
@@ -32,7 +32,7 @@ const rechecks = (token: string) => call("GET", "/volunteer/rechecks", undefined
 
 describe("re-check sampler as a scheduled job with a task queue (S-159)", () => {
   it("@E2E-183 the job is registered, runs on a schedule and honours CIVIC_RECHECK_FRACTION", async () => {
-    const settled = () => new Promise((r) => setImmediate(r)); // the job runs on the async data layer
+    const settled = () => vi.waitFor(() => expect(jobsStatus().jobs.filter((x) => x.running)).toEqual([]), { timeout: 30_000, interval: 10 }); // the job runs on the async data layer
     const j = defaultJobs().find((x) => x.name === "enrolmentRecheck");
     expect(j).toBeTruthy();
     expect(j!.intervalMs).toBeGreaterThan(0);

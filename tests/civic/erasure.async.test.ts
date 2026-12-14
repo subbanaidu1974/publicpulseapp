@@ -13,7 +13,7 @@ async function footprint(id: string): Promise<Record<string, number>> {
   for (const name of await tableNames(identityDb())) {
     const cols = (await columns(identityDb(), name)).filter((c) => !/INT|REAL|BLOB/i.test(c.type));
     if (!cols.length) continue;
-    const n = (await identityDb().get(`SELECT COUNT(*) AS c FROM "${name}" WHERE ${cols.map((c) => `"${c.name}" = ?`).join(" OR ")}`, [...cols.map(() => id)]) as { c: number }).c;
+    const n = (await identityDb().get(`SELECT COUNT(*) AS c FROM \`${name}\` WHERE ${cols.map((c) => `\`${c.name}\` = ?`).join(" OR ")}`, [...cols.map(() => id)]) as { c: number }).c;
     if (n) out[name] = n;
   }
   return out;

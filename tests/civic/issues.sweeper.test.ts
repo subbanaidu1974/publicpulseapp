@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ON_MYSQL } from "./mysqlapp/tables";
 import { grantRoleAsync as grantCoreRole, migrate, resetDbForTests } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
@@ -31,21 +32,24 @@ describe("scheduled sweep (S-25)", () => {
 
   it("starts once (idempotent), runs sweep on the interval, survives errors, and stops", async () => {
     process.env.NODE_ENV = "development"; delete process.env.CIVIC_SWEEP;
+    // the sweep a tick starts is not awaited by the timer; on MySQL it needs real time to finish before the next step
+    const realWait = setTimeout;
+    const tick = async () => { await vi.advanceTimersByTimeAsync(60_000); if (ON_MYSQL) await new Promise((r) => realWait(r, 1500)); };
     vi.useFakeTimers();
     const id = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
     clock.now = () => at(10);
-    await vi.advanceTimersByTimeAsync(60_000);
+    await tick();
     expect((await issuesDb().get("SELECT esc_level l FROM issue WHERE id=?", [id]) as any).l).toBe(0);
     clock.now = () => at(80); // past the 72 h SLA
-    await vi.advanceTimersByTimeAsync(60_000);
+    await tick();
     expect((await issuesDb().get("SELECT esc_level l FROM issue WHERE id=?", [id]) as any).l).toBe(1);
     // a failing sweep is logged, not thrown, and the timer keeps running
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     clock.now = () => { throw new Error("boom"); };
-    await vi.advanceTimersByTimeAsync(60_000);
+    await tick();
     expect(err).toHaveBeenCalled();
     expect(isIssueSweeperRunning()).toBe(true);
     stopIssueSweeper();

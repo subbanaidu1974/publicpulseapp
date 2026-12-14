@@ -40,6 +40,16 @@ describe("break-glass dual control (S-64)", () => {
     expect(await bg.approve(r.id, "admin-c")).toEqual({ approvals: 2, ready: true });
   });
 
+  it("@E2E-79 the same requests sent at once still count once: a second approval by the same admin and a second export are refused", async () => {
+    const r = await bg.request("admin-a", { purpose: "phone", version: 1, reason: "disaster recovery drill" });
+    const twice = await Promise.allSettled([bg.approve(r.id, "admin-b"), bg.approve(r.id, "admin-b")]);
+    expect(twice.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    await bg.approve(r.id, "admin-c");
+    const exports = await Promise.allSettled([bg.exportRecoveryBundle(r.id, "admin-b"), bg.exportRecoveryBundle(r.id, "admin-c")]);
+    expect(exports.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    expect((await auditRows()).filter((x) => x.endsWith(".approve"))).toHaveLength(2);
+  });
+
   it("@E2E-79 one approval is not enough, and the approval count cannot be configured below two", async () => {
     const weak = new BreakGlass({ access: { copyKey: () => Buffer.alloc(1), wrapFor: async () => "x" }, isAdmin: (p) => ADMINS.has(p), approvalsRequired: 1, recoveryKekId: "k" });
     const r = await weak.request("admin-a", { purpose: "phone", version: 1, reason: "disaster recovery drill" });

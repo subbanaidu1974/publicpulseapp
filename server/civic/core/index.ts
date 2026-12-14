@@ -506,7 +506,7 @@ export interface AnchorSink {
   /** Short label for status endpoints. */
   kind?: string;
   /** Network sinks: re-send anchors that were not acknowledged yet. */
-  retryPending?(): Promise<number>;
+  retryPending?(except?: AnchorRecord): Promise<number>;
   /** Network sinks on the data layer: store the anchor in the local ledger as pending. Rejects when it could not be stored (then nothing is sent). */
   record?(rec: AnchorRecord): Promise<void>;
   /** Network sinks: send a recorded anchor, with retries. Resolves true once acknowledged; never throws. */
@@ -590,11 +590,12 @@ export class HttpWitnessAnchorSink implements AnchorSink {
     }
     return false;
   }
-  async retryPending(): Promise<number> {
+  /** `except` is an anchor the caller has just recorded and is delivering itself: without this it would be sent to the witness twice. */
+  async retryPending(except?: AnchorRecord): Promise<number> {
     const w = activeAuditDb();
     const rows = w ? await new AuditStore(w, getKeys()).pendingAnchors() : getStore("audit").prepare("SELECT seq, hash, ts FROM audit_anchors WHERE status = 'pending' ORDER BY seq").all() as unknown as AnchorRecord[];
     let ok = 0;
-    for (const r of rows) if (await this.deliver(r)) ok++;
+    for (const r of rows) if (!(r.seq === except?.seq && r.hash === except?.hash) && await this.deliver(r)) ok++;
     return ok;
   }
   list(): AnchorRecord[] {
@@ -636,7 +637,7 @@ export function anchorAuditHead(): AnchorRecord | null {
 function publishHead(last: AnchorRecord, recorded = false): AnchorRecord {
   const rec = recorded ? last : { seq: last.seq, hash: last.hash, ts: new Date().toISOString() }; // `recorded`: the ledger row already carries this ts
   const sink = getAnchorSink();
-  if (sink.retryPending) sink.retryPending().catch(() => { /* retried next run */ }); // older unacknowledged anchors first
+  if (sink.retryPending) sink.retryPending(recorded ? rec : undefined).catch(() => { /* retried next run */ }); // older unacknowledged anchors first
   const p = recorded && sink.deliver ? sink.deliver(rec) : sink.publish(rec);
   if (p && typeof (p as Promise<void>).catch === "function") (p as Promise<void>).catch(() => { /* delivery failures stay "pending" and are retried */ });
   return rec;
