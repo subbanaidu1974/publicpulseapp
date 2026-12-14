@@ -11,11 +11,8 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  audit, auditAsync, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getStore, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests,
-  revokeRoleAsync, setAnchorSink, useAuditWriter,
-} from "../../server/civic/core";
-import { SqliteDb, migrate as migrateData } from "../../server/data";
+import { audit, auditAsync, auditPrivilegedReadAsync, createSessionAsync, getKeys, grantRoleAsync, migrate, recordConsentAsync, resetDbForTests, revokeRoleAsync, setAnchorSink, useAuditWriter } from "../../server/civic/core";
+import { SqliteDb, migrate as migrateData, type Db } from "../../server/data";
 import { AuditStore } from "../../server/data/repos/audit";
 import { auditMigrations } from "../../server/data/schema/audit";
 import { adminRouter } from "../../server/civic/admin/routes";
@@ -34,6 +31,7 @@ import { resetJobsForTests, runJob, startJobs, stopJobs } from "../../server/civ
 import { notifyRouter } from "../../server/civic/notify";
 import { officersRouter } from "../../server/civic/officers";
 import { heldQueue } from "../../server/civic/representatives";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 const T0 = new Date("2026-03-01T10:00:00Z");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "civic-cutover-"));
@@ -70,12 +68,14 @@ afterEach(async () => { stopJobs(); resetJobsForTests(); setAnchorSink(null); us
 
 const person = async (): Promise<{ id: string; token: string }> => {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   return { id, token: await createSessionAsync(id) };
 };
-const oldCount = (): number => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
+/** The log in use before the switch: the SQLite store, or the MySQL audit database in the MySQL application run. */
+let old: Db;
+const oldCount = async (): Promise<number> => (await old.get("SELECT COUNT(*) AS c FROM audit_log") as { c: number }).c;
 const actions = async (): Promise<string[]> => (await log.all<{ action: string }>("SELECT action FROM audit_log ORDER BY seq")).map((r) => r.action);
-const switchWriter = (): number => { const n = oldCount(); useAuditWriter(log); expect(() => audit("x", "y", "z")).toThrow(/auditAsync/); return n; };
+const switchWriter = async (): Promise<number> => { old = auditDb(); const n = await oldCount(); useAuditWriter(log); expect(() => audit("x", "y", "z")).toThrow(/auditAsync/); return n; };
 async function call(token: string, method: string, p: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> };
@@ -84,7 +84,7 @@ async function call(token: string, method: string, p: string, body?: unknown): P
 async function proven(before: number, expected: string[]): Promise<void> {
   const got = await actions();
   for (const a of expected) expect(got, a).toContain(a);
-  expect(oldCount()).toBe(before);
+  expect(await oldCount()).toBe(before);
   expect((await new AuditStore(log, getKeys()).verify()).ok).toBe(true);
 }
 
@@ -94,7 +94,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
     await grantRoleAsync("system", admin.id, "admin");
     await grantRoleAsync("system", volunteer.id, "volunteer");
     await grantOfficer(moderator.id, "moderator", null, null, "Mod");
-    const before = switchWriter();
+    const before = await switchWriter();
 
     await recordConsentAsync(head.id, "signup", "v1");
     await grantRoleAsync("system", head.id, "journalist");
@@ -117,11 +117,11 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
   it("@E2E-411 issue, media, lexicon and hamlet flows", async () => {
     const reporter = await createPersonAsync({ phone: "+919876511111", pin: "4821", consentVersion: "v1" });
     const other = await createPersonAsync({ phone: "+919876511112", pin: "4821", consentVersion: "v1" });
-    for (const p of [reporter, other]) getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
+    for (const p of [reporter, other]) await identityDb().run("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?", [T0.toISOString(), p.id]);
     await grantOfficer("off-1", "officer", "Roads and Buildings", "DEMO-M-KLP", "R&B 1");
     await grantOfficer("mod-1", "moderator", null, null, "Mod 1");
     await grantOfficer("mod-2", "moderator", null, null, "Mod 2");
-    const before = switchWriter();
+    const before = await switchWriter();
 
     await storeMedia(reporter.id, jpeg, "image/jpeg", T0);
     expect(await purgeExpiredMediaAsync(new Date(T0.getTime() + 400 * 86_400_000))).toBe(1);
@@ -155,7 +155,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
     await grantRoleAsync("system", reviewer.id, "assist_reviewer", "");
     for (const p of [admin, admin2]) await grantRoleAsync("system", p.id, "admin");
     for (const p of [a, b]) await grantRoleAsync("system", p.id, "volunteer");
-    const before = switchWriter();
+    const before = await switchWriter();
     const ticks = { adult: true, explained: true, willing_self: true, deletion_known: true };
     const record = (text: string) => pairs.recordIssue(a.id, b.id, { category: "water", description_en: text, adult_attested: true, consent_a: ticks, consent_b: ticks }, T0);
 
@@ -188,7 +188,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
 
   it("@E2E-413 the job scheduler records its runs and the chain alarm in the log in use", async () => {
     audit("system", "a.one", "o"); audit("system", "a.two", "o");
-    const before = switchWriter();
+    const before = await switchWriter();
     await auditAsync("system", "b.one", "o");
     await auditAsync("system", "b.two", "o");
     // The job verifies the log in use, so it is the NEW log that is damaged here (the frozen SQLite one is not looked at any more).
@@ -199,7 +199,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
     await expect.poll(async () => (await actions()).filter((a) => a === "job.run").length).toBe(2);
     const got = await actions();
     expect(got).toContain("alarm.audit_chain_broken");
-    expect(oldCount()).toBe(before);
+    expect(await oldCount()).toBe(before);
     expect((await new AuditStore(log, getKeys()).verify()).ok).toBe(false);
   });
 });

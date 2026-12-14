@@ -141,4 +141,4 @@ export async function call(base: string, method: string, p: string, o: { token?:
   const t = await r.text();
   return { status: r.status, body: (t ? JSON.parse(t) : {}) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-export const opt = async (id: string, category: string, v = true) => svc && await identityDb().run("INSERT OR REPLACE INTO notify_prefs (person_id, category, opted_in, updated_at) VALUES (?,?,?,?)", [id, category, v ? 1 : 0, new Date().toISOString()]);
+export const opt = async (id: string, category: string, v = true) => svc && await identityDb().upsert("notify_prefs", { person_id: id, category, opted_in: v ? 1 : 0, updated_at: new Date().toISOString() }, ["person_id", "category"]);

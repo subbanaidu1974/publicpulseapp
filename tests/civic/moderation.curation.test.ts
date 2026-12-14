@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { grantRoleAsync as grantCoreRole, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { grantRoleAsync as grantCoreRole, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
@@ -90,7 +90,7 @@ describe("held queue and decisions (S-142)", () => {
     await grantCoreRole("system", admin.id, "admin");
     expect((await call("POST", `/${c}/moderate`, admin.id, { decision: "reject" })).body.decision).toBe("takedown");
     expect(await issuesDb().get("SELECT COUNT(*) c FROM moderation_action")).toMatchObject({ c: 4 });
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-157 metrics: hold rate, false-positive rate and appeal turnaround", async () => {

@@ -269,7 +269,6 @@ describe("default source: the survey store response tables", () => {
   it("@E2E-42 reads app and assisted responses from their own tables and maps the low-quality flag to risk", async () => {
     const { setSurveySource } = await import("../../../server/civic/surveys/source");
     setSurveySource((id) => id !== "db1" ? null : { id: "db1", status: "closed", topic_class: "issue_service", scope: { state: "TG", units: {} }, opens_at: "2026-05-01T00:00:00Z", closes_at: CLOSE, wording_hash: "x", questions: [{ id: "q1", kind: "single", max_select: null, options: ["yes", "no"] }] });
-    const db = getStore("survey");
     const ins = async (table: string, i: number, g: string, a: string, q: string) => await surveyDb().run(`INSERT INTO ${table} (id, survey_id, answers, age_band, gender, tier, quality, mandal${table.endsWith("assisted") ? ", channel, platform_linkable" : ""}) VALUES (?,?,?,?,?,?,?,?${table.endsWith("assisted") ? ",'assisted',1" : ""})`, [`${table}-${i}`, "db1", JSON.stringify({ q1: a }), "25-34", g, "T2", q, "m9"]);
     for (let i = 0; i < 60; i++) await ins("survey_response", i, i % 2 ? "F" : "M", i % 3 ? "yes" : "no", i < 6 ? "low" : "normal");
     for (let i = 0; i < 31; i++) await ins("survey_response_assisted", i, "F", "yes", "normal");

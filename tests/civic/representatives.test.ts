@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { resetExportRate } from "../../server/civic/issues/public";
@@ -153,7 +153,7 @@ describe("representative reply (S-145)", () => {
     const meta = (await auditDb().all("SELECT action, meta FROM audit_log WHERE action LIKE 'representative.%'") as { action: string; meta: string }[]);
     expect(meta.map((m) => m.action)).toEqual(expect.arrayContaining(["representative.reply.post", "representative.reply.revise", "representative.reply.review"]));
     expect(JSON.stringify(meta)).not.toContain("Ramesh");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("a moderator who is also the author cannot moderate their own reply", async () => {

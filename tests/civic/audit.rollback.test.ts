@@ -10,7 +10,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
+import { createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
 import { SqliteDb } from "../../server/data";
 import { broadcastRouter } from "../../server/civic/broadcast";
@@ -22,6 +22,7 @@ import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { registryRouter } from "../../server/civic/surveys/registry";
 import { setRegistryClock } from "../../server/civic/surveys/types";
 import { draft as billDraft } from "./consultations/helpers";
+import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 const T0 = new Date("2026-12-01T10:00:00Z");
 const DAY = 86_400_000;
@@ -49,7 +50,7 @@ afterEach(() => { useAuditWriter(null); setRegistryClock(null); clock.now = () =
 
 const person = async (role?: RoleName, dept?: string): Promise<{ id: string; token: string }> => {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
   return { id, token: await createSessionAsync(id) };
 };
@@ -57,8 +58,8 @@ const rows = (store: "identity" | "survey" | "issues" | "audit", sql: string, ..
 const logged = (action: string): number => rows("audit", "audit_log WHERE action = ?", action);
 /** Run `fn` while the audit log refuses every write. */
 async function withoutAuditLog(fn: () => Promise<void>): Promise<void> {
-  getStore("audit").exec("ALTER TABLE audit_log RENAME TO audit_log_off");
-  try { await fn(); } finally { getStore("audit").exec("ALTER TABLE audit_log_off RENAME TO audit_log"); }
+  await auditDb().exec("ALTER TABLE audit_log RENAME TO audit_log_off");
+  try { await fn(); } finally { await auditDb().exec("ALTER TABLE audit_log_off RENAME TO audit_log"); }
 }
 async function post(token: string, p: string, body: unknown = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify(body) });
@@ -98,19 +99,19 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
     const file = () => fs.readFileSync(process.env.CIVIC_LEXICON_FILE!, "utf8");
     const first = (await proposeChange(proposer, { op: "add", list: "abuse.en", term: "zzqqterm" })).id;
     const second = (await proposeChange(proposer, { op: "add", list: "abuse.en", term: "yywwterm" })).id;
-    const row = (id: string) => getStore("issues").prepare("SELECT status, approvals FROM lexicon_change WHERE id = ?").get(id) as { status: string; approvals: string };
+    const row = async (id: string) => await issuesDb().get("SELECT status, approvals FROM lexicon_change WHERE id = ?", [id]) as { status: string; approvals: string };
 
     await withoutAuditLog(async () => { await expect(reviewChange(a, second, "reject")).rejects.toThrow(/audit_log/); });
-    expect(row(second).status).toBe("pending");
+    expect((await row(second)).status).toBe("pending");
     expect(await reviewChange(a, second, "reject")).toMatchObject({ status: "rejected" });
 
     await withoutAuditLog(async () => { await expect(reviewChange(a, first, "approve")).rejects.toThrow(/audit_log/); });
-    expect(row(first)).toMatchObject({ status: "pending", approvals: "[]" });
+    expect(await row(first)).toMatchObject({ status: "pending", approvals: "[]" });
     expect(await reviewChange(a, first, "approve")).toMatchObject({ status: "pending", approvals: 1 });
 
     const before = file();
     await withoutAuditLog(async () => { await expect(reviewChange(b, first, "approve")).rejects.toThrow(/audit_log/); });
-    expect(row(first).status).toBe("pending");
+    expect((await row(first)).status).toBe("pending");
     expect(file()).toBe(before);
     expect(await reviewChange(b, first, "approve")).toMatchObject({ status: "applied" });
     expect(file()).toContain("zzqqterm");

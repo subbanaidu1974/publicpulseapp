@@ -6,6 +6,7 @@ import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/cor
 import { videocastRouter, checkMediaUrl, MIN_VIEWS_SHOWN } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { columns } from "./mysqlapp/tables";
 
 let server: Server;
 let base = "";
@@ -113,7 +114,7 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
     await call("POST", `/${id}/view`, u.token);
     expect((await call("GET", "/admin", a.token)).json.items[0].views).toBe(MIN_VIEWS_SHOWN);
     // the store has no column that could say who watched
-    const cols = (await identityDb().all("PRAGMA table_info(vcast_videos)") as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "vcast_videos")).map((c) => c.name);
     expect(cols.filter((c) => /viewer|person|watch|member/i.test(c))).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import { verifyAuditChain } from "../../../server/civic/core";
+import { verifyAuditChainAsync } from "../../../server/civic/core";
 import * as svc from "../../../server/civic/notify/service";
 import { publishedKeys, verifySignature } from "../../../server/civic/notify";
 import { cborDecode } from "../../../server/civic/notify/webauthn";
@@ -113,7 +113,7 @@ describe("two-person approval, signing, kill switch @E2E-46", () => {
     expect(verifySignature(sent.signed_payload as string, sent.signature as string, key.public_key)).toBe(true);
     expect(verifySignature((sent.signed_payload as string).replace("health", "wealth"), sent.signature as string, key.public_key)).toBe(false);
     expect(await code(svc.sendMessage(a.id, id, await assertFor(a, id, "send")))).toBe("bad_state");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
   it("free-text emergency needs two distinct approvers; a template emergency needs one", async () => {
     const org = await mkOrg(), a = await mkSender(org, "emergency_authority"), b = await mkSender(org, "emergency_authority"), c = await mkSender(org, "emergency_authority");

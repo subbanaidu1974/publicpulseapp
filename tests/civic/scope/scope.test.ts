@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { adminRouter } from "../../../server/civic/admin/routes";
@@ -14,6 +14,7 @@ import { clock, reportIssue } from "../../../server/civic/issues/service";
 import { resetExportRate } from "../../../server/civic/issues/public";
 import { scopeCoversAsync, scopeRouter, validateGrantJurisdiction, validateGrantUnitAsync } from "../../../server/civic/scope";
 import { auditDb, identityDb, issuesDb } from "../../../server/civic/core/asyncBridge";
+import { columns } from "../mysqlapp/tables";
 
 let server: Server, base = "";
 beforeAll(async () => {
@@ -89,7 +90,7 @@ describe("scoped routes (S-40)", () => {
     expect(denials.length).toBe(2);
     expect(denials[0].object).toBe("unit:DEMO-C-WGE");
     expect(JSON.parse(denials[0].meta).reason).toBe("outside_scope");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-49 a politician with no constituency, and a citizen with no role, get 403 role or scope errors", async () => {
@@ -115,8 +116,8 @@ describe("scoped routes (S-40)", () => {
   it("@E2E-49 small cells are withheld: named, never counted; a cell of 30 or more is shown", async () => {
     const o = await person("officer", "DEMO-D-GNT");
     await reportIssue("reporter-0", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "Water supply failed for a week", lat: 16.2, lon: 80.1 } as never);
-    const d = getStore("issues"); // clone the row to reach the cell size without fighting the duplicate merger
-    const cols = (await issuesDb().all("PRAGMA table_info(issue)") as { name: string }[]).map((c) => c.name).filter((c) => c !== "id");
+    // clone the row to reach the cell size without fighting the duplicate merger
+    const cols = (await columns(issuesDb(), "issue")).map((c) => c.name).filter((c) => c !== "id");
     const base = await issuesDb().get("SELECT id FROM issue WHERE category='water'") as { id: string };
     for (let i = 0; i < 30; i++) await issuesDb().run(`INSERT INTO issue (id, ${cols.join(",")}) SELECT ?, ${cols.join(",")} FROM issue WHERE id = ?`, ["clone-" + i, base.id]);
     await reportIssue("reporter-x", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "A single pothole", lat: 16.9, lon: 80.9 } as never);
@@ -177,7 +178,7 @@ describe("scoped routes (S-40)", () => {
     const reads = await auditRows("read.sensitive");
     expect(reads.some((r) => r.actor === p.id && r.object.startsWith("scope:issues_summary"))).toBe(true);
     expect(reads.some((r) => r.actor === e.id && r.object === "scope:audit_summary")).toBe(true);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-49 /scope/me describes the caller's scope and dashboards", async () => {

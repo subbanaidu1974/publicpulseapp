@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canonicalJson, createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { canonicalJson, createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { registryRouter, closeDueSurveysAsync, figuresPublishable, getSurveyAsync } from "../../../server/civic/surveys/registry";
 import { registryNow, setRegistryClock } from "../../../server/civic/surveys/types";
@@ -166,7 +166,6 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
     const frozen = await call(t, "PATCH", `/${id}`, { title_en: "Changed after approval" });
     expect(frozen.status).toBe(409);
     expect(frozen.body.code).toBe("wording_frozen");
-    const d = getStore("survey");
     await expect(surveyDb().run("UPDATE surveys SET title_en = 'x' WHERE id = ?", [id])).rejects.toThrow(/wording_frozen/);
     await expect(surveyDb().run("UPDATE surveys SET closes_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", [id])).rejects.toThrow(/wording_frozen/);
     await expect(surveyDb().run("UPDATE survey_questions SET text_en = 'x' WHERE survey_id = ?", [id])).rejects.toThrow(/wording_frozen/);
@@ -179,7 +178,7 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
     const v = (await call(null, "GET", `/${id}/versions/${pub.versions[0].version}`)).body;
     expect(crypto.createHash("sha256").update(canonicalJson(v.wording)).digest("hex")).toBe(v.wording_hash);
     expect(v.wording_hash).toBe(pub.wording_hash);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-37 list: filters, cursor pagination, identical payload for every caller", async () => {
@@ -351,7 +350,6 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     expect(kinds).toEqual(["registered", "panel_decision", "panel_decision", "approved", "cancelled"]);
     expect((await call(null, "GET", "/registry/log?kind=cancelled")).body.entries).toHaveLength(1);
     expect((await call(null, "GET", "/registry/log?kind=cancelled")).body.entries[0].detail).toMatchObject({ reason_code: "wording_dispute" });
-    const d = getStore("survey");
     await expect(surveyDb().run("DELETE FROM cancellations")).rejects.toThrow(/append_only/);
     await expect(surveyDb().run("UPDATE survey_registry_log SET kind = 'x'")).rejects.toThrow(/append_only/);
     expect((await call(await person("admin"), "POST", `/${id}/open`)).status).toBe(403);
@@ -397,7 +395,7 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     tick(2 * DAY);
     expect(await closeDueSurveysAsync(registryNow())).toEqual({ closed: 0, expired: 1 });
     expect((await getSurveyAsync(id3))!.status).toBe("closed");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 });
 

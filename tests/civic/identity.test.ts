@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { audit, getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, verifyAuditChain } from "../../server/civic/core";
+import { getKeys, migrate, resetDbForTests, smsOutbox, registerErasureHookAsync, auditAsync, verifyAuditChainAsync } from "../../server/civic/core";
 import { identityRouter, grantVolunteerAsync, isSurveyEligibleAsync, markRespondedAsync, markSurveyClosedAsync, purgeExpiredAsync, networkPrefix, networkKeys, DEV_NUMBER_FIXTURES } from "../../server/civic/identity/routes";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
@@ -245,7 +245,7 @@ describe("identity: trust tiers (S-20)", () => {
     // attestor identity is in the audit log
     const rows = await auditDb().all("SELECT actor FROM audit_log WHERE action = 'attest.residence'") as { actor: string }[];
     expect(rows.map((r) => r.actor)).toEqual([v1.id, v2.id]);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
 
     // per-volunteer daily quota
     process.env.CIVIC_ATTEST_DAILY_QUOTA = "1";
@@ -275,7 +275,7 @@ describe("identity: erasure and retention (S-43)", () => {
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1"); await markRespondedAsync(a.id, "S2");
-    audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
+    await auditAsync(a.id, "custom.event", "thing:" + a.id, { k: 1 });
     const before = (await auditDb().get("SELECT COUNT(*) AS c FROM audit_log") as { c: number }).c;
 
     expect((await call("DELETE", "/me", { pin: "9999" }, a.token)).status).toBe(401);
@@ -295,16 +295,16 @@ describe("identity: erasure and retention (S-43)", () => {
     expect(rows.length).toBeGreaterThanOrEqual(before);
     expect(JSON.stringify(rows)).not.toContain(a.id);
     expect(rows.filter((r) => r.redacted).length).toBeGreaterThan(0);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // old session is dead; the number can sign up again
     expect((await call("GET", "/me", undefined, a.token)).status).toBe(401);
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821" })).status).toBe(401);
     await signup(PHONE, "5739");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // re-marking a redacted row as unredacted without its audit.redact record is detected
     const seq = (await auditDb().get("SELECT seq FROM audit_log WHERE redacted = 1 LIMIT 1") as { seq: number }).seq;
     await auditDb().run("DELETE FROM audit_log WHERE action = 'audit.redact'");
-    expect(verifyAuditChain().ok).toBe(false);
+    expect((await verifyAuditChainAsync()).ok).toBe(false);
     expect(seq).toBeGreaterThan(0);
   });
 
@@ -321,7 +321,7 @@ describe("identity: erasure and retention (S-43)", () => {
     expect((await row()).phone_hash).not.toBeNull(); // login keeps working
     expect((await row()).phone_purged_at).not.toBeNull();
     expect(out.sessions).toBe(1); // 30-day session expired
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     expect((await call("POST", "/login", { phone: PHONE, pin: "4821" })).status).toBe(200);
   });
 
@@ -348,7 +348,7 @@ describe("identity: erasure and retention (S-43)", () => {
     const a = await signup(PHONE, "4821");
     await call("POST", "/residence", { residence: "Rayavaram" }, a.token);
     await markRespondedAsync(a.id, "S1");
-    audit(a.id, "custom.event", "thing:" + a.id, { k: 1 });
+    await auditAsync(a.id, "custom.event", "thing:" + a.id, { k: 1 });
     registerErasureHookAsync("test.zz_fail", async () => { throw new Error("boom"); });
     try {
       const del = await call("DELETE", "/me", { pin: "4821" }, a.token);
@@ -359,7 +359,7 @@ describe("identity: erasure and retention (S-43)", () => {
       expect((await auditDb().get("SELECT COUNT(*) AS c FROM audit_log WHERE redacted = 1") as { c: number }).c).toBe(0);
       expect((await identityDb().get("SELECT COUNT(*) AS c FROM consents WHERE person_id = ?", [a.id]) as { c: number }).c).toBe(1);
       expect((await call("GET", "/me", undefined, a.token)).status).toBe(200); // session survives
-      expect(verifyAuditChain().ok).toBe(true);
+      expect((await verifyAuditChainAsync()).ok).toBe(true);
     } finally { registerErasureHookAsync("test.zz_fail", async () => {}); }
     expect((await call("DELETE", "/me", { pin: "4821" }, a.token)).status).toBe(200); // works once the hook is healthy
   });

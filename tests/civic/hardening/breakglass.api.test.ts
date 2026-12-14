@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setKeyProvider, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setKeyProvider, verifyAuditChainAsync } from "../../../server/civic/core";
 import { adminRouter, auditRouter, base32Decode, totp } from "../../../server/civic/admin/routes";
 import { setBreakGlass } from "../../../server/civic/admin/breakglass";
 import { BreakGlass } from "../../../server/civic/providers/breakglass";
@@ -104,7 +104,7 @@ describe("break-glass through the admin API (S-163)", () => {
     expect(s.total).toBeGreaterThan(5);
     expect(JSON.stringify(s)).not.toContain(bundleB64);
     expect(JSON.stringify(s)).not.toContain(a.id); // counts only: no actor ids
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
 
     const listed = await call(a.token, "GET", "/breakglass/requests");
     expect(listed.body.requests[0]).toMatchObject({ id, status: "used", approvals: 2 });

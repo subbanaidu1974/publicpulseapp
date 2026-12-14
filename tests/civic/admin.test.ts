@@ -4,7 +4,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, grantRoleAsync, hasRoleAsync, listRolesAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, hasRoleAsync, listRolesAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { adminRouter, base32Decode, base32Encode, hotp, matchTotp, totp } from "../../server/civic/admin/routes";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 import { ON_MYSQL } from "./mysqlapp/tables";
@@ -117,7 +117,7 @@ describe("admin roles (S-140)", () => {
     // everything is in the audit log, privileged list reads included, and the chain still verifies
     const actions = (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(["admin.role_request.create", "admin.role_request.approve", "admin.role_request.self_approval_refused", "role.grant", "role.revoke", "read.sensitive"]));
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-155 requests expire after 72h, a revoked admin loses access, and recovery codes work once", async () => {

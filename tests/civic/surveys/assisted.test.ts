@@ -7,7 +7,7 @@ import express from "express";
 import fs from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { migrate, resetDbForTests } from "../../../server/civic/core";
+import { resetDbForTests } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPersonAsync } from "../../../server/civic/identity/service";
 import { createChannelsRouter, PROMPTS } from "../../../server/civic/channels/routes";

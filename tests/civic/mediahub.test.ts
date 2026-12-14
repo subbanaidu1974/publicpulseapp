@@ -8,6 +8,7 @@ import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFo
 import { videocastRouter } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { columns } from "./mysqlapp/tables";
 
 process.env.MEDIA_VIDEO_HOSTS = "media.example.org,streams.example.org";
 let server: Server;
@@ -152,7 +153,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
     await expect((async () => await countClick("other", id, NOW))()).rejects.toThrow();
     await disableSource(a.id, s.id);
     await expect((async () => await countClick("news", id, NOW))()).rejects.toThrow(); // switched off: not countable
-    const cols = (await identityDb().all("PRAGMA table_info(mhub_counts)") as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "mhub_counts")).map((c) => c.name);
     expect(cols.filter((c) => /person|viewer|member|reader/i.test(c))).toEqual([]);
   });
 
@@ -172,7 +173,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
     await resolveReport(b.id, open[0].id, "takedown", NOW);
     expect((await newsFor(undefined, NOW)).items).toEqual([]); // hidden
     expect((await identityDb().get("SELECT COUNT(*) c FROM mhub_reports WHERE status = 'open'") as { c: number }).c).toBe(0); // both reports closed together
-    const cols = (await identityDb().all("PRAGMA table_info(mhub_reports)") as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "mhub_reports")).map((c) => c.name);
     expect(cols).not.toContain("person_id");
     // a video report takedown recalls the video
     const v = await createVideo(a.id, { title_en: "Explainer on results", media_url: "https://media.example.org/e.mp4", credit: "Own work 2026", confirm_neutral: true, confirm_rights: true }, NOW);

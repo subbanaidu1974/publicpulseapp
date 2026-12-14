@@ -9,10 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  STORE_NAMES, STORE_TABLES, assertStorePlacement, audit, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHookAsync,
-  registerStoreErasureHookAsync, registeredMigrations, resetDbForTests, storeFile, tablesOf, verifyAuditChain, type StoreName,
-} from "../../server/civic/core";
+import { STORE_NAMES, STORE_TABLES, assertStorePlacement, canonicalJson, getDb, getKeys, getStore, migrate, migrationStatus, misplacedTables, registerErasureHookAsync, registerStoreErasureHookAsync, registeredMigrations, resetDbForTests, storeFile, tablesOf, type StoreName, audit, verifyAuditChain, verifyAuditChainAsync } from "../../server/civic/core";
 import { myIssueIdsAsync, pseudonymsOfAsync, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import "../../server/civic/identity/service";
 import "../../server/civic/households/routes";
@@ -24,6 +21,8 @@ import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { clock, meToo, reportIssue } from "../../server/civic/issues/service";
 import { defaultJobs } from "../../server/civic/jobs";
+import { auditDb, identityDb, issuesDb, otherStoreDb } from "../../server/civic/core/asyncBridge";
+import { ON_MYSQL, columns, countContaining, tableNames } from "./mysqlapp/tables";
 
 const T0 = new Date("2026-03-01T10:00:00Z");
 const envSave = { ...process.env };
@@ -36,18 +35,19 @@ const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
 const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
 
 /** Every (table.column) of the given stores whose text value contains the needle. */
-function scan(needle: string, stores: StoreName[]): string[] {
+async function scan(needle: string, stores: StoreName[]): Promise<string[]> {
   const hits: string[] = [];
   for (const s of stores) {
-    const d = getStore(s);
-    for (const t of tablesOf(d)) for (const c of d.prepare(`PRAGMA table_info("${t}")`).all() as { name: string }[]) {
-      if ((d.prepare(`SELECT COUNT(*) c FROM "${t}" WHERE CAST("${c.name}" AS TEXT) LIKE ?`).get(`%${needle}%`) as { c: number }).c) hits.push(`${s}:${t}.${c.name}`);
+    const d = s === "identity" ? identityDb() : otherStoreDb(s);
+    for (const t of await tableNames(d)) for (const c of await columns(d, t)) {
+      if (await countContaining(d, t, c.name, needle)) hits.push(`${s}:${t}.${c.name}`);
     }
   }
   return hits;
 }
 
-describe("store separation: no cross-store SQL", () => {
+// SQLite only (the tables inside the SQLite store files): skipped in the MySQL application run, see docs/backend/MYSQL_SUITES.md
+describe.skipIf(ON_MYSQL)("store separation: no cross-store SQL", () => {
   it("@E2E-89 server/civic never ATTACHes a database and no SQL statement names tables of two stores", () => {
     const files = [...walk(path.resolve("server/civic")), path.resolve("server/people-api.ts")].filter((f) => f.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(20);
@@ -99,7 +99,8 @@ describe("store separation: no cross-store SQL", () => {
   });
 });
 
-describe("store files and environment", () => {
+// SQLite only (the store files and their migrations): skipped in the MySQL application run, see docs/backend/MYSQL_SUITES.md
+describe.skipIf(ON_MYSQL)("store files and environment", () => {
   it("@E2E-89 CIVIC_DB derives one file per store; explicit CIVIC_<STORE>_DB overrides; :memory: works for all four", () => {
     process.env.CIVIC_DB = path.join(dir, "civic.db");
     expect(STORE_NAMES.map((s) => path.basename(storeFile(s)))).toEqual(["civic.identity.db", "civic.issues.db", "civic.survey.db", "civic.audit.db"]);
@@ -159,7 +160,7 @@ describe("pseudonymous reporter link", () => {
   beforeEach(async () => { migrate(); await loadDemoGeoAsync(); });
   const resident = async (phone: string) => {
     const p = await createPersonAsync({ phone, pin: "4821", consentVersion: "v1" });
-    getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), p.id);
+    await identityDb().run("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?", [T0.toISOString(), p.id]);
     return p;
   };
 
@@ -168,23 +169,23 @@ describe("pseudonymous reporter link", () => {
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here" }, T0);
     await meToo(r.id, b.id, T0);
     const second = await reportIssue(a.id, { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Pothole outside the school" }, T0);
-    for (const id of [a.id, b.id]) expect(scan(id, ["issues", "survey"]), `person id ${id} in issues/survey`).toEqual([]);
-    const row = getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(r.id) as { reporter_id: string };
+    for (const id of [a.id, b.id]) expect(await scan(id, ["issues", "survey"]), `person id ${id} in issues/survey`).toEqual([]);
+    const row = await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [r.id]) as { reporter_id: string };
     expect(row.reporter_id).toBe(reporterPseudonym(r.id, a.id));
     expect(row.reporter_id).toMatch(/^[0-9a-f]{64}$/);
     // per issue: the same person has DIFFERENT pseudonyms on different issues, so the issues store cannot link a person's reports
-    const other = getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(second.id) as { reporter_id: string };
+    const other = await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [second.id]) as { reporter_id: string };
     expect(other.reporter_id).not.toBe(row.reporter_id);
-    expect(getStore("issues").prepare("SELECT person_id FROM issue_me_too WHERE issue_id=? AND self=0").get(r.id)).toEqual({ person_id: reporterPseudonym(r.id, b.id) });
+    expect(await issuesDb().get("SELECT person_id FROM issue_me_too WHERE issue_id=? AND self=0", [r.id])).toEqual({ person_id: reporterPseudonym(r.id, b.id) });
     // identity side: link ledger, encrypted references, nothing equal to any issues-store value
-    const links = getDb().prepare("SELECT person_id, link_key, kind, ref_enc FROM issue_links").all() as { person_id: string; link_key: string; kind: string; ref_enc: string }[];
+    const links = await identityDb().all("SELECT person_id, link_key, kind, ref_enc FROM issue_links") as { person_id: string; link_key: string; kind: string; ref_enc: string }[];
     expect(links.length).toBe(3);
     for (const l of links) { expect(l.ref_enc.startsWith("v1.")).toBe(true); expect(JSON.stringify(l)).not.toContain(r.id); expect(JSON.stringify(l)).not.toContain(second.id); }
     expect(new Set(await myIssueIdsAsync(a.id))).toEqual(new Set([r.id, second.id]));
     expect(await myIssueIdsAsync(b.id)).toEqual([r.id]);
     expect(await pseudonymsOfAsync(a.id)).toContain(row.reporter_id);
     // and the identity store has no issue content
-    expect(scan("drinking water", ["identity", "audit", "survey"])).toEqual([]);
+    expect(await scan("drinking water", ["identity", "audit", "survey"])).toEqual([]);
   });
 });
 
@@ -193,7 +194,7 @@ describe("cross-store account erasure", () => {
 
   it("@E2E-89 identity is erased first; a failing issues step leaves an outbox row that the retry job completes (idempotent)", async () => {
     const a = await createPersonAsync({ phone: "+919876522221", pin: "4821", consentVersion: "v1" });
-    getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(T0.toISOString(), a.id);
+    await identityDb().run("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?", [T0.toISOString(), a.id]);
     const r = await reportIssue(a.id, { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply here", lat: 16.24, lon: 80.15 }, T0);
     let fail = true;
     registerStoreErasureHookAsync("issues", "test.second_step", async () => { if (fail) throw new Error("issues store unavailable"); });
@@ -201,20 +202,20 @@ describe("cross-store account erasure", () => {
       const out = await deleteAccountAsync(a.id);
       expect(out.pending_cross_store).toBe(true);
       // identity side is already erased and committed
-      expect(getDb().prepare("SELECT phone_hash, deleted_at FROM persons WHERE id=?").get(a.id)).toMatchObject({ phone_hash: null, deleted_at: expect.any(String) });
-      expect(getDb().prepare("SELECT COUNT(*) c FROM issue_links WHERE person_id=?").get(a.id)).toMatchObject({ c: 0 });
+      expect(await identityDb().get("SELECT phone_hash, deleted_at FROM persons WHERE id=?", [a.id])).toMatchObject({ phone_hash: null, deleted_at: expect.any(String) });
+      expect(await identityDb().get("SELECT COUNT(*) c FROM issue_links WHERE person_id=?", [a.id])).toMatchObject({ c: 0 });
       // the issues store still carries the (now unlinkable) pseudonym until the retry runs
-      expect(getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(r.id)).toMatchObject({ reporter_id: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      const box = getDb().prepare("SELECT person_id, attempts, last_error, stores_done FROM erasure_outbox").all() as { person_id: string; attempts: number; last_error: string; stores_done: number }[];
+      expect(await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [r.id])).toMatchObject({ reporter_id: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      const box = await identityDb().all("SELECT person_id, attempts, last_error, stores_done FROM erasure_outbox") as { person_id: string; attempts: number; last_error: string; stores_done: number }[];
       expect(box).toEqual([{ person_id: a.id, attempts: 1, last_error: "issues store unavailable", stores_done: 0 }]);
       fail = false;
       const job = defaultJobs().find((j) => j.name === "retryErasureOutbox")!;
       expect(await job.run(new Date())).toMatchObject({ done: 1, failed: 0, pending: 0 });
-      expect(getDb().prepare("SELECT COUNT(*) c FROM erasure_outbox").get()).toMatchObject({ c: 0 });
-      expect(getStore("issues").prepare("SELECT reporter_id, gps_enc FROM issue WHERE id=?").get(r.id)).toMatchObject({ reporter_id: "erased", gps_enc: null });
+      expect(await identityDb().get("SELECT COUNT(*) c FROM erasure_outbox")).toMatchObject({ c: 0 });
+      expect(await issuesDb().get("SELECT reporter_id, gps_enc FROM issue WHERE id=?", [r.id])).toMatchObject({ reporter_id: "erased", gps_enc: null });
       expect(await job.run(new Date())).toMatchObject({ done: 0, failed: 0, pending: 0 }); // idempotent
-      expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE redacted=1").get()).toMatchObject({ c: expect.any(Number) });
-      expect(verifyAuditChain().ok).toBe(true);
+      expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE redacted=1")).toMatchObject({ c: expect.any(Number) });
+      expect((await verifyAuditChainAsync()).ok).toBe(true);
     } finally { registerStoreErasureHookAsync("issues", "test.second_step", async () => { /* healthy */ }); }
   });
 
@@ -223,13 +224,14 @@ describe("cross-store account erasure", () => {
     registerErasureHookAsync("test.zz_identity_fail", async () => { throw new Error("boom"); });
     try {
       await expect(deleteAccountAsync(a.id)).rejects.toThrow("boom");
-      expect(getDb().prepare("SELECT deleted_at FROM persons WHERE id=?").get(a.id)).toMatchObject({ deleted_at: null });
-      expect(getDb().prepare("SELECT COUNT(*) c FROM erasure_outbox").get()).toMatchObject({ c: 0 });
+      expect(await identityDb().get("SELECT deleted_at FROM persons WHERE id=?", [a.id])).toMatchObject({ deleted_at: null });
+      expect(await identityDb().get("SELECT COUNT(*) c FROM erasure_outbox")).toMatchObject({ c: 0 });
     } finally { registerErasureHookAsync("test.zz_identity_fail", async () => { /* healthy */ }); }
   });
 });
 
-describe("one-time import of the pre-split single database", () => {
+// SQLite only (the import of the pre-split SQLite file): skipped in the MySQL application run, see docs/backend/MYSQL_SUITES.md
+describe.skipIf(ON_MYSQL)("one-time import of the pre-split single database", () => {
   /** A database shaped like the release before the split: every table in ONE file, person ids inside the issue tables. */
   function buildLegacy(file: string) {
     const skip = new Set(["survey_000_init", "core_005_store_meta_links_outbox", "channels_ivr_call_001"]);
@@ -295,7 +297,7 @@ describe("one-time import of the pre-split single database", () => {
     expect(iss.prepare("SELECT COUNT(*) c FROM issue_event").get()).toMatchObject({ c: 1 });
     expect(iss.prepare("SELECT COUNT(*) c FROM issue_media").get()).toMatchObject({ c: 1 });
     expect(iss.prepare("SELECT person_keys FROM ivr_call").get()).toMatchObject({ person_keys: expect.stringContaining(" ") });
-    for (const id of ["p-old-1", "p-old-2", "mod-old"]) expect(scan(id, ["issues", "survey"]), id).toEqual([]);
+    for (const id of ["p-old-1", "p-old-2", "mod-old"]) expect(await scan(id, ["issues", "survey"]), id).toEqual([]);
     // the way back exists in identity only
     expect(new Set(await myIssueIdsAsync("p-old-1"))).toEqual(new Set(["i-old-1"]));
     expect(await pseudonymsOfAsync("p-old-1")).toContain(reporterPseudonym("i-old-1", "p-old-1"));

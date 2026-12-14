@@ -96,7 +96,6 @@ describe("dual-hash rotation helper (S-64)", () => {
 
   it("@E2E-79 pseudonyms: rotating reporter/actor/issue-link keys is a tested dry run then an applied, idempotent re-key of both stores", async () => {
     const [a, b] = await people();
-    const idb = getStore("issues");
     const mkIssue = async (id: string, reporter: string) => await issuesDb().run("INSERT INTO issue (id, category, village_lgd, department, status, reporter_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)", [id, "water", "V1", "RWS", "open", reporter, "2026-01-01", "2026-01-01"]);
     await mkIssue("ISS-1", reporterPseudonym("ISS-1", a.id)); await linkPersonAsync(a.id, "issue", "ISS-1", "V1");
     await issuesDb().run("INSERT INTO issue_me_too (issue_id, person_id, at, self) VALUES (?,?,?,0)", ["ISS-1", reporterPseudonym("ISS-1", b.id), "2026-01-02"]); await linkPersonAsync(b.id, "issue", "ISS-1", "V1");

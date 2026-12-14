@@ -2,11 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FileAnchorSink, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, migrate, registerMigration, requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsentAsync, redactAuditFor } from "../../server/civic/core";
+import { FileAnchorSink, verifyAuditChain, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, migrate, registerMigration, requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, recordConsentAsync, redactAuditFor, auditAsync, verifyAuditChainAsync } from "../../server/civic/core";
 
 beforeEach(() => { resetDbForTests(); migrate(); });
 
-describe("core: db and migrations", () => {
+// SQLite only (SQLite migrations): skipped in the MySQL application run, see docs/backend/MYSQL_SUITES.md
+describe.skipIf(ON_MYSQL)("core: db and migrations", () => {
   it("migrate() is idempotent and registerMigration runs once per id", async () => {
     registerMigration("core_test_001", "CREATE TABLE core_test (x INTEGER)");
     registerMigration("core_test_001", "CREATE TABLE core_test (x INTEGER)");
@@ -69,17 +70,17 @@ describe("core: auth", () => {
 describe("core: audit log (S-42)", () => {
   it("@E2E-51 tampering with an entry breaks chain verification; deleting rows too", async () => {
     audit("a", "x.one", "obj:1", { n: 1 }); audit("b", "x.two", "obj:2", { n: 2 }); audit("c", "x.three", "obj:3");
-    expect(verifyAuditChain()).toMatchObject({ ok: true, checked: 3 });
+    expect(await verifyAuditChainAsync()).toMatchObject({ ok: true, checked: 3 });
     await auditDb().run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 2");
-    expect(verifyAuditChain()).toMatchObject({ ok: false, brokenAt: 2 });
+    expect(await verifyAuditChainAsync()).toMatchObject({ ok: false, brokenAt: 2 });
     resetDbForTests(); migrate();
     audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
     await auditDb().run("UPDATE audit_log SET action = 'x.changed' WHERE seq = 2");
-    expect(verifyAuditChain().ok).toBe(false);
+    expect((await verifyAuditChainAsync()).ok).toBe(false);
     resetDbForTests(); migrate();
     audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
     await auditDb().run("DELETE FROM audit_log WHERE seq = 2");
-    expect(verifyAuditChain()).toMatchObject({ ok: false, brokenAt: 2 });
+    expect(await verifyAuditChainAsync()).toMatchObject({ ok: false, brokenAt: 2 });
   });
 
   it("@E2E-51 a privileged read is itself logged", async () => {
@@ -88,18 +89,18 @@ describe("core: audit log (S-42)", () => {
     expect(row.actor).toBe("officer-7");
     expect(row.object).toBe("person:abc");
     expect(JSON.parse(row.meta)).toEqual({ purpose: "grievance review" });
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-51 an external anchor detects truncation that leaves the chain internally valid", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-anchor-"));
     setAnchorSink(new FileAnchorSink(path.join(dir, "anchors.jsonl")));
-    for (let i = 0; i < 4; i++) audit("a", "step", "obj:" + i);
+    for (let i = 0; i < 4; i++) await auditAsync("a", "step", "obj:" + i);
     const rec = anchorAuditHead();
     expect(rec!.seq).toBe(4);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     await auditDb().run("DELETE FROM audit_log WHERE seq > 2"); // attacker drops the tail; remaining chain is valid
-    const v = verifyAuditChain();
+    const v = await verifyAuditChainAsync();
     expect(v.ok).toBe(false);
     expect(v.anchorMismatch).toBe(4);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -108,17 +109,19 @@ describe("core: audit log (S-42)", () => {
   it("redaction replaces content but the chain still verifies; forging the redacted flag is caught", async () => {
     audit("p9", "x", "person:p9", { a: 1 }); audit("other", "y", "obj");
     await recordConsentAsync("p9", "signup", "v1");
-    expect(redactAuditFor("p9")).toBe(2);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect(ON_MYSQL ? await new AuditStore(auditDb(), getKeys()).redactFor("p9") : redactAuditFor("p9")).toBe(2);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     expect(JSON.stringify(await auditDb().all("SELECT * FROM audit_log"))).not.toContain("p9");
     await auditDb().run("UPDATE audit_log SET redacted = 1, actor = '[redacted]' WHERE seq = 2");
-    expect(verifyAuditChain().ok).toBe(false);
+    expect((await verifyAuditChainAsync()).ok).toBe(false);
   });
 });
 
 import express from "express";
 import { grantRoleAsync, hasRoleAsync, listRolesAsync, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { ON_MYSQL } from "./mysqlapp/tables";
+import { AuditStore } from "../../server/data/repos/audit";
 
 async function mkPerson(id: string) {
   await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)", [id, new Date().toISOString(), new Date().toISOString()]);
@@ -143,7 +146,7 @@ describe("core: roles", () => {
     expect(await hasRoleAsync("off1", "officer")).toBe(true);
     await revokeRoleAsync("admin1", "off1", "officer");
     expect(await hasRoleAsync("off1", "officer")).toBe(false);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("requireRole returns 401 without a session, 403 without the role, passes with it", async () => {
@@ -164,7 +167,8 @@ describe("core: roles", () => {
   });
 });
 
-describe("core: transactions", () => {
+// SQLite only (the synchronous handle's transactions and audit()): skipped in the MySQL application run, see docs/backend/MYSQL_SUITES.md
+describe.skipIf(ON_MYSQL)("core: transactions", () => {
   it("runInTransaction rolls back everything incl. audit rows on throw, and nests via savepoints", async () => {
     const n = async () => (await auditDb().get("SELECT COUNT(*) AS c FROM audit_log") as { c: number }).c;
     expect(() => runInTransaction(() => { audit("a", "x.one", "o"); throw new Error("fail"); })).toThrow("fail");

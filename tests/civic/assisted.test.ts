@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { actorPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
@@ -183,7 +183,7 @@ describe("recording: the two-assistant rule, consent, adults only, no personal f
     expect(await identityDb().get("SELECT COUNT(*) c FROM issue_links")).toMatchObject({ c: 0 }); // nobody's "my issues" either
     const acts = (await auditDb().all("SELECT action, object FROM audit_log WHERE action LIKE 'assisted.%'") as { action: string; object: string }[]);
     expect(acts.map((x) => x.action)).toContain("assisted.record");
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("holds party and candidate topics (and linter hits) for review: recorded, not shown", async () => {
@@ -454,7 +454,7 @@ describe("kill switch under dual control", () => {
     expect((await record(a, b)).status).toBe(201);
     const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'assisted.switch.%'") as { action: string }[]).map((x) => x.action);
     expect(acts).toEqual(expect.arrayContaining(["assisted.switch.request", "assisted.switch.approve", "assisted.switch.self_approval_refused"]));
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("the kill switch cannot re-enable what the environment turned off", async () => {
@@ -586,7 +586,7 @@ describe("a person who lost the receipt (S-49 d)", () => {
     expect((await call(coord2.token, "POST", `/assisted/delete-requests/${req.body.id}/approve`, {})).body.code).toBe("already_decided");
     const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'assisted.delete%'") as { action: string }[]).map((x) => x.action);
     expect(acts).toEqual(expect.arrayContaining(["assisted.delete_request", "assisted.delete_request.self_approval_refused", "assisted.delete_request.approve", "assisted.delete"]));
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("a rejected request deletes nothing", async () => {

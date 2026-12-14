@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "officer-letters-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
 
-import { createSessionAsync, grantRoleAsync, hasRoleAsync, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, hasRoleAsync, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
@@ -290,7 +290,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     expect(mine.body.applications[0]).toMatchObject({ status: "approved", letter_checked: true });
     const acts = (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
     for (const a of ["officer.application.submit", "officer.application.verify", "admin.role_request.create", "admin.role_request.approve", "role.grant", "officer.application.approved"]) expect(acts, a).toContain(a);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // approved applications leave the open queue
     expect((await call(a1.token, "GET", "/officers/admin/queue")).body.applications).toHaveLength(0);
     expect((await call(a1.token, "GET", "/officers/admin/queue?status=approved")).body.applications).toHaveLength(1);

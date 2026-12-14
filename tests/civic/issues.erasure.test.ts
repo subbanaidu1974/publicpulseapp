@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STORE_NAMES, audit, createSessionAsync, grantRoleAsync as grantCoreRole, getStore, migrate, resetDbForTests, verifyAuditChain, type StoreName } from "../../server/civic/core";
+import { STORE_NAMES, createSessionAsync, grantRoleAsync as grantCoreRole, migrate, resetDbForTests, type StoreName, auditAsync, verifyAuditChainAsync } from "../../server/civic/core";
 import { pseudonymsOfAsync, reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
@@ -14,6 +14,8 @@ import { callStore } from "../../server/civic/channels/callstore";
 import { createPair, recordIssue, submitRecheck, requestSwitch } from "../../server/civic/assisted";
 import { MockGrievanceAdapter, forwardToGrievance, postReply, setGrievanceAdapter } from "../../server/civic/representatives";
 import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
+import { columns, countContaining, tableNames } from "./mysqlapp/tables";
+import { otherStoreDb } from "../../server/civic/core/asyncBridge";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "civic-erase-"));
 process.env.CIVIC_MEDIA_DIR = path.join(tmp, "media");
@@ -32,21 +34,20 @@ beforeEach(async () => {
 });
 
 /** Every (table, column) of the given stores (default: all four) whose text value contains the needle. */
-function scanAll(needle: string, stores: StoreName[] = STORE_NAMES): string[] {
+async function scanAll(needle: string, stores: StoreName[] = STORE_NAMES): Promise<string[]> {
   const hits: string[] = [];
   for (const store of stores) {
-    const d = getStore(store);
-    for (const { name } of d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]) {
-      for (const col of d.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]) {
-        const n = (d.prepare(`SELECT COUNT(*) c FROM "${name}" WHERE CAST("${col.name}" AS TEXT) LIKE ?`).get(`%${needle}%`) as { c: number }).c;
-        if (n) hits.push(`${name}.${col.name}`);
+    const d = store === "identity" ? identityDb() : otherStoreDb(store);
+    for (const name of await tableNames(d)) {
+      for (const col of await columns(d, name)) {
+        if (await countContaining(d, name, col.name, needle)) hits.push(`${name}.${col.name}`);
       }
     }
   }
   return hits;
 }
-const tablesWith = (needle: string, stores?: StoreName[]) => new Set(scanAll(needle, stores).map((h) => h.split(".")[0]));
-const tablesWithAny = (needles: string[], stores?: StoreName[]) => new Set(needles.flatMap((n) => [...tablesWith(n, stores)]));
+const tablesWith = async (needle: string, stores?: StoreName[]) => new Set((await scanAll(needle, stores)).map((h) => h.split(".")[0]));
+const tablesWithAny = async (needles: string[], stores?: StoreName[]) => new Set((await Promise.all(needles.map(async (n) => [...await tablesWith(n, stores)]))).flat());
 
 describe("erasure completeness (S-143)", () => {
   it("@E2E-158 dump-all-tables: after account deletion (async erasure) no table or column holds the person id or phone hash", async () => {
@@ -107,19 +108,19 @@ describe("erasure completeness (S-143)", () => {
     const rec = await recordIssue(mate.id, partner.id, { category: "water", description_en: "Hand pump stopped working near the school", adult_attested: true, consent_a: ticks, consent_b: ticks }, T0);
     await submitRecheck(id, rec.id, "confirmed", "checked by phone", T0);                                                              // assist_recheck.reviewer_id
     await requestSwitch(id, "disable", "test the pause", T0);                                                                          // assisted_switch_request.requested_by
-    audit(id, "custom.action", `person:${id}`, { note: "x" });
+    await auditAsync(id, "custom.action", `person:${id}`, { note: "x" });
     void mine; void other;
 
     // every issue-related table that can hold a person must contain the person before deletion (guards against new, unhooked tables)
     // S-74: the issues store holds NO person id, only keyed pseudonyms; the identity store keeps the roles and the encrypted way back.
-    expect(scanAll(id, ["issues", "audit", "survey"]).filter((h) => !h.startsWith("audit_log.")), "issues/survey stores must not contain the person id").toEqual([]);
-    expect(tablesWith(id, ["identity"])).toContain("officer_role");
+    expect((await scanAll(id, ["issues", "audit", "survey"])).filter((h) => !h.startsWith("audit_log.")), "issues/survey stores must not contain the person id").toEqual([]);
+    expect(await tablesWith(id, ["identity"])).toContain("officer_role");
     const pseudonyms = await pseudonymsOfAsync(id);
     expect(pseudonyms.length).toBeGreaterThan(4);
-    const before = tablesWithAny(pseudonyms, ["issues"]);
+    const before = await tablesWithAny(pseudonyms, ["issues"]);
     const personTables = ["issue", "issue_me_too", "issue_sample", "issue_appeal", "issue_media", "officer_rebuttal", "moderation_action", "lexicon_change", "ivr_call", "rep_reply", "grievance_link", "assist_pair", "assisted_record", "assist_recheck", "assisted_switch_request"];
     for (const t of personTables) expect(before, `table ${t} should hold a pseudonym of the person before erasure`).toContain(t);
-    const issueTables = (await issuesDb().all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'") as { name: string }[]).map((r) => r.name);
+    const issueTables = await tableNames(issuesDb());
     for (const t of issueTables) if (!["issue_event", "migrations", "admin_unit", "hamlet", "village_constituency"].includes(t)) expect(personTables, `new table ${t} needs a row in this test and an erasure hook`).toContain(t);
     const mediaFiles = fs.readdirSync(process.env.CIVIC_MEDIA_DIR!).filter((f) => f !== ".gitignore");
     expect(mediaFiles).toHaveLength(1);
@@ -132,9 +133,9 @@ describe("erasure completeness (S-143)", () => {
     const leaks: Record<string, string[]> = {};
     expect(await identityDb().all("SELECT person_id, last_error, attempts FROM erasure_outbox")).toEqual([]); // the cross-store step completed
     expect(await identityDb().get("SELECT COUNT(*) c FROM issue_links WHERE person_id=?", [id])).toMatchObject({ c: 0 });
-    for (const ps of pseudonyms) expect(scanAll(ps), `pseudonym ${ps.slice(0, 8)} must be gone from every store`).toEqual([]);
+    for (const ps of pseudonyms) expect(await scanAll(ps), `pseudonym ${ps.slice(0, 8)} must be gone from every store`).toEqual([]);
     for (const [label, needle] of [["person id", id], ["phone hash", phoneHash], ["phone number", "9876522222"], ["phone e164", PHONE]] as const) {
-      const hits = scanAll(needle).filter((h) => !(label === "person id" && h === "persons.id")); // the tombstone row keeps its id
+      const hits = (await scanAll(needle)).filter((h) => !(label === "person id" && h === "persons.id")); // the tombstone row keeps its id
       if (hits.length) leaks[label] = hits;
     }
     expect(leaks).toEqual({});
@@ -154,7 +155,7 @@ describe("erasure completeness (S-143)", () => {
     const rows = await auditDb().all("SELECT * FROM audit_log WHERE redacted=1") as any[];
     expect(rows.length).toBeGreaterThan(5);
     for (const r of rows) { expect(r.actor).toBe("[redacted]"); expect(r.actor_d).toMatch(/^[0-9a-f]{64}$/); expect(r.meta).toBe("{}"); }
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-158 erasing one person leaves other people's rows alone", async () => {
@@ -167,7 +168,7 @@ describe("erasure completeness (S-143)", () => {
     await deleteAccountAsync(a.id);
     expect(await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [ib.id])).toMatchObject({ reporter_id: reporterPseudonym(ib.id, b.id) });
     expect(await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [ia.id])).toMatchObject({ reporter_id: "erased" });
-    expect(tablesWithAny(await pseudonymsOfAsync(b.id), ["issues"])).toContain("issue");
-    expect(tablesWith(b.id, ["issues"]).size).toBe(0); // and still no person id in the issues store
+    expect(await tablesWithAny(await pseudonymsOfAsync(b.id), ["issues"])).toContain("issue");
+    expect((await tablesWith(b.id, ["issues"])).size).toBe(0); // and still no person id in the issues store
   });
 });

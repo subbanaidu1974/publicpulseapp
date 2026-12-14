@@ -95,7 +95,6 @@ describe("broadcast polls (S-185) @E2E-198", () => {
     expect(r).toMatchObject({ responses: MIN_RESULTS, suppressed: false });
     expect(r.results[0].options.map((o: { n: number }) => o.n)).toEqual([5, 5, 0]);
     expect(r.results[1].options[4].n).toBe(MIN_RESULTS);
-    const s = getStore("survey");
     const dump = JSON.stringify([await surveyDb().all("SELECT * FROM bpoll_done"), await surveyDb().all("SELECT * FROM bpoll_counts"), await surveyDb().all("SELECT * FROM bpoll_polls")]);
     for (const p of people) expect(dump).not.toContain(p.id);
     expect(await surveyDb().get("SELECT COUNT(*) AS c FROM bpoll_counts")).toMatchObject({ c: 3 + 6 });

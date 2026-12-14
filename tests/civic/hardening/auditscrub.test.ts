@@ -1,7 +1,7 @@
 /** S-160 (@E2E-184): the "no phone numbers, PINs, OTPs or response contents in audit metadata" rule is enforced inside audit(), and a scan proves it. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
-import { SCRUBBED, audit, auditScrubCount, createSessionAsync, findAuditViolations, grantRoleAsync, migrate, resetAuditScrubCount, resetDbForTests, scrubAuditMeta, verifyAuditChain } from "../../../server/civic/core";
+import { SCRUBBED, auditScrubCount, createSessionAsync, findAuditViolations, grantRoleAsync, migrate, resetAuditScrubCount, resetDbForTests, scrubAuditMeta, auditAsync, verifyAuditChainAsync } from "../../../server/civic/core";
 import { grantVolunteerAsync } from "../../../server/civic/identity/routes";
 import { caller, serveIdentity, signupVia } from "./helpers";
 import { auditDb, identityDb } from "../../../server/civic/core/asyncBridge";
@@ -32,7 +32,7 @@ describe("audit metadata scrubber (S-160, T-31)", () => {
   });
 
   it("@E2E-184 audit() applies the scrubber: the stored row and its hash chain never contain the value, the chain still verifies, the attempt is counted", async () => {
-    audit("someone", "test.leak", "obj", { phone: "+919876543210", pin: "4821", detail: "otp was 123456 for 9876543210", answers: { q: "secret answer" }, ok: true });
+    await auditAsync("someone", "test.leak", "obj", { phone: "+919876543210", pin: "4821", detail: "otp was 123456 for 9876543210", answers: { q: "secret answer" }, ok: true });
     const row = (await metas()).find((m) => m.action === "test.leak")!;
     expect(row.meta).not.toContain("9876543210");
     expect(row.meta).not.toContain("4821");
@@ -40,7 +40,7 @@ describe("audit metadata scrubber (S-160, T-31)", () => {
     expect(JSON.parse(row.meta)).toMatchObject({ phone: SCRUBBED, pin: SCRUBBED, answers: SCRUBBED, ok: true });
     expect(findAuditViolations(row.meta)).toEqual([]);
     expect(auditScrubCount()).toBeGreaterThanOrEqual(4);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 
   it("@E2E-184 the scanner itself flags an unscrubbed row (so a scrubber regression fails the flow scan below)", () => {
@@ -72,7 +72,7 @@ describe("audit metadata scrubber (S-160, T-31)", () => {
     await grantRoleAsync("system", b.id, "admin");
     expect((await call("DELETE", "/me", { pin: "9051" }, b.token)).status).toBe(200);
     // free-text style metadata, as a careless caller might write it
-    audit(a.id, "careless.call", "x", { note: `user ${PHONE} did a thing`, pin: PIN, phone: PHONE });
+    await auditAsync(a.id, "careless.call", "x", { note: `user ${PHONE} did a thing`, pin: PIN, phone: PHONE });
 
     const rows = await metas();
     expect(rows.length).toBeGreaterThan(15);
@@ -84,6 +84,6 @@ describe("audit metadata scrubber (S-160, T-31)", () => {
     expect(bad).toEqual([]);
     expect(rows.find((r) => r.action === "careless.call")!.meta).toContain(SCRUBBED);
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM persons")).toBeTruthy();
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
   });
 });

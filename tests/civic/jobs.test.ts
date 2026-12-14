@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { audit, createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord } from "../../server/civic/core";
+import { audit, createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, auditAsync } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createCivicRouter } from "../../server/civic/index";
 import { defaultJobs, jobsStatus, resetJobsForTests, runAllJobs, runJob, startJobs, stopJobs } from "../../server/civic/jobs";
@@ -61,10 +61,10 @@ describe("job scheduler (S-66)", () => {
     expect(s.alarm).toBeNull();
   }, 120_000); // 25 simulated hours of every job tick: slow on a loaded machine or a two-core CI runner, not a logic fault
 
-  it("@E2E-81 anchorAuditHead publishes to the anchor sink", () => {
+  it("@E2E-81 anchorAuditHead publishes to the anchor sink", async () => {
     const got: AnchorRecord[] = [];
     setAnchorSink({ publish: (r) => { got.push(r); }, list: () => got });
-    audit("system", "x.test", "obj");
+    await auditAsync("system", "x.test", "obj");
     startJobs({ force: true });
     expect(runJob("anchorAuditHead", T0)).toBe(true);
     expect(got.length).toBe(1);

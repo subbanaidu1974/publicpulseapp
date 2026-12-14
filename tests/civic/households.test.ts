@@ -9,6 +9,7 @@ import { eraseDependentsAt18, householdRouter, INVITE_TTL_MS } from "../../serve
 import { attest, grantVolunteerAsync, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";
 import { expirePendingEnrolmentsAsync, getEnrolmentContext, sampleEnrolmentsForRecheck } from "../../server/civic/identity/enrolment";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { columns, failOn, tableNames } from "./mysqlapp/tables";
 
 let server: Server;
 let base: string;
@@ -62,7 +63,6 @@ describe("households: adult invite (S-21)", () => {
     expect(smsOutbox[0].text).toMatch(/[ఀ-౿]/);
 
     // Pending state: no member row, no plaintext number anywhere in the household tables, only a hash.
-    const db = getDb();
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM hh_member WHERE status='accepted'")).toEqual({ c: 0 });
     const dump = JSON.stringify([await identityDb().all("SELECT * FROM hh_invite"), await identityDb().all("SELECT * FROM hh_member"), await identityDb().all("SELECT * FROM hh_household")]);
     expect(dump).not.toContain(PHONE);
@@ -81,7 +81,7 @@ describe("households: adult invite (S-21)", () => {
     const pin = await identityDb().get("SELECT pin_salt, pin_hash FROM persons WHERE id=?", [spouse.id]) as { pin_salt: string; pin_hash: string };
     expect(pin.pin_hash).not.toContain("4821");
     expect(await verifyPinAsync("4821", pin.pin_salt, pin.pin_hash)).toBe(true); // stored once, in identity
-    expect(await identityDb().get("SELECT name FROM sqlite_master WHERE name='hh_pin'")).toBeUndefined();
+    expect(await tableNames(identityDb())).not.toContain("hh_pin");
     expect((await call(spouse.token, "POST", "/invites/accept", { inviteId, pin: "4821" })).status).toBe(409); // single use
 
     // Head roster: members and statuses only. No answers, no phone, no pin fields.
@@ -151,9 +151,8 @@ describe("households: minor dependents (S-22)", () => {
     const ok = await call(head.token, "POST", "/dependents", { relation: "daughter", yearOfBirth: yr - 8, parentalConsentVersion: "v1", name: "Asha" });
     expect(ok.status).toBe(201);
 
-    const db = getDb();
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM consents WHERE person_id=? AND purpose='minor_dependent' AND version='v1'", [head.id])).toEqual({ c: 1 });
-    const cols = (await identityDb().all("PRAGMA table_info(hh_member)") as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "hh_member")).map((c) => c.name);
     expect(cols).not.toContain("name");
     const row = await identityDb().get("SELECT * FROM hh_member WHERE id=?", [ok.body.id]) as Record<string, unknown>;
     expect(row.person_id).toBeNull(); // no account, so no possible survey access
@@ -178,7 +177,6 @@ describe("households: minor dependents (S-22)", () => {
     const small = (await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: yr - 3, parentalConsentVersion: "v1" })).body.id;
     expect(await eraseDependentsAt18(new Date())).toBe(0);
     expect(await eraseDependentsAt18(new Date(yr + 1, 5, 1))).toBe(1); // the 17-year-old turns 18 next year
-    const db = getDb();
     expect(await identityDb().get("SELECT 1 FROM hh_member WHERE id=?", [kid])).toBeUndefined();
     expect(await identityDb().get("SELECT 1 FROM hh_member WHERE id=?", [small])).toBeDefined();
     // Members never see dependents' details.
@@ -264,7 +262,6 @@ describe("households: volunteer enrolment (S-136)", () => {
     const r = await call(vol.token, "POST", "/volunteer/enrol", body("9222222222", { label: "Lakshmi" }));
     expect(r.status).toBe(201);
     expect(r.body.status).toBe("pending");
-    const db = getDb();
     const p = await identityDb().get("SELECT pin_hash, flags, tier FROM persons WHERE id=?", [r.body.personId]) as { pin_hash: string | null; flags: string; tier: string };
     expect(p.pin_hash).toBeNull();
     expect(JSON.parse(p.flags)).toContain("pending_activation");
@@ -417,14 +414,13 @@ describe("households: atomic erasure and deletion", () => {
     const yr = new Date().getFullYear();
     await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: yr - 17, parentalConsentVersion: "v1" });
     await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: yr - 16, parentalConsentVersion: "v1" });
-    const db = getDb();
-    await identityDb().exec(`CREATE TRIGGER boom BEFORE DELETE ON hh_member WHEN OLD.year_of_birth = ${yr - 16} BEGIN SELECT RAISE(ABORT,'boom'); END`);
+    const restore = await failOn(identityDb(), "boom", "DELETE", "hh_member", `OLD.year_of_birth = ${yr - 16}`);
     const cnt = async () => (await identityDb().get("SELECT COUNT(*) AS c FROM hh_member WHERE status='dependent'") as { c: number }).c;
     const start = await cnt();
     try {
       await expect((async () => await eraseDependentsAt18(new Date(yr + 5, 1, 1)))()).rejects.toThrow();
       expect(await cnt()).toBe(start);
-    } finally { await identityDb().exec("DROP TRIGGER boom"); }
+    } finally { await restore(); }
     expect(await eraseDependentsAt18(new Date(yr + 5, 1, 1))).toBeGreaterThanOrEqual(2);
   });
 
@@ -436,7 +432,6 @@ describe("households: atomic erasure and deletion", () => {
     await call(head.token, "POST", "/dependents", { relation: "son", yearOfBirth: new Date().getFullYear() - 4, parentalConsentVersion: "v1" });
     expect((await call(m.token, "DELETE", "/")).status).toBe(403);
     expect((await call(head.token, "DELETE", "/")).status).toBe(200);
-    const db = getDb();
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM hh_household WHERE head_person_id=?", [head.id])).toEqual({ c: 0 });
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM hh_member WHERE person_id=?", [m.id])).toEqual({ c: 0 });
     expect((await call(head.token, "GET", "/mine")).status).toBe(404);
