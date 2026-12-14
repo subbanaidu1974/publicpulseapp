@@ -125,3 +125,57 @@ esac`);
     expect(run({}, "check").stderr).toContain("more than 10 minutes");
   });
 });
+
+describe.skipIf(!bash)("point-in-time restore refuses to restore less than asked @E2E-501", { timeout: 120_000 }, () => {
+  let dir = "";
+  const at = (...p: string[]) => path.join(dir, ...p);
+  const uuid = "11111111-2222-3333-4444-555555555555";
+  const seal = (file: string, data: Buffer | string) => {
+    fs.writeFileSync(at("plain"), data);
+    const r = spawnSync(bash!, ["-c", `gzip -c plain | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:mysql/secrets/backup.key -out '${file}'`], { cwd: dir, encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+  };
+  const log = (n: number, ...events: Buffer[]) => seal(`logs/pp-binlog-${uuid}-binlog.00000${n}.gz.enc`, binlog(...events));
+  const dump = (head: string) => seal("pp-20261214T100000Z.sql.gz.enc", `${head}\n-- Dump completed\n`);
+  const position = `-- PP-SERVER-UUID ${uuid}\n-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='binlog.000002', SOURCE_LOG_POS=31;`;
+  const pitr = (until: string) => spawnSync(bash!, ["mysql/pitr.sh", "pp-20261214T100000Z.sql.gz.enc", "logs", until], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, DC: "bash fake-compose.sh", APP_IMAGE: "none" },
+  });
+  const refuses = (until: string, why: string) => {
+    const r = pitr(until);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(why);
+    expect(fs.existsSync(at("loaded")), "nothing may be loaded").toBe(false);
+  };
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-pitr-"));
+    fs.mkdirSync(at("mysql", "secrets"), { recursive: true });
+    fs.mkdirSync(at("logs"));
+    for (const f of ["pitr.sh", "binlog-cut.mjs"]) fs.copyFileSync(path.join(root, "deploy", "mysql", f), at("mysql", f));
+    fs.writeFileSync(at("mysql", "restore.sh"), "touch loaded\n");
+    fs.writeFileSync(at("mysql", "secrets", "backup.key"), "test-only-key\n");
+    // the only compose call before the load: node in the app image, reading one log
+    fs.writeFileSync(at("fake-compose.sh"), 'while [ "$1" != --input-type=module ]; do shift; done\nPP_BINLOG_CUT=1 exec node "$@"\n');
+    dump(position);
+  });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it("refuses a missing first log, a hole, a time the logs do not reach, and a dump without a position", () => {
+    refuses("latest", "no copy of binlog.000002");
+    log(2, commit("2026-12-14T10:01:00Z"));
+    log(4, commit("2026-12-14T10:05:00Z"));
+    refuses("latest", "binlog.000003 is missing");
+    fs.rmSync(at("logs", `pp-binlog-${uuid}-binlog.000004.gz.enc`));
+    refuses("2026-12-14T10:30:00Z", "reach only 2026-12-14T10:01:00.000Z");
+    refuses("2026-12-14T09:00:00Z", "before this dump");
+    dump("-- MySQL dump");
+    refuses("latest", "cannot be rolled forward");
+  });
+
+  it("refuses a log that is cut short", () => {
+    const whole = binlog(commit("2026-12-14T10:01:00Z"));
+    seal(`logs/pp-binlog-${uuid}-binlog.000002.gz.enc`, whole.subarray(0, whole.length - 5));
+    refuses("latest", "cut short");
+  });
+});
