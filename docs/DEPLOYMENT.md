@@ -65,7 +65,7 @@ docker compose up -d --build
 - Multi-stage on `node:24-bookworm-slim` (engines are `>=22.13`; `node:sqlite` needs 22.5+). Production dependencies only; Vite is loaded lazily and only in dev.
 - Runs as the non-root `node` user. The healthcheck calls `/healthz`.
 - All state is under `/var/lib/pulse` (one volume): the four store files `civic.identity.db`, `civic.issues.db`, `civic.survey.db`, `civic.audit.db` (and WAL files; a pre-split `civic.db` is imported once and kept read-only as a backup; `docs/STORES.md`), `media/`, `anchors/audit-anchors.jsonl`, `backups/`. Back the volume up at the infrastructure level as well, and keep the anchor file somewhere an attacker with the DB cannot rewrite (see `docs/THREAT_MODEL.md`).
-- Run one replica until the MySQL cutover (S-256). SQLite is single-writer; several replicas are wired in `docker-compose.replicas.yml` and sections 8 to 11.
+- Run one replica while any store is on SQLite (the default, and every deployment today). Several replicas need every store on MySQL: sections 8 to 11.
 - The image contains `dist/scripts/backup.cjs` and `dist/scripts/restore-drill.cjs`: `docker compose exec app node dist/scripts/backup.cjs`.
 
 ## 5. Observability endpoints
@@ -96,11 +96,20 @@ Every variable the code reads is documented in `.env.example` (enforced in CI by
 
 Migrations run at startup. Each applied migration stores a sha256 of its SQL; the server refuses to start if an applied migration's SQL changed (never edit an applied migration, add a new one). When migrations are pending on a non-empty database a copy is written first to `<db dir>/backups/pre-migrate-<timestamp>.db` (newest 5 kept). Rollback procedure: `docs/RUNBOOK.md`.
 
-That is today's single server on SQLite. Sections 8 to 10 are for the MySQL set-up and several servers, which do not exist in production yet.
+That is today's single server on SQLite. Sections 8 to 11 are for the MySQL set-up and several servers, which do not exist in production yet.
 
 ## 8. Several app servers and the migration job (S-275)
 
-**Status, said plainly.** The application still keeps identity, issues, survey and audit data in SQLite files on the server's own disk. The cutover to MySQL is S-256 and has not happened; the owner has not yet decided hosting, provider or budget (S-246). **The application therefore stays at one replica until the cutover.** Two servers on SQLite would each hold their own copy of the data. What already works across servers: the job leases and the edge rate limit on the shared store (`CIVIC_SHARED_DB_URL`, `docs/backend/BACKEND_ROADMAP.md`), and the migration job below. Nothing in this section has been rehearsed: no image was built, nothing was started from `docker-compose.replicas.yml`, and no rolling update or rollback was run anywhere.
+**Status, said plainly.** Identity, issues, survey and audit data can run on MySQL (`PP_<STORE>_STORE=data`, one-way, off by default, `docs/backend/MYSQL_ON_VPS.md`), and so can the content, history, shared and idempotency stores (section 10). Three servers with everything on MySQL have been run, updated and rolled back on one developer machine (section 11). No server anyone uses runs more than one replica: hosting, provider and budget are not decided (S-246). **A deployment with any store on SQLite must stay at one replica**, because each server would hold its own copy of the data.
+
+What several servers need beyond the databases:
+
+- the same key material (`CIVIC_DEV_MASTER_KEY` on staging; a shared key provider in production), or one server cannot read what another wrote;
+- one copy of the two records of the store switch (`PP_STORE_CUTOVER_MARKER`, `PP_AUDIT_CUTOVER_MARKER`) and of the audit anchors, on storage every server sees;
+- a shared object store for media. The local-folder store is for development; the rehearsal shares one volume, which only works on one machine;
+- synchronised clocks (job leases and the shared limiter use each server's time).
+
+Still per server: the survey respond limiter (in memory, owner decision), the OTP smoothing queue, circuit breakers and concurrency caps. There is no Redis (owner deferred it).
 
 **The migration job.** `npm run db:migrate` (`scripts/db-migrate.ts`; in the image `node dist/scripts/db-migrate.cjs`) brings each MySQL database to the current migrations and exits. The servers do not migrate MySQL themselves. It reads one variable per database, `PP_MIGRATE_<NAME>_URL`, with NAME one of `IDENTITY`, `ISSUES`, `SURVEY`, `AUDIT`, `SHARED`, `CONTENT`, `HISTORY`, `IDEMPOTENCY`, the user in it having DDL rights on that database (the application users do not, `docs/backend/DB_SECURITY.md`); `PP_MIGRATE_<NAME>_PASSWORD` replaces the password, `PP_DB_TLS_CA` names the CA file. A database with no variable is skipped by name.
 
@@ -110,11 +119,13 @@ That is today's single server on SQLite. Sections 8 to 10 are for the MySQL set-
 - A failed MySQL migration cannot be rolled back (MySQL commits DDL as it goes): read `docs/backend/MIGRATIONS.md` for the manual fix, correct the migration, run the job again.
 - Tested: on SQLite (apply once, second run empty, status, drift, stop at failure, usage errors). The MySQL test (two jobs at the same moment, each migration applied once) is written and runs when `MYSQL_TEST_URL` is set; see the handover for whether it was run.
 
-**Compose for several servers.** `docker-compose.replicas.yml` runs `migrate` once, then `app` (three replicas, health check on `/readyz`) behind an nginx (`deploy/nginx.replicas.conf`). It validates with `docker compose config` and has never been started. It is the wiring to use after the cutover.
+**Compose for several servers.** `docker-compose.replicas.yml` runs `migrate` once, then `app` (three replicas, health check on `/readyz`) behind an nginx (`deploy/nginx.replicas.conf`). It validates with `docker compose config` and has never been started; the file that has been run is `deploy/docker-compose.rehearsal.yml` (section 11), and it lists every setting a replica needs.
 
-## 9. Rolling update (not rehearsed)
+**In the deploy pipeline.** For an app whose settings file has `DB_COMPOSE_FILE` (People Pulse: `deploy/docker-compose.mysql.staging.yml`), and only once a `PP_<STORE>_STORE=data` line is in its settings file, `app-deploy.sh up` asks the new image whether the databases are behind (`db-migrate --status`) before it replaces the app. If nothing is pending, nothing happens. If something is, it dumps the databases (`mysql/dump.sh`), runs `db-migrate`, then `db-users`, then deploys. It stops, with the running release untouched, when the databases cannot be asked, an applied migration was edited, the dump fails or a job fails. It never recreates the MySQL container. Test: `deploy/vps/test/db-upgrade-test.sh` (stubbed, needs no network). **Not yet run on a server or on real data** (S-256 stays open).
 
-The rule that makes a rolling update possible is the one the migration runner already has: **expand, then contract**. A migration only adds (tables, columns, indexes). The code that stops using something ships one release later, and only then does a migration remove it. During an update old and new servers run together against the same schema, so every migration of a release must work with the previous release's code.
+## 9. Rolling update
+
+The rule that makes a rolling update possible is the one the migration runner already has: **expand, then contract**. A migration only adds (tables, columns, indexes). The code that stops using something ships one release later, and only then does a migration remove it. During an update old and new servers run together against the same schema, so every migration of a release must work with the previous release's code. A column added to a switched store must be nullable or have a default, or the previous release can neither write to the table nor start again.
 
 1. Take a backup (`docs/RUNBOOK.md` section 1) and confirm the last restore drill passed.
 2. Build the new image and tag it with the version (never `latest` in production).
@@ -122,7 +133,7 @@ The rule that makes a rolling update possible is the one the migration runner al
 4. Replace the servers one at a time: stop one, start it on the new image, wait until `/readyz` answers 200 and the proxy shows it healthy, then the next. With plain Compose this is a loop of `docker compose up -d --no-deps --scale app=N` steps or recreating single containers; `deploy.update_config` in the file only takes effect under Swarm.
 5. Watch `/metrics` (5xx share, `pulse_job_last_ok`) for ten minutes before declaring done.
 
-**Rollback.** Because migrations only add, the previous image still works on the new schema: put the previous tag back, one server at a time, with the same health check. Do not run a down-migration; there are none. A migration that must be undone is undone by a new migration after the data was checked. If the new release wrote data the old code cannot read, restore from the backup of step 1 (`docs/RUNBOOK.md` section 4), which loses what was written since.
+**Rollback.** Because migrations only add, the previous image still works on the new schema: put the previous tag back, one server at a time, with the same health check. On a switched store the previous release accepts a database a newer release has migrated, with extra columns that are nullable or have a default. **Releases built before this check (up to 2026-12-13) compare columns exactly: after an upgrade that adds a column they cannot be restarted, so fix forward.** Do not run a down-migration; there are none. A migration that must be undone is undone by a new migration after the data was checked. If the new release wrote data the old code cannot read, restore from the backup of step 1 (`docs/RUNBOOK.md` section 4), which loses what was written since.
 
 ## 10. Environment reference for the MySQL set-up
 
@@ -131,9 +142,10 @@ Authoritative list: `.env.example` (every variable the code reads, enforced by `
 | Variable | Read by | Meaning |
 |---|---|---|
 | `PP_MIGRATE_<NAME>_URL`, `PP_MIGRATE_<NAME>_PASSWORD` | `db-migrate` job | DDL user of one database |
-| `PP_DB_<STORE>_URL`, `PP_DB_<STORE>_PASSWORD`, `PP_DB_TLS_CA` | the data layer (S-272) | the application user of one store, and the CA file; the running application does not use MySQL for these stores yet |
-| `CIVIC_SHARED_DB_URL`, `CIVIC_SHARED_DB_POOL` | job leases, edge rate limit | the shared store of several servers (works today) |
-| `CIVIC_IDEMPOTENCY_DB` | `Idempotency-Key` | its own SQLite file today |
+| `PP_<STORE>_STORE`, `PP_DB_<STORE>_URL`, `PP_DB_<STORE>_PASSWORD`, `PP_DB_TLS_CA` | the data layer (S-272, S-256) | switch of one store, its application user, and the CA file |
+| `CIVIC_SHARED_DB_URL`, `CIVIC_SHARED_DB_POOL`, `CIVIC_RATE_STORE` | job leases, shared limits | the shared store of several servers |
+| `CIVIC_IDEMPOTENCY_DB_URL` (else `CIVIC_IDEMPOTENCY_DB`) | `Idempotency-Key` | MySQL with several servers (a retry may reach another one); else its own SQLite file |
+| `MEDIA_DB_URL`, `HISTORY_DB_URL` | content and history stores | these two do not read `PP_DB_TLS_CA`: with a private CA set `NODE_EXTRA_CA_CERTS` too |
 | `CIVIC_ISSUES_READ_DB_URL` | public issue list and feed | optional read-only database; none exists |
 | `TRUST_PROXY` | rate limits | the number of proxy hops (1 behind the nginx of the replicas file) |
 
@@ -154,7 +166,20 @@ Both send `Cache-Control: no-store` and are kept out of the request log. Behavio
 
 **TLS to the database:** refused at startup in production unless every connection uses TLS (`docs/backend/DB_SECURITY.md`, "Startup validation").
 
-**Rehearsal:** `npm run deploy:rehearse` (`scripts/deploy-rehearsal.sh`, `deploy/docker-compose.rehearsal.yml`). It needs Docker, openssl and curl and does this on one machine, with throwaway data: builds two releases, starts a MySQL whose certificate (made by the script) names the host, runs the migration job twice at once over TLS with the production rules, starts three app servers behind nginx, probes `/readyz` through the proxy every 100 ms while replacing the servers one at a time with the new release, and again while rolling back to the old one; it fails on any non-200. **Status: run once, 2026-12-11, on a developer laptop with Docker Desktop: passed.** Both migration jobs exited 0 (one applied the four baselines, the other found them up to date), the update to v2 took 77 probes with 0 failures and the rollback to v1 83 probes with 0 failures. Not yet run in CI or on any server. It rehearses the mechanics only: the app servers still use SQLite (S-256), no real hosting, provider or secrets manager is involved, and sizes are tiny.
+**Rehearsal:** `npm run deploy:rehearse` (`scripts/deploy-rehearsal.sh`, `deploy/docker-compose.rehearsal.yml`). It needs Docker, openssl, curl and node, and does this on one machine with throwaway data: builds release v1 and a v2 that carries one schema upgrade (a new column); starts a MySQL whose certificate names the host; runs the migration job twice at once over TLS, then the users job; starts one server on SQLite, copies its stores to MySQL with the cutover tool; starts three servers behind nginx with every store on MySQL; checks that a session and an `Idempotency-Key` work on every server and runs the limit test below; then, probing `/readyz` (every 100 ms) and a signed-in read (every 500 ms) through the proxy, runs the v2 migration job, restarts one server still on v1, updates one server at a time to v2 and rolls back to v1. Any answer that is not 200 fails it. `REHEARSAL_BASE_IMAGE=<image>` builds the bundles on the host and lays them over an image of the same `package-lock.json`, so nothing is downloaded.
 
+**Status: run 2026-12-13 on a developer laptop with Docker Desktop, with `REHEARSAL_BASE_IMAGE`: passed.** Update to v2: 223 readiness probes and 91 signed-in reads, 0 failed. Rollback to v1: 165 and 71, 0 failed. Not run: the variant that builds the images from the `Dockerfile` (it was run on 2026-12-11 with the earlier script), CI, any server. Sizes are tiny, and probes are reads: a write in flight on a server that stops is not retried by the proxy.
+
+**Shared limits under load (S-264).** `npx tsx scripts/load/shared-limits.ts` starts 2 or 3 servers on one shared store and floods them from one address; `--url` runs it against a running cluster; `--control` leaves the shared store out and must fail. Measured 2026-12-13 on the same laptop (MySQL 8.4 in Docker):
+
+| Run | Issue export (limit 20 an hour) | Public API (120 burst + 20/s) | Sign-up codes |
+|---|---|---|---|
+| 3 servers, MySQL, 10 s | 20 of 80 | 319 of 9,710 (limit 320) | not run |
+| 2 servers, MySQL, 30 s | 20 of 80 | 717 of 80,996 (limit 722) | not run |
+| 3 servers, SQLite file, 10 s | 20 of 80 | 319 of 62,709 (limit 320) | not run |
+| 3 replicas behind nginx, all on MySQL | 20 of 80 | 319 of 35,063 (limit 320) | 3 of 12 for one phone; 8 of 42 for one address (limit 10) |
+| control: 3 servers, no shared store | 60 of 80 | 957 of 129,952 (limit 320) | not run |
+
+The limits are exact only while the shared store answers within `CIVIC_SHARED_RATE_TIMEOUT_MS` (1 s). When it does not, each server limits by itself (never refusing everyone) and counts it in `pulse_shared_rate_fallbacks_total`: alert on that. The issue export still has its own per-server limit then; the sign-up code limits are in the identity store and refuse when it cannot answer.
 
 **API documentation:** `npm run backend:openapi` validates the merged contract (`docs/backend/openapi.yaml` plus `openapi.routes.yaml`: version, `$ref`s, unique operation ids, path parameters, response codes, security names) and rewrites `docs/backend/api.html`, a self-contained page with no script or external file that any static host can serve; a test fails when it is stale. Where it is served is not decided (no hosting exists); `docs/backend/API_REFERENCE.md` is the Markdown form.
