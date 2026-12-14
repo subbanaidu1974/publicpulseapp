@@ -181,4 +181,20 @@ describe("admin library videos (S-269) @E2E-399", () => {
     expect((await call("POST", `${M}/admin/library-videos/${v2}/takedown`, a, {}, {}, true)).status).toBe(404);
     expect(auditActions()).toEqual(expect.arrayContaining(["media.library.takedown", "media.delete", "media.purged", "videocast.recall", "videocast.reject"]));
   });
+
+  it("deleting the file of a listed library video is refused, so no item is left pointing at nothing", async () => {
+    const a = await mkAdmin(), b = await mkAdmin(), member = await mkPerson();
+    const id = await uploadVideo(a, 7);
+    const v = (await register(a, id)).json.video_id as string;
+    const del = () => call("DELETE", `${M}/${id}`, a);
+    expect([(await del()).status, (await del()).json.code]).toEqual([409, "library_video_in_use"]); // waiting for approval
+    await call("POST", `${V}/admin/${v}/approve`, b);
+    expect((await del()).json.code).toBe("library_video_in_use"); // live
+    expect((await call("DELETE", `${M}/${id}`, member)).status).toBe(404); // a member learns nothing
+    expect((await call("GET", V + "/", member)).json.items).toHaveLength(1);
+    expect((await call("GET", `${M}/${id}/content`, member)).status).toBe(200);
+    // Once the item is recalled, nothing lists the file and it may be deleted directly.
+    expect((await call("POST", `${V}/admin/${v}/recall`, a, {})).status).toBe(200);
+    expect((await del()).status).toBe(204);
+  });
 });

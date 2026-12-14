@@ -24,6 +24,7 @@ import { PhotoSubmissions } from "./data/repos/photoSubmissions";
 import { asyncRoute } from "./data/http";
 import { getMediaScanner } from "./civic/issues/media";
 import { rateLimiter, sharedLimit } from "./security";
+import { readStored } from "./media/serve";
 
 registerMigration("photo_submissions_001", `
 CREATE TABLE IF NOT EXISTS photo_submissions (
@@ -160,7 +161,10 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
     if (!claimedName || !holder || !contact) return err(res, 400, "Your name, the credit line and a contact are required", "missing_fields");
     const kind = sniff(body);
     if (!kind) return err(res, 415, "Only JPEG and PNG photos are accepted", "bad_type");
-    const verdict = await getMediaScanner().scan(body, { kind: "photo", mime: kind.mime });
+    let verdict: Awaited<ReturnType<ReturnType<typeof getMediaScanner>["scan"]>>;
+    // A scanner that does not answer refuses the photo and nothing is saved; unhandled, the rejection would take this Express 4 server down.
+    try { verdict = await getMediaScanner().scan(body, { kind: "photo", mime: kind.mime }); }
+    catch { return err(res, 503, "The safety check is unavailable, try again later", "scanner_unavailable"); }
     if (!verdict.ok) return err(res, 422, "The file was refused by the safety check", "scan_failed");
     const clean = stripMetadata(body, kind.mime);
     if (!clean) return err(res, 422, "The image file could not be read", "bad_image");
@@ -193,7 +197,11 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
   router.get("/photos/admin/submissions/:id/file", requireRole("admin"), asyncRoute(async (req, res) => {
     const row = await repo().fileAndMime(String(req.params.id));
     if (!row) return err(res, 404, "No such submission", "not_found");
-    res.set({ "Cache-Control": "no-store", "Content-Type": row.mime }).sendFile(path.join(dir(), row.file));
+    const copy = await readStored("photo_submission", String(req.params.id)); // a migrated photo comes from the object store (S-259)
+    if (copy.state === "withdrawn") return err(res, 404, "No such submission", "not_found");
+    res.set({ "Cache-Control": "no-store", "Content-Type": row.mime });
+    if (copy.state === "stored") return void res.send(copy.data);
+    res.sendFile(path.join(dir(), row.file));
   }));
 
   router.post("/photos/admin/submissions/:id/decide", requireRole("admin"), express.json({ limit: "4kb" }), asyncRoute(async (req, res) => {

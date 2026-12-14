@@ -21,6 +21,7 @@ import { registryNow } from "../surveys/types";
 import { consultations, currentContent, getConsultation, isOwner, logEvent, staffRole, visible } from "./registry";
 import { consultActor, fail, isRefusal, iso, lim, refusal, str, trim, wrap } from "./types";
 import type { ClauseContent, ConsultationContent } from "./types";
+import { readStored } from "../../media/serve";
 
 export const staffRouter = Router();
 
@@ -164,7 +165,8 @@ staffRouter.get("/:id/clauses/:n/audio/:group", wrap(async (req, res) => {
   if (a.status !== "recorded" || !(await consultations().isAudioReviewed(c.id, n, group, a.file_id))) return miss(409, "audio_not_reviewed", { status: a.status === "recorded" ? "recorded" : "placeholder" });
   const f = await consultations().audioFile(c.id, a.file_id);
   const abs = f ? path.join(audioDir(), f.path) : "";
-  if (!f || !abs.startsWith(audioDir() + path.sep) || !fs.existsSync(abs)) return miss(404, "audio_file_missing");
+  const copy = f ? await readStored("consultation_audio", f.id) : null; // a migrated recording comes from the object store (S-259)
+  if (!f || copy?.state === "withdrawn" || (copy?.state !== "stored" && (!abs.startsWith(audioDir() + path.sep) || !fs.existsSync(abs)))) return miss(404, "audio_file_missing");
   // Content that may still be replaced by a correction (in review) is never cached; settled content may be.
   res.setHeader("Cache-Control", c.status === "in_review" ? "no-store" : "public, max-age=300");
   res.setHeader("Content-Type", f.mime);
@@ -179,6 +181,7 @@ staffRouter.get("/:id/clauses/:n/audio/:group", wrap(async (req, res) => {
   if (rg) { res.status(206); res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`); }
   res.setHeader("Content-Length", String(end - start + 1));
   if (req.method === "HEAD") { res.end(); return; }
+  if (copy?.state === "stored") { res.end(copy.data.subarray(start, end + 1)); return; }
   const stream = fs.createReadStream(abs, { start, end });
   stream.on("error", () => { if (!res.headersSent) fail(res, 500, "internal_error"); else res.destroy(); });
   stream.pipe(res);

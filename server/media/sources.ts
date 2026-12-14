@@ -38,6 +38,8 @@ export interface SourceItem {
   skip: string | null;
   /** The file's bytes as stored, or null when the file is missing. */
   read(): Promise<Buffer | null>;
+  /** Delete the local file. Only the finalize step (finalize.ts) calls this. */
+  remove(): Promise<void>;
 }
 
 /** Where the migrated objects of a source start in `source_ref`. */
@@ -55,6 +57,9 @@ const reader = (file: string | null) => async (): Promise<Buffer | null> => {
   try { return await fs.readFile(file); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 };
 
+const remover = (file: string | null) => async (): Promise<void> => { if (file) await fs.rm(file, { force: true }); };
+const local = (file: string | null) => ({ read: reader(file), remove: remover(file) });
+
 export interface SourceReader { name: SourceName; list(offset: number, limit: number): Promise<SourceItem[]> }
 
 const issueMedia: SourceReader = {
@@ -69,7 +74,7 @@ const issueMedia: SourceReader = {
       createdAt: r.created_at, retentionUntil: r.retain_until, sealed: true, expectBytes: Number(r.bytes), expectSha: null,
       // An upload not tied to a report is purged by the existing job within a day; a copy would outlive its retention rule.
       skip: !/^[0-9a-f]{32}$/.test(r.id) ? "bad_id" : r.kind !== "photo" ? "voice_note_has_no_purpose" : !r.issue_id ? "unattached_upload" : null,
-      read: reader(inside(path.resolve(mediaDir()), path.basename(r.file))),
+      ...local(inside(path.resolve(mediaDir()), path.basename(r.file))),
     }));
   },
 };
@@ -84,7 +89,7 @@ const photoSubmissions: SourceReader = {
       ownerItem: /^[A-Za-z0-9_-]{1,64}$/.test(r.id) ? r.id : null, createdAt: r.created_at, retentionUntil: null, sealed: false, expectBytes: Number(r.bytes), expectSha: r.sha256,
       // Public material is only what a reviewer approved. Pending and rejected photos stay where they are: this tool has no private home for them.
       skip: r.status !== "approved" ? "not_approved" : null,
-      read: reader(inside(photosDir(), path.basename(r.file))),
+      ...local(inside(photosDir(), path.basename(r.file))),
     }));
   },
 };
@@ -97,9 +102,21 @@ const consultationAudio: SourceReader = {
     return rows.map((r): SourceItem => ({
       source: "consultation_audio", ref: r.id, mediaId: derivedId("consultation_audio", r.id), purpose: "consultation_audio", mime: r.mime, ownerId: r.uploader_pseudonym,
       ownerItem: r.id.length <= 64 ? r.id : null, createdAt: r.uploaded_at, retentionUntil: null, sealed: false, expectBytes: Number(r.bytes), expectSha: r.sha256, skip: null,
-      read: reader(inside(path.resolve(audioDir()), r.path)),
+      ...local(inside(path.resolve(audioDir()), r.path)),
     }));
   },
 };
+
+/**
+ * Write a submitted photo's local file back if it is gone (finalize removed it). Used before the copy of a photo that is no longer approved is
+ * removed (owners.ts): the submission still exists, so its picture must not be lost with the public copy.
+ */
+export async function restorePhotoFile(ref: string, data: Buffer): Promise<void> {
+  const row = await (await identityDb()).get<{ file: string }>("SELECT file FROM photo_submissions WHERE id = ?", [ref]);
+  const file = row ? inside(photosDir(), path.basename(row.file)) : null;
+  if (!file) return;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  try { await fs.writeFile(file, data, { mode: 0o600, flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+}
 
 export const SOURCES: Record<SourceName, SourceReader> = { issue_media: issueMedia, photo_submission: photoSubmissions, consultation_audio: consultationAudio };

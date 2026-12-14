@@ -14,7 +14,11 @@ export async function scanContent(data: Buffer, mime: string, scanner: MediaScan
   const ctx = { kind: mime.startsWith("image/") ? "photo" as const : "voice" as const, mime };
   // A real scanner gets the whole file. The heuristic one gets it in overlapping windows, so every byte is looked at whatever the size;
   // the size limit for a media object is the purpose cap, checked before the upload starts.
-  if (scanner.name !== "heuristic" || data.length <= WINDOW) return scanner.scan(data, ctx);
+  return scanner.name === "heuristic" ? heuristicWindows(data, ctx, scanner) : scanner.scan(data, ctx);
+}
+
+export async function heuristicWindows(data: Buffer, ctx: Parameters<MediaScanner["scan"]>[1], scanner: MediaScanner): Promise<ScanVerdict> {
+  if (data.length <= WINDOW) return scanner.scan(data, ctx);
   for (let from = 0; from < data.length; from += WINDOW - OVERLAP) {
     const part = data.subarray(from, from + WINDOW);
     const v = await scanner.scan(from === 0 ? part : Buffer.concat([data.subarray(0, HEAD), part]), ctx);

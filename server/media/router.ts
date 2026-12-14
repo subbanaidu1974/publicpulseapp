@@ -9,13 +9,15 @@ import { requireMfa } from "../civic/admin/routes";
 import { parseRange } from "../civic/consultations/staff";
 import { Bad } from "../civic/videocast";
 import { isProductionEnv } from "../civic/guards";
-import { MediaError } from "../civic/issues/media";
+import { MediaError, setMediaScanner } from "../civic/issues/media";
 import { asyncRoute } from "../data/http";
 import { sendError as sendApiError } from "../http/errors";
 import { idempotent } from "../http/idempotency";
 import { matches } from "../http/etag";
-import { isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
+import { inUseByLibrary, isVideoId, listLibraryVideos, memberMayPlay, registerLibraryVideo, replaceLibraryVideo, takedownLibraryVideo, transcodeState } from "./admin";
+import { scannerFromEnv } from "./clamd";
 import { LocalObjectStore } from "./objectStore";
+import { storeConfigProblems } from "./storeSelect";
 import { contentDb } from "./db";
 import { immutableCache } from "./delivery";
 import "./purge"; // registers the hourly purge job
@@ -32,6 +34,7 @@ export function mediaProductionProblems(): string[] {
   const production = isProductionEnv();
   return [
     ...transcodeProblems(process.env, production),
+    ...storeConfigProblems(production),
     ...(production && storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : []),
   ];
 }
@@ -81,6 +84,9 @@ function sendBytes(res: Response, data: Buffer, mime: string, cache: string, ran
 export function createMediaStoreRouter(): Router {
   const problems = mediaProductionProblems();
   if (problems.length) throw new Error("media storage refuses to start in production: " + problems.join("; "));
+  // MEDIA_SCANNER=clamd covers every upload path, whether or not the media routes are on.
+  const scanner = scannerFromEnv();
+  if (scanner) setMediaScanner(scanner);
   const mediaStoreRouter = Router();
   mediaStoreRouter.use((_req, _res, next) => (uploadsEnabled() ? next() : next("router")));
 
@@ -182,7 +188,7 @@ export function createMediaStoreRouter(): Router {
   }));
 
   mediaStoreRouter.delete("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {
-    await deleteMedia(await actorOf(req), req.params.mediaId);
+    await deleteMedia(await actorOf(req), req.params.mediaId, new Date(), inUseByLibrary);
     res.setHeader("Cache-Control", "no-store");
     res.status(204).end();
   }));

@@ -7,6 +7,7 @@ import { idempotent } from "../../http/idempotency";
 import { sendError } from "../../http/errors";
 import * as svc from "./service";
 import { MediaError, getMediaAsync, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
+import { storedOrLocal } from "../../media/serve";
 import * as pub from "./public";
 import * as cur from "./curation";
 
@@ -112,7 +113,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     const m = await getMediaAsync(req.params.id);
     const issue = m?.issue_id ? await new IssueCore(issuesDb()).get(m.issue_id) : undefined;
     const allowed = !!m && (ownsMedia(m, req.person!.id) || issue?.moderation === "ok");
-    const buf = allowed ? readMediaFile(m!) : null;
+    const buf = allowed ? await storedOrLocal("issue_media", m!.id, () => readMediaFile(m!)) : null;
     if (!m || !buf) return void res.status(404).json({ error: "not found" });
     res.set({ "Content-Type": m.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'" });
     res.send(buf);

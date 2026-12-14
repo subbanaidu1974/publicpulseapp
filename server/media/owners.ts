@@ -11,29 +11,22 @@
  *
  * Two holds, per source, for a civic database that is wrong rather than cleaned up:
  *   - the owner table has no rows at all while copies are due to go (a new or wrong database). Nothing overrides this one.
- *   - more than OWNER_PURGE_LIMIT copies would go in one run. An operator who has checked the database names the source in
+ *   - more than OWNER_PURGE_LIMIT copies would go in one run (tombstones, which hold no bytes, are not counted). An operator who has checked the database names the source in
  *     PP_MEDIA_OWNER_PURGE_ALLOW (unset by default).
  * A hold is audited when it starts or changes, not on every run (remembered per process).
  */
 import crypto from "node:crypto";
 import { auditAsync } from "../civic/core";
-import { identityDb, issuesDb, surveyDb } from "../civic/core/asyncBridge";
-import type { Db } from "../data";
 import { contentDb } from "./db";
+import { OWNERS, ownerRowExists } from "./ownerRows";
 import { hasContent, remove } from "./purge";
-import { MediaRepo, type MediaObjectRow } from "./repo";
+import { isTombstone, MediaRepo, type MediaObjectRow } from "./repo";
+import { restorePhotoFile } from "./sources";
 import { objectStore } from "./service";
 
 const CHUNK = 500;
 /** More removals than this from one source in one run are not made: a wrong or empty civic database is more likely than that many leftovers. */
 export const OWNER_PURGE_LIMIT = 200;
-
-interface Owner { db: () => Db; table: string; live: string; linked: boolean }
-const OWNERS: Record<string, Owner> = {
-  issue_media: { db: issuesDb, table: "issue_media", live: "", linked: false },
-  photo_submission: { db: identityDb, table: "photo_submissions", live: " AND status = 'approved'", linked: true },
-  consultation_audio: { db: surveyDb, table: "consultation_audio_files", live: "", linked: true },
-};
 
 export async function linkOwner(source: string, ref: string, mediaId: string): Promise<void> {
   const o = OWNERS[source];
@@ -53,6 +46,15 @@ export const resetOwnerPurgeHolds = (): void => audited.clear();
 /** Sources whose limit the operator has lifted: PP_MEDIA_OWNER_PURGE_ALLOW, comma separated. */
 const allowed = (): Set<string> => new Set((process.env.PP_MEDIA_OWNER_PURGE_ALLOW ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
+/** A submission that is only no longer approved keeps its picture: the local file is written back first, if finalize had removed it. */
+async function keepLocalPhoto(row: MediaObjectRow, ref: string): Promise<void> {
+  if (row.state !== "ready") return; // a taken-down or erased photo is not written back
+  const data = row.object_key ? await objectStore().get(row.object_key) : null;
+  if (!data) return; // nothing left to keep
+  if (crypto.createHash("sha256").update(data).digest("hex") !== row.sha256) throw new Error("the stored photo does not match its checksum"); // kept for a person to look at
+  await restorePhotoFile(ref, data);
+}
+
 export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPurgeReport> {
   const r: OwnerPurgeReport = { purged: 0, held: 0, failed: 0 };
   if (!hasContent()) return r;
@@ -67,11 +69,15 @@ export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPu
       for (let i = 0; i < copies.length; i += CHUNK) {
         const chunk = copies.slice(i, i + CHUNK).map((row) => ({ row, ref: row.source_ref!.slice(source.length + 1) }));
         const live = new Set((await o.db().all<{ id: string }>(`SELECT id FROM ${o.table} WHERE id IN (${chunk.map(() => "?").join(",")})${o.live}`, chunk.map((c) => c.ref))).map((x) => x.id));
-        gone.push(...chunk.filter((c) => !live.has(c.ref)));
+        for (const c of chunk) {
+          if (live.has(c.ref)) continue;
+          if (isTombstone(c.row) && (await ownerRowExists(c.row.source_ref!))) continue; // stays until the row itself is gone
+          gone.push(c);
+        }
       }
       const reason = !gone.length ? null
         : !(await o.db().get(`SELECT id FROM ${o.table} LIMIT 1`)) ? "owner_table_empty" as const
-        : gone.length > OWNER_PURGE_LIMIT && !allow.has(source) ? "over_limit" as const : null;
+        : gone.filter((g) => !isTombstone(g.row)).length > OWNER_PURGE_LIMIT && !allow.has(source) ? "over_limit" as const : null; // tombstones hold no bytes
       if (reason) {
         r.held += gone.length;
         const key = reason + ":" + crypto.createHash("sha256").update(gone.map((g) => g.row.id).sort().join()).digest("hex");
@@ -81,6 +87,7 @@ export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPu
       audited.delete(source); // no hold now: the next one is news again
       for (const g of gone) {
         try {
+          if (source === "photo_submission") await keepLocalPhoto(g.row, g.ref);
           await unlinkOwner(source, g.ref); // first: a row must never point at an object that is gone
           await remove(repo, objectStore(), g.row);
           r.purged++; ids.push(g.row.id);

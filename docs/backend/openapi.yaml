@@ -77,6 +77,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /civic/media/{mediaId}:
     get:
       tags: [media]
@@ -95,10 +96,12 @@ paths:
       tags: [media]
       operationId: deleteMedia
       summary: Delete a media object (owner, or admin for takedown); purge is audited
+      description: The file of a library video that is waiting or live is refused (409 library_video_in_use); use the library takedown.
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /civic/media/{mediaId}/content:
     get:
       tags: [media]

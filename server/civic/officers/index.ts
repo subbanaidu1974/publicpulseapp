@@ -29,6 +29,7 @@ import { auditAsync, auditPrivilegedReadAsync, getKeys, hasRoleAsync, registerEr
 import { rateAllowAsync } from "../identity/service";
 import { RoleRequestError, insertRoleRequest, requireMfa } from "../admin/routes";
 import { MediaError, claimMediaAsync, getMediaAsync, readMediaFile } from "../issues/media";
+import { storedOrLocal } from "../../media/serve";
 import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_LIST } from "../issues/categories";
 import { getUnitAsync } from "../geo/service";
@@ -279,7 +280,7 @@ officersRouter.get("/admin/queue", requireRole("admin"), wrap(async (req) => {
 officersRouter.get("/admin/applications/:id/letter", requireRole("admin"), asyncRoute(async (req, res) => {
   const r = await rowOf(String(req.params.id));
   const m = r ? await getMediaAsync(r.letter_ref.replace(/^media:/, "")) : null;
-  const buf = m ? readMediaFile(m) : null;
+  const buf = m ? await storedOrLocal("issue_media", m.id, () => readMediaFile(m)) : null;
   if (!r || !m || !buf) return void res.status(404).json({ error: "letter not found" });
   await auditPrivilegedReadAsync(req.person!.id, "officer_letter:" + r.id, "admin views an officer application letter");
   res.set({ "Content-Type": m.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'" });
