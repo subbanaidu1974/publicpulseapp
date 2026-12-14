@@ -10,7 +10,7 @@ import { digestTable, MysqlDb, verifyTables, type Db } from "../data";
 import { backupDatabases, databaseName, restoreDatabase, restoreToPointInTime, type CreateDatabase, type ServerLogin, type TableCheck, type Tools } from "./mysqlBackup";
 
 /** The proposal in S-273; the owner has not confirmed any target. */
-export const PROPOSED_TARGETS = { lossMinutes: 5, recoveryMinutes: 60, status: "proposed, unconfirmed" } as const;
+export const PROPOSED_TARGETS = { lossMinutes: 5, recoveryMinutes: 60, status: "decided (D6)" } as const;
 
 export const openServer = (login: ServerLogin, database: string): MysqlDb => new MysqlDb({ ...login, database, poolSize: 2 });
 export const createDatabaseOn = (admin: Db): CreateDatabase => async (name) => { await admin.run(`CREATE DATABASE \`${databaseName(name)}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`); };

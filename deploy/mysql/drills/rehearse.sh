@@ -6,12 +6,15 @@
 #                                                                                   cutover back, switch again, replica failover
 #   APP_IMAGE=people-pulse:<commit> bash deploy/mysql/drills/rehearse.sh separate   audit and identity on database servers of their own,
 #                                                                                   passwords from mounted files, backup of each server
-# Env: DRILL_PORT (app, default 3205), DRILL_ROWS (rows added to each database before the timed restore, default 100000), KEEP=1.
+#   APP_IMAGE=people-pulse:<commit> bash deploy/mysql/drills/rehearse.sh pitr       dump, logs shipped on the real 4 minute interval, the
+#                                                                                   server lost just before the next run, and the restore from
+#                                                                                   the copies only: what was lost, and how long it took (D6)
+# Env: DRILL_SHIP_SECONDS (pitr: seconds between log runs, default 240), DRILL_PORT (app, default 3205), DRILL_ROWS (rows added to each database before the timed restore, default 100000), KEEP=1.
 # The server and the users job of this checkout are built here (npx esbuild) and mounted over the image's copies; DRILL_SERVER_SRC names
 # another source tree for the server.
 set -euo pipefail
 MODE=${1:-main}
-[ "$MODE" = main ] || [ "$MODE" = separate ] || { echo "usage: rehearse.sh main|separate" >&2; exit 1; }
+[[ $MODE = main || $MODE = separate || $MODE = pitr ]] || { echo "usage: rehearse.sh main|separate|pitr" >&2; exit 1; }
 : "${APP_IMAGE:?name an app image that is already on this machine}"
 export APP_IMAGE
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -31,11 +34,11 @@ since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
 
 mkdir -p "$D/mysql" "$WORK/bundle"
 bundle_of() { ( cd "$1" && npx --no-install esbuild "$2" --bundle --platform=node --format=cjs --packages=external --log-level=error --outfile="$WORK/bundle/$(basename "${2%.ts}").cjs" ); }
-bundle_of "$REPO" scripts/mysql-users.ts
+for s in scripts/mysql-users.ts scripts/db-migrate.ts scripts/cutover.ts; do bundle_of "$REPO" "$s"; done
 bundle_of "${DRILL_SERVER_SRC:-$REPO}" server.ts
 cp "$REPO/deploy/docker-compose.mysql.staging.yml" "$D/"
 sed "s/127\.0\.0\.1:3200:3000/127.0.0.1:$PORT:3000/" "$REPO/deploy/docker-compose.staging.yml" >"$D/docker-compose.staging.yml"
-cp "$REPO"/deploy/mysql/*.sh "$D/mysql/"
+cp "$REPO"/deploy/mysql/*.sh "$REPO"/deploy/mysql/*.mjs "$D/mysql/"
 bundle=$WORK/bundle
 if command -v cygpath >/dev/null; then # Git Bash on Windows: keep the paths inside containers as they are
   bundle=$(cygpath -m "$bundle"); export MSYS2_ARG_CONV_EXCL='app:;/var/lib/pulse;/run/secrets;/certs;/app/'
@@ -58,20 +61,22 @@ server() { # server <name> <server-id>
       retries: 60
 YML
 }
-if [ "$MODE" = separate ]; then EXTRA="mysql-audit mysql-identity"; else EXTRA=mysql-replica; fi
+case $MODE in separate) EXTRA="mysql-audit mysql-identity" ;; main) EXTRA=mysql-replica ;; *) EXTRA="" ;; esac
 {
   echo "services:"
   id=2; for s in $EXTRA; do server "$s" $id; id=$((id + 1)); done
-  echo "  db-users:"
-  echo "    volumes: ['$bundle/mysql-users.cjs:/app/dist/scripts/mysql-users.cjs:ro']"
+  # an overlay's volumes are added to the service's own
+  for pair in db-users:mysql-users db-migrate:db-migrate cutover:cutover; do
+    echo "  ${pair%:*}:"
+    echo "    volumes: ['$bundle/${pair#*:}.cjs:/app/dist/scripts/${pair#*:}.cjs:ro']"
+  done
   echo "  app:"
   if [ "$MODE" = separate ]; then
     echo "    volumes: ['$bundle/server.cjs:/app/dist/server.cjs:ro', './mysql/secrets/mounted:/run/secrets:ro']"
   else
     echo "    volumes: ['$bundle/server.cjs:/app/dist/server.cjs:ro']"
   fi
-  echo "volumes:"
-  for s in $EXTRA; do echo "  $s:"; done
+  [ -z "$EXTRA" ] || { echo "volumes:"; for s in $EXTRA; do echo "  $s:"; done; }
 } >"$D/docker-compose.drill.yml"
 
 cd "$D"
@@ -176,6 +181,74 @@ switch_over() {
 }
 switch_over
 login +919000000001; signup +919000000002
+
+if [ "$MODE" = pitr ]; then
+  SHIP=${DRILL_SHIP_SECONDS:-240}
+  OFF=$WORK/offsite
+  mkdir -p "$OFF"
+  printf '#!/usr/bin/env bash\ncp "$1" "%s/"\n' "$OFF" >"$WORK/copy-hook.sh"
+  chmod +x "$WORK/copy-hook.sh"
+  export BACKUP_COPY_HOOK=$WORK/copy-hook.sh
+  step "$ROWS added rows per database, a heartbeat table, rows an accident will delete"
+  for s in identity issues survey audit; do
+    sql mysql "SET SESSION cte_max_recursion_depth = 10000000; CREATE TABLE pp_$s.drill_pad (id INT PRIMARY KEY, body VARCHAR(600)) ENGINE=InnoDB; INSERT INTO pp_$s.drill_pad WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $ROWS) SELECT i, REPEAT(SHA2(i, 512), 4) FROM n"
+  done
+  sql mysql "CREATE TABLE pp_identity.drill_beat (id INT AUTO_INCREMENT PRIMARY KEY, t DATETIME(6) NOT NULL) ENGINE=InnoDB; CREATE TABLE pp_identity.drill_keep (id INT PRIMARY KEY) ENGINE=InnoDB; INSERT INTO pp_identity.drill_keep VALUES (1), (2), (3)"
+  step "dump and app volume, copied off the server"
+  bash mysql/app-volume.sh save "$OFF" >/dev/null
+  t=$(now); bash mysql/backup-run.sh; echo "scheduled backup run: $(since "$t") s"
+  ( while [ ! -e "$WORK/stop-beat" ]; do sql mysql "INSERT INTO pp_identity.drill_beat (t) VALUES (UTC_TIMESTAMP(6))" >/dev/null 2>&1 || true; sleep 1; done ) &
+  BEAT=$!
+  step "writing, with the logs shipped every $SHIP s"
+  t0=$(date +%s)
+  wait_until() { while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; }
+  signup +919000000003
+  wait_until $((t0 + SHIP)); bash mysql/binlog-ship.sh
+  signup +919000000004
+  sleep 5
+  GOOD=$(sql mysql "SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%dT%H:%i:%s.%fZ')")
+  sleep 5
+  sql mysql "DELETE FROM pp_identity.drill_keep" >/dev/null
+  echo "the accident: drill_keep emptied just after $GOOD"
+  wait_until $((t0 + 2 * SHIP)); bash mysql/binlog-ship.sh
+  signup +919000000005
+  wait_until $((t0 + 3 * SHIP - 8))
+  step "the server is lost just before the next log run"
+  LOST_AT=$(sql mysql "SELECT UTC_TIMESTAMP(6)")
+  T0=$(now)
+  docker kill "$(dc ps -q mysql)" "$(dc ps -q app)" >/dev/null
+  : >"$WORK/stop-beat"; wait $BEAT
+  dc down >/dev/null 2>&1
+  docker volume rm "${PROJECT}_pulse-mysql" "${PROJECT}_pulse-data" >/dev/null
+  rm -rf mysql/dumps mysql/binlogs # the copies on the lost server
+  restore_to() { # restore_to <until>
+    dc up -d --wait mysql >/dev/null
+    bash mysql/pitr.sh "$OFF"/pp-2*.sql.gz.enc "$OFF" "$1"
+    dc run --rm -T db-users >/dev/null
+  }
+  step "restore to the latest shipped change"
+  restore_to latest
+  bash mysql/app-volume.sh load "$OFF"/pp-app-*.tar.gz.enc
+  dc up -d --wait app >/dev/null
+  login +919000000004
+  [ "$(ready)" = 200 ] || fail "not ready after the restore"
+  rto=$(since "$T0")
+  lost=$(sql mysql "SELECT ROUND(TIMESTAMPDIFF(MICROSECOND, MAX(t), '$LOST_AT') / 1000000, 1) FROM pp_identity.drill_beat")
+  echo "D6 MEASURED: lost the last $lost s of changes (target 300), recovered in $rto s (target 3600)"
+  [ "$(sql mysql 'SELECT COUNT(*) FROM pp_identity.drill_keep')" = 0 ] || fail "latest must include the accident"
+  awk -v l="$lost" -v r="$rto" 'BEGIN { exit !(l <= 300 && r <= 3600) }' || fail "D6 is not met"
+  step "restore to just before the accident"
+  dc down >/dev/null 2>&1
+  docker volume rm "${PROJECT}_pulse-mysql" >/dev/null
+  restore_to "$GOOD"
+  [ "$(sql mysql 'SELECT COUNT(*) FROM pp_identity.drill_keep')" = 3 ] || fail "the rows of before the accident are not back"
+  after=$(sql mysql "SELECT COUNT(*) FROM pp_identity.drill_beat WHERE t > STR_TO_DATE('$GOOD', '%Y-%m-%dT%H:%i:%s.%fZ')")
+  gap=$(sql mysql "SELECT ROUND(TIMESTAMPDIFF(MICROSECOND, MAX(t), STR_TO_DATE('$GOOD', '%Y-%m-%dT%H:%i:%s.%fZ')) / 1000000, 1) FROM pp_identity.drill_beat")
+  [ "$after" = 0 ] || fail "$after changes from after the chosen moment were replayed"
+  echo "up to $GOOD: the deleted rows are back, nothing later is there, the last heartbeat is $gap s before it"
+  printf '\nDRILL PASSED (pitr)\n'
+  exit 0
+fi
 
 step "database password rotation, identity user, /readyz polled"
 old=$(sed -n 's/^PP_DB_IDENTITY_PASSWORD=//p' mysql/secrets/users.env)
