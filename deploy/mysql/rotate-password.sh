@@ -27,15 +27,15 @@ case $who in
 esac
 if [ "$who" = migrate ]; then files=(mysql/secrets/jobs.env); else files=(mysql/secrets/users.env mysql/secrets/app.env staging.env); fi
 [ -d mysql/secrets ] || die "mysql/secrets is missing"
-[ "$app" = 0 ] || [ "$step" = finish ] || {
-  if [ -z "${APP_IMAGE:-}" ] && [ -f ../release.env ]; then APP_IMAGE=$(sed -n 's/^CURRENT_IMAGE=//p' ../release.env); fi
-  [ -n "${APP_IMAGE:-}" ] || die "APP_IMAGE is not set and ../release.env names no release: without it an older image could start"
-  export APP_IMAGE
-}
 marker="mysql/secrets/rotating.$who"
 # 1 when this password is in the file of the app's volume that "SECRET_FILES=1 switch.sh" made
 from_file=0
 if [ "$app" = 1 ] && [ -f staging.env ] && tr -d '\r' <staging.env | grep -qxF "${vars}_FILE=/var/lib/pulse/db-secrets/$vars"; then from_file=1; fi
+[ "$app" = 0 ] || { [ "$step" = finish ] && [ "$from_file" = 0 ]; } || {
+  if [ -z "${APP_IMAGE:-}" ] && [ -f ../release.env ]; then APP_IMAGE=$(sed -n 's/^CURRENT_IMAGE=//p' ../release.env); fi
+  [ -n "${APP_IMAGE:-}" ] || die "APP_IMAGE is not set and ../release.env names no release: without it an older image could start"
+  export APP_IMAGE
+}
 # Before any password changes: every place the new one has to be written must be there, or the app or a job is locked out.
 preflight() {
   local f v store writes=("${files[@]}")
@@ -72,6 +72,12 @@ sql() { "${DC[@]}" exec -T "$SERVICE" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" ex
 
 if [ "$step" = finish ]; then
   [ -e "$marker" ] || die "no rotation of $who is open"
+  # begin changes MySQL and the files of this server first: if writing the volume file then failed, the app still signs in with the old one
+  if [ "$from_file" = 1 ]; then
+    sed -n "s/^$vars=//p" mysql/secrets/users.env | tr -d '\r\n' |
+      "${DC[@]}" run --rm -T --no-deps --user root --entrypoint sh app -c '[ "$(cat)" = "$(cat "/var/lib/pulse/db-secrets/$1")" ]' sh "$vars" ||
+      die "the file of $vars in the app's volume does not hold the password of mysql/secrets/users.env: the old password was NOT discarded. Recover with \"rotate-password.sh leaked $who\", or run \"SECRET_FILES=1 bash mysql/switch.sh\" again (APP_IMAGE set) and then finish"
+  fi
   echo "ALTER USER '$user'@'%' DISCARD OLD PASSWORD;" | sql
   rm -f "$marker"
   echo "rotate: the old password of $user no longer works"

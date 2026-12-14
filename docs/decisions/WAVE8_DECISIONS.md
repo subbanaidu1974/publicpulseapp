@@ -4,6 +4,7 @@ Date: 2026-12-14. Every entry below is **lead-decided under the owner's delegati
 
 ## D1. Database and first-release scope (S-246)
 **Lead-decided under the owner's delegation.**
+* **For S-246, these answers count in place of the owner's own** on the points he had deferred (2026-12-08), under that delegation.
 * Pilot: self-run MySQL 8.4 on the current VPS.
 * Launch: self-run MySQL in Google Cloud, Mumbai.
 * No Redis. No video upload in the first release. **No new recurring spend is authorised**: the launch server needs the owner's approval of its cost before anything is created.
@@ -22,6 +23,8 @@ Reason: links cost the app no storage or bandwidth. The cap is left unset so tha
 **Lead-decided under the owner's delegation.**
 * Build serving, captions and limits behind a switch that is off by default.
 * This undoes the parking of the **build** only (2026-12-08). The **release** of video upload stays parked (D1).
+* Approval of a video is tied to a hash of the captions the approver read (being added to the build).
+* Each video range request still loads the whole file into memory. **This must be fixed before video serving is turned on.**
 
 Reason: the work can be finished and tested while nothing changes for users, and the owner can switch it on later without a rushed build.
 
