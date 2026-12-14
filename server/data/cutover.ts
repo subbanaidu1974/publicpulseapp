@@ -167,7 +167,10 @@ export async function schemaGaps(source: Db, target: Db): Promise<string[]> {
   const gaps: string[] = [];
   for (const t of await sourceTables(source)) {
     if (!have.has(t)) { gaps.push(`table ${t} is missing`); continue; }
-    if ((await columns(source, t)).join() !== (await columns(target, t)).join()) gaps.push(`table ${t} has different columns`);
+    const mine = await columns(source, t);
+    // a column the application adds on first use is in MySQL but not yet in the file of a server that has not used it: every new server of a cluster
+    const late = LAZY_COLUMNS.filter((l) => l.table === t && !mine.includes(l.column)).map((l) => l.column);
+    if (mine.join() !== (await columns(target, t)).filter((c) => !late.includes(c)).join()) gaps.push(`table ${t} has different columns`);
   }
   return gaps;
 }

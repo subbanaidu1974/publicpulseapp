@@ -14,6 +14,7 @@ import { clearSwitchedStores, switchedStoreNames } from "../../server/civic/core
 import { MysqlDb, SqliteDb, migrate, parseMysqlUrl } from "../../server/data";
 import { copyStore } from "../../server/data/cutover";
 import { identityMysqlMigrations } from "../../server/data/schema/identity";
+import { issuesMysqlMigrations } from "../../server/data/schema/issues";
 
 const MYSQL_URL = process.env.MYSQL_TEST_URL;
 
@@ -114,5 +115,33 @@ describe.skipIf(!MYSQL_URL)("switching the identity store to MySQL 8.4 @E2E-350"
   it("refuses a database whose schema is older than the store", async () => {
     await target.exec("ALTER TABLE sessions DROP COLUMN label");
     await expect(enableStores({ env })).rejects.toThrow(/table sessions has different columns/);
+  });
+});
+
+describe.skipIf(!MYSQL_URL)("a second server on a switched issues store @E2E-350", { timeout: 120_000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-switch-second-"));
+  const name = "pp_switch_" + randomUUID().replace(/-/g, "").slice(0, 16);
+  const saved = process.env.CIVIC_DB;
+  let admin: MysqlDb;
+  beforeAll(async () => { admin = new MysqlDb({ ...parseMysqlUrl(MYSQL_URL!), poolSize: 1 }); await admin.exec(`CREATE DATABASE ${name}`); });
+  afterAll(async () => {
+    clearSwitchedStores(); closeStores();
+    await admin?.exec(`DROP DATABASE IF EXISTS ${name}`);
+    await admin?.close();
+    if (saved === undefined) delete process.env.CIVIC_DB; else process.env.CIVIC_DB = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("starts with its own new SQLite files, which lack the column the IVR code adds on first use", async () => {
+    const url = new URL(MYSQL_URL!); url.pathname = "/" + name;
+    const target = new MysqlDb({ ...parseMysqlUrl(url.toString()), poolSize: 2 });
+    await migrate(target, issuesMysqlMigrations());
+    await target.close();
+    const env = { PP_ISSUES_STORE: "data", PP_DB_ISSUES_URL: url.toString(), PP_STORE_CUTOVER_MARKER: path.join(dir, "m.json") };
+    fs.writeFileSync(env.PP_STORE_CUTOVER_MARKER, JSON.stringify({ issues: "2026-12-13T00:00:00.000Z" })); // the first server switched it
+    process.env.CIVIC_DB = path.join(dir, "civic.db"); closeStores(); // a new server: nothing has used the IVR here
+    const r = await enableStores({ env });
+    expect(r.switched).toEqual(["issues"]);
+    await r.close();
   });
 });
