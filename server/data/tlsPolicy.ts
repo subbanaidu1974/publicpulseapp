@@ -11,12 +11,13 @@
 import fs from "node:fs";
 import { isIP } from "node:net";
 import { isLoopbackHost, parseMysqlUrl } from "./mysqlAdapter";
+import { readSecret } from "./secrets";
 
 export type TlsEnv = Record<string, string | undefined>;
 
 export const isProductionDb = (env: TlsEnv = process.env): boolean => env.NODE_ENV === "production" || env.CIVIC_ENV === "production";
 
-const URL_NAME = /^PP_(DB|MIGRATE)_([A-Z_]+)_URL$/;
+const URL_NAME = /^(PP_(?:DB|MIGRATE)_[A-Z_]+_URL)(_FILE)?$/;
 
 /** Every problem found; an empty list means the settings are acceptable. */
 export function dbTlsProblems(env: TlsEnv = process.env): string[] {
@@ -29,8 +30,14 @@ export function dbTlsProblems(env: TlsEnv = process.env): string[] {
       else if (!/-----BEGIN CERTIFICATE-----/.test(fs.readFileSync(caFile, "utf8"))) problems.push("PP_DB_TLS_CA does not contain a PEM certificate");
     } catch { problems.push("PP_DB_TLS_CA names a file that cannot be read"); }
   }
-  for (const [name, value] of Object.entries(env)) {
-    if (!URL_NAME.test(name) || !value) continue;
+  for (const [key, set] of Object.entries(env)) {
+    const m = URL_NAME.exec(key);
+    if (!m || !set) continue;
+    const name = m[1];
+    let value = set;
+    if (m[2]) {
+      try { value = readSecret(name, env)!; } catch (e) { problems.push((e as Error).message); continue; }
+    }
     let cfg;
     try { cfg = parseMysqlUrl(value); } catch { problems.push(`${name} is not a mysql:// URL`); continue; }
     const q = new URL(value).searchParams;
