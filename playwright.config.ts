@@ -8,7 +8,7 @@ const PORT = Number(process.env.PORT || 3000);
 const baseURL = `http://localhost:${PORT}`;
 // E2E_BUILT=1 runs against the production bundle (`npm run build` first); needed by specs that depend on hashed assets (service worker offline shell).
 const BUILT = process.env.E2E_BUILT === "1";
-// E2E_MYSQL_URL runs the shared web server with identity, issues and survey on that MySQL server (scripts/e2e-mysql-server.ts).
+// E2E_MYSQL_URL runs the shared web server with identity, issues, survey and audit on that MySQL server (scripts/e2e-mysql-server.ts).
 const MYSQL = !!process.env.E2E_MYSQL_URL;
 if (MYSQL && BUILT) throw new Error("E2E_MYSQL_URL runs the dev server only: do not set it together with E2E_BUILT=1");
 
