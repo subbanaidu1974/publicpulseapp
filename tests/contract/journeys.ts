@@ -231,7 +231,7 @@ export async function broadcastJourney(ask: Asker): Promise<void> {
 
   const video = async () => String((await ask(`POST ${V}/admin`, { token: a.token, body: { title_en: "Contract test broadcast", credit: "Invented for a contract test", media_url: "http://localhost/broadcast.mp4", confirm_neutral: true, confirm_rights: true } })).json.id);
   const shown = await video();
-  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, params: { id: shown }, body: {} });
+  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, params: { id: shown }, body: { captions_hash: "" } });
   await ask(`POST ${V}/:id/view`, { token: viewer.token, params: { id: shown }, body: {} });
   await ask(`POST ${V}/admin/:id/recall`, { token: a.token, params: { id: shown }, body: { note: "Withdrawn in a contract test" } });
   await ask(`POST ${V}/admin/:id/reject`, { token: b.token, params: { id: await video() }, body: {} });
@@ -535,8 +535,8 @@ export async function mediaStoreJourney(ask: Asker): Promise<void> {
   await ask(`PUT ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "en" }, body: { vtt } });
   await ask(`PUT ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" }, body: { vtt } });
   await ask(`DELETE ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" } });
-  await ask(`GET ${M}/admin/videos/:videoId/captions`, { token: a.token, params: { videoId: item } });
-  await ask(`POST ${C}/videocast/admin/:id/approve`, { token: b.token, params: { id: item } });
+  const read = await ask(`GET ${M}/admin/videos/:videoId/captions`, { token: a.token, params: { videoId: item } });
+  await ask(`POST ${C}/videocast/admin/:id/approve`, { token: b.token, params: { id: item }, body: { captions_hash: String(read.json.captions_hash) } });
   await runTranscodeQueue(new Date(), { transcoder: new FakeTranscoder() });
   const list = await ask(`GET ${C}/videocast`, { token: member.token });
   const url = String((list.json.items as { id: string; media_url: string }[] | undefined)?.find((x) => x.id === item)?.media_url ?? "");

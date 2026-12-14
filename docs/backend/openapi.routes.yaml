@@ -2470,7 +2470,7 @@ paths:
       parameters:
         - { name: videoId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"captions":{"type":"object","properties":{"en":{"type":"string"}},"required":["en"],"additionalProperties":false},"video_id":{"type":"string"}},"required":["captions","video_id"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"captions":{"type":"object","properties":{"en":{"type":"string"}},"required":["en"],"additionalProperties":false},"captions_hash":{"type":"string"},"video_id":{"type":"string"}},"required":["captions","captions_hash","video_id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/videos/{videoId}/captions/{lang}":
     delete:
@@ -3687,7 +3687,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
-        content: { "application/json": { schema: {"type":"object"} } }
+        content: { "application/json": { schema: {"type":"object","properties":{"captions_hash":{"type":"string"}},"required":["captions_hash"],"additionalProperties":false} } }
       responses:
         "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"live_at":{"type":"string"},"ok":{"type":"boolean"},"status":{"type":"string"}},"required":["live_at","ok","status"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }

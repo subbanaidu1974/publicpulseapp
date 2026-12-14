@@ -62,13 +62,18 @@ const TEXT = { title_en: "How to read your result", credit: "People Pulse, 2026"
 const register = (a: Admin, mediaId: string) => call(a, "POST", `${M}/admin/library-videos`, { ...TEXT, media_id: mediaId });
 const VTT = "WEBVTT\n\n00:00.000 --> 00:02.000\nWelcome.\n";
 const putCaptions = (a: Admin, id: string, vtt = VTT, lang = "en") => call(a, "PUT", `${M}/admin/videos/${id}/captions/${lang}`, { vtt });
+/** Approve as an administrator does: read the captions, then send the hash of what was read. */
+const approve = async (a: Admin, id: string) => {
+  const read = (await call(a, "GET", `${M}/admin/videos/${id}/captions`)).json.captions_hash;
+  return call(a, "POST", `${V}/admin/${id}/approve`, { captions_hash: read });
+};
 const member = async (a: Admin) => (await call(a, "GET", V)).json.items;
 
 async function live() {
   const a = await mkAdmin(), b = await mkAdmin();
   const id = (await register(a, await upload(a, mp4(90)))).json.video_id as string;
   expect((await putCaptions(a, id)).status).toBe(200);
-  expect((await call(b, "POST", `${V}/admin/${id}/approve`)).status).toBe(200);
+  expect((await approve(b, id)).status).toBe(200);
   return { a, b, id };
 }
 
@@ -139,7 +144,7 @@ describe("captions (S-260) @E2E-316", () => {
     expect((await putCaptions(a, id, "WEBVTT\n\n00:00.000 --> 00:02.000\nస్వాగతం.\n", "te")).status).toBe(200);
     expect((await call(a, "DELETE", `${M}/admin/videos/${id}/captions/te`)).status).toBe(200);
     expect(Object.keys((await call(a, "GET", `${M}/admin/videos/${id}/captions`)).json.captions)).toEqual(["en"]);
-    expect((await call(b, "POST", `${V}/admin/${id}/approve`)).status).toBe(200);
+    expect((await approve(b, id)).status).toBe(200);
     expect((await putCaptions(a, id)).json.code).toBe("not_pending");
     const [item] = await member(a);
     expect(item.media_url).toBe("https://media.example.org/a.mp4");
@@ -153,6 +158,28 @@ describe("captions (S-260) @E2E-316", () => {
     expect([(await putCaptions(b, id)).status, (await putCaptions(b, id)).json.code]).toEqual([403, "proposer_only"]);
     expect((await call(b, "DELETE", `${M}/admin/videos/${id}/captions/en`)).status).toBe(403);
     expect((await call(b, "GET", `${M}/admin/videos/${id}/captions`)).json.captions).toEqual({ en: VTT }); // the approver reads what they approve
+  });
+
+  it("are approved as read: no approval without the hash, nor after the proposer changes them", async () => {
+    const a = await mkAdmin(), b = await mkAdmin();
+    const id = (await call(a, "POST", `${V}/admin`, { ...TEXT, media_url: "https://media.example.org/a.mp4" })).json.id;
+    const hashNow = async () => (await call(b, "GET", `${M}/admin/videos/${id}/captions`)).json.captions_hash as string;
+    const ok = (hash?: string) => call(b, "POST", `${V}/admin/${id}/approve`, hash === undefined ? {} : { captions_hash: hash });
+    expect(await hashNow()).toBe("");
+    expect((await putCaptions(a, id)).status).toBe(200);
+    const read = await hashNow();
+    expect(read).toMatch(/^[0-9a-f]{64}$/);
+    expect((await ok()).json.code).toBe("captions_changed"); // not read at all
+    expect((await putCaptions(a, id, VTT.replace("Welcome", "Changed"))).status).toBe(200);
+    const late = await ok(read);
+    expect([late.status, late.json.code]).toEqual([409, "captions_changed"]);
+    delete process.env.MEDIA_VIDEO_SERVING;
+    expect((await ok()).status).toBe(409); // switching serving off does not let unread captions through
+    process.env.MEDIA_VIDEO_SERVING = "1";
+    const now = await hashNow();
+    expect((await call(a, "DELETE", `${M}/admin/videos/${id}/captions/en`)).status).toBe(200);
+    expect((await ok(now)).status).toBe(409); // removed after reading
+    expect((await ok(await hashNow())).status).toBe(200);
   });
 
   it("cannot slip text past the rules in the first block, in full width letters, behind cue tags or as character references", () => {

@@ -218,7 +218,7 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
 
   /* the v2 media reads (S-270): a library video approved by a second admin, and both lists a page at a time */
   const clip = await ask(`POST ${C}/videocast/admin`, as(admin.token, { title_en: "Contract test library video", title_te: "పరీక్ష వీడియో", note_en: "Invented for a contract test", credit: "Invented for a contract test", media_url: "http://localhost/contract.mp4", library: true, confirm_neutral: true, confirm_rights: true }));
-  if (clip.json.id) await ask(`POST ${C}/videocast/admin/:id/approve`, as(second.token, {}, { params: { id: String(clip.json.id) } }));
+  if (clip.json.id) await ask(`POST ${C}/videocast/admin/:id/approve`, as(second.token, { captions_hash: "" }, { params: { id: String(clip.json.id) } }));
   await ask(`GET ${C}/media/videos`, as(member.token));
   await ask(`GET ${C}/media/news`, { query: "limit=1" });
 

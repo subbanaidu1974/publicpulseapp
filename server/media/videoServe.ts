@@ -17,10 +17,11 @@ import { identityDb } from "../civic/core/asyncBridge";
 import { asksPartyPreference, asksSecret, hasLink } from "../civic/broadcast";
 import { requireMfa } from "../civic/admin/routes";
 import { MediaError } from "../civic/issues/media";
-import { setMemberItemDecorator, videoServing, type MemberItem } from "../civic/videocast";
+import { Bad, setApprovalCheck, setMemberItemDecorator, videoServing, type MemberItem } from "../civic/videocast";
 import { VideoStore } from "../data/repos/videocast";
 import { contentDb } from "./db";
 import { CaptionRepo, LibraryRepo, MediaRepo } from "./repo";
+import { hasContent } from "./purge";
 import { objectStore } from "./storeSelect";
 import { PLAYLIST_NAME, POSTER_NAME, RENDITIONS } from "./transcode/args";
 import { renditionKey } from "./transcode/queue";
@@ -45,6 +46,21 @@ export function tokenOk(token: string, videoId: string, now: Date = new Date()):
   const m = /^(\d{13})-([0-9a-f]{64})$/.exec(token);
   if (!m || Number(m[1]) <= now.getTime()) return false;
   return crypto.timingSafeEqual(Buffer.from(m[2]), Buffer.from(sign(videoId, Number(m[1]))));
+}
+
+/** One hash over every caption of an item, or "" when it has none. What an approver read is compared with this at approval. */
+export async function captionsHash(videoId: string): Promise<{ captions: Record<string, string>; hash: string }> {
+  const repo = new CaptionRepo(await contentDb());
+  const captions: Record<string, string> = {};
+  for (const l of await repo.langs(videoId)) captions[l] = (await repo.get(videoId, l))!;
+  const all = Object.entries(captions);
+  return { captions, hash: all.length ? crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex") : "" };
+}
+
+/** Captions exist only if serving was on at some time, so a server that never had a content database is not made to open one. */
+async function captionsUnchanged(videoId: string, read: string): Promise<void> {
+  if (!videoServing() && !hasContent()) return;
+  if ((await captionsHash(videoId)).hash !== read) throw new Bad("captions_changed", "the captions are not the ones you read; read them again, then approve");
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", nbsp: " ", lrm: "", rlm: "" };
@@ -150,6 +166,7 @@ type Handle = (fn: (req: Request, res: Response) => Promise<unknown>) => Request
 /** The routes, mounted by router.ts before the upload switch: captions of linked videos need no uploads. With serving off they do not exist. */
 export function videoRouter(handle: Handle, send: Send): Router {
   setMemberItemDecorator(decorate);
+  setApprovalCheck(captionsUnchanged);
   const r = Router();
   r.use((_req, _res, next) => (videoServing() ? next() : next("router")));
 
@@ -177,12 +194,10 @@ export function videoRouter(handle: Handle, send: Send): Router {
     return l as CaptionLang;
   };
   r.get("/admin/videos/:videoId/captions", admin, handle(async (req, res) => {
-    const repo = new CaptionRepo(await contentDb());
     const id = String(req.params.videoId);
-    const out: Record<string, string> = {};
-    for (const l of await repo.langs(id)) out[l] = (await repo.get(id, l))!;
+    const { captions, hash } = await captionsHash(id);
     res.setHeader("Cache-Control", "no-store");
-    res.json({ video_id: id, captions: out });
+    res.json({ video_id: id, captions, captions_hash: hash });
   }));
   r.put("/admin/videos/:videoId/captions/:lang", admin, express.json({ limit: "96kb" }), requireMfa, handle(async (req, res) => {
     const id = String(req.params.videoId), lang = langOf(req);
