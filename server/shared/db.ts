@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { migrate, MysqlDb, parseMysqlUrl, SqliteDb, type Db } from "../data";
 import { sharedMigrations } from "../data/schema/shared";
 import { observeDb } from "../data/observe";
+import { readSecret, type SecretEnv } from "../data/secrets";
 
 export type SharedConfig = { engine: "sqlite"; file: string } | { engine: "mysql"; url: string };
 
@@ -21,10 +22,16 @@ export function sharedConfig(env: NodeJS.ProcessEnv = process.env): SharedConfig
 }
 export const sharedConfigured = (env: NodeJS.ProcessEnv = process.env): boolean => sharedConfig(env) !== null;
 
+/** PP_DB_TLS_CA (the certificate authority of the database server), when set, for the MySQL stores opened here and by the idempotency record. */
+export function mysqlCa(env: SecretEnv = process.env): { ca?: string } {
+  const file = readSecret("PP_DB_TLS_CA", env);
+  return file ? { ca: fs.readFileSync(file, "utf8") } : {};
+}
+
 /** Opens and migrates a shared store. The caller closes it. */
 export async function openSharedDb(cfg: SharedConfig, env: NodeJS.ProcessEnv = process.env): Promise<Db> {
   let db: Db;
-  if (cfg.engine === "mysql") db = new MysqlDb({ ...parseMysqlUrl(cfg.url), poolSize: Math.max(1, Number(env.CIVIC_SHARED_DB_POOL) || 4) });
+  if (cfg.engine === "mysql") db = new MysqlDb({ ...parseMysqlUrl(cfg.url), ...mysqlCa(env), poolSize: Math.max(1, Number(env.CIVIC_SHARED_DB_POOL) || 4) });
   else { fs.mkdirSync(path.dirname(path.resolve(cfg.file)), { recursive: true }); db = SqliteDb.open(cfg.file); }
   try {
     // Several servers may start at once. On a SQLite file the loser of the race waits without blocking its event loop and looks again.

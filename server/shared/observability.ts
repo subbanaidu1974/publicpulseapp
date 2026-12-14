@@ -3,6 +3,7 @@
  *   - one readiness check per civic store (identity, issues, survey, audit): it answers a query and has no pending or drifted migration;
  *   - after the audit log moved to the data layer (PP_AUDIT_STORE=data, S-253): the audit database it now writes to, with its head row. The
  *     per-store check above then only covers the frozen SQLite file. Registered only when switched, so /readyz is unchanged otherwise;
+ *   - the idempotency record when it is on MySQL (CIVIC_IDEMPOTENCY_DB_URL), not required either;
  *   - the shared operations store when one is configured. It is NOT required for readiness: without it the API limiter falls back to each
  *     server's own bucket and leased jobs wait, so taking every server out of service for it would turn a late job into an outage;
  *   - database timings (server/data/observe.ts), lease skips and shared limiter fallbacks as metrics.
@@ -13,6 +14,7 @@ import { storeMigrationStatus, STORE_NAMES } from "../civic/core/stores";
 import { switchedDb, switchedStoreNames } from "../civic/core/switchedStores";
 import { dbMetricLines } from "../data/observe";
 import { registerMediaChecks } from "../media/health";
+import { idempotencyStore } from "../http/idempotency";
 import { registerMetrics, registerReadyCheck } from "../obs";
 import { sharedConfigured, sharedDb } from "./db";
 import { leaseSkips } from "./lease";
@@ -40,6 +42,9 @@ export function installObservability(env: NodeJS.ProcessEnv = process.env): void
   }
   if (sharedConfigured(env)) {
     registerReadyCheck("sharedStore", async () => { await (await sharedDb(env)).get("SELECT COUNT(*) AS n FROM migrations"); }, { required: false });
+  }
+  if (env.CIVIC_IDEMPOTENCY_DB_URL) { // not required: without it only writes that carry an Idempotency-Key fail
+    registerReadyCheck("idempotencyStore", async () => { await (await idempotencyStore()).count(); }, { required: false });
   }
   registerMediaChecks(env); // the object store and the content database, when uploads are enabled
   registerMetrics("db", dbMetricLines);

@@ -161,13 +161,27 @@ export async function verifyStore(p: StorePlan): Promise<{ ok: boolean; differin
   return { ok: v.ok && !missingWithRows.length, differing: [...v.tables.filter((t) => !t.same).map((t) => t.table), ...missingWithRows], tables: both.length };
 }
 
-/** Tables and columns of the source store that the target lacks or has differently. Empty means this release can run on the target. */
-export async function schemaGaps(source: Db, target: Db): Promise<string[]> {
+/** Columns a release that does not know them can leave out of every INSERT: MySQL fills them in. */
+async function fillableColumns(db: Db, table: string): Promise<Set<string>> {
+  return new Set((await db.all<{ n: string }>("SELECT column_name AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND (is_nullable = 'YES' OR column_default IS NOT NULL)", [table])).map((r) => r.n));
+}
+
+/**
+ * Tables and columns of the source store that the target lacks or has differently. Empty means this release can run on the target.
+ * `newerTarget` is for a MySQL target that a newer release has migrated (a rollback): it may then have columns this release does not know,
+ * as long as each is nullable or has a default. Every column this release does know must still be there, under its name and in its order.
+ */
+export async function schemaGaps(source: Db, target: Db, opts: { newerTarget?: boolean } = {}): Promise<string[]> {
   const have = new Set(await targetTables(target));
   const gaps: string[] = [];
   for (const t of await sourceTables(source)) {
     if (!have.has(t)) { gaps.push(`table ${t} is missing`); continue; }
-    if ((await columns(source, t)).join() !== (await columns(target, t)).join()) gaps.push(`table ${t} has different columns`);
+    const mine = await columns(source, t);
+    // a column the application adds on first use is in MySQL but not yet in the file of a server that has not used it: every new server of a cluster
+    const late = LAZY_COLUMNS.filter((l) => l.table === t && !mine.includes(l.column)).map((l) => l.column);
+    const added = opts.newerTarget ? await fillableColumns(target, t) : new Set<string>();
+    const theirs = (await columns(target, t)).filter((c) => !late.includes(c) && (mine.includes(c) || !added.has(c)));
+    if (mine.join() !== theirs.join()) gaps.push(`table ${t} has different columns`);
   }
   return gaps;
 }

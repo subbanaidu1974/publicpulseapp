@@ -282,6 +282,35 @@ describe("the server's own idempotency database (S-265) @E2E-373", () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it.skipIf(!process.env.MYSQL_TEST_URL)("is opened on MySQL with CIVIC_IDEMPOTENCY_DB_URL, and needs no DDL right once the job has migrated it", { timeout: 60_000 }, async () => {
+    const base = process.env.MYSQL_TEST_URL!, u = parseMysqlUrl(base), own = process.env.CIVIC_IDEMPOTENCY_DB_URL;
+    const tag = crypto.randomBytes(4).toString("hex"), name = "pp_dev3_idem_" + tag, user = "pp_dev3_u" + tag;
+    const root = await mysql.createConnection({ host: u.host, port: u.port, user: u.user, password: u.password });
+    try {
+      await root.query(`CREATE DATABASE ${name}`);
+      const url = new globalThis.URL(base); url.pathname = "/" + name;
+      const admin = new MysqlDb({ ...parseMysqlUrl(url.toString()), poolSize: 2 });
+      await IdempotencyStore.ensureSchema(admin); // what the db-migrate job does
+      await admin.close();
+      await root.query(`CREATE USER '${user}'@'%' IDENTIFIED BY 'only_for_this_test_1'`);
+      await root.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${name}.* TO '${user}'@'%'`);
+      url.username = user; url.password = "only_for_this_test_1";
+      process.env.CIVIC_IDEMPOTENCY_DB_URL = url.toString();
+      const s = await idempotencyStore();
+      expect(await idempotencyStore()).toBe(s);
+      expect(await s.claim({ k: "k", claim: "c", body_hash: "b", created_at: "2026-11-01T00:00:00.000Z", expires_at: "2026-11-02T00:00:00.000Z" })).toBe(true);
+      await closeIdempotencyStore();
+      expect(await (await idempotencyStore()).count()).toBe(1); // another server, or the next start
+      expect(await purgeIdempotency(new Date("2026-11-03T00:00:00Z"))).toEqual({ purged: 1 });
+    } finally {
+      await closeIdempotencyStore();
+      if (own === undefined) delete process.env.CIVIC_IDEMPOTENCY_DB_URL; else process.env.CIVIC_IDEMPOTENCY_DB_URL = own;
+      await root.query(`DROP USER IF EXISTS '${user}'@'%'`);
+      await root.query(`DROP DATABASE IF EXISTS ${name}`);
+      await root.end();
+    }
+  });
+
   it("writes the same body the same way whatever the key order", () => {
     expect(canonical({ b: 1, a: [{ d: null, c: "x" }], z: undefined })).toBe('{"a":[{"c":"x","d":null}],"b":1}');
     expect(canonical(Buffer.from("hi"))).toBe('{"bytes":"aGk="}');
