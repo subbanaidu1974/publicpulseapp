@@ -1,0 +1,14 @@
+# Copies MySQL's binary logs off the server (S-273, lose at most 5 minutes). Install: docs/backend/MYSQL_ON_VPS.md, "Point-in-time restore".
+[Unit]
+Description=Ship the People Pulse MySQL binary logs
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/apps/people-pulse/deploy
+EnvironmentFile=-/etc/people-pulse-backup.env
+Environment="DC=docker compose -p people-pulse -f docker-compose.staging.yml -f docker-compose.mysql.staging.yml"
+ExecStart=/bin/bash /opt/apps/people-pulse/deploy/mysql/binlog-ship.sh
+UMask=0077
+TimeoutStartSec=200

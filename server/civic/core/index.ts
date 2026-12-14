@@ -352,7 +352,17 @@ export function listSessions(personId: string, now: Date = new Date()): Promise<
 /** (addition, S-59) Revoke one session by its public id; false when it is not this person's. */
 export function revokeSessionById(personId: string, sessionId: string): Promise<boolean> { return core().revokeOne(personId, sessionId); }
 
-/** Express middleware: requires header `Authorization: Bearer <session token>`; sets req.person and req.sessionId; 401 JSON {error} otherwise. The lookup is on the async data layer, so `next` runs after it. */
+/**
+ * The session or role check itself failed (the store is down or overloaded): 503, so that the caller retries and nobody is signed out. A 401 here
+ * would say the session is bad, which is not known (S-271). The error is logged and never sent.
+ */
+export function authUnavailable(res: Response, e: unknown): void {
+  console.error("auth check failed: " + (e instanceof Error ? e.message : "unknown"));
+  res.setHeader("Retry-After", "5");
+  res.status(503).json({ error: "temporarily unavailable", code: "unavailable" });
+}
+
+/** Express middleware: requires header `Authorization: Bearer <session token>`; sets req.person and req.sessionId. A missing, invalid or expired session is 401 JSON {error}; a failed lookup is 503 (authUnavailable). The lookup is on the async data layer, so `next` runs after it. */
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const h = req.headers.authorization || "";
   const m = /^Bearer\s+(\S+)$/i.exec(h);
@@ -371,10 +381,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
     req.person = { id: row.id, tier: row.tier as Tier, roles: await st.roleNames(row.id) };
     if (row.sid) req.sessionId = row.sid;
-    next();
-  } catch {
-    res.status(401).json({ error: "authentication failed" });
-  }
+  } catch (e) { return authUnavailable(res, e); }
+  try { next(); } catch (e) { next(e); } // an error of a later handler is its own, never an authentication failure
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -964,7 +972,7 @@ export function requireRole(...roles: RoleName[]) {
       core().holdsAny(req.person!.id, roles).then((ok) => {
         if (!ok) { res.status(403).json({ error: "forbidden: " + roles.join(" or ") + " role required" }); return; }
         next();
-      }, () => { res.status(401).json({ error: "authentication failed" }); });
+      }, (e) => authUnavailable(res, e)).catch(next);
     });
   };
 }

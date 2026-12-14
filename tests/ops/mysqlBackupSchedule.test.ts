@@ -43,6 +43,30 @@ describe.skipIf(!bash)("scheduled MySQL backup @E2E-501", { timeout: 120_000 }, 
     expect(run({}, "check").status).toBe(0);
   });
 
+  it("asks for the binary log position only where there is a binary log, so a dump works either way", () => {
+    // the script dump.sh runs inside the database container, with stand-ins for mysql and mysqldump
+    script("fake-compose.sh", 'export PATH="$PWD/bin:$PATH"; MYSQL_ROOT_PASSWORD=x; export MYSQL_ROOT_PASSWORD; while [ "$1" != sh ]; do shift; done; shift; exec sh "$@"');
+    fs.mkdirSync(at("bin"));
+    fs.writeFileSync(at("bin", "mysqldump"), '#!/bin/sh\necho "$@" >>args\necho "-- Dump completed"\n', { mode: 0o755 });
+    for (const [logBin, asked] of [["1", true], ["0", false]] as const) {
+      fs.writeFileSync(at("bin", "mysql"), `#!/bin/sh\ncase "$*" in *log_bin*) echo ${logBin} ;; *) echo 11111111-2222-3333-4444-555555555555 ;; esac\n`, { mode: 0o755 });
+      fs.rmSync(at("args"), { force: true });
+      const r = spawnSync(bash!, ["mysql/dump.sh"], { cwd: dir, encoding: "utf8", env: { ...process.env, DC: "bash fake-compose.sh" } });
+      expect(r.status, r.stderr).toBe(0);
+      expect(fs.readFileSync(at("args"), "utf8").includes("--source-data=2")).toBe(asked);
+    }
+  });
+
+  it("fails the dump when the server cannot be asked whether it has a binary log", () => {
+    script("fake-compose.sh", 'export PATH="$PWD/bin:$PATH"; MYSQL_ROOT_PASSWORD=x; export MYSQL_ROOT_PASSWORD; while [ "$1" != sh ]; do shift; done; shift; exec sh "$@"');
+    fs.mkdirSync(at("bin"));
+    fs.writeFileSync(at("bin", "mysqldump"), '#!/bin/sh\necho "-- Dump completed"\n', { mode: 0o755 });
+    fs.writeFileSync(at("bin", "mysql"), '#!/bin/sh\ncase "$*" in *log_bin*) exit 1 ;; *) echo 11111111-2222-3333-4444-555555555555 ;; esac\n', { mode: 0o755 });
+    const r = run();
+    expect(r.status).not.toBe(0);
+    expect(dumps()).toEqual([]);
+  });
+
   it("keeps the newest BACKUP_KEEP dumps", () => {
     fs.mkdirSync(at("mysql", "dumps"));
     for (const day of ["01", "02", "03"]) fs.writeFileSync(at("mysql", "dumps", `pp-202601${day}T000000Z.sql.gz.enc`), "old");

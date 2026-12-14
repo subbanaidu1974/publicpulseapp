@@ -10,6 +10,9 @@ Status: **A calculator and its assumptions, not a budget.** Every unit price is 
 ## Cost lines (what the model counts)
 SMS OTP, SMS notices, DLT registration, IVR minutes and number rental, missed calls, India-region hosting, storage and egress, KMS keys and requests (or a dedicated HSM, which is an alternative, not an addition), number intelligence lookups, audio recording and linguist review, independent red team, counsel (retainer and one-off).
 
+## Video (S-233)
+**Link-only video: no cost line for the app.** Under `WAVE8_DECISIONS.md` D2 (lead-decided under the owner's delegation, not reviewed by the owner or counsel) the app stores a link, a credit and text; the video file stays on the linked host. The app therefore serves no video bytes, stores none and transcodes none, and **no new spend is authorised** for video. Whoever hosts a linked file pays for it; no price for that is recorded in this repository, so none is stated. The library cap is `MEDIA_LIBRARY_MAX_ITEMS`, unset by default, 30 recommended. Upload and transcoding belong to S-260; if they are ever switched on, their storage, transcoding and egress need their own priced lines first. The "Issue media" storage in this memo is citizens' photos and audio, not library video.
+
 ## Volumes assumed (change them; they are not data)
 | Assumption | Pilot | Statewide |
 |---|---|---|

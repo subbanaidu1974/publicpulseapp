@@ -121,7 +121,7 @@ describe("migrating existing files into the object store (S-258 S-259) @E2E-397"
 
     const photo = (await repo.migrated("photo_submission:"))[0];
     expect(photo).toMatchObject({ purpose: "public_photo", owner_item: s.approved, retention_until: null, owner_id: "system:migration" });
-    expect(photo.object_key).toMatch(/^public\/[0-9a-f]{64}-[0-9a-f]{32}\.jpg$/);
+    expect(photo.object_key).toMatch(/^private\/[0-9a-f]{32}$/); // submitted photos stay private (D5)
     expect((await repo.migrated("consultation_audio:"))[0]).toMatchObject({ purpose: "consultation_audio", content_type: "audio/ogg", owner_id: "pseud-1", owner_item: s.audio });
     const audioStored = fs.readFileSync(path.join(process.env.MEDIA_STORE_DIR!, (await repo.migrated("consultation_audio:"))[0].object_key!));
     expect(audioStored.includes("audio-")).toBe(false); // the plain local file is encrypted in the store

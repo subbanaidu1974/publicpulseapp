@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSessionAsync, getKeys, grantRoleAsync, migrate, resetDbForTests, smsOutbox } from "../../../server/civic/core";
-import { base32Encode, totp } from "../../../server/civic/admin/mfa";
+import { base32Encode, totp, matchTotp, totpCounter } from "../../../server/civic/admin/mfa";
 import { notifyRouter, setNotifyClock, setPushTransport, setWebAuthnConfig, setMccTemplates, setNotifyCalendar, pushOutbox, DevPushTransport } from "../../../server/civic/notify";
 import * as svc from "../../../server/civic/notify/service";
 import { setNotifyPolicy } from "../../../server/civic/notify/content";
@@ -95,7 +95,15 @@ export async function mkAdmin() {
   const secret = raw;
   await identityDb().run("INSERT INTO admin_mfa (person_id, secret_enc, confirmed, created_at, last_counter) VALUES (?,?,1,?,0)", [p.id, getKeys().encrypt("totp", base32Encode(raw)), new Date().toISOString()]);
   let step = 0;
-  return { ...p, code: () => totp(secret, Date.now() + 30_000 * ++step) };
+  // the next step whose six digits do not also belong to an earlier step of the window: the server takes the earliest step that matches,
+  // and one it has already passed is refused as reused (rare, but a long run asks for hundreds of codes)
+  const code = (): string => {
+    for (;;) {
+      const at = Date.now() + 30_000 * ++step, digits = totp(secret, at), match = matchTotp(secret, digits, Date.now());
+      if (match === null || match === totpCounter(at)) return digits;
+    }
+  };
+  return { ...p, code };
 }
 export type Admin = Awaited<ReturnType<typeof mkAdmin>>;
 

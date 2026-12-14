@@ -20,6 +20,8 @@ import { runRecheckSampler } from "../../server/civic/identity/enrolment";
 import { setNotifyClock, setWebAuthnConfig } from "../../server/civic/notify";
 import * as client from "../../src/lib/blind";
 import { draft } from "../civic/consultations/helpers";
+import { runTranscodeQueue } from "../../server/media/transcode/queue";
+import { FakeTranscoder } from "../../server/media/transcode/transcoder";
 import { MSG,NOON, ORIGIN, mkAdmin, mkOrg, mkPerson, mkSender, type Sender } from "../civic/notify/helpers";
 import { holder, VILLAGE } from "../authz/world";
 import type { Asker } from "./scenarios";
@@ -229,7 +231,7 @@ export async function broadcastJourney(ask: Asker): Promise<void> {
 
   const video = async () => String((await ask(`POST ${V}/admin`, { token: a.token, body: { title_en: "Contract test broadcast", credit: "Invented for a contract test", media_url: "http://localhost/broadcast.mp4", confirm_neutral: true, confirm_rights: true } })).json.id);
   const shown = await video();
-  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, params: { id: shown }, body: {} });
+  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, params: { id: shown }, body: { captions_hash: "" } });
   await ask(`POST ${V}/:id/view`, { token: viewer.token, params: { id: shown }, body: {} });
   await ask(`POST ${V}/admin/:id/recall`, { token: a.token, params: { id: shown }, body: { note: "Withdrawn in a contract test" } });
   await ask(`POST ${V}/admin/:id/reject`, { token: b.token, params: { id: await video() }, body: {} });
@@ -486,7 +488,10 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
 export async function mediaStoreJourney(ask: Asker): Promise<void> {
   const M = `${C}/media`;
   const a = await mkAdmin(), b = await mkAdmin(), member = await holder();
-  const mp4 = (n: number) => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2", "latin1"), Buffer.alloc(3000, n)]);
+  /* a few bytes that say they are a ten second MP4: with video serving on, a registration reads the length */
+  const box = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length + 8); h.write(type, 4, "latin1"); return Buffer.concat([h, body]); };
+  const mvhd = Buffer.alloc(100); mvhd.writeUInt32BE(1000, 12); mvhd.writeUInt32BE(10_000, 16);
+  const mp4 = (n: number) => Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0isomiso2", "latin1")), box("moov", box("mvhd", mvhd)), box("mdat", Buffer.alloc(3000, n))]);
   const seg = (marker: number, body: Buffer) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
   const poster = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, Buffer.from([8, 0, 16, 0, 16, 1, 1, 0x11, 0])), seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0])), Buffer.from("contract-poster"), Buffer.from([0xff, 0xd9])]);
   const sha = (f: Buffer) => crypto.createHash("sha256").update(f).digest("hex");
@@ -522,4 +527,21 @@ export async function mediaStoreJourney(ask: Asker): Promise<void> {
   const second = await upload(a.token, "video", mp4(2), "video/mp4");
   const replaced = await ask(`POST ${M}/admin/library-videos/:videoId/replace`, { token: b.token, headers: code(b), params: { videoId }, body: { media_id: second, ...text } });
   await ask(`POST ${M}/admin/library-videos/:videoId/takedown`, { token: b.token, headers: code(b), params: { videoId: String(replaced.json.video_id) }, body: { note: "invented takedown for a contract test" } });
+
+  /* video for members (S-260): captions while pending, approval, the signed addresses, processing with the fake transcoder */
+  const third = await upload(a.token, "video", mp4(3), "video/mp4");
+  const item = String((await ask(`POST ${M}/admin/library-videos`, { token: a.token, headers: code(a), body: { media_id: third, ...text } })).json.video_id);
+  const vtt = "WEBVTT\n\n00:00.000 --> 00:02.000\nInvented caption.\n";
+  await ask(`PUT ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "en" }, body: { vtt } });
+  await ask(`PUT ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" }, body: { vtt } });
+  await ask(`DELETE ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" } });
+  const read = await ask(`GET ${M}/admin/videos/:videoId/captions`, { token: a.token, params: { videoId: item } });
+  await ask(`POST ${C}/videocast/admin/:id/approve`, { token: b.token, params: { id: item }, body: { captions_hash: String(read.json.captions_hash) } });
+  await runTranscodeQueue(new Date(), { transcoder: new FakeTranscoder() });
+  const list = await ask(`GET ${C}/videocast`, { token: member.token });
+  const url = String((list.json.items as { id: string; media_url: string }[] | undefined)?.find((x) => x.id === item)?.media_url ?? "");
+  const token = url.split("/play/")[1]?.split("/")[0] ?? "";
+  await ask(`GET ${M}/play/:token/:videoId/:name`, { params: { token, videoId: item, name: "original" } });
+  await ask(`GET ${M}/play/:token/:videoId/:label/:name`, { params: { token, videoId: item, label: "360p", name: "index.m3u8" } });
+  await ask(`GET ${C}/videocast/admin`, { token: a.token });
 }

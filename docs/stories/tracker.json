@@ -2754,21 +2754,21 @@
       "epic": "Elections",
       "title": "Join panchayat units to LGD codes and Telugu names",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-383"
       ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Gram panchayat to constituency join and match report (rate, unmatched, conflicts) run on the sample file only. Open: real rows and a real match rate (S-204). || EARLIER: Match each unit to data/generated/geo/lgd-AP.json and lgd-TG.json by LGD code, falling back to district, mandal and name; report unmatched units instead of guessing. Telugu names from the LGD file. Ties to S-212. BUILT on sample data under S-221 (matching by code or unique name, conflicts and leftovers listed); stays open until real unit rows are loaded and the match rate on them is checked."
+      "notes": "2026-12-14 WAVE 8: Needs real result rows with reuse permission (S-204). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Gram panchayat to constituency join and match report (rate, unmatched, conflicts) run on the sample file only. Open: real rows and a real match rate (S-204). || EARLIER: Match each unit to data/generated/geo/lgd-AP.json and lgd-TG.json by LGD code, falling back to district, mandal and name; report unmatched units instead of guessing. Telugu names from the LGD file. Ties to S-212. BUILT on sample data under S-221 (matching by code or unique name, conflicts and leftovers listed); stays open until real unit rows are loaded and the match rate on them is checked."
     },
     {
       "id": "S-214",
       "epic": "Elections",
       "title": "Panchayat drill-down: state, district, mandal, panchayat",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-387",
         "E2E-389",
@@ -2777,14 +2777,14 @@
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Drill-down in the address bar, paging beyond 200 rows, phone width, Telugu strings (machine-drafted). Open: real rows (S-204), native Telugu review. || EARLIER: Pages and API for browsing results by district, mandal and unit with search by village name, breadcrumb, phone-width layout and Telugu. Shows posts, contested, unopposed and turnout; no ranking of villages or parties. BUILT on sample data under S-221 (district, mandal, panchayat, search); stays open until real rows are loaded."
+      "notes": "2026-12-14 WAVE 8: Needs real result rows with reuse permission (S-204), and Telugu review. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Drill-down in the address bar, paging beyond 200 rows, phone width, Telugu strings (machine-drafted). Open: real rows (S-204), native Telugu review. || EARLIER: Pages and API for browsing results by district, mandal and unit with search by village name, breadcrumb, phone-width layout and Telugu. Shows posts, contested, unopposed and turnout; no ranking of villages or parties. BUILT on sample data under S-221 (district, mandal, panchayat, search); stays open until real rows are loaded."
     },
     {
       "id": "S-215",
       "epic": "Elections",
       "title": "Panchayat trends: unopposed units, turnout and reservation categories across cycles",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-384",
         "E2E-390"
@@ -2792,28 +2792,28 @@
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Reservation per unit and trend table by category, each comparison with source and change notes; sample file only. Open: real rows (S-204). || EARLIER: Comparison across the cycles loaded in S-205 to S-211 for the same state: unopposed share, turnout, and reserved posts (SC, ST, BC, women) where the source gives them. Each chart states its source and what changed between cycles (new units, reservation rules). BUILT on sample data under S-221 (cycle table, shared units, change warning); reservation categories are not built; stays open until real rows are loaded."
+      "notes": "2026-12-14 WAVE 8: Needs real result rows with reuse permission (S-204). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Reservation per unit and trend table by category, each comparison with source and change notes; sample file only. Open: real rows (S-204). || EARLIER: Comparison across the cycles loaded in S-205 to S-211 for the same state: unopposed share, turnout, and reserved posts (SC, ST, BC, women) where the source gives them. Each chart states its source and what changed between cycles (new units, reservation rules). BUILT on sample data under S-221 (cycle table, shared units, change warning); reservation categories are not built; stays open until real rows are loaded."
     },
     {
       "id": "S-216",
       "epic": "Elections",
       "title": "Backing-party tallies for panchayat results, sourced only",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-385"
       ],
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Stated-party counts only where the party is stated, alphabetical, never inferred, with a count of units where nothing is stated. Sample file only. Open: real rows (S-204). || EARLIER: Show the party that backs a winner only where the commission or another approved source states it, labelled as backed and not as a party win, since gram panchayat elections are non-party. Media or party claims are never used. MPTC and ZPTC party results are shown as published."
+      "notes": "2026-12-14 WAVE 8: Needs real result rows with reuse permission (S-204). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Stated-party counts only where the party is stated, alphabetical, never inferred, with a count of units where nothing is stated. Sample file only. Open: real rows (S-204). || EARLIER: Show the party that backs a winner only where the commission or another approved source states it, labelled as backed and not as a party win, since gram panchayat elections are non-party. Media or party claims are never used. MPTC and ZPTC party results are shown as published."
     },
     {
       "id": "S-217",
       "epic": "Elections",
       "title": "Link panchayats from constituency and district pages",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-386",
         "E2E-394"
@@ -2821,14 +2821,14 @@
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Constituency page lists mandals and panchayats, shared mandals marked and never split, 'not loaded' otherwise (new public route GET /analytics/panchayat/:state/constituency/:acNo). Open: real rows (S-204). || EARLIER: From a constituency profile, list the mandals and panchayats inside it using data/generated/geo/ac-units.json, with the latest result for each; units that straddle seats are marked, not split by estimate."
+      "notes": "2026-12-14 WAVE 8: Needs real result rows with reuse permission (S-204). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Constituency page lists mandals and panchayats, shared mandals marked and never split, 'not loaded' otherwise (new public route GET /analytics/panchayat/:state/constituency/:acNo). Open: real rows (S-204). || EARLIER: From a constituency profile, list the mandals and panchayats inside it using data/generated/geo/ac-units.json, with the latest result for each; units that straddle seats are marked, not split by estimate."
     },
     {
       "id": "S-218",
       "epic": "Elections",
       "title": "Panchayat section: Telugu review, accessibility pass and end-to-end tests",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-389",
         "E2E-390",
@@ -2840,7 +2840,7 @@
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "OWNER ACTION PREP 2026-12-11 (developer 5, lead reviewed): native-Telugu review pack generated by npx tsx scripts/panchayat-telugu-review.ts into docs/data/panchayat-telugu-review.csv (UTF-8 with BOM for Excel) and .md: 103 strings, all with a machine draft, a test keeps the committed CSV current. Steps are in the Native review section of docs/PANCHAYAT_DATA.md. Still open: the owner (a native speaker) fills in Reviewer's Telugu and returns the CSV; developers then apply it to analyticsText.ts. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): e2e/panchayat.spec.ts: drill-down, comparison, pager, keyboard-only pass, axe with no serious or critical violations, 375 px (chromium and mobile). Open: native Telugu review of all machine-drafted strings (owner). || EARLIER: Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
+      "notes": "2026-12-14 WAVE 8: A native Telugu speaker fills docs/data/panchayat-telugu-review.csv and does the screen-reader pass. || OWNER ACTION PREP 2026-12-11 (developer 5, lead reviewed): native-Telugu review pack generated by npx tsx scripts/panchayat-telugu-review.ts into docs/data/panchayat-telugu-review.csv (UTF-8 with BOM for Excel) and .md: 103 strings, all with a machine draft, a test keeps the committed CSV current. Steps are in the Native review section of docs/PANCHAYAT_DATA.md. Still open: the owner (a native speaker) fills in Reviewer's Telugu and returns the CSV; developers then apply it to analyticsText.ts. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): e2e/panchayat.spec.ts: drill-down, comparison, pager, keyboard-only pass, axe with no serious or critical violations, 375 px (chromium and mobile). Open: native Telugu review of all machine-drafted strings (owner). || EARLIER: Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
     },
     {
       "id": "S-219",
@@ -3057,12 +3057,12 @@
       "epic": "Media",
       "title": "Media storage, bandwidth and cost: where videos are kept, how they are made small, and a monthly cap",
       "agent": "-",
-      "status": "blocked",
+      "status": "done",
       "tests": [],
       "priority": "P1",
       "wave": "W9",
       "source": "user request 2026-11-26 (media tab roadmap)",
-      "notes": "Upload through the existing scan and encryption path (S-147), transcode to 360p and 720p, store outside the app database, serve with caching, a size and length limit per upload, and a cost line in docs/decisions/cost-model.md. Decision needed: own server or a paid video host. NOT in scope: a CDN contract. 2026-11-26: options and a recommendation are in docs/decisions/S-233-media-hosting.md; needs the owner to choose and set a cost ceiling."
+      "notes": "2026-12-14 WAVE 8: DONE. Video stays link-only; library cap MEDIA_LIBRARY_MAX_ITEMS (unset, 30 recommended) and size guide. CRITERION CHANGED (WAVE8_DECISIONS D2, lead-decided, not owner reviewed): upload and transcoding moved to S-260. || Upload through the existing scan and encryption path (S-147), transcode to 360p and 720p, store outside the app database, serve with caching, a size and length limit per upload, and a cost line in docs/decisions/cost-model.md. Decision needed: own server or a paid video host. NOT in scope: a CDN contract. 2026-11-26: options and a recommendation are in docs/decisions/S-233-media-hosting.md; needs the owner to choose and set a cost ceiling."
     },
     {
       "id": "S-234",
@@ -3248,12 +3248,12 @@
       "epic": "Backend",
       "title": "Backend decision record: MySQL provider and region, managed or self-run, budget ceiling, Redis yes or no, video upload in the first release",
       "agent": "-",
-      "status": "blocked",
+      "status": "done",
       "tests": [],
       "priority": "P0",
       "wave": "B0",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "RECORDED 2026-12-08 in docs/backend/DECISIONS.md: the database stays on the VPS for now and moves to an Indian region for launch. Open, deferred by the owner: provider, managed or self-run, budget ceiling, Redis, video upload. || DESIGN ONLY 2026-11-26, not started. Size S. Write the record from docs/backend/README.md decisions 1 to 8 and get the owner's answers. NOT in scope: provisioning anything. Blocked on the owner. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: DONE. WAVE8_DECISIONS D1 (lead-decided under the owner's delegation) counts in place of the owner's answers. The record is unsigned; launch spend still needs the owner. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: the database stays on the VPS for now and moves to an Indian region for launch. Open, deferred by the owner: provider, managed or self-run, budget ceiling, Redis, video upload. || DESIGN ONLY 2026-11-26, not started. Size S. Write the record from docs/backend/README.md decisions 1 to 8 and get the owner's answers. NOT in scope: provisioning anything. Blocked on the owner. See docs/backend/."
     },
     {
       "id": "S-247",
@@ -3442,7 +3442,7 @@
       "epic": "Backend",
       "title": "Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-349",
         "E2E-350",
@@ -3454,7 +3454,7 @@
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: upgrades, rollback and the deploy database step built (stubs only). Needs two real-data rehearsals. || 2026-12-13 (wave): releases now carry schema and row changes to switched stores (numbered MySQL migrations; a start that is behind is refused without changing SQLite), and `cutover back` returns a store to SQLite. Synthetic data only. Open: real-data rehearsals on the server, a deploy with an upgrade needs db-migrate run by hand, content/history/shared stores stay on SQLite. || 2026-12-13: The app can now run audit, identity, issues and survey on MySQL (PP_<STORE>_STORE=data, default off, one-way), checked locally: standard tests, MySQL suite, browser tests with identity, issues and survey on MySQL, and a rehearsal of the staging switch. Open: no upgrade path for a switched store when a release changes the schema or rows, real-data rehearsals on the server, rollback, content/history/shared/idempotency stores stay on SQLite. || WAVE 3 2026-12-08 (branch review/open-stories): Copy tool pages by primary key; prepare adds ivr_call.dialect. Open: rehearsals on real data and the app switch. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Cutover tool (npm run cutover: prepare, plan, window, run, verify, rollback, wipe) and the read-only window done and rehearsed twice on SYNTHETIC rows into throw-away MySQL databases. The application is NOT pointed at MySQL (38 files still read the SQLite stores). Open: keyset-paged copy (copyTables pages with OFFSET, quadratic on large tables), a legacy issues file needs one app start first (ivr_call.dialect), the real rehearsals on a copy of real data with the owner, the real database users and TLS. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: cutover tool over all four stores; needs this integration. Real data and two real rehearsals stay with the owner. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Two rehearsals on a copy of real server data, signed by the data owner. Before any switch: a 10 s database connection deadline answering 503 (WAVE8_DECISIONS D7 note), not built. || 2026-12-14 WAVE 7: upgrades, rollback and the deploy database step built (stubs only). Needs two real-data rehearsals. || 2026-12-13 (wave): releases now carry schema and row changes to switched stores (numbered MySQL migrations; a start that is behind is refused without changing SQLite), and `cutover back` returns a store to SQLite. Synthetic data only. Open: real-data rehearsals on the server, a deploy with an upgrade needs db-migrate run by hand, content/history/shared stores stay on SQLite. || 2026-12-13: The app can now run audit, identity, issues and survey on MySQL (PP_<STORE>_STORE=data, default off, one-way), checked locally: standard tests, MySQL suite, browser tests with identity, issues and survey on MySQL, and a rehearsal of the staging switch. Open: no upgrade path for a switched store when a release changes the schema or rows, real-data rehearsals on the server, rollback, content/history/shared/idempotency stores stay on SQLite. || WAVE 3 2026-12-08 (branch review/open-stories): Copy tool pages by primary key; prepare adds ivr_call.dialect. Open: rehearsals on real data and the app switch. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Cutover tool (npm run cutover: prepare, plan, window, run, verify, rollback, wipe) and the read-only window done and rehearsed twice on SYNTHETIC rows into throw-away MySQL databases. The application is NOT pointed at MySQL (38 files still read the SQLite stores). Open: keyset-paged copy (copyTables pages with OFFSET, quadratic on large tables), a legacy issues file needs one app start first (ivr_call.dialect), the real rehearsals on a copy of real data with the owner, the real database users and TLS. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: cutover tool over all four stores; needs this integration. Real data and two real rehearsals stay with the owner. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
     },
     {
       "id": "S-257",
@@ -3466,14 +3466,14 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
     },
     {
       "id": "S-258",
       "epic": "Backend",
       "title": "Media service: presigned two-step upload, size and type caps, virus scan, EXIF removal, thumbnails, app-level encryption for citizen files, metadata tables",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-339",
         "E2E-358",
@@ -3482,56 +3482,56 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: A real bucket; approval to add a ClamAV image and an image library. || 2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
     },
     {
       "id": "S-259",
       "epic": "Backend",
       "title": "Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-397"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
     },
     {
       "id": "S-260",
       "epic": "Backend",
       "title": "Video pipeline: optional upload, managed or ffmpeg transcode to HLS 360p and 720p, poster, captions, existing two-person approval before showing",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-316"
       ],
       "priority": "P2",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
+      "notes": "2026-12-14 WAVE 8: Serving, captions and limits built behind MEDIA_VIDEO_SERVING (off). Needs approval to download ffmpeg for a real encode. Before switching on: range requests load the whole file into memory. || PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
     },
     {
       "id": "S-261",
       "epic": "Backend",
       "title": "CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-398"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
     },
     {
       "id": "S-262",
       "epic": "Backend",
       "title": "Media lifecycle: retention dates, takedown purge, erasure through the outbox, orphan sweeper, bucket versioning, audit of purges",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "done",
       "tests": [
         "E2E-338",
         "E2E-396"
@@ -3539,7 +3539,7 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: purge removes all versions; taken-down files stay down. Needs retention periods from counsel. || 2026-12-13 (wave): photo submissions and consultation recordings point at their media id, and copies whose owner row is gone are purged. Open: retention periods (counsel), consultation audio rule, bucket versioning (S-257). || WAVE 6 2026-12-11: Retention, takedown purge, orphan sweep (held pile and unattached uploads) and account erasure through the outbox are now tested on a simulated S3-compatible bucket; thumbnails are purged with their object. No new timer. Open: bucket versioning (S-257), counsel's retention periods and backup-retention of erased files, consultation audio rule, deleting media with the owning issue or consultation. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Account erasure removes a person's media (outbox hook flips the rows, jobs mediaErasedPurge and mediaPurge remove bytes and rows). Open: bucket versioning (S-257), counsel's retention periods and how long backup sets may keep erased files, consultation audio rule, owning rows do not point at media ids yet. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Retention date per row, soft then hard delete, takedown purge, orphan sweeper (job mediaPurge), audit of purges without content, using existing retention periods only. Open: erasure through the async outbox (wave 2), bucket versioning, counsel's periods, consultation audio retention rule. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Deleting a report, person or item removes its objects. NOT in scope: changing retention periods (counsel's). See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: DONE. No code path deletes an issue or a consultation: any future one must call removeMediaOfIssue or removeConsultationAudio. The orphan purge is off by default. Retention periods are not counsel's. Bucket rules proven on MinIO only (S-257). || 2026-12-14 WAVE 7: purge removes all versions; taken-down files stay down. Needs retention periods from counsel. || 2026-12-13 (wave): photo submissions and consultation recordings point at their media id, and copies whose owner row is gone are purged. Open: retention periods (counsel), consultation audio rule, bucket versioning (S-257). || WAVE 6 2026-12-11: Retention, takedown purge, orphan sweep (held pile and unattached uploads) and account erasure through the outbox are now tested on a simulated S3-compatible bucket; thumbnails are purged with their object. No new timer. Open: bucket versioning (S-257), counsel's retention periods and backup-retention of erased files, consultation audio rule, deleting media with the owning issue or consultation. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Account erasure removes a person's media (outbox hook flips the rows, jobs mediaErasedPurge and mediaPurge remove bytes and rows). Open: bucket versioning (S-257), counsel's retention periods and how long backup sets may keep erased files, consultation audio rule, owning rows do not point at media ids yet. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Retention date per row, soft then hard delete, takedown purge, orphan sweeper (job mediaPurge), audit of purges without content, using existing retention periods only. Open: erasure through the async outbox (wave 2), bucket versioning, counsel's periods, consultation audio retention rule. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Deleting a report, person or item removes its objects. NOT in scope: changing retention periods (counsel's). See docs/backend/."
     },
     {
       "id": "S-263",
@@ -3636,7 +3636,7 @@
       "epic": "Backend",
       "title": "Read performance: ETag and cache headers on public GETs, read replica for public reads, hot-path indexes from the slow query log",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-359",
         "E2E-378",
@@ -3646,7 +3646,7 @@
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: index, replica deadline and a local replica rehearsal. No replica provisioned; a takedown can stay listed while a replica lags or stops (owner decision). || WAVE 3 2026-12-08 (branch review/open-stories): MySQL query plans and the read-only branch checked on a laptop. Open: replica and load test. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Five read indexes on the issues store (public list 318 to 1.6 ms, timeline 32 to 0.03, moderation queue 92 to 0.38 on 200k invented rows, SQLite), read-only database switch CIVIC_ISSUES_READ_DB_URL (default off), ETag on public media. No replica exists, no MySQL plans. Owner decision: may public issue lists read a replica that can lag a takedown (the detail page reads the primary)? Default stays off. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Civic GETs default to Cache-Control: no-store; readCache serves HEAD and lists and weak tags; data-freshness ETag over the data; checked over the route table. Open (wave 2): indexes from the slow-query log, optional read-only Db URL; no replica exists. Decisions left to owners: GET /civic/scope/export is role-gated but public max-age=300; GET /civic/issues/media/:id is private max-age=3600; consultation clause audio compares If-None-Match as one exact string. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Lag check (5 s), indexes and local rehearsal done. No replica is provisioned: needs a server, and that server's slow query log. || 2026-12-14 WAVE 7: index, replica deadline and a local replica rehearsal. No replica provisioned; a takedown can stay listed while a replica lags or stops (owner decision). || WAVE 3 2026-12-08 (branch review/open-stories): MySQL query plans and the read-only branch checked on a laptop. Open: replica and load test. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Five read indexes on the issues store (public list 318 to 1.6 ms, timeline 32 to 0.03, moderation queue 92 to 0.38 on 200k invented rows, SQLite), read-only database switch CIVIC_ISSUES_READ_DB_URL (default off), ETag on public media. No replica exists, no MySQL plans. Owner decision: may public issue lists read a replica that can lag a takedown (the detail page reads the primary)? Default stays off. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Civic GETs default to Cache-Control: no-store; readCache serves HEAD and lists and weak tags; data-freshness ETag over the data; checked over the route table. Open (wave 2): indexes from the slow-query log, optional read-only Db URL; no replica exists. Decisions left to owners: GET /civic/scope/export is role-gated but public max-age=300; GET /civic/issues/media/:id is private max-age=3600; consultation clause audio compares If-None-Match as one exact string. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
     },
     {
       "id": "S-269",
@@ -3667,7 +3667,7 @@
       "epic": "Backend",
       "title": "Public media API v2: cursor paging, ETag, renditions and posters for the Watch and News tabs",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-375",
         "E2E-376",
@@ -3677,7 +3677,7 @@
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: renditions and posters parked with S-260. || WAVE 3 2026-12-08 (branch review/open-stories): Tested that the list hands out no unserved links. Open: renditions and posters stay empty until video serving is wanted (S-260). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): GET /civic/media/videos (library videos, paged, ETag), paged news, 304 on If-None-Match. Renditions, posters and manifests empty until S-258 and S-260; no front-end use. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: API side built with S-260. A real encode needs the ffmpeg approval. || 2026-12-14 WAVE 7: renditions and posters parked with S-260. || WAVE 3 2026-12-08 (branch review/open-stories): Tested that the list hands out no unserved links. Open: renditions and posters stay empty until video serving is wanted (S-260). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): GET /civic/media/videos (library videos, paged, ETag), paged news, 304 on If-None-Match. Renditions, posters and manifests empty until S-258 and S-260; no front-end use. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
     },
     {
       "id": "S-271",
@@ -3691,14 +3691,14 @@
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: application tests on MySQL added to CI. Needs agreed load numbers. || 2026-12-13 (wave): CI job appmysql runs the browser suite with identity, issues and survey on MySQL. Open: agreed load numbers; the audit log stays on SQLite in that job. || 2026-12-13: CI job appmysql runs the Playwright suite with identity, issues and survey on MySQL 8.4 (scripts/e2e-mysql-server.ts, E2E_MYSQL_URL); run locally, not yet on GitHub. consultations.service @E2E-402/403/404 failure from one full local run not reproduced alone, cause not proven. || WAVE 5 2026-12-11 (developer 5): npm run test:mysql passes on a quiet local MySQL 8.4: 70 of 70 files, 593 of 593 tests, about 22 minutes, no product bug. The first run failed 9 tests and one suite, all 10 s hook timeouts while building or dropping a throw-away database; vitest hookTimeout is now 60 s (config only, no assertion weakened). That run was on the code before wave 5 (it did not include the audit store switch), so the switch has still never run against MySQL. Open: agreed load numbers, the app fully on MySQL. || WAVE 3 2026-12-08 (branch review/open-stories): CI runs the both-engine suites. Open: app fully on MySQL, agreed load numbers. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): npm run test:mysql runs every both-engine suite on MySQL (CI step proposed in docs/backend/MYSQL_SUITES.md, ci.yml deliberately not changed); npm run load:civic load script on an empty dev-mode store, budget 250 ms p95 proposed, not agreed. CI has never run (nothing pushed). Open: agreed numbers, the full load run, the app is not fully on MySQL. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: command running every both-engine suite on MySQL, CI wiring, load numbers (agreed numbers are an owner decision). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Agree the numbers with the owner first. Needs S-248 and S-249. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: load run on the combined branch (16d5f02), laptop with another project's container using about 23 cores: steady reads p95 25 ms and writes 101 ms PASS, burst writes 1250 ms PASS, burst reads 542 ms MISS (limit 500); no 5xx. Not met; rerun 'npm run load:d7' on a quiet machine, targets unchanged. tests/history runs on SQLite on purpose (MySQL cover in tests/backend/history.repo.test.ts); app-suite exclusions are in tests/civic/mysqlapp/excluded.ts. || 2026-12-14 WAVE 7: application tests on MySQL added to CI. Needs agreed load numbers. || 2026-12-13 (wave): CI job appmysql runs the browser suite with identity, issues and survey on MySQL. Open: agreed load numbers; the audit log stays on SQLite in that job. || 2026-12-13: CI job appmysql runs the Playwright suite with identity, issues and survey on MySQL 8.4 (scripts/e2e-mysql-server.ts, E2E_MYSQL_URL); run locally, not yet on GitHub. consultations.service @E2E-402/403/404 failure from one full local run not reproduced alone, cause not proven. || WAVE 5 2026-12-11 (developer 5): npm run test:mysql passes on a quiet local MySQL 8.4: 70 of 70 files, 593 of 593 tests, about 22 minutes, no product bug. The first run failed 9 tests and one suite, all 10 s hook timeouts while building or dropping a throw-away database; vitest hookTimeout is now 60 s (config only, no assertion weakened). That run was on the code before wave 5 (it did not include the audit store switch), so the switch has still never run against MySQL. Open: agreed load numbers, the app fully on MySQL. || WAVE 3 2026-12-08 (branch review/open-stories): CI runs the both-engine suites. Open: app fully on MySQL, agreed load numbers. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): npm run test:mysql runs every both-engine suite on MySQL (CI step proposed in docs/backend/MYSQL_SUITES.md, ci.yml deliberately not changed); npm run load:civic load script on an empty dev-mode store, budget 250 ms p95 proposed, not agreed. CI has never run (nothing pushed). Open: agreed numbers, the full load run, the app is not fully on MySQL. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: command running every both-engine suite on MySQL, CI wiring, load numbers (agreed numbers are an owner decision). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Agree the numbers with the owner first. Needs S-248 and S-249. See docs/backend/."
     },
     {
       "id": "S-272",
       "epic": "Backend",
       "title": "Security: one least-privilege database user per schema, TLS, secrets manager, key rotation, threat model, optional separate instances for audit and identity",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "done",
       "tests": [
         "E2E-312",
         "E2E-313"
@@ -3706,14 +3706,14 @@
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: secrets from files, password and CA rotation rehearsed locally. Needs a secrets manager, a real certificate and server, a penetration test. || WAVE 6 2026-12-11: Startup validation of database TLS (server/data/tlsPolicy.ts): production refuses non-TLS even on loopback, ssl=false, IP hosts and a bad CA file; wired into mysqlConfigFromEnv and the migration job. Grants test now checks the audit schema (audit app user SELECT and INSERT only, no DDL for runtime users). Host-name TLS passed against a MySQL 8.4 container in the rehearsal. Open: provider (S-246), secrets manager, real certificate, separate instances, penetration test. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Per-store grant generator (four app users, no cross-schema grant, proven on pp-mysql), TLS rules (chain and host name checked, IP hosts refused), one secret reader, rotation notes, threat model T-53 and T-54. Host-name verification has never succeeded against a real server (the local server's automatic certificate names no host). Open: secrets manager, managed server with a certificate naming its host, separate instances, penetration test. Behaviour change: non-loopback MySQL now needs TLS with host check. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. DATA_MODEL_MYSQL.md section 1 and 8. NOT in scope: a penetration test (separate, counsel and owner). See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: DONE. CRITERION CHANGED (D9): mounted secret files, no secrets manager. Opt-in (SECRET_FILES=1); the default still puts passwords in staging.env; only database passwords move. Nothing run on a server, no real certificate, no penetration test. || 2026-12-14 WAVE 7: secrets from files, password and CA rotation rehearsed locally. Needs a secrets manager, a real certificate and server, a penetration test. || WAVE 6 2026-12-11: Startup validation of database TLS (server/data/tlsPolicy.ts): production refuses non-TLS even on loopback, ssl=false, IP hosts and a bad CA file; wired into mysqlConfigFromEnv and the migration job. Grants test now checks the audit schema (audit app user SELECT and INSERT only, no DDL for runtime users). Host-name TLS passed against a MySQL 8.4 container in the rehearsal. Open: provider (S-246), secrets manager, real certificate, separate instances, penetration test. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Per-store grant generator (four app users, no cross-schema grant, proven on pp-mysql), TLS rules (chain and host name checked, IP hosts refused), one secret reader, rotation notes, threat model T-53 and T-54. Host-name verification has never succeeded against a real server (the local server's automatic certificate names no host). Open: secrets manager, managed server with a certificate naming its host, separate instances, penetration test. Behaviour change: non-loopback MySQL now needs TLS with host check. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. DATA_MODEL_MYSQL.md section 1 and 8. NOT in scope: a penetration test (separate, counsel and owner). See docs/backend/."
     },
     {
       "id": "S-273",
       "epic": "Backend",
       "title": "Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-336",
         "E2E-337",
@@ -3722,7 +3722,7 @@
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: failure alert, off-server copy example, timed restore. Point-in-time restore blocked (no mysqlbinlog); needs recovery targets and a destination. || 2026-12-13 (wave): daily MySQL dump with rotation and a failure marker (deploy/mysql/backup-run.sh, systemd units), not installed on the server. Open: off-server copy, alerting, recovery targets, point-in-time restore. || 2026-12-13: daily scheduled dump for the VPS (deploy/mysql/backup-run.sh and systemd timer, rotation, read-back, FAILED marker; E2E-501). Not installed on any server. Open: off-server destination (hook BACKUP_COPY_HOOK), alerting a person. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Encrypted MySQL backup, verify, restore (new database only) and drill run on pp-mysql with synthetic data (laptop: 100,000 + 100,000 rows backup 0.46 s, restore 2.9 s, contents identical). Point-in-time restore is scripted but never run: mysqlbinlog is absent in pp-mysql (needs owner approval for a download or real infrastructure). Targets (loss < 5 min, recovery < 1 h) are proposed, unconfirmed. No off-host log shipping, scheduling or real infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Point-in-time restore rehearsed locally (229 s lost, 121 s to recover, before the last log-reader rewrite). No off-server destination is chosen and nothing is installed: losing the server today loses the data since the last copy held elsewhere. Needs a destination, the timers installed and a drill from it. || 2026-12-14 WAVE 7: failure alert, off-server copy example, timed restore. Point-in-time restore blocked (no mysqlbinlog); needs recovery targets and a destination. || 2026-12-13 (wave): daily MySQL dump with rotation and a failure marker (deploy/mysql/backup-run.sh, systemd units), not installed on the server. Open: off-server copy, alerting, recovery targets, point-in-time restore. || 2026-12-13: daily scheduled dump for the VPS (deploy/mysql/backup-run.sh and systemd timer, rotation, read-back, FAILED marker; E2E-501). Not installed on any server. Open: off-server destination (hook BACKUP_COPY_HOOK), alerting a person. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Encrypted MySQL backup, verify, restore (new database only) and drill run on pp-mysql with synthetic data (laptop: 100,000 + 100,000 rows backup 0.46 s, restore 2.9 s, contents identical). Point-in-time restore is scripted but never run: mysqlbinlog is absent in pp-mysql (needs owner approval for a download or real infrastructure). Targets (loss < 5 min, recovery < 1 h) are proposed, unconfirmed. No off-host log shipping, scheduling or real infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
     },
     {
       "id": "S-274",
@@ -3757,14 +3757,14 @@
       "epic": "Backend",
       "title": "Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference",
       "agent": "claude",
-      "status": "in_progress",
+      "status": "blocked",
       "tests": [
         "E2E-317"
       ],
       "priority": "P1",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 7: runbooks rewritten for MySQL. Needs rehearsal on real infrastructure and a named on-call. || WAVE 6 2026-12-11: RUNBOOK sections 10 to 12 rewritten to match the code (failover, key rotation incl. database passwords and CA, incident order). New npm run backend:openapi validates the merged contract (393 operations) and writes docs/backend/api.html, a self-contained page, with a freshness test. Open: failover and restore not rehearsed on real infrastructure, no on-call named, hosting of the page undecided. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT: RUNBOOK.md sections 9 to 12 (backup and restore drill really run locally on throwaway stores; failover explicitly unrehearsed; key rotation points at PROVIDERS.md; incident) and a generated API_REFERENCE.md with a freshness test. Not published, not rehearsed. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Runbooks current. Needs a named on-call person and a rehearsal on a real server. || 2026-12-14 WAVE 7: runbooks rewritten for MySQL. Needs rehearsal on real infrastructure and a named on-call. || WAVE 6 2026-12-11: RUNBOOK sections 10 to 12 rewritten to match the code (failover, key rotation incl. database passwords and CA, incident order). New npm run backend:openapi validates the merged contract (393 operations) and writes docs/backend/api.html, a self-contained page, with a freshness test. Open: failover and restore not rehearsed on real infrastructure, no on-call named, hosting of the page undecided. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT: RUNBOOK.md sections 9 to 12 (backup and restore drill really run locally on throwaway stores; failover explicitly unrehearsed; key rotation points at PROVIDERS.md; incident) and a generated API_REFERENCE.md with a freshness test. Not published, not rehearsed. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
     },
     {
       "id": "S-277",
@@ -3776,7 +3776,7 @@
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "WAVE 5 2026-12-11 (developer 3): the issue confirmation vote POST /issues/:id/confirm now takes an optional Idempotency-Key (same key replays, different body under the same key gets 422, one-vote rule unchanged); the idempotency row of the exit checklist is met. A key reused by another person or on another issue is a separate request, as for report and me-too. Not run on MySQL. || UPDATE 2026-12-11 (developer 3, lead reviewed): checklist rows closed with evidence. No cross-store SQL in server/data/repos or the MySQL baselines (tests/backend/storeJoins.test.ts, static scan with stated limits). List paging inventoried (tests/backend/listPaging.test.ts): the six shared-helper lists plus issue list, feed, export, moderation queue and library videos page; not paged: officer queue, people admin requests, videocast admin, issues mine, lexicon changes, and role requests and admin sources when no limit is sent. Idempotency key: NOT MET for the vote-like routes (confirm has none; broadcast answer and survey respond are anonymous by design). The schema baselines are current. Checklist still unsigned and blocked on the owner. || UPDATED 2026-12-08 (docs/backend/EXIT_CHECKLIST.md, DECISIONS.md): three rows refreshed (S-246 partly, CI MySQL job met, object storage not met); owner: replica lag on takedowns acceptable, recovery targets and load numbers decide later. Still unsigned; not met rows remain. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
+      "notes": "2026-12-14 WAVE 8: Checklist and review pack refreshed, unsigned. Exit criteria unmet; the owner says who signs. || WAVE 5 2026-12-11 (developer 3): the issue confirmation vote POST /issues/:id/confirm now takes an optional Idempotency-Key (same key replays, different body under the same key gets 422, one-vote rule unchanged); the idempotency row of the exit checklist is met. A key reused by another person or on another issue is a separate request, as for report and me-too. Not run on MySQL. || UPDATE 2026-12-11 (developer 3, lead reviewed): checklist rows closed with evidence. No cross-store SQL in server/data/repos or the MySQL baselines (tests/backend/storeJoins.test.ts, static scan with stated limits). List paging inventoried (tests/backend/listPaging.test.ts): the six shared-helper lists plus issue list, feed, export, moderation queue and library videos page; not paged: officer queue, people admin requests, videocast admin, issues mine, lexicon changes, and role requests and admin sources when no limit is sent. Idempotency key: NOT MET for the vote-like routes (confirm has none; broadcast answer and survey respond are anonymous by design). The schema baselines are current. Checklist still unsigned and blocked on the owner. || UPDATED 2026-12-08 (docs/backend/EXIT_CHECKLIST.md, DECISIONS.md): three rows refreshed (S-246 partly, CI MySQL job met, object storage not met); owner: replica lag on takedowns acceptable, recovery targets and load numbers decide later. Still unsigned; not met rows remain. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
     },
     {
       "id": "S-278",

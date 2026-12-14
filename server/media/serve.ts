@@ -49,6 +49,14 @@ export async function readStored(source: SourceName, ref: string): Promise<Store
   }
 }
 
+/** The owning record is being removed on purpose: its copy is withdrawn now and the hourly purge takes the bytes. Throws, so the record is kept and tried again. */
+export async function withdrawCopy(source: SourceName, ref: string, now: Date = new Date()): Promise<void> {
+  if (!hasCopies()) return;
+  const repo = new MediaRepo(await contentDb());
+  const row = await repo.bySource(`${source}:${ref}`);
+  if (row) await repo.softDelete(row.id, now.toISOString());
+}
+
 export async function storedOrLocal(source: SourceName, ref: string, local: () => Buffer | null): Promise<Buffer | null> {
   const copy = await readStored(source, ref);
   return copy.state === "stored" ? copy.data : copy.state === "withdrawn" ? null : local();

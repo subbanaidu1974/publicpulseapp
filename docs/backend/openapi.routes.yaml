@@ -2460,6 +2460,45 @@ paths:
       responses:
         "201": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/admin/videos/{videoId}/captions":
+    get:
+      operationId: get_api_v1_civic_media_admin_videos_videoId_captions
+      tags: ["Public data and ops"]
+      x-auth: "admin"
+      x-auth-note: "answers 404 unless MEDIA_VIDEO_SERVING=1"
+      x-source: "server/media/videoServe.ts"
+      parameters:
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"captions":{"type":"object","properties":{"en":{"type":"string"}},"required":["en"],"additionalProperties":false},"captions_hash":{"type":"string"},"video_id":{"type":"string"}},"required":["captions","captions_hash","video_id"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/admin/videos/{videoId}/captions/{lang}":
+    delete:
+      operationId: delete_api_v1_civic_media_admin_videos_videoId_captions_lang
+      tags: ["Public data and ops"]
+      x-auth: "admin+mfa"
+      x-auth-note: "answers 404 unless MEDIA_VIDEO_SERVING=1"
+      x-source: "server/media/videoServe.ts"
+      parameters:
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+        - { name: lang, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"lang":{"type":"string"},"ok":{"type":"boolean"},"video_id":{"type":"string"}},"required":["lang","ok","video_id"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    put:
+      operationId: put_api_v1_civic_media_admin_videos_videoId_captions_lang
+      tags: ["Public data and ops"]
+      x-auth: "admin+mfa"
+      x-auth-note: "answers 404 unless MEDIA_VIDEO_SERVING=1"
+      x-source: "server/media/videoServe.ts"
+      parameters:
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+        - { name: lang, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { "application/json": { schema: {"type":"object","properties":{"vtt":{"type":"string"}},"required":["vtt"],"additionalProperties":false} } }
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"lang":{"type":"string"},"ok":{"type":"boolean"},"video_id":{"type":"string"}},"required":["lang","ok","video_id"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/videos/{videoId}/transcode":
     get:
       operationId: get_api_v1_civic_media_admin_videos_videoId_transcode
@@ -2519,6 +2558,35 @@ paths:
       x-source: "server/civic/mediahub/index.ts"
       responses:
         "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"digest":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"lang":{"nullable":true},"link":{"type":"string"},"outlet_en":{"type":"string"},"outlet_te":{"nullable":true},"published_at":{"type":"string"},"snippet":{"nullable":true},"source_id":{"type":"string"},"title":{"type":"string"},"youtube":{"type":"string"}},"required":["id","lang","link","outlet_en","outlet_te","published_at","snippet","source_id","title","youtube"],"additionalProperties":false}},"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"lang":{"nullable":true},"link":{"type":"string"},"outlet_en":{"type":"string"},"outlet_te":{"nullable":true},"published_at":{"type":"string"},"snippet":{"nullable":true},"source_id":{"type":"string"},"title":{"type":"string"},"youtube":{"type":"string"}},"required":["id","lang","link","outlet_en","outlet_te","published_at","snippet","source_id","title","youtube"],"additionalProperties":false}},"label":{"type":"string"},"next_cursor":{"nullable":true},"sources":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"kind":{"type":"string"},"name_en":{"type":"string"},"name_te":{"type":"string","nullable":true},"site_url":{"type":"string"},"stale":{"type":"boolean"},"state":{"type":"string"}},"required":["id","kind","name_en","name_te","site_url","stale","state"],"additionalProperties":false}}},"required":["digest","items","label","sources"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/play/{token}/{videoId}/{label}/{name}":
+    get:
+      operationId: get_api_v1_civic_media_play_token_videoId_label_name
+      tags: ["Public data and ops"]
+      x-auth: "public"
+      x-auth-note: "the signed address is the authority, live items only; answers 404 unless MEDIA_VIDEO_SERVING=1"
+      x-source: "server/media/videoServe.ts"
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+        - { name: label, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"nullable":true} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/play/{token}/{videoId}/{name}":
+    get:
+      operationId: get_api_v1_civic_media_play_token_videoId_name
+      tags: ["Public data and ops"]
+      x-auth: "public"
+      x-auth-note: "the signed address is the authority, live items only; answers 404 unless MEDIA_VIDEO_SERVING=1"
+      x-source: "server/media/videoServe.ts"
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"nullable":true} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/preview":
     get:
@@ -3576,7 +3644,7 @@ paths:
       x-auth: "member"
       x-source: "server/civic/videocast/index.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"corrections":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string"},"title_en":{"type":"string"},"title_te":{"nullable":true},"withdrawn_at":{"type":"string"}},"required":["id","note","title_en","title_te","withdrawn_at"],"additionalProperties":false}},"items":{"type":"array","items":{"type":"object","properties":{"credit":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"library":{"type":"boolean"},"live_at":{"type":"string"},"media_url":{"type":"string"},"note_en":{"type":"string"},"note_te":{"nullable":true},"title_en":{"type":"string"},"title_te":{"type":"string"},"transcript":{"nullable":true}},"required":["credit","id","kind","library","live_at","media_url","note_en","note_te","title_en","title_te","transcript"],"additionalProperties":false}}},"required":["corrections","items"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"corrections":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string"},"title_en":{"type":"string"},"title_te":{"nullable":true},"withdrawn_at":{"type":"string"}},"required":["id","note","title_en","title_te","withdrawn_at"],"additionalProperties":false}},"items":{"type":"array","items":{"type":"object","properties":{"captions":{"type":"array","items":{"type":"object","properties":{"lang":{"type":"string"},"url":{"type":"string"}},"required":["lang","url"],"additionalProperties":false}},"credit":{"type":"string"},"hls_url":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"library":{"type":"boolean"},"live_at":{"type":"string"},"media_url":{"type":"string"},"note_en":{"type":"string"},"note_te":{"nullable":true},"poster_url":{"type":"string"},"title_en":{"type":"string"},"title_te":{"type":"string","nullable":true},"transcript":{"nullable":true}},"required":["credit","id","kind","library","live_at","media_url","note_en","note_te","title_en","title_te","transcript"],"additionalProperties":false}}},"required":["corrections","items"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/videocast/{id}/view":
     post:
@@ -3598,7 +3666,7 @@ paths:
       x-auth: "admin"
       x-source: "server/civic/videocast/index.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"credit":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"library":{"type":"boolean"},"live_at":{"type":"string","nullable":true},"media_url":{"type":"string"},"mine":{"type":"boolean"},"note_en":{"type":"string","nullable":true},"note_te":{"nullable":true},"publish_at":{"nullable":true},"recall_note":{"type":"string","nullable":true},"status":{"type":"string"},"title_en":{"type":"string"},"title_te":{"type":"string","nullable":true},"transcript":{"nullable":true},"views":{"nullable":true},"views_hidden_below":{"type":"integer"}},"required":["credit","id","kind","library","live_at","media_url","mine","note_en","note_te","publish_at","recall_note","status","title_en","title_te","transcript","views","views_hidden_below"],"additionalProperties":false}},"registered_users":{"type":"integer"}},"required":["items","registered_users"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"credit":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"library":{"type":"boolean"},"live_at":{"type":"string","nullable":true},"media_url":{"type":"string"},"mine":{"type":"boolean"},"note_en":{"type":"string","nullable":true},"note_te":{"nullable":true},"publish_at":{"nullable":true},"recall_note":{"type":"string","nullable":true},"status":{"type":"string"},"title_en":{"type":"string"},"title_te":{"type":"string","nullable":true},"transcript":{"nullable":true},"views":{"nullable":true},"views_hidden_below":{"type":"integer"}},"required":["credit","id","kind","library","live_at","media_url","mine","note_en","note_te","publish_at","recall_note","status","title_en","title_te","transcript","views","views_hidden_below"],"additionalProperties":false}},"library":{"type":"object","properties":{"count":{"type":"integer"},"max":{"nullable":true}},"required":["count","max"],"additionalProperties":false},"registered_users":{"type":"integer"},"video_serving":{"type":"boolean"}},"required":["items","library","registered_users","video_serving"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
     post:
       operationId: post_api_v1_civic_videocast_admin
@@ -3619,7 +3687,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
-        content: { "application/json": { schema: {"type":"object"} } }
+        content: { "application/json": { schema: {"type":"object","properties":{"captions_hash":{"type":"string"}},"required":["captions_hash"],"additionalProperties":false} } }
       responses:
         "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"live_at":{"type":"string"},"ok":{"type":"boolean"},"status":{"type":"string"}},"required":["live_at","ok","status"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }

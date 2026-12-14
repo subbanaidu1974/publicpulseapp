@@ -1,0 +1,20 @@
+/**
+ * Versioning and the 7-day expiry of old versions on the media bucket (S-257, S-262). Reads only, unless --apply. The bucket, its keys and its
+ * access policy are made by the operator; this creates none of them. Settings come from the MEDIA_S3_* variables.
+ *
+ *   npx tsx scripts/media-bucket.ts           report, exit 1 when a rule is missing
+ *   npx tsx scripts/media-bucket.ts --apply   set what is missing (never replaces lifecycle rules it did not make)
+ */
+import { bucketRules } from "../server/media/bucketRules";
+import { S3ObjectStore, s3ConfigFromEnv } from "../server/media/s3Store";
+
+async function main(): Promise<number> {
+  const { config, problems } = s3ConfigFromEnv();
+  if (!config) { console.error("refused: " + problems.join("; ")); return 2; }
+  const r = await bucketRules(new S3ObjectStore(config), process.argv.includes("--apply"));
+  console.log(`bucket ${config.bucket}: versioning ${r.versioning ?? "never turned on"}; ${r.rules.length} lifecycle rule(s)${r.changed.length ? `; set ${r.changed.join(" and ")}` : ""}`);
+  for (const p of r.problems) console.log("missing: " + p);
+  return r.ok ? 0 : 1;
+}
+
+main().then((code) => { process.exitCode = code; }).catch((e) => { console.error((e as Error).message); process.exitCode = 1; });

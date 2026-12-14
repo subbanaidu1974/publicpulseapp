@@ -2,7 +2,7 @@
 
 Generated from the contract by `npm run backend:reference` (scripts/api-reference.ts). Do not edit by hand. It is a repository file, not a published site.
 
-393 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
+398 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
 
 ## Admin and audit
 
@@ -391,8 +391,13 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | POST | `/civic/media/admin/library-videos/{videoId}/replace` | admin+mfa | 201, 4XX |
 | POST | `/civic/media/admin/library-videos/{videoId}/takedown` | admin+mfa | 200, 4XX |
 | GET | `/civic/media/admin/usage` | admin | 200, 4XX |
+| GET | `/civic/media/admin/videos/{videoId}/captions` | admin | 200, 4XX |
+| DELETE | `/civic/media/admin/videos/{videoId}/captions/{lang}` | admin+mfa | 200, 4XX |
+| PUT | `/civic/media/admin/videos/{videoId}/captions/{lang}` | admin+mfa | 200, 4XX |
 | GET | `/civic/media/blob` | public | 200, 4XX |
 | PUT | `/civic/media/blob` | public | 200, 4XX |
+| GET | `/civic/media/play/{token}/{videoId}/{label}/{name}` | public | 200, 4XX |
+| GET | `/civic/media/play/{token}/{videoId}/{name}` | public | 200, 4XX |
 | GET | `/constituencies/{state}/{acNo}` | public | 200, 4XX |
 | GET | `/contestants` | public | 200, 4XX |
 | GET | `/contestants/{id}` | public | 200, 4XX |

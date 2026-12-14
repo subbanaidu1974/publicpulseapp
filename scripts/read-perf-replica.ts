@@ -1,6 +1,7 @@
 /**
- * Rehearsal of the read-only database switch (S-268) against a REAL MySQL replica, both servers on this machine: replication lag, how long a
- * takedown stays in the public list, and what a request gets when the replica is down, frozen or has stopped replicating.
+ * Rehearsal of the read-only database switch (S-268) against a REAL MySQL replica, both servers on this machine: replication lag, the lag check
+ * (D8: a replica more than 5 s behind, or stopped, is not read), how long a takedown stays in the public list, and what a request gets when the
+ * replica is down, frozen or has stopped replicating. The server that answers a read is asked for @@server_id (1 primary, 2 replica).
  *
  *   npx tsx scripts/read-perf-replica.ts [rows]          default 20000 invented issues
  *
@@ -101,6 +102,33 @@ async function main(): Promise<void> {
     const listed = async (id: string) => (await new IssueReads(publicReadDb("issues", primary)).publicList([], [], null)).some((r) => r.id === id);
     const inApiList = async (id: string) => (await listIssues({ limit: 100 })).items.some((i) => i.id === id);
 
+    /* ---- what the lag check lets a public read see ---- */
+    await primary.exec("CREATE TABLE marker (n INT PRIMARY KEY)");
+    const committed: number[] = []; // committed[n - 1]: when marker n committed on the primary
+    const marker = async () => { const n = committed.length + 1; await primary.run("INSERT INTO marker (n) VALUES (?)", [n]); committed.push(performance.now()); };
+    /** One read through the public handle: which server answered, and how old the oldest commit it does not show is. */
+    const probe = async () => {
+      const asked = performance.now(), upTo = committed.length;
+      const x = (await publicReadDb("issues", primary).get<{ s: number; n: number }>("SELECT @@server_id AS s, COALESCE(MAX(n), 0) AS n FROM marker"))!;
+      const n = Number(x.n);
+      return { replica: Number(x.s) === 2, ms: performance.now() - asked, staleMs: n < upTo ? Math.max(0, asked - committed[n]) : 0 };
+    };
+    const onReplicaNow = async () => (await probe()).replica;
+    /** A marker and a read every 100 ms for `ms`. */
+    const watch = async (ms: number) => {
+      const end = performance.now() + ms;
+      let reads = 0, fromReplica = 0, worst = 0;
+      do {
+        await marker();
+        const p = await probe();
+        reads++;
+        if (p.replica) { fromReplica++; worst = Math.max(worst, p.staleMs); }
+        await sleep(100);
+      } while (performance.now() < end);
+      return { reads, fromReplica, oldestMissingFromAReplicaReadMs: round(worst) };
+    };
+    const onReplicaRow = async (id: string) => (await replica.get<{ m: string }>("SELECT moderation AS m FROM issue WHERE id = ?", [id]))?.m;
+
     /* ---- lag: commit on the primary to visible on the replica ---- */
     const applier = async () => { const x = (await r0.get<Record<string, unknown>>("SHOW REPLICA STATUS"))!; return `io=${x.Replica_IO_Running} sql=${x.Replica_SQL_Running} behind=${x.Seconds_Behind_Source}s state="${x.Replica_SQL_Running_State}" error="${x.Last_Error}"`; };
     const catchUp = async () => { const id = await fresh(); await until("the replica to catch up", () => onReplica(id), 900_000, 200); };
@@ -130,7 +158,8 @@ async function main(): Promise<void> {
       return async () => { stop = true; await Promise.all(all); return { written, perSec: Math.round(written / ((performance.now() - began) / 1000)) }; };
     };
     step("idle");
-    report.idle = { lagMs: await lag(200), takedownGoneMs: await takedown(50) };
+    await until("the lag check to let the replica be read", onReplicaNow, 60_000, 100);
+    report.idle = { lagMs: await lag(200), takedownGoneMs: await takedown(50), lagCheck: await watch(10_000) };
     // steady write load: after LOAD_SECONDS of it, how long one takedown needs to leave the list (the backlog the replica has by then)
     const seconds = Number(process.env.LOAD_SECONDS) || 30;
     const loads: object[] = [];
@@ -140,17 +169,18 @@ async function main(): Promise<void> {
       await insertIssues(primary, [issueRow(victim, iso(Date.now() + 3_600_000), next)]);
       await until("the victim listed", () => listed(victim), 900_000);
       const stop = writers(rate);
-      let writesPerSec = 0, goneMs = 0, behind: unknown = null;
+      let writesPerSec = 0, goneMs = 0, rawMs = 0, behind: unknown = null, lagCheck: object = {};
       try {
-        await sleep(seconds * 1000);
+        lagCheck = await watch(seconds * 1000);
         behind = (await r0.get<Record<string, unknown>>("SHOW REPLICA STATUS"))!.Seconds_Behind_Source;
         await primary.run("UPDATE issue SET moderation = 'taken_down' WHERE id = ?", [victim]);
         const gone = until("the victim gone", async () => !(await listed(victim)), 900_000, 20);
+        const raw = until("the takedown on the replica", async () => (await onReplicaRow(victim)) === "taken_down", 900_000, 20);
         await sleep(5000);
         writesPerSec = (await stop()).perSec;
-        goneMs = await gone;
+        [goneMs, rawMs] = await Promise.all([gone, raw]);
       } finally { await stop(); }
-      loads.push({ offered: rate || "unpaced", writesPerSec, secondsBehindSourceAtTakedown: behind, takedownGoneMs: round(goneMs) });
+      loads.push({ offered: rate || "unpaced", writesPerSec, lagCheck, secondsBehindSourceAtTakedown: behind, takedownOnReplicaMs: round(rawMs), takedownGoneFromListMs: round(goneMs) });
       step(await applier());
       await catchUp();
     }
@@ -166,17 +196,26 @@ async function main(): Promise<void> {
     /* ---- replication stopped while the replica still answers ---- */
     step("replication stopped");
     const r = connect(port + 1, "mysql", 1);
-    const hidden = "stale-" + next++;
-    await insertIssues(primary, [issueRow(hidden, iso(Date.now() + 7_200_000), next)]);
-    await until("the issue", () => listed(hidden));
-    await r.exec("STOP REPLICA SQL_THREAD");
-    await primary.run("UPDATE issue SET moderation = 'taken_down' WHERE id = ?", [hidden]);
-    await sleep(5000);
-    const status = (await r.get<Record<string, unknown>>("SHOW REPLICA STATUS"))!;
-    const detail = await publicIssue(hidden).then(() => "served", (e: Error) => e.message);
-    const stale = { stillInListAfter5s: await inApiList(hidden), detailPage: detail, secondsBehindSource: status.Seconds_Behind_Source ?? null, sqlThread: status.Replica_SQL_Running };
-    await r.exec("START REPLICA SQL_THREAD");
-    report.replicationStopped = { ...stale, goneAfterRestartMs: round(await until("gone", async () => !(await listed(hidden)))) };
+    const stoppedThreads: object[] = [];
+    for (const thread of ["SQL_THREAD", "IO_THREAD"]) {
+      const hidden = "stale-" + next++;
+      await insertIssues(primary, [issueRow(hidden, iso(Date.now() + 7_200_000), next)]);
+      await until("the replica to be read", onReplicaNow, 120_000, 100);
+      await until("the issue", () => listed(hidden));
+      await r.exec("STOP REPLICA " + thread);
+      await primary.run("UPDATE issue SET moderation = 'taken_down' WHERE id = ?", [hidden]);
+      const began = performance.now();
+      let goneMs: number | null = null;
+      const gone = until("the takedown to show", async () => !(await listed(hidden)), 60_000, 100).then((ms) => { goneMs = ms; });
+      const lagCheck = await watch(12_000);
+      await gone;
+      const status = (await r.get<Record<string, unknown>>("SHOW REPLICA STATUS"))!;
+      const detail = await publicIssue(hidden).then(() => "served", (e: Error) => e.message);
+      const stale = { stopped: thread, takedownGoneFromListMs: round(goneMs!), watchedMs: round(performance.now() - began), lagCheck, detailPage: detail, secondsBehindSource: status.Seconds_Behind_Source ?? null };
+      await r.exec("START REPLICA " + thread);
+      stoppedThreads.push({ ...stale, replicaReadAgainAfterRestartMs: round(await until("the replica to be read again", onReplicaNow, 120_000, 100)) });
+    }
+    report.replicationStopped = stoppedThreads;
 
     /* ---- the replica fails ---- */
     step("replica failures");
@@ -188,14 +227,20 @@ async function main(): Promise<void> {
     };
     const several = async (n: number) => { const all = []; for (let i = 0; i < n; i++) all.push(await read()); return { firstMs: round(all[0].ms), ...stats(all.map((x) => x.ms)), answered: all.filter((x) => x.ok).length }; };
     await until("the newest row", () => onReplica(newest));
+    await until("the replica to be read", onReplicaNow, 120_000, 100);
     report.healthy = await several(50);
     docker("stop", "-t", "1", names.replica);
     report.replicaStopped = await several(10);
     docker("start", names.replica);
     await answers(port + 1);
     report.replicaBack = await several(10);
+    report.replicaReadAgainAfterStartMs = round(await until("the replica to be read again", onReplicaNow, 120_000, 100));
     docker("pause", names.replica); // a server that holds its connections and answers nothing
-    try { report.replicaFrozen = await several(10); }
+    try {
+      report.replicaFrozen = await several(10);
+      await sleep(5000);
+      report.replicaFrozenAfter5s = await several(10);
+    }
     finally { docker("unpause", names.replica); }
     console.log(JSON.stringify(report, null, 1));
   } finally {

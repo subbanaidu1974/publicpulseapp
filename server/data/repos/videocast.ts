@@ -17,6 +17,8 @@ export class VideoStore {
   constructor(private db: Db) {}
 
   async pendingCount(): Promise<number> { return Number((await this.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM vcast_videos WHERE status = 'pending'"))!.c); }
+  /** Library items that take a place: waiting for approval or live. */
+  async libraryCount(): Promise<number> { return Number((await this.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM vcast_videos WHERE library = 1 AND status IN ('pending','live')"))!.c); }
   async insert(v: NewVideo): Promise<void> {
     await this.db.run("INSERT INTO vcast_videos (id,title_en,title_te,note_en,note_te,media_url,kind,credit,status,created_by,created_at,publish_at,library,transcript) VALUES (?,?,?,?,?,?,?,?, 'pending', ?,?,?,?,?)",
       [v.id, v.title_en, v.title_te, v.note_en, v.note_te, v.media_url, v.kind, v.credit, v.created_by, v.at, v.publish_at, v.library, v.transcript]);

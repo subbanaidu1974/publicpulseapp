@@ -127,6 +127,34 @@ export class S3ObjectStore implements ObjectStore {
     if (!res.ok) await this.fail("versioning", res);
   }
 
+  /** "Enabled", "Suspended" or null (never turned on). */
+  async versioningStatus(): Promise<string | null> {
+    const res = await this.send("versioning", "GET", "", { query: { versioning: "" } });
+    if (!res.ok) await this.fail("versioning", res);
+    return tag(await res.text(), "Status");
+  }
+  /** The bucket's lifecycle rules as the store returns them; empty when there are none. */
+  async lifecycleRules(): Promise<{ id: string; enabled: boolean; noncurrentDays: number | null }[]> {
+    const res = await this.send("lifecycle", "GET", "", { query: { lifecycle: "" } });
+    if (!res.ok) {
+      const code = tag(await res.text(), "Code");
+      if (res.status === 404 && code === "NoSuchLifecycleConfiguration") return [];
+      throw new S3Error("lifecycle", res.status, code ?? "error");
+    }
+    return blocks(await res.text(), "Rule").map((b) => {
+      const days = tag(b, "NoncurrentDays");
+      return { id: tag(b, "ID") ?? "", enabled: tag(b, "Status") === "Enabled", noncurrentDays: days === null ? null : Number(days) };
+    });
+  }
+  /** Replaces the WHOLE lifecycle configuration with one rule: old versions of every object expire after `noncurrentDays`. */
+  async putNoncurrentExpiry(id: string, noncurrentDays: number): Promise<void> {
+    if (!Number.isInteger(noncurrentDays) || noncurrentDays < 1 || !/^[A-Za-z0-9-]{1,60}$/.test(id)) throw new Error("a rule needs a plain id and a whole number of days, 1 or more");
+    const body = `<LifecycleConfiguration><Rule><ID>${id}</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter><NoncurrentVersionExpiration><NoncurrentDays>${noncurrentDays}</NoncurrentDays></NoncurrentVersionExpiration><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration></Rule></LifecycleConfiguration>`;
+    const res = await this.send("lifecycle", "PUT", "", { query: { lifecycle: "" }, headers: { "content-type": "application/xml", "content-md5": crypto.createHash("md5").update(body).digest("base64") }, body });
+    if (!res.ok) await this.fail("lifecycle", res);
+    await res.arrayBuffer().catch(() => undefined);
+  }
+
   async put(key: string, data: Buffer, opts?: { contentType?: string }): Promise<void> {
     const headers = { "content-type": opts?.contentType ?? "application/octet-stream", ...this.encryptionHeaders() };
     if (data.length > this.c.partSize) return this.putMultipart(checkKey(key), data, headers);

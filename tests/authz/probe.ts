@@ -10,6 +10,7 @@ export function setProbeEnv(): void {
   process.env.CIVIC_IVR_WEBHOOK_SECRET = "authz-probe-secret-not-a-real-one";
   process.env.CIVIC_TOTP_WINDOW = "60";
   process.env.MEDIA_UPLOADS_ENABLED = "1"; // the media storage routes answer 404 when off, which would prove nothing about who may call them (S-258)
+  process.env.MEDIA_VIDEO_SERVING = "1"; // likewise the video routes (S-260)
 }
 
 export async function listen(): Promise<{ base: string; server: Server }> {

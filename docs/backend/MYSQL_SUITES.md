@@ -15,7 +15,7 @@ MYSQL_TEST_URL=mysql://root:pp_root@127.0.0.1:3307 npm run test:mysql
 MYSQL_TEST_URL=mysql://root:pp_root@127.0.0.1:3307 npm run test:mysql:app
 ```
 
-`vitest.mysql-app.config.ts` runs `tests/civic` and `tests/api` with identity, issues, survey and audit on MySQL. The harness is `tests/civic/mysqlapp/`: the switched-store registry is replaced, so the async bridge answers with MySQL handles, and the audit writer points at a MySQL audit database. Each worker has its own four databases (prefix `MYSQL_TEST_PREFIX`, default `pp_`), `resetDbForTests()` empties and reseeds them before the next statement, and they are dropped after the run. `MYSQL_APP_WORKERS` (default 4) sets the number of workers. Without `MYSQL_TEST_URL` the command fails. The same files run on SQLite in `npx vitest run`.
+`vitest.mysql-app.config.ts` runs `tests/civic`, `tests/api` and `tests/server` with identity, issues, survey and audit on MySQL. The harness is `tests/civic/mysqlapp/`: the switched-store registry is replaced, so the async bridge answers with MySQL handles, and the audit writer points at a MySQL audit database. Each worker has its own four databases (prefix `MYSQL_TEST_PREFIX`, default `pp_`), `resetDbForTests()` empties and reseeds them before the next statement, and they are dropped after the run. `MYSQL_APP_WORKERS` (default 4) sets the number of workers. Without `MYSQL_TEST_URL` the command fails. The same files run on SQLite in `npx vitest run`.
 
 Left out of the MySQL run, each with its reason in `tests/civic/mysqlapp/excluded.ts`:
 
@@ -35,9 +35,9 @@ Proved: the repositories ported to the data layer behave the same on SQLite and 
 
 NOT proved, and not claimed:
 
-- `tests/history` and `tests/security` run on SQLite only.
+- `tests/history` runs on SQLite only, on purpose. The history store is not one of the four stores (it has its own `HISTORY_DB_URL`), and these cases build throw-away SQLite files and read them by path. The same store on MySQL 8.4 (same data, same API answers, same append-only rules) is tested by `tests/backend/history.repo.test.ts`, in `npm run test:mysql`. There is no `tests/security` directory: the HTTP security cases are `tests/server/security.test.ts` (run here; it uses a stub router and no store) and the database grants are `tests/backend/dbSecurity.test.ts` (run by `npm run test:mysql`).
 - A production-like MySQL (TLS, replicas, network delay). The container is a single local server.
-- Speed. The real geography import (about 60,000 upserts, one statement each) takes minutes on MySQL; the two tests that run it have a longer limit there. Load numbers for S-271 are not agreed.
+- Speed. The real geography import (about 60,000 upserts, one statement each) takes minutes on MySQL; the two tests that run it have a longer limit there. Load is measured apart, by `npm run load:d7` (see `CAPACITY_MEASUREMENTS.md`).
 - The cutover of real data (S-256) and counsel sign-off (S-277).
 
 ## CI

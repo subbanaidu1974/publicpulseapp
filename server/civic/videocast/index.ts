@@ -4,7 +4,7 @@
  *
  *   POST /admin               admin: propose a video (status "pending"; nobody sees it yet)
  *   GET  /admin               admin: all items with status, who made it, and play counts (hidden under the minimum)
- *   POST /admin/:id/approve   a DIFFERENT admin: makes it live (now, or at its chosen start time)
+ *   POST /admin/:id/approve   a DIFFERENT admin: makes it live (now, or at its chosen start time); an item with captions needs captions_hash
  *   POST /admin/:id/reject    admin: refuses or withdraws a pending item
  *   POST /admin/:id/recall    admin: takes a live item down, with an optional short note
  *   GET  /                    signed-in: the live items, newest first
@@ -44,6 +44,15 @@ export const MIN_VIEWS_SHOWN = 10; // play counts are hidden below this, like po
 const MAX_PENDING = 20, MAX_LIVE_LISTED = 30;
 const VIDEO_EXT = /\.(mp4|m4v|webm|ogv)$/i, AUDIO_EXT = /\.(mp3|m4a|ogg|oga|opus|wav)$/i;
 
+/** MEDIA_LIBRARY_MAX_ITEMS (S-233): most items the Watch library may hold, waiting ones included. Unset: no limit. 30 is the recommended figure. */
+export function libraryMax(): number | null {
+  const v = (process.env.MEDIA_LIBRARY_MAX_ITEMS ?? "").trim();
+  return /^[1-9]\d{0,5}$/.test(v) ? Number(v) : null;
+}
+
+/** MEDIA_VIDEO_SERVING=1 (S-260): captions, and signed addresses for stored videos (server/media/videoServe.ts). Off by default. */
+export const videoServing = (): boolean => process.env.MEDIA_VIDEO_SERVING === "1";
+
 export class Bad extends Error { constructor(public code: string, m: string) { super(m); } }
 const str = (v: unknown): string => (typeof v === "string" ? v.normalize("NFKC").trim() : "");
 const fail = (res: express.Response, status: number, code: string, message: string): void => { res.status(status).json({ error: code, code, message }); };
@@ -78,8 +87,13 @@ const mine = (r: Row, me: string) => r.created_by === me;
 const status = (r: Row, now: string) => (r.status === "live" && r.live_at && r.live_at > now ? "scheduled" : r.status);
 const member = (r: Row) => ({ library: r.library === 1, transcript: r.transcript, id: r.id, title_en: r.title_en, title_te: r.title_te, note_en: r.note_en, note_te: r.note_te, media_url: r.media_url, kind: r.kind, credit: r.credit, live_at: r.live_at });
 
+export type MemberItem = ReturnType<typeof member> & { captions?: { lang: "en" | "te"; url: string }[]; poster_url?: string; hls_url?: string };
+/** server/media registers this; it depends on this module, not the other way round. */
+let decorate: (items: MemberItem[]) => Promise<MemberItem[]> = async (items) => items;
+export function setMemberItemDecorator(f: typeof decorate): void { decorate = f; }
+
 /** `trusted` is a file this server holds itself (server/media, S-269): its address is not checked against the outside host list. */
-export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio" }): Promise<Row> {
+export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio"; replacement?: boolean }): Promise<Row> {
   const title_en = cleanText("title", body.title_en, 5, 120, true)!, title_te = cleanText("title_te", body.title_te, 3, 160, false);
   const note_en = cleanText("note", body.note_en, 3, 400, false), note_te = cleanText("note_te", body.note_te, 3, 600, false);
   const credit = cleanText("credit", body.credit, 3, 160, true)!;
@@ -94,6 +108,8 @@ export async function createVideo(adminId: string, body: Record<string, unknown>
     if (t.getTime() > now.getTime()) publish_at = t.toISOString();
   }
   if ((await st().pendingCount()) >= MAX_PENDING) throw new Bad("too_many_pending", `at most ${MAX_PENDING} items can wait for approval; decide some first`);
+  const max = libraryMax();
+  if (library && !trusted?.replacement && max !== null && (await st().libraryCount()) >= max) throw new Bad("library_full", `the Watch library is full (at most ${max} items); take one down or recall one first`);
   const id = crypto.randomUUID();
   await st().insert({ id, title_en, title_te, note_en, note_te, media_url: url, kind, credit, created_by: adminId, at: now.toISOString(), publish_at, library, transcript });
   await auditAsync(adminId, "videocast.propose", "vcast:" + id, { kind });
@@ -152,10 +168,15 @@ export async function correctionsFor(now: Date = new Date()) {
   return rows.map((r) => ({ id: r.id, title_en: r.title_en, title_te: r.title_te, note: r.recall_note, withdrawn_at: r.decided_at }));
 }
 
-export async function approveVideo(adminId: string, id: string, now: Date = new Date()): Promise<Row> {
+/** Registered by server/media: refuses when the captions of the item are not the ones the approver read (S-260). */
+let checkCaptionsRead: (id: string, hash: string) => Promise<void> = async () => undefined;
+export function setApprovalCheck(f: typeof checkCaptionsRead): void { checkCaptionsRead = f; }
+
+export async function approveVideo(adminId: string, id: string, now: Date = new Date(), captionsHash = ""): Promise<Row> {
   const r = await get(id);
   if (r.status !== "pending") throw new Bad("not_pending", "only an item waiting for approval can be approved");
   if (r.created_by === adminId) throw new Bad("same_person", "a different admin must approve it");
+  await checkCaptionsRead(id, captionsHash);
   const live = await afterSilence(r.publish_at && r.publish_at > now.toISOString() ? r.publish_at : now.toISOString());
   await st().approve(id, adminId, now.toISOString(), live);
   await auditAsync(adminId, "videocast.approve", "vcast:" + id, { live_at: live });
@@ -191,7 +212,7 @@ export const videocastRouter = Router();
 videocastRouter.use(express.json({ limit: "16kb" }));
 const wrap = (fn: (req: express.Request, res: express.Response) => void | Promise<void>) => async (req: express.Request, res: express.Response): Promise<void> => {
   try { await fn(req, res); } catch (e) {
-    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending"].includes(e.code) ? 409 : 400, e.code, e.message);
+    if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : ["same_person", "not_pending", "not_live", "too_many_pending", "library_full", "captions_changed"].includes(e.code) ? 409 : 400, e.code, e.message);
     else { console.error(e); fail(res, 500, "error", "server error"); }
   }
 };
@@ -201,13 +222,13 @@ videocastRouter.post("/admin", ...adminOnly, wrap(async (req, res) => { const r 
 videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const now = new Date().toISOString();
   const rows = await st().listAdmin();
-  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers() });
+  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() }, video_serving: videoServing() });
 }));
-videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
+videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id), new Date(), str(req.body?.captions_hash)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
 videocastRouter.post("/admin/:id/reject", ...adminOnly, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 videocastRouter.post("/admin/:id/recall", ...adminOnly, wrap(async (req, res) => { await recallVideo(req.person!.id, String(req.params.id), req.body?.note); res.json({ ok: true }); }));
 videocastRouter.get("/admin/windows", ...adminOnly, wrap(async (_req, res) => { res.json({ windows: await activeWindows() }); }));
 videocastRouter.post("/admin/windows", ...adminOnly, wrap(async (req, res) => { res.status(201).json(await addWindow(req.person!.id, req.body ?? {})); }));
 videocastRouter.post("/admin/windows/:id/end", ...adminOnly, wrap(async (req, res) => { await endWindow(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
-videocastRouter.get("/", requireAuth, wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: await liveFor(), corrections: await correctionsFor() }); }));
+videocastRouter.get("/", requireAuth, wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: await decorate(await liveFor()), corrections: await correctionsFor() }); }));
 videocastRouter.post("/:id/view", requireAuth, wrap(async (req, res) => { await countView(String(req.params.id)); res.json({ ok: true }); }));

@@ -1,56 +1,58 @@
 # Backend exit checklist (S-277), DRAFT
 
-**Status: draft, unsigned, and blocked.** The readiness review is the owner's decision (who signs, against which recovery and load targets). This page only lays the criteria of `BACKEND_ROADMAP.md` section 3 next to the evidence the repository holds, as seen from branch `stories/dev4c` on 2026-12-05. **Updated 2026-12-08 for three rows only** (S-246, the CI MySQL job, object storage) and for the owner's answers below, and on 2026-12-11 for three B1/B3 rows (cross-store statements, list paging, idempotency key on vote); every other row is still as of 2026-12-05 and was not rechecked. It signs nothing, and no cell was filled in from memory of other branches: "unknown" means I did not look.
+**Status: draft, unsigned.** It lays the criteria of `BACKEND_ROADMAP.md` section 3 next to evidence. It signs nothing. **Refreshed 2026-12-14** on branch `claude/wave8-dev3` (base `main` 24ce1b9). "Ran today" means a command run on that branch on 2026-12-14, on one developer laptop with throwaway data and a local MySQL 8.4 container. "CI" means GitHub run 49237233565 on commit `e6bfb79`, all jobs green; its code is the code of 24ce1b9 (only `docs/` differs). Nothing here was run on a server or on real data.
 
-Meaning: **met** = a test or a command run in this branch shows it; **partly** = built, with a stated gap; **not met**; **unknown** = not checked here.
+The targets and choices used below (`docs/decisions/WAVE8_DECISIONS.md`) are **lead-decided under the owner's delegation and reviewed by neither the owner nor counsel**.
+
+Meaning: **met** = a test or command shows it, within the limits above; **partly** = built, with a stated gap; **not met**.
 
 ## B0
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Decision record signed (S-246) | partly | Recorded in `DECISIONS.md` (database stays on the VPS until launch, then an Indian region). Provider, managed or self-run, budget, Redis and video upload are deferred by the owner, and the record is not signed. |
-| Contract covers every route; a test fails when a route changes without it | met | `tests/backend/routeInventory.test.ts`, shapes for 387 of 387 operations (`docs/backend/API_DESIGN.md`). The generated files must be regenerated after merging (`npm run backend:contract`). |
-| Same repository suite on SQLite and on MySQL in CI (S-248, S-249) | met | CI starts MySQL 8.4 and runs every both-engine suite there; the dev to main pull request had a green run on `3358157` (2026-12-09 UTC). |
+| Decision record signed (S-246) | partly | Every question now has an answer in `DECISIONS.md` (lead-decided where the owner had deferred it). The record is not signed. |
+| Contract covers every route; a test fails when a route changes without it | met | Ran today: `tests/backend/routeInventory.test.ts`. |
+| Same repository suite on SQLite and on MySQL in CI (S-248, S-249) | met | CI: job "data layer on MySQL 8.4" (`npm run test:mysql`) and the unit jobs. |
 
 ## B1
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Every table in MySQL under the right schema, placement test | partly | Generated baselines exist (`server/data/schema/*.mysql.sql`); regenerated 2026-12-11 with `npm run backend:schema`: no content change, so identity, issues and survey are current; since S-256 the baselines are frozen and `tests/backend/schemaUpgrades.test.ts` fails when a SQLite migration has no MySQL counterpart (no MySQL needed). |
-| No statement joins across schemas | met (static) | `tests/backend/storeJoins.test.ts`: no SQL string literal in `server/data/repos` or `server/data/schema` names tables of two stores, no foreign key in the three MySQL baselines leaves its store, and the table placement lists agree with the baselines. It reuses the `STORE_TABLES` lists of `tests/civic/stores.test.ts` (@E2E-89, which scans `server/civic` and still covers SQLite `ATTACH`) rather than copying that test. Limit: it reads one string literal at a time; SQL built from several literals or a table name in a variable is not seen, and the media hub and video tables are in no store list. A run against live MySQL schemas is not done. |
-| Full vitest and Playwright pass against MySQL | not met | Not run by me. |
-| One-time SQLite to MySQL copy with row counts and checksums; rollback rehearsed (S-256) | not met | Not done; the app stays single-replica until that cutover (`docs/DEPLOYMENT.md` section 8). |
+| Every table in MySQL under the right schema, placement test | partly | Ran today: `tests/civic/stores.test.ts`, `tests/backend/storeJoins.test.ts`, `tests/backend/schemaUpgrades.test.ts` (on MySQL too). The media hub and video tables are in no store list. |
+| No statement joins across schemas | met (static) | Ran today: `tests/backend/storeJoins.test.ts`. It reads one string literal at a time; SQL built from several literals is not seen. |
+| Full vitest and Playwright pass against MySQL | partly | CI: `npm run test:mysql:app` (civic and API tests with the four stores on MySQL; three files left out, each with a reason in `tests/civic/mysqlapp/excluded.ts`) and the browser job "e2e with civic stores on MySQL 8.4". Specs that start their own server stay on SQLite. |
+| SQLite to MySQL copy with row counts and checksums; rollback rehearsed (S-256) | partly | Ran today: `deploy/mysql/drills/secret-files.sh` copied the four stores (`cutover run`, `verify`) and went back (`cutover back`), accounts signing in on each side. A few synthetic rows only. S-256 also asks for two rehearsals on real data: not done. |
 
 ## B2
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| No citizen media on an application server's disk | not met | The media store is still a local folder. Provider chosen 2026-12-08 (Google Cloud Storage, private bucket, users' photos only) but nothing is provisioned and no S3 adapter exists; staging keeps the local folder until launch (`DECISIONS.md`). |
-| Metadata row, retention date and purge path per object; person deletion and takedown remove the object | partly | Takedown, replace and delete are in the new upload journey (`tests/contract/journeys.ts`, `mediaStoreJourney`). Person deletion and retention purge: not checked here. |
-| Uploads checked (type, size, scan) before readable | partly | Type and size checks are exercised. The scanner is a heuristic stand-in, not a virus scanner. |
+| No citizen media on an application server's disk | not met | An S3-compatible adapter exists (`server/media/s3Store.ts`) and its tests ran today against a simulator. No bucket is provisioned; the default and staging use a local folder. |
+| Metadata row, retention date and purge path per object; person deletion and takedown remove the object | partly | Ran today: the media erasure, purge and migration tests (`tests/civic/media.*.test.ts`). Retention periods are not reviewed by counsel (D4); how long backups keep erased files is open. |
+| Uploads checked (type, size, scan) before readable | partly | Type and size checks. The default scanner is a heuristic, not a virus scanner; the clamd adapter was tested against a fake daemon only. |
 
 ## B3
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Every route has an authorisation entry; a route without one cannot be mounted | partly | `server/authz/table.ts` and its tests pass; the tech lead must add entries for routes merged from other branches. Several access findings are open (see the handover). |
-| Growing lists page by cursor | partly | Checked 2026-12-11 (`tests/backend/listPaging.test.ts`, which keeps the paged ones paged and the 1 to 200 limit cap). Paged with `next_cursor`: issue list (default 50, most 100), issue feed (most 500), export, moderation queue (most 200), role requests, audit entries, news, video library, admin sources and reports (the shared helper, `server/http/paging.ts`, most 200), admin library videos. **Not paged (findings):** the officer queue (limit only, most 200), admin people requests (fixed 200, no cursor), role requests without `limit` (newest 200), admin sources without `limit` (all rows), videocast admin list (all rows), `GET /issues/mine` (all of one person's reports), lexicon changes (all). Paging on the shared routes is opt-in, so a client that sends no `limit` is not paged. Route behaviour was not changed. |
-| Retryable writes accept an idempotency key | met | Issue report, me-too, upload completion (S-265) and the issue confirmation vote `POST /issues/:id/confirm` (S-277) take an optional `Idempotency-Key`; `tests/civic/issues.test.ts` ("S-277: a confirmation vote retried with its key...") shows a retry replays the first answer with one vote stored, a different vote under the same key gets 422, a new key still obeys the one-vote rule, and another person with the same key is a separate request. Anonymous survey and broadcast answers take no key by design (a person-scoped record would tie a person to an answer built to have none). Limits: the stored answer is not written in the same transaction as the work, and a 4xx answer is replayed too. |
+| Every route has an authorisation entry; a route without one cannot be mounted | partly | Ran today: `tests/authz` passed. Whether the earlier access findings (see the handover) are all closed was not rechecked. |
+| Growing lists page by cursor | partly | Ran today: `tests/backend/listPaging.test.ts`. Not paged as of 2026-12-11: officer queue, admin people requests, videocast admin list, `GET /issues/mine`, lexicon changes; role requests and admin sources when no `limit` is sent. |
+| Retryable writes accept an idempotency key | met | Ran today: `tests/civic/issues.test.ts`, `tests/backend/idempotency.test.ts` (also on MySQL). Anonymous survey and broadcast answers take no key by design. The stored answer is not written in the same transaction as the work. |
 
 ## B4
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Backup restore timed in a drill and meeting agreed targets | partly | MySQL drill timed on a laptop with synthetic data (`docs/RUNBOOK.md` section 8); SQLite backup and drill ran (section 9). The targets are an unconfirmed proposal. Point-in-time restore has never run. |
-| Load test hit the agreed numbers | not met | No numbers agreed; a read-latency script exists (`npm run perf:reads`) and is not a load test. |
-| Least-privilege database user per store | partly | Grants and their test exist (`tests/backend/dbSecurity.test.ts`, needs MySQL); not run by me. |
-| Rolling deploy and rollback rehearsed | not met | Written down (`docs/DEPLOYMENT.md` section 9), a migration job and a replicas compose file exist (S-275); nothing was started or rehearsed. |
-| Readiness review signed (S-277) | not met | Blocked on the owner. This page is unsigned. |
+| Backup restore timed in a drill and meeting the targets (lose 5 min, recover 1 h, D6) | not met | Point-in-time restore rehearsed on one machine (229 s lost, 121 s to recover). No off-server destination and nothing installed, so no server meets the loss target. |
+| Load test hit the agreed numbers (D7) | not met | 2026-12-14, combined branch, busy laptop: steady traffic and burst writes passed, burst reads p95 542 ms against 500, no 5xx. |
+| Least-privilege database user per store | met (local) | Ran today on MySQL 8.4: `tests/backend/dbSecurity.test.ts`, `tests/backend/grantsFromSchema.test.ts`. |
+| Rolling deploy and rollback rehearsed | met (one machine) | Ran today: `bash scripts/deploy-rehearsal.sh` with `REHEARSAL_BASE_IMAGE` (the `Dockerfile` build path was not run): three servers on MySQL; 212 and 97 probes during the update and 163 and 74 during the rollback, none failed. Probes are reads. Never on a server. |
+| Readiness review signed (S-277) | not met | Unsigned. |
 
-## What the owner has to decide before this can be signed
+## Before this can be signed
 
-1. Recovery targets (proposal: lose under 5 minutes, recover in under 1 hour) and the load numbers. **Owner, 2026-12-08: decide later for both**; the load numbers depend on the launch size.
-2. Whether public issue lists may read from a replica that lags a takedown (`docs/backend/READ_PERFORMANCE.md`). **Owner, 2026-12-08: acceptable.**
-3. Who signs and on what date, once the "not met" rows are closed.
+1. Close the "not met" rows: object storage, a restore that meets the loss target, the load test.
+2. The owner confirms or overturns the lead-decided targets and choices (`WAVE8_DECISIONS.md`), and counsel answers the retention and location items.
+3. The owner says who signs, and signs.
 
 Signed by: ____________________   Date: ____________
