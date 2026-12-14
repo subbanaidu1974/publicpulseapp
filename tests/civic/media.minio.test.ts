@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
-import { issuesDb } from "../../server/civic/core/asyncBridge";
+import { migrate, resetDbForTests } from "../../server/civic/core";
+import { issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
 import { deleteAccountAsync } from "../../server/civic/identity/service";
 import { readMediaFile, getMediaAsync, storeMedia } from "../../server/civic/issues/media";
 import { IssueMedia } from "../../server/data/repos/issueMedia";
@@ -19,6 +19,7 @@ import { storedOrLocal } from "../../server/media/serve";
 import { completeUpload, createUpload, deleteMedia, quarantineKey, readableRow, readBytes, setObjectStore, type Actor } from "../../server/media/service";
 import { storeConfigProblems, storeKind } from "../../server/media/storeSelect";
 import { mkPerson } from "./notify/helpers";
+import { ON_MYSQL } from "./mysqlapp/tables";
 
 /**
  * The S3 adapter and the media journeys against a real S3-compatible server (S-258, S-259, S-262). Skipped unless one is named:
@@ -163,13 +164,17 @@ describe.skipIf(!endpoint)("the S3 adapter against a real S3-compatible server @
       await new IssueMedia(issuesDb()).attach(m.id, "ISSUE-" + tag);
       files.push(m.id);
     }
-    const survey = getStore("survey");
-    survey.exec("PRAGMA foreign_keys = OFF");
     const audio = Buffer.concat([Buffer.from("OggS\0\x02"), Buffer.alloc(6 * 1024 * 1024, 5)]); // large enough for the multipart path
     fs.mkdirSync(path.join(process.env.CONSULT_AUDIO_DIR!, "c1"), { recursive: true });
     fs.writeFileSync(path.join(process.env.CONSULT_AUDIO_DIR!, "c1", "1.ogg"), audio);
-    survey.prepare("INSERT INTO consultation_audio_files (id, consultation_id, clause_n, group_key, file_id, mime, bytes, sha256, path, uploader_pseudonym, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .run("audio-row-1", "c1", 1, "g", "f1", "audio/ogg", audio.length, sha(audio), "c1/1.ogg", "pseud-1", T0.toISOString());
+    // the audio row stands alone here (no consultation behind it), so the foreign key check is off while it is written
+    if (!ON_MYSQL) await surveyDb().exec("PRAGMA foreign_keys = OFF");
+    await surveyDb().tx(async (t) => {
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 0");
+      await t.run("INSERT INTO consultation_audio_files (id, consultation_id, clause_n, group_key, file_id, mime, bytes, sha256, path, uploader_pseudonym, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        ["audio-row-1", "c1", 1, "g", "f1", "audio/ogg", audio.length, sha(audio), "c1/1.ogg", "pseud-1", T0.toISOString()]);
+      if (ON_MYSQL) await t.exec("SET FOREIGN_KEY_CHECKS = 1");
+    });
     const local = () => [...fs.readdirSync(process.env.CIVIC_MEDIA_DIR!).filter((f) => f !== ".gitignore" && f !== "consultation-audio"), ...fs.readdirSync(path.join(process.env.CONSULT_AUDIO_DIR!, "c1"))].sort();
     const before = local();
 

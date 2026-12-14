@@ -3,6 +3,7 @@
  * These tests fail when somebody adds a column for bytes, writes a file, proxies a stream, opens the browser policy to YouTube media or lets the
  * service worker keep outside content. Fixtures only: no feed, publisher or YouTube address is ever contacted.
  */
+import { columns } from "./mysqlapp/tables";
 import express from "express";
 import fs from "node:fs";
 import type { Server } from "node:http";
@@ -10,9 +11,10 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import vm from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import * as hub from "../../server/civic/mediahub";
 import { buildCsp } from "../../server/security";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -44,13 +46,13 @@ describe("the media tables hold text about media, never media @E2E-475 ", () => 
   };
 
   for (const [table, cols] of Object.entries(EXPECTED)) {
-    it(`${table} has only the expected columns and none for bytes`, () => {
-      const info = getDb().prepare(`PRAGMA table_info(${table})`).all() as { name: string; type: string }[];
+    it(`${table} has only the expected columns and none for bytes`, async () => {
+      const info = await columns(identityDb(), table);
       const names = info.map((c) => c.name);
       const base = cols.base.split(" "), allowed = new Set([...base, ...cols.added.split(" ")]);
       expect(base.filter((c) => !names.includes(c)), "a base column is missing").toEqual([]);
       expect(names.filter((c) => !allowed.has(c)), "an unexpected column").toEqual([]);
-      expect(info.filter((c) => !/^(TEXT|INTEGER)$/i.test(c.type)).map((c) => `${c.name} ${c.type}`)).toEqual([]);
+      expect(info.filter((c) => !/^(TEXT|INTEGER|mediumtext|varchar(\(\d+\))?|bigint|int)$/i.test(c.type)).map((c) => `${c.name} ${c.type}`)).toEqual([]);
     });
   }
 
@@ -180,14 +182,14 @@ describe("a video older than 12 hours leaves the table @E2E-476 ", () => {
     const old = { id: "oldoldoldol", title: "Video from thirteen hours ago", at: hoursAgo(13) };
     const headline = { id: "", title: "Headline from thirteen hours ago", at: hoursAgo(13), link: "https://guard.example.org/story-1" };
     const fresh = { id: "newnewnewne", title: "Video from one hour ago", at: hoursAgo(1) };
-    const titles = () => (getDb().prepare("SELECT title FROM mhub_news ORDER BY title").all() as { title: string }[]).map((r) => r.title);
+    const titles = async () => (await identityDb().all("SELECT title FROM mhub_news ORDER BY title") as { title: string }[]).map((r) => r.title);
     const id = await fixtureSource();
     await hub.refreshSource(id, feedOf([old, headline]), hoursAgo(13)); // read when both were new
-    expect(titles()).toEqual([headline.title, old.title]);
+    expect(await titles()).toEqual([headline.title, old.title]);
     await hub.pruneNews(now);
-    expect(titles()).toEqual([headline.title]);
+    expect(await titles()).toEqual([headline.title]);
     await hub.refreshSource(id, feedOf([old, headline, fresh]), now); // the publisher's feed still lists the old video
-    expect(titles()).toEqual([headline.title, fresh.title]);
+    expect(await titles()).toEqual([headline.title, fresh.title]);
   });
 });
 

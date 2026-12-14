@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { drainErasureOutboxAsync, getStore, migrate, pendingErasureCountAsync, resetDbForTests, useAuditWriter } from "../../server/civic/core";
+import { drainErasureOutboxAsync, migrate, pendingErasureCountAsync, resetDbForTests, useAuditWriter } from "../../server/civic/core";
 import { SqliteDb, migrate as migrateData } from "../../server/data";
 import { auditMigrations } from "../../server/data/schema/audit";
 import { deleteAccountAsync } from "../../server/civic/identity/service";
@@ -17,6 +17,7 @@ import { MediaRepo } from "../../server/media/repo";
 import { createMediaStoreRouter } from "../../server/media/router";
 import { defaultJobs } from "../../server/civic/jobs";
 import { mkPerson } from "./notify/helpers";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 /** Erasing an account removes its media (S-262, wave 2). All files are made up here. */
 let server: Server;
@@ -61,7 +62,7 @@ async function photo(who: { token: string }, tail: string): Promise<string> {
   return t.json.upload_id;
 }
 const filesIn = (): string[] => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile() && e.name !== ".gitignore").map((e) => e.name) : []);
-const auditActions = (): string[] => (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
+const auditActions = async (): Promise<string[]> => (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
 
 describe("account erasure removes media (S-262) @E2E-338", () => {
   it("unlinks and soft-deletes every file of the erased person at once, removes the bytes soon after, and leaves other people's files", async () => {
@@ -78,16 +79,16 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
     expect(await repo.get(m3)).toMatchObject({ state: "ready" });
     expect((await call("GET", `${M}/${m3}/content`, stays.token)).status).toBe(200);
     expect((await call("GET", `${M}/${m3}/content`, gone.token)).status).toBe(401); // the account no longer signs in
-    expect(auditActions()).toContain("media.erased");
+    expect(await auditActions()).toContain("media.erased");
 
     const r = await purgeErased();
     expect(r).toEqual({ purged: 2, failed: 0 });
     expect(await repo.get(m1)).toBeUndefined();
     expect(filesIn()).toHaveLength(1);
-    expect(auditActions()).toContain("media.purge");
+    expect(await auditActions()).toContain("media.purge");
     expect(await purgeErased()).toEqual({ purged: 0, failed: 0 });
     // The audit rows carry counts only: no media id, no person id.
-    const rows = getStore("audit").prepare("SELECT actor, object, meta FROM audit_log WHERE action IN ('media.erased','media.purge')").all() as { actor: string; object: string; meta: string }[];
+    const rows = await auditDb().all("SELECT actor, object, meta FROM audit_log WHERE action IN ('media.erased','media.purge')") as { actor: string; object: string; meta: string }[];
     for (const row of rows) expect(JSON.stringify(row)).not.toMatch(new RegExp(`${gone.id}|${m1}|${m2}`));
   });
 
@@ -125,7 +126,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
     expect(out.pending_cross_store).toBe(true); // nothing was reported done while media was skipped
     expect(await pendingErasureCountAsync()).toBe(1);
     expect(await drainErasureOutboxAsync()).toMatchObject({ done: 0, failed: 1 });
-    const err = (getStore("identity").prepare("SELECT last_error FROM erasure_outbox").get() as { last_error: string }).last_error;
+    const err = (await identityDb().get("SELECT last_error FROM erasure_outbox") as { last_error: string }).last_error;
     expect(err).toMatch(/content database unavailable/);
     const repo = new MediaRepo(await contentDb());
     expect((await repo.get(m))!.owner_id).not.toBe("erased");
@@ -143,7 +144,7 @@ describe("account erasure removes media (S-262) @E2E-338", () => {
     await photo(gone, "cutover");
     const log = SqliteDb.open(":memory:");
     await migrateData(log, auditMigrations());
-    const owners = getStore("identity").prepare("SELECT COUNT(*) AS c FROM issue_links WHERE person_id = ?").get(gone.id) as { c: number };
+    const owners = await identityDb().get("SELECT COUNT(*) AS c FROM issue_links WHERE person_id = ?", [gone.id]) as { c: number };
     expect(owners.c).toBeGreaterThan(0);
     try {
       // the upload itself belongs to the media store (not moved yet), so the switch comes after it

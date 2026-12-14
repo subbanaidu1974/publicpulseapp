@@ -7,14 +7,13 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApiRouter, loadDatasets } from "../../server/api";
-import { getStore } from "../../server/civic/core";
 import { setMediaScanner } from "../../server/civic/issues/media";
 import { ClamdScanner } from "../../server/media/clamd";
 import { purgeErased } from "../../server/media/erasure";
 import { purgeMediaNow, runMediaPurge } from "../../server/media/purge";
 import { deleteMedia, setObjectStore } from "../../server/media/service";
 import { OWNER_PURGE_LIMIT, purgeOwnerRemoved, resetOwnerPurgeHolds } from "../../server/media/owners";
-import { identityDb } from "../../server/civic/core/asyncBridge";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
 import { PhotoSubmissions } from "../../server/data/repos/photoSubmissions";
 import { contentDb, setContentDb } from "../../server/media/db";
@@ -260,7 +259,7 @@ describe("a submitted photo while the virus scanner is down (S-258) @E2E-339", (
       expect([r.status, (await r.json()).code]).toEqual([503, "scanner_unavailable"]);
     } finally { setMediaScanner(null); }
     expect(localFiles("PHOTO_SUBMISSIONS_DIR")).toEqual([]);
-    expect(getStore("identity").prepare("SELECT COUNT(*) AS n FROM photo_submissions").get()).toMatchObject({ n: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) AS n FROM photo_submissions")).toMatchObject({ n: 0 });
   });
 });
 
@@ -307,7 +306,7 @@ describe("removing local copies (S-259) @E2E-397", () => {
     expect([done.sources.issue_media!.removed, done.sources.consultation_audio!.removed, done.sources.photo_submission!.removed]).toEqual([1, 1, 1]);
     expect(all()).toEqual([[], [], []]);
     expect([(await getPhoto()).bytes, (await callRaw(null, "GET", play)).bytes]).toEqual(served);
-    expect(getStore("audit").prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'media.local_removed'").get()).toMatchObject({ n: 3 });
+    expect(await auditDb().get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'media.local_removed'")).toMatchObject({ n: 3 });
 
     // Run again: nothing left to do, and the migration still reports the copies as done.
     expect((await finalizeMigration({ apply: true, windowDays: 0 })).sources.issue_media).toMatchObject({ removed: 0, alreadyRemoved: 1 });
