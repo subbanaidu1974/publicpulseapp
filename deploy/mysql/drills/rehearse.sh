@@ -18,6 +18,8 @@ REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 PORT=${DRILL_PORT:-3205}
 ROWS=${DRILL_ROWS:-100000}
 PROJECT=${DRILL_PROJECT:-pp-dbdrill}
+# the clean-up removes this project's containers AND volumes: never let it name a project that holds anything
+[[ $PROJECT == pp-dbdrill* ]] || { echo "DRILL_PROJECT must start with pp-dbdrill" >&2; exit 1; }
 docker image inspect "$APP_IMAGE" mysql:8.4 >/dev/null
 [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || { echo "containers of project $PROJECT exist already" >&2; exit 1; }
 WORK=$(mktemp -d)

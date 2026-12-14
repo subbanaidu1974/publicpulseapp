@@ -31,6 +31,31 @@ if [ "$who" = migrate ]; then files=(mysql/secrets/jobs.env); else files=(mysql/
   export APP_IMAGE
 }
 marker="mysql/secrets/rotating.$who"
+# Before any password changes: every place the new one has to be written must be there, or the app or a job is locked out.
+preflight() {
+  local f v store writes=("${files[@]}")
+  [ "$who" != migrate ] || writes+=(mysql/secrets/cutover.env mysql/secrets/init/init.sql)
+  for f in "${writes[@]}"; do
+    [ -f "$f" ] && [ -w "$f" ] && [ -w "$(dirname "$f")" ] || die "$f is missing or cannot be written: nothing changed"
+  done
+  has() { grep -q "^$2=" "$1" || die "$1 has no $2= line: nothing changed"; }
+  for v in $vars; do
+    for f in staging.env "${files[@]}"; do
+      [ ! -f "$f" ] || ! grep -q "^${v}_FILE=." "$f" || die "${v}_FILE is set in $f: that password comes from a mounted file, rotate it by hand (docs/RUNBOOK.md section 11). Nothing changed"
+    done
+  done
+  if [ "$who" = migrate ]; then
+    for v in $vars; do has mysql/secrets/jobs.env "$v"; done
+    for store in IDENTITY ISSUES SURVEY AUDIT; do has mysql/secrets/cutover.env "PP_DB_${store}_PASSWORD"; done
+    grep -q "^CREATE USER 'pp_migrate'@'%' IDENTIFIED BY '" mysql/secrets/init/init.sql || die "mysql/secrets/init/init.sql does not create pp_migrate: nothing changed"
+    return
+  fi
+  has mysql/secrets/users.env "$vars"
+  [ "$app" = 1 ] || return 0
+  has mysql/secrets/app.env "$vars"
+  store=${who%_redact}
+  ! grep -qiE "^PP_${store^^}_STORE=[\"' ]*data" staging.env || has staging.env "$vars"
+}
 # the statement holds the password: it goes to the client on standard input, never on a command line
 sql() { "${DC[@]}" exec -T "$SERVICE" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -N -uroot' >/dev/null; }
 
@@ -44,12 +69,12 @@ fi
 
 # a second RETAIN would drop the first password while something may still use it
 [ "$step" != begin ] || [ ! -e "$marker" ] || die "a rotation of $who is already open: finish it first"
+preflight
 new=$(openssl rand -hex 24)
 if [ "$step" = begin ]; then retain=" RETAIN CURRENT PASSWORD"; else retain=""; fi
 echo "ALTER USER '$user'@'%' IDENTIFIED BY '$new'$retain;" | sql
 [ "$step" != begin ] || : >"$marker"
 for f in "${files[@]}"; do
-  [ -f "$f" ] || continue
   for v in $vars; do sed -i "s/^$v=.*/$v=$new/" "$f"; done
 done
 if [ "$who" = migrate ]; then

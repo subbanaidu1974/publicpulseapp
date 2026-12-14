@@ -19,6 +19,7 @@ ca_key=${CA_KEY:-$here/secrets/ca/ca.key}
 export MSYS2_ARG_CONV_EXCL='/CN=' # Git Bash on Windows would turn the subject into a path
 umask 077
 mkdir -p "$out"
+chmod 755 "$out" # the MySQL container's user (999) must get into the folder; the umask above is for the files made on the way
 work=$(mktemp -d "$out/.cert.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 openssl req -newkey rsa:2048 -nodes -keyout "$work/server.key" -out "$work/server.csr" -subj "/CN=$1" 2>/dev/null

@@ -135,8 +135,8 @@ bash mysql/rotate-password.sh begin <who>    # new password, old one still accep
 bash mysql/rotate-password.sh finish <who>   # the old password stops working
 ```
 
-  Copy `deploy/mysql/` to the server first: a deploy sends only `dump.sh`. With several servers, or an app set up another way: `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`, give each server the new `PP_DB_<STORE>_PASSWORD` (or `_FILE`, `docs/backend/DB_SECURITY.md`) and restart them one at a time, then `ALTER USER u DISCARD OLD PASSWORD` (the statements are tested in `tests/backend/dbSecurity.test.ts`; the rolling restart for this was not rehearsed). Change `PP_MIGRATE_<NAME>_PASSWORD` of the migration job with them.
-- A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 10 to 14 s, `/readyz` was not 200 for 2 to 5 s of it.
+  The script changes nothing, and says why, when a file it would write is missing, a password line it needs is not there, or a password comes from a mounted file (`<NAME>_FILE`). Copy `deploy/mysql/` to the server first: a deploy sends only `dump.sh`. With several servers, or an app set up another way: `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`, give each server the new `PP_DB_<STORE>_PASSWORD` (or `_FILE`, `docs/backend/DB_SECURITY.md`) and restart them one at a time, then `ALTER USER u DISCARD OLD PASSWORD` (the statements are tested in `tests/backend/dbSecurity.test.ts`; the rolling restart for this was not rehearsed). Change `PP_MIGRATE_<NAME>_PASSWORD` of the migration job with them.
+- A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 10 to 17 s, `/readyz` was not 200 for 2 to 5 s of it.
 - Database certificate authority: `bash mysql/rotate-ca.sh prepare`, then `switch`, then `finish`, checking the site between them. **Rehearsed locally with the app running:** 1 to 3 s of `/readyz` failures per step, and afterwards the first authority no longer verified the server. Keep a copy of `mysql/secrets/` until you have finished. A replica or a second database server needs its own new certificate between `prepare` and `finish`.
 - MySQL root password: not scripted and not rehearsed (`docs/backend/DB_SECURITY.md`).
 - The audit key is never rotated (it would break verification of the chain).
@@ -185,7 +185,7 @@ bash mysql/app-volume.sh load <pp-app-...tar.gz.enc>
 $DC up -d --wait app                          # then /readyz, sign in
 ```
 
-In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 3 to 5 minutes from empty volumes to a signed-in user (the slower run with a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
+In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 2.5 to 5 minutes from empty volumes to a signed-in user (the slowest run had a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
 
 **Without a copy of the app volume** (rehearsed): the app refuses to start ("is not a copy of the SQLite store"), because the new volume has no record that the stores were switched. After restoring MySQL as above, write the record and start:
 
