@@ -50,6 +50,26 @@ function suite(label: string, make: () => Promise<Cluster>): void {
         expect(rows[0].key_hash).not.toContain("127.0.0.1");
       } finally { await a.close(); await b.close(); for (const d of dbs) await d.close(); await c.done(); }
     });
+
+    it("a flood from one address on three instances stays at one limit, and a refused address is not looked up again at once", async () => {
+      const c = await make();
+      const dbs: Db[] = [];
+      let opens = 0;
+      const limiter = async () => {
+        const db = await c.open(); dbs.push(db);
+        // a frozen clock: no token comes back during the flood
+        return instance({ burst: 20, perSecond: 1, now: () => 2_000_000, shared: sharedBuckets({ name: "flood", burst: 20, perSecond: 1, db: async () => { opens++; return db; }, timeoutMs: 20_000 }) });
+      };
+      const before = sharedRateFallbacks();
+      const servers = [await limiter(), await limiter(), await limiter()];
+      try {
+        const all = await Promise.all(Array.from({ length: 300 }, (_, i) => servers[i % 3].get()));
+        expect(all.filter((r) => r.status === 200)).toHaveLength(20);
+        expect(all.filter((r) => r.status === 429)).toHaveLength(280);
+        expect(sharedRateFallbacks()).toBe(before); // no request was judged by one server alone
+        expect(opens).toBeLessThanOrEqual(23); // the 20 admitted and one refusal per server
+      } finally { for (const s of servers) await s.close(); for (const d of dbs) await d.close(); await c.done(); }
+    });
   });
 }
 
