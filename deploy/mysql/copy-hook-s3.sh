@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Example BACKUP_COPY_HOOK for mysql/backup-run.sh (S-273): puts one encrypted dump into an S3-compatible bucket with curl (7.75 or later,
-# for --aws-sigv4) and reads the object's size back. Nothing is installed or set up by it. Choosing a destination is the owner's decision
+# Example BACKUP_COPY_HOOK for mysql/backup-run.sh (S-273): puts one encrypted dump into an S3-compatible bucket with curl 8 or later
+# (--aws-sigv4; tried with 8.5, 8.18 and 8.23 against MinIO, 7.76 signs uploads wrongly) in one request, and reads the object's size back. Nothing is installed or set up by it. Choosing a destination is the owner's decision
 # (cost, data residency: India). The dump is already encrypted; mysql/secrets/backup.key is never sent: keep its copy somewhere else.
 #   S3_COPY_ENDPOINT    https://host[:port]; plain http is accepted for this machine only (a rehearsal)
 #   S3_COPY_BUCKET      an existing bucket
@@ -12,6 +12,8 @@
 set -euo pipefail
 die() { echo "s3 copy: $*" >&2; exit 1; }
 [ $# -eq 1 ] && [ -f "$1" ] || die "usage: copy-hook-s3.sh <file>"
+version=$(curl --version | sed -n '/^curl /{s/^curl \([0-9]*\)\..*/\1/p;}' | head -n 1)
+[ "${version:-0}" -ge 8 ] || die "curl 8 or later is needed"
 FILE=$1
 secret() { # secret NAME: the variable, or the content of the file NAME_FILE names
   local name=$1 file_name="${1}_FILE"
