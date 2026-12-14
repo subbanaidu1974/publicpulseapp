@@ -161,7 +161,10 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
     if (!claimedName || !holder || !contact) return err(res, 400, "Your name, the credit line and a contact are required", "missing_fields");
     const kind = sniff(body);
     if (!kind) return err(res, 415, "Only JPEG and PNG photos are accepted", "bad_type");
-    const verdict = await getMediaScanner().scan(body, { kind: "photo", mime: kind.mime });
+    let verdict: Awaited<ReturnType<ReturnType<typeof getMediaScanner>["scan"]>>;
+    // A scanner that does not answer refuses the photo and nothing is saved; unhandled, the rejection would take this Express 4 server down.
+    try { verdict = await getMediaScanner().scan(body, { kind: "photo", mime: kind.mime }); }
+    catch { return err(res, 503, "The safety check is unavailable, try again later", "scanner_unavailable"); }
     if (!verdict.ok) return err(res, 422, "The file was refused by the safety check", "scan_failed");
     const clean = stripMetadata(body, kind.mime);
     if (!clean) return err(res, 422, "The image file could not be read", "bad_image");

@@ -12,6 +12,7 @@ import { retentionPolicy } from "../civic/issues/media";
 import { registerJob } from "../civic/jobs";
 import { contentDb, contentDbFile } from "./db";
 import type { ObjectStore } from "./objectStore";
+import { ownerRowExists } from "./ownerRows";
 import { RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow } from "./repo";
 import { objectStore, quarantineKey, uploadsEnabled } from "./service";
@@ -33,12 +34,16 @@ export interface PurgeReport { retired: number; unattached: number; recovered: n
 
 export interface PurgeDeps { repo?: MediaRepo; store?: ObjectStore }
 
-/** Remove an object's bytes (final file, variants, leftover upload) and then its rows. A store failure keeps the row, so the next run tries again. */
+/**
+ * Remove an object's bytes (final file, variants, leftover upload) and then its rows. A store failure keeps the row, so the next run tries again.
+ * A taken-down or erased MIGRATED copy whose owning row still exists keeps a tombstone instead: without the row the local file would be served again.
+ */
 export async function remove(repo: MediaRepo, store: ObjectStore, row: MediaObjectRow): Promise<void> {
   const keys = [quarantineKey(row.id), ...(row.object_key ? [row.object_key] : []), ...(await repo.variants(row.id)).map((v) => v.object_key)];
   for (const k of keys) await store.delete(k);
   for (const o of await store.list(`private/${row.id}.hls`)) await store.delete(o.key); // the segments of the renditions (S-260) have no rows of their own
-  await repo.hardDelete(row.id);
+  if (row.state === "deleted" && row.source_ref && (await ownerRowExists(row.source_ref))) await repo.tombstone(row.id);
+  else await repo.hardDelete(row.id);
 }
 
 /** A rendition segment (`private/<id>.hls/360p/seg00001.ts`) is known while the object it belongs to still has a row. */
@@ -93,7 +98,8 @@ export async function purgeMediaNow(id: string, actor: string, deps: PurgeDeps =
   const repo = deps.repo ?? new MediaRepo(await contentDb());
   const row = await repo.get(id);
   if (!row) return false;
-  await remove(repo, deps.store ?? objectStore(), row);
+  await repo.softDelete(id, new Date().toISOString()); // a takedown: withdrawn first, so a migrated copy leaves a tombstone
+  await remove(repo, deps.store ?? objectStore(), (await repo.get(id))!);
   await auditAsync(actor, "media.purged", "media:" + id, { reason: "takedown", purpose: row.purpose });
   return true;
 }

@@ -8,6 +8,11 @@ import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApiRouter, loadDatasets } from "../../server/api";
 import { getStore } from "../../server/civic/core";
+import { setMediaScanner } from "../../server/civic/issues/media";
+import { ClamdScanner } from "../../server/media/clamd";
+import { purgeErased } from "../../server/media/erasure";
+import { purgeMediaNow, runMediaPurge } from "../../server/media/purge";
+import { deleteMedia, setObjectStore } from "../../server/media/service";
 import { purgeOwnerRemoved } from "../../server/media/owners";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
@@ -137,6 +142,98 @@ describe("the public photo of an approved submission (S-259) @E2E-397", () => {
     await new MediaRepo(await contentDb()).softDelete((await row("photo_submission")).id, new Date().toISOString());
     expect(localFiles("PHOTO_SUBMISSIONS_DIR")).toEqual([PHOTO + ".jpg"]);
     expect((await publicPhoto()).status).toBe(404);
+  });
+});
+
+const HOUR = 3_600_000;
+
+describe("a taken-down migrated file stays gone while its owning row exists (S-259, S-262) @E2E-397 @E2E-338", () => {
+  const adminActor = { id: "admin-1", isAdmin: true, isReviewer: true };
+  const repo = async () => new MediaRepo(await contentDb());
+
+  it("after DELETE and a purge past the recovery window every route still answers 404, the local file untouched; the tombstone goes with the row", async () => {
+    await approvedPhoto();
+    await putPhoto();
+    const play = await recording();
+    await migrateMedia({ apply: true });
+    const copies = [await row("photo_submission"), await row("issue_media"), await row("consultation_audio")];
+    for (const c of copies) await deleteMedia(adminActor, c.id);
+    const later = new Date(Date.now() + 30 * DAY);
+    expect(await runMediaPurge(later)).toMatchObject({ recovered: 3, failed: 0 });
+
+    for (const c of copies) {
+      expect(await (await repo()).get(c.id)).toMatchObject({ state: "deleted", object_key: null });
+      expect(await objectStore().get(c.object_key!)).toBeNull(); // the bytes did go
+    }
+    expect((await publicPhoto()).status).toBe(404);
+    expect((await getPhoto()).status).toBe(404);
+    expect((await callRaw(null, "GET", play)).status).toBe(404);
+    expect(["CIVIC_MEDIA_DIR", "PHOTO_SUBMISSIONS_DIR", "CONSULT_AUDIO_DIR"].map((k) => localFiles(k).length)).toEqual([1, 1, 1]);
+
+    // Not processed again, not re-copied, not rolled back, and its local file is not removed.
+    expect(await runMediaPurge(new Date(later.getTime() + HOUR))).toMatchObject({ recovered: 0, failed: 0 });
+    expect(await purgeOwnerRemoved()).toMatchObject({ purged: 0, failed: 0 });
+    const again = await migrateMedia({ apply: true });
+    expect(again.verified).toEqual({ checked: 0, mismatches: [] });
+    expect(await rollbackMigration()).toEqual({ removed: 0, failed: 0, kept: 3 });
+    expect((await finalizeMigration({ apply: true, windowDays: 0 })).sources.issue_media).toMatchObject({ removed: 0, kept: { copy_not_ready: 1 } });
+
+    // Once the owning row is gone there is nothing to guard.
+    fs.rmSync(path.join(process.env.PHOTO_SUBMISSIONS_DIR!, PHOTO + ".jpg"));
+    await identityDb().run("DELETE FROM photo_submissions WHERE id = ?", [PHOTO]);
+    await putPhoto(); // the profile photo is replaced: its old row goes, and the table is not empty
+    expect(await purgeOwnerRemoved()).toMatchObject({ purged: 1, failed: 0 });
+    expect(await (await repo()).get(copies[1].id)).toBeUndefined();
+  });
+
+  it("rollback keeps a taken-down copy whose bytes are not purged yet", async () => {
+    await putPhoto();
+    await migrateMedia({ apply: true });
+    const copy = await row("issue_media");
+    await deleteMedia(adminActor, copy.id);
+    expect(await rollbackMigration()).toEqual({ removed: 0, failed: 0, kept: 1 });
+    expect((await getPhoto()).status).toBe(404);
+    expect(await (await repo()).get(copy.id)).toMatchObject({ state: "deleted" });
+  });
+
+  it("a purge-now takedown leaves a tombstone too, and erasure still removes the bytes", async () => {
+    await putPhoto();
+    await migrateMedia({ apply: true });
+    const copy = await row("issue_media");
+    await purgeMediaNow(copy.id, "admin-1");
+    expect([await objectStore().get(copy.object_key!), (await getPhoto()).status]).toEqual([null, 404]);
+
+    await putPhoto();
+    await migrateMedia({ apply: true });
+    const second = (await (await repo()).migrated("issue_media:")).find((r) => r.state === "ready")!;
+    await (await repo()).eraseOwners([second.owner_id], new Date().toISOString());
+    expect(await purgeErased()).toMatchObject({ purged: 1, failed: 0 });
+    expect([await objectStore().get(second.object_key!), (await getPhoto()).status]).toEqual([null, 404]);
+  });
+
+  it("serves nothing when the content database cannot be read, and the local file when only the store fails", async () => {
+    await putPhoto();
+    await migrateMedia({ apply: true });
+    const before = await getPhoto();
+    const working = objectStore();
+    setObjectStore(Object.assign(Object.create(working), { get: async () => { throw new Error("store down"); } }));
+    try { expect(await getPhoto()).toEqual(before); } finally { setObjectStore(null); }
+    const db = await contentDb();
+    setContentDb(Object.assign(Object.create(db), { get: async () => { throw new Error("database down"); } }));
+    try { expect((await getPhoto()).status).toBe(404); } finally { setContentDb(db); }
+  });
+});
+
+describe("a submitted photo while the virus scanner is down (S-258) @E2E-339", () => {
+  it("answers 503 and saves nothing", async () => {
+    setMediaScanner(new ClamdScanner({ host: "127.0.0.1", port: 1 }, 1000));
+    const meta = Buffer.from(JSON.stringify({ state: "TG", acNo: 5, relationship: "candidate", claimedName: "A Person", holder: "Photo: A Person", contact: "person@example.org", consent: true })).toString("base64");
+    try {
+      const r = await fetch(api + "/photos/submissions", { method: "POST", headers: { "content-type": "image/jpeg", "x-photo-meta": meta }, body: new Uint8Array(jpeg) });
+      expect([r.status, (await r.json()).code]).toEqual([503, "scanner_unavailable"]);
+    } finally { setMediaScanner(null); }
+    expect(localFiles("PHOTO_SUBMISSIONS_DIR")).toEqual([]);
+    expect(getStore("identity").prepare("SELECT COUNT(*) AS n FROM photo_submissions").get()).toMatchObject({ n: 0 });
   });
 });
 

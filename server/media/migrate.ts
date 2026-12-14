@@ -133,7 +133,7 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
     const mismatches: string[] = [];
     let n = 0;
     for (const row of await repo.migrated(null)) {
-      if (!(o.sources ?? SOURCE_NAMES).some((s) => row.source_ref!.startsWith(s + ":"))) continue;
+      if (row.state === "deleted" || !(o.sources ?? SOURCE_NAMES).some((s) => row.source_ref!.startsWith(s + ":"))) continue; // a taken-down copy has nothing to verify
       n++;
       const obj = row.object_key ? await store.get(row.object_key) : null;
       const rule = RULES[row.purpose as keyof typeof RULES];
@@ -148,7 +148,8 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
 
 /**
  * Remove what the tool copied (all sources, or the chosen ones) and clear `media_id` on the owning rows. Local files are not touched.
- * A copy is KEPT when its owning row still exists but the local file is missing or differs (after finalize it is the only copy).
+ * A copy is KEPT when its owning row still exists and either the local file is missing or differs (after finalize it is the only copy), or the
+ * copy was taken down or erased (its row is what stops the local file being served).
  */
 export async function rollbackMigration(o: { sources?: SourceName[]; store?: ObjectStore; repo?: MediaRepo; readers?: Partial<Record<SourceName, SourceReader>> } = {}): Promise<{ removed: number; failed: number; kept: number }> {
   const repo = o.repo ?? new MediaRepo(await contentDb());
@@ -168,7 +169,7 @@ export async function rollbackMigration(o: { sources?: SourceName[]; store?: Obj
       const ref = row.source_ref!.slice(name.length + 1);
       try {
         const item = owners.get(ref);
-        if (row.state === "ready" && item && !(await localMatches(item, row))) { kept++; continue; }
+        if (item && (row.state === "deleted" || (row.state === "ready" && !(await localMatches(item, row))))) { kept++; continue; }
         await unlinkOwner(name, ref); await remove(repo, store, row); removed++;
       } catch { failed++; }
     }

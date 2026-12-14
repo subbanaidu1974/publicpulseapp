@@ -17,24 +17,16 @@
  */
 import crypto from "node:crypto";
 import { auditAsync } from "../civic/core";
-import { identityDb, issuesDb, surveyDb } from "../civic/core/asyncBridge";
-import type { Db } from "../data";
 import { contentDb } from "./db";
+import { OWNERS, ownerRowExists } from "./ownerRows";
 import { hasContent, remove } from "./purge";
-import { MediaRepo, type MediaObjectRow } from "./repo";
+import { isTombstone, MediaRepo, type MediaObjectRow } from "./repo";
 import { restorePhotoFile } from "./sources";
 import { objectStore } from "./service";
 
 const CHUNK = 500;
 /** More removals than this from one source in one run are not made: a wrong or empty civic database is more likely than that many leftovers. */
 export const OWNER_PURGE_LIMIT = 200;
-
-interface Owner { db: () => Db; table: string; live: string; linked: boolean }
-const OWNERS: Record<string, Owner> = {
-  issue_media: { db: issuesDb, table: "issue_media", live: "", linked: false },
-  photo_submission: { db: identityDb, table: "photo_submissions", live: " AND status = 'approved'", linked: true },
-  consultation_audio: { db: surveyDb, table: "consultation_audio_files", live: "", linked: true },
-};
 
 export async function linkOwner(source: string, ref: string, mediaId: string): Promise<void> {
   const o = OWNERS[source];
@@ -56,6 +48,7 @@ const allowed = (): Set<string> => new Set((process.env.PP_MEDIA_OWNER_PURGE_ALL
 
 /** A submission that is only no longer approved keeps its picture: the local file is written back first, if finalize had removed it. */
 async function keepLocalPhoto(row: MediaObjectRow, ref: string): Promise<void> {
+  if (row.state !== "ready") return; // a taken-down or erased photo is not written back
   const data = row.object_key ? await objectStore().get(row.object_key) : null;
   if (!data) return; // nothing left to keep
   if (crypto.createHash("sha256").update(data).digest("hex") !== row.sha256) throw new Error("the stored photo does not match its checksum"); // kept for a person to look at
@@ -76,7 +69,11 @@ export async function purgeOwnerRemoved(now: Date = new Date()): Promise<OwnerPu
       for (let i = 0; i < copies.length; i += CHUNK) {
         const chunk = copies.slice(i, i + CHUNK).map((row) => ({ row, ref: row.source_ref!.slice(source.length + 1) }));
         const live = new Set((await o.db().all<{ id: string }>(`SELECT id FROM ${o.table} WHERE id IN (${chunk.map(() => "?").join(",")})${o.live}`, chunk.map((c) => c.ref))).map((x) => x.id));
-        gone.push(...chunk.filter((c) => !live.has(c.ref)));
+        for (const c of chunk) {
+          if (live.has(c.ref)) continue;
+          if (isTombstone(c.row) && (await ownerRowExists(c.row.source_ref!))) continue; // stays until the row itself is gone
+          gone.push(c);
+        }
       }
       const reason = !gone.length ? null
         : !(await o.db().get(`SELECT id FROM ${o.table} LIMIT 1`)) ? "owner_table_empty" as const

@@ -45,7 +45,7 @@ async function main(): Promise<number> {
   }
   if (flag("--rollback")) {
     const r = await rollbackMigration({ sources });
-    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed, ${r.kept} kept (no matching local file). Local files were not touched.`);
+    console.log(flag("--json") ? JSON.stringify(r) : `rollback: removed ${r.removed} copied object(s), ${r.failed} failed, ${r.kept} kept (no matching local file, or taken down). Local files were not touched.`);
     return r.failed ? 1 : 0;
   }
   const report = await migrateMedia({ apply: flag("--apply"), sources, limit });
