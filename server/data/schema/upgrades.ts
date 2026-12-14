@@ -31,7 +31,11 @@ export const UPGRADES: Record<UpgradeStore, Upgrade[]> = {
     sqlite: "photo_submissions_002_media_id", sqliteSha256: "b16b11ca5bf31fb8d1f020f048d2bb90255e57d591321d96db6c1a97a87c8249",
     schema: "ALTER TABLE photo_submissions ADD COLUMN media_id MEDIUMTEXT COLLATE utf8mb4_bin;",
   }],
-  issues: [],
+  issues: [{
+    // officer rebuttals by issue (S-268); a prefix index, because both columns are MEDIUMTEXT in the baseline
+    sqlite: "issues_006_rebuttal_index", sqliteSha256: "dacf4547114f520625078dc72137547459d7c75da9ed20215fa4b13c314d4054",
+    schema: "CREATE INDEX officer_rebuttal_issue ON officer_rebuttal (issue_id(190), at(32));",
+  }],
   survey: [{
     sqlite: "consult_003_audio_media_id", sqliteSha256: "4e0a52a0fcb02c5dc91215bda02ae7a4919411ce358db65539d1ceedde5bbe74",
     schema: "ALTER TABLE consultation_audio_files ADD COLUMN media_id MEDIUMTEXT COLLATE utf8mb4_bin;",
