@@ -20,11 +20,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Request, RequestHandler, Response } from "express";
-import { SqliteDb, type Db } from "../data";
+import { MysqlDb, parseMysqlUrl, SqliteDb, type Db } from "../data";
 import { IdempotencyStore } from "../data/repos/idempotency";
 import { observeDb } from "../data/observe";
 import { getKeys } from "../civic/core";
 import { baseDbPath } from "../civic/core/stores";
+import { mysqlCa } from "../shared/db";
 import { registerJob } from "../civic/jobs";
 import { sendError } from "./errors";
 
@@ -45,22 +46,30 @@ export function idempotencyDbFile(): string {
   return `${ext ? base.slice(0, -ext.length) : base}.idempotency.db`;
 }
 
-let opened: { file: string; db: Db; store: Promise<IdempotencyStore> } | null = null;
+let opened: { key: string; db: Db; store: Promise<IdempotencyStore> } | null = null;
+/** CIVIC_IDEMPOTENCY_DB_URL (MySQL, needed when several servers run: a retry may reach another one), else the SQLite file above. */
 export function idempotencyStore(): Promise<IdempotencyStore> {
-  const file = idempotencyDbFile();
-  if (opened?.file === file) return opened.store;
-  if (file !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-  const db = SqliteDb.open(file);
-  const store = IdempotencyStore.migrated(observeDb(db, { store: "idempotency" })); // SQLite only, so the wrapper cannot hide the engine class the migration lock needs
-  const mine = { file, db, store };
+  const url = process.env.CIVIC_IDEMPOTENCY_DB_URL;
+  const key = url || idempotencyDbFile();
+  if (opened?.key === key) return opened.store;
+  let db: Db;
+  if (url) db = new MysqlDb({ ...parseMysqlUrl(url), ...mysqlCa(), poolSize: 4 });
+  else {
+    if (key !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(key)), { recursive: true });
+    db = SqliteDb.open(key);
+  }
+  // migrate on the plain handle (the runner needs the engine's own class for its lock), then time the statements
+  const ready = url ? IdempotencyStore.prepare(db) : IdempotencyStore.migrated(db).then(() => undefined);
+  const store = ready.then(() => new IdempotencyStore(observeDb(db, { store: "idempotency" })));
+  const mine = { key, db, store };
   opened = mine;
-  store.catch(() => { if (opened === mine) opened = null; }); // a failed start is tried again next time
+  store.catch(() => { if (opened === mine) { opened = null; void db.close().catch(() => undefined); } }); // a failed start is tried again next time
   return store;
 }
 export async function closeIdempotencyStore(): Promise<void> {
   const o = opened;
   opened = null;
-  if (o) { await o.store.catch(() => undefined); await o.db.close(); }
+  if (o) { await o.store.catch(() => undefined); await o.db.close().catch(() => undefined); }
 }
 
 export const purgeIdempotency = async (now: Date = new Date()): Promise<{ purged: number }> => ({ purged: await (await idempotencyStore()).purge(now.toISOString()) });

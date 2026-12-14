@@ -1,4 +1,4 @@
-import { migrate, type Migration } from "../migrate";
+import { checksumOf, migrate, migrationGaps, type Migration } from "../migrate";
 import type { Db } from "../types";
 
 /**
@@ -25,6 +25,12 @@ export interface IdempotencyRow { k: string; claim: string; body_hash: string; s
 export class IdempotencyStore {
   constructor(private db: Db) {}
   static async migrated(db: Db): Promise<IdempotencyStore> { await migrate(db, IDEMPOTENCY_MIGRATIONS, { lockName: "pp_migrate_idempotency" }); return new IdempotencyStore(db); }
+  /** For a database the db-migrate job may already have prepared: nothing is migrated (so no DDL right is needed) when every migration is there. */
+  static async prepare(db: Db): Promise<void> {
+    const expected = IDEMPOTENCY_MIGRATIONS.map((m) => ({ id: m.id, checksum: checksumOf((m.sql as { mysql: string }).mysql) }));
+    const gaps = await migrationGaps(db, expected).catch(() => null); // no migrations table yet
+    if (!gaps || gaps.pending.length || gaps.drift.length) await IdempotencyStore.migrated(db); // drift is refused by the runner
+  }
 
   /** True when this request is the first holder of the key (the primary key decides, so of any number of concurrent requests one wins). */
   async claim(r: { k: string; claim: string; body_hash: string; created_at: string; expires_at: string }): Promise<boolean> {
