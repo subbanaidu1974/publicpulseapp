@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests, recordConsentAsync } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, recordConsentAsync } from "../../server/civic/core";
 import { checkPin, createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 import { columns, failOn, tableNames } from "./mysqlapp/tables";

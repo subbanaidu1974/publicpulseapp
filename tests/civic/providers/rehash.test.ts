@@ -2,7 +2,7 @@ import "../../../server/civic/issues/service";
 import "../../../server/civic/issues/media";
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getKeys, getStore, grantRoleAsync, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
+import { getKeys, grantRoleAsync, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
 import { actorPseudonym, linkPersonAsync, myIssueIdsAsync, reporterPseudonym, mediaOwnerPseudonym } from "../../../server/civic/core/pseudonyms";
 import { createPersonAsync, phoneHash } from "../../../server/civic/identity/service";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";

@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { adminRouter } from "../../../server/civic/admin/routes";

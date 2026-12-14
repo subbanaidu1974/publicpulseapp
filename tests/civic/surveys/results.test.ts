@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../../server/civic/core";
+import { migrate, resetDbForTests } from "../../../server/civic/core";
 import { defaultJobs, resetJobsForTests, runJob, startJobs } from "../../../server/civic/jobs";
 import {
   buildPublishedSnapshot, buildSnapshotData, getStoredFigures, publishDueSurveys, resultsRouter, setFigureSource, type FigureResponse, type FigureSurvey,

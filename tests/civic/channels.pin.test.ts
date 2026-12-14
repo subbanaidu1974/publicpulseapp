@@ -3,7 +3,7 @@ import { reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { getDb, migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
+import { migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPersonAsync, isLockedAnywhere } from "../../server/civic/identity/service";

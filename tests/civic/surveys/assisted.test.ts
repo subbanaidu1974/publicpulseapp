@@ -7,8 +7,6 @@ import express from "express";
 import fs from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { resetDbForTests } from "../../../server/civic/core";
-import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPersonAsync } from "../../../server/civic/identity/service";
 import { createChannelsRouter, PROMPTS } from "../../../server/civic/channels/routes";
 import { ASSISTED_TOPICS, AssistedRefused, ivrReadable, ivrSurveyStepAsync, listAssistedSurveysAsync, submitAssistedAsync, topicAllowedAssisted } from "../../../server/civic/surveys/assisted";

@@ -4,7 +4,7 @@ import { reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { migrate, resetDbForTests, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter, issuesRouter } from "../../server/civic/issues/routes";
 import { clock, grantRoleAsync, sweep, CONFIRM_WINDOW_HOURS, ME_TOO_PER_DAY } from "../../server/civic/issues/service";

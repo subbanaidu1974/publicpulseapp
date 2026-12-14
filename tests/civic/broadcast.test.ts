@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getStore, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { broadcastRouter, MIN_RESULTS } from "../../server/civic/broadcast";
 import { mkPerson } from "./notify/helpers";
 import { surveyDb } from "../../server/civic/core/asyncBridge";

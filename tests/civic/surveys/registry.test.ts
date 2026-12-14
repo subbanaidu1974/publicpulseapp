@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canonicalJson, createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
+import { canonicalJson, createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { registryRouter, closeDueSurveysAsync, figuresPublishable, getSurveyAsync } from "../../../server/civic/surveys/registry";
 import { registryNow, setRegistryClock } from "../../../server/civic/surveys/types";

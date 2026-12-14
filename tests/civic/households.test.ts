@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
+import { createSessionAsync, migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { eraseDependentsAt18, householdRouter, INVITE_TTL_MS } from "../../server/civic/households/routes";
 import { attest, grantVolunteerAsync, phoneHash, verifyPinAsync } from "../../server/civic/identity/service";

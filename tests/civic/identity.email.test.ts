@@ -5,7 +5,6 @@ import type { AddressInfo } from "net";
 import { getKeys, migrate, resetDbForTests } from "../../server/civic/core";
 import { identityRouter, isSurveyEligibleAsync, normalizeEmail } from "../../server/civic/identity/routes";
 import { lastMailTo, mailOutbox, setMailProvider } from "../../server/civic/providers/mail";
-import { rehashTable } from "../../server/civic/providers/rehash";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;

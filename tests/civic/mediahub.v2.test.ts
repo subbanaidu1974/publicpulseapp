@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { addSource, disableSource, enableSource, mediaRouter, refreshSource, type Fetcher } from "../../server/civic/mediahub";
 import { approveVideo, createVideo, recallVideo, videocastRouter } from "../../server/civic/videocast";
 import { etagOf, matches } from "../../server/http/etag";

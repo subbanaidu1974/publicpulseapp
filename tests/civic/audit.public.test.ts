@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { HttpWitnessAnchorSink, anchorStatusAsync, auditHeadAsync, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getStore, migrate, resetDbForTests, setAnchorSink, auditAsync, verifyAuditChainAsync, anchorAuditHeadAsync } from "../../server/civic/core";
+import { HttpWitnessAnchorSink, anchorStatusAsync, auditHeadAsync, auditPublicEntriesAsync, canonicalJson, getAnchorSink, migrate, resetDbForTests, setAnchorSink, auditAsync, verifyAuditChainAsync, anchorAuditHeadAsync } from "../../server/civic/core";
 import { auditRouter } from "../../server/civic/admin/routes";
 import { auditDb } from "../../server/civic/core/asyncBridge";
 
@@ -19,7 +19,6 @@ afterAll(() => { server.close(); });
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, body: (await r.json()) as Record<string, any> }; };
-const sleepTick = () => new Promise((r) => setTimeout(r, 20));
 
 /** A fake witness: records POSTs, can fail the first N, and serves its latest anchor on GET. */
 function fakeWitness(failFirst = 0, secret = "s3") {

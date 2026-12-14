@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getStore, migrate, pendingErasureCountAsync, registerErasureSubjectsAsync, registerStoreErasureHookAsync, resetDbForTests, runErasureHooksAsync, verifyAuditChainAsync } from "../../server/civic/core";
+import { auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, migrate, pendingErasureCountAsync, registerErasureSubjectsAsync, registerStoreErasureHookAsync, resetDbForTests, runErasureHooksAsync, verifyAuditChainAsync } from "../../server/civic/core";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
 import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
