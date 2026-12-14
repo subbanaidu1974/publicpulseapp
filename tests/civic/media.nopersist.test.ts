@@ -3,7 +3,7 @@
  * These tests fail when somebody adds a column for bytes, writes a file, proxies a stream, opens the browser policy to YouTube media or lets the
  * service worker keep outside content. Fixtures only: no feed, publisher or YouTube address is ever contacted.
  */
-import { columns } from "./mysqlapp/tables";
+import { ON_MYSQL, columns } from "./mysqlapp/tables";
 import express from "express";
 import fs from "node:fs";
 import type { Server } from "node:http";
@@ -52,7 +52,7 @@ describe("the media tables hold text about media, never media @E2E-475 ", () => 
       const base = cols.base.split(" "), allowed = new Set([...base, ...cols.added.split(" ")]);
       expect(base.filter((c) => !names.includes(c)), "a base column is missing").toEqual([]);
       expect(names.filter((c) => !allowed.has(c)), "an unexpected column").toEqual([]);
-      expect(info.filter((c) => !/^(TEXT|INTEGER|mediumtext|varchar(\(\d+\))?|bigint|int)$/i.test(c.type)).map((c) => `${c.name} ${c.type}`)).toEqual([]);
+      expect(info.filter((c) => !(ON_MYSQL ? /^(mediumtext|varchar(\(\d+\))?|bigint|int)$/i : /^(TEXT|INTEGER)$/i).test(c.type)).map((c) => `${c.name} ${c.type}`)).toEqual([]);
     });
   }
 
