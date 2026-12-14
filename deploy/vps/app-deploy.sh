@@ -19,6 +19,8 @@
 #   2 code: SOURCE=git clones or fast-forward pulls the repository; SOURCE=upload copies the compose file and env
 #     example from the release folder (without --from the installed files and the current image are used again)
 #   3 settings file: made from the example once; listed secrets are filled with random values only if empty
+#   3b databases (only with DB_COMPOSE_FILE and a PP_..._STORE=data line in the settings file): when the new image has
+#     a migration the MySQL databases lack, dump them (mysql/dump.sh), then run its db-migrate and db-users jobs
 #   4 containers: docker compose up -d, then wait until the app answers on its loopback port. SOURCE=upload records
 #     the release in release.env, and puts the current one back if the new one does not become healthy
 #   5 nginx: this app's own site file, tested with nginx -t before every reload, the old file restored on failure
@@ -53,7 +55,7 @@ case $cmd in plan | up) ;; *) [ -z "$from$image" ] || usage ;; esac
 # ---- settings (plain KEY=value lines; only these names are read) -----------------------------------------------
 APP_NAME= DOMAIN= WWW=1 PORT= REPO_URL= BRANCH=main APP_DIR= COMPOSE_FILE= ENV_FILE= ENV_EXAMPLE=
 GEN_SECRETS= HEALTH_PATH=/healthz BLOCK_PATHS= MAX_BODY=4m WEBROOT=/var/www/html MIN_FREE_MB=600 OTHER_SITES=
-BUILD=1 IMAGE= SOURCE=git
+BUILD=1 IMAGE= SOURCE=git DB_COMPOSE_FILE=
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%$'\r'}
   case $line in '' | '#'*) continue ;; esac
@@ -62,7 +64,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   [[ $line != *=* ]] || value=${line#*=} # the value may contain "="
   value=${value#\"}; value=${value%\"}
   case $key in
-    APP_NAME | DOMAIN | WWW | PORT | REPO_URL | BRANCH | APP_DIR | COMPOSE_FILE | ENV_FILE | ENV_EXAMPLE | GEN_SECRETS | HEALTH_PATH | BLOCK_PATHS | MAX_BODY | WEBROOT | MIN_FREE_MB | OTHER_SITES | BUILD | IMAGE | SOURCE)
+    APP_NAME | DOMAIN | WWW | PORT | REPO_URL | BRANCH | APP_DIR | COMPOSE_FILE | ENV_FILE | ENV_EXAMPLE | GEN_SECRETS | HEALTH_PATH | BLOCK_PATHS | MAX_BODY | WEBROOT | MIN_FREE_MB | OTHER_SITES | BUILD | IMAGE | SOURCE | DB_COMPOSE_FILE)
       printf -v "$key" '%s' "$value" ;;
     CONTAINER_PORT | SMOKE_ENV | SMOKE_PATHS | SMOKE_MEMORY | SMOKE_MAX_MB | CI_WORKFLOW) ;; # for the local pipeline
     *) echo "unknown setting $key in $conf" >&2; exit 2 ;;
@@ -79,6 +81,7 @@ for v in APP_NAME DOMAIN PORT REPO_URL APP_DIR COMPOSE_FILE ENV_FILE; do need "$
 [[ $BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "BRANCH looks wrong" >&2; exit 2; }
 [[ $BLOCK_PATHS =~ ^[A-Za-z0-9_/|.-]*$ ]] || { echo "BLOCK_PATHS: names like metrics|admin-private, no regex characters" >&2; exit 2; }
 APP_DIR=${APP_DIR%/}
+[[ $DB_COMPOSE_FILE != /* && $DB_COMPOSE_FILE != *..* && $DB_COMPOSE_FILE =~ ^[A-Za-z0-9._/-]*$ ]] || { echo "DB_COMPOSE_FILE must be a plain path inside the repository" >&2; exit 2; }
 image_ref='^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
 case $SOURCE in git | upload) ;; *) echo "SOURCE is git or upload" >&2; exit 2 ;; esac
 if [ "$SOURCE" = upload ]; then
@@ -205,6 +208,11 @@ install_release() { # $1 = release folder: copy its compose file and env example
   for f in "$COMPOSE_FILE" $ENV_EXAMPLE; do
     act install -m 644 -D "$1/$f" "$APP_DIR/$f"
   done
+  # the database jobs and the dump script travel with the release too, when it has them
+  [ -n "$DB_COMPOSE_FILE" ] || return 0
+  for f in "$DB_COMPOSE_FILE" "$(dirname "$DB_COMPOSE_FILE")/mysql/dump.sh"; do
+    [ ! -f "$1/$f" ] || act install -m 644 -D "$1/$f" "$APP_DIR/$f"
+  done
 }
 fetch_code() {
   step "2 code"
@@ -248,6 +256,37 @@ settings() {
     fi
   done
   if grep -Eq '^[A-Z0-9_]+=.*<[^<>@]*>' "$ENV_FILE"; then echo "$ENV_FILE still has <placeholder> values: fill or empty them" >&2; return 1; fi
+}
+
+# ---- 3b databases -----------------------------------------------------------------------------------------------
+# A release that changes a store which already runs on MySQL carries a numbered migration, and the app refuses to start on a database
+# that lacks it. Run the new image's jobs before its containers: the running (previous) app keeps working, migrations only add.
+upgraded=0
+upgrade_databases() {
+  [ -n "$DB_COMPOSE_FILE" ] || return 0
+  grep -qE '^PP_(IDENTITY|ISSUES|SURVEY|AUDIT)_STORE=data[[:space:]]*$' "$ENV_FILE" 2>/dev/null || return 0
+  step "3b databases (stores on MySQL)"
+  if [ "$cmd" = plan ]; then say would "ask $run_image whether the databases are behind; if so dump them, run db-migrate, then db-users"; return 0; fi
+  [ -n "$run_image" ] || { echo "BUILD=0 needs IMAGE=<name:tag> in $conf" >&2; return 1; }
+  local overlay=$APP_DIR/$DB_COMPOSE_FILE dump out status=0
+  dump=$(dirname "$overlay")/mysql/dump.sh
+  [ -f "$overlay" ] || { echo "the stores are on MySQL but $overlay is missing: nothing changed" >&2; return 1; }
+  export APP_IMAGE=$run_image
+  # --no-deps: a deploy never recreates the database container
+  local db=("${compose[@]}" -f "$overlay")
+  out=$("${db[@]}" run --rm -T --no-deps db-migrate node dist/scripts/db-migrate.cjs --status 2>&1) || status=$?
+  printf '%s\n' "$out"
+  [ "$status" != 0 ] || { say ok "no new upgrade"; return 0; }
+  if [ "$status" != 1 ] || ! grep -q ': pending ' <<<"$out" || grep -qE ': (FAILED|DRIFT)' <<<"$out"; then
+    echo "cannot tell what the databases need (is the mysql container up?): nothing changed" >&2; return 1
+  fi
+  [ -f "$dump" ] || { echo "$dump is missing: not changing the databases without a backup" >&2; return 1; }
+  DC="${db[*]}" bash "$dump" || { echo "the backup failed: the databases were not changed" >&2; return 1; }
+  say ok "backup made"
+  upgraded=1
+  "${db[@]}" run --rm -T --no-deps db-migrate || { echo "db-migrate failed: the running release is untouched; read docs/backend/MIGRATIONS.md before running it again" >&2; return 1; }
+  "${db[@]}" run --rm -T --no-deps db-users || { echo "db-users failed: run it again before deploying" >&2; return 1; }
+  say changed "databases upgraded"
 }
 
 # ---- 4 containers -----------------------------------------------------------------------------------------------
@@ -431,6 +470,7 @@ restore_release() { # the new containers are not healthy: go back to the current
   attempt containers
   [ "$rc" = 0 ] && say ok "$cur_image is running again" || say WARN "$cur_image did not come back either: look at the logs now"
   echo "WARNING: database migrations of the failed release may have run; the database was not rolled back (docs/RUNBOOK.md)" >&2
+  [ "$upgraded" = 0 ] || echo "WARNING: the databases were upgraded for the failed release. If the upgrade added a column and the previous release was built before rollbacks allowed that (December 2026), it cannot start: fix forward" >&2
 }
 
 clean_up() { # keep the current and previous release folders and images of THIS app only
@@ -458,6 +498,8 @@ up() {
   [ "$rc" = 0 ] || { restore_files; exit 1; }
   attempt settings
   [ "$rc" = 0 ] || { restore_files; exit 1; }
+  # not through "attempt": its subshell would lose the "upgraded" flag
+  upgrade_databases || { restore_files; exit 1; }
   attempt containers
   [ "$rc" = 0 ] || { restore_release; exit 1; }
   record_release
@@ -488,7 +530,7 @@ rollback() { # previous image and files; nginx is not touched
 
 case $cmd in
   check) preflight || true; echo; echo "ok $ok, missing $bad"; [ "$bad" = 0 ] ;;
-  plan) preflight || true; fetch_code; settings; containers; web; verify ;;
+  plan) preflight || true; fetch_code; settings; upgrade_databases; containers; web; verify ;;
   up) up ;;
   rollback) rollback ;;
   down)

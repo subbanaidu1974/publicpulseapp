@@ -2,14 +2,17 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { audit, createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, getStore } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, auditAsync } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createCivicRouter } from "../../server/civic/index";
 import { defaultJobs, jobsStatus, resetJobsForTests, runAllJobs, runJob, startJobs, stopJobs } from "../../server/civic/jobs";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 const T0 = new Date("2026-06-01T10:00:00Z");
 const ENV = { NODE_ENV: process.env.NODE_ENV, CIVIC_JOBS: process.env.CIVIC_JOBS };
-const auditActions = () => (getStore("audit").prepare("SELECT action, object FROM audit_log").all() as { action: string; object: string }[]);
+const auditActions = async () => (await auditDb().all("SELECT action, object FROM audit_log") as { action: string; object: string }[]);
+/** Every job started so far has recorded its result (on the SQLite stores most do so at once, on MySQL later). */
+const settled = () => vi.waitFor(() => expect(jobsStatus().jobs.filter((j) => j.running).map((j) => j.name)).toEqual([]), { timeout: 60_000, interval: 25 });
 
 beforeEach(() => { resetDbForTests(); migrate(); resetJobsForTests(); });
 afterEach(() => {
@@ -49,27 +52,32 @@ describe("job scheduler (S-66)", () => {
     startJobs({ force: true, now: () => now });
     now = new Date(T0.getTime() + 25 * 3_600_000);
     await vi.advanceTimersByTimeAsync(25 * 3_600_000);
+    vi.useRealTimers(); // no more ticks; what the last ones started on the database still has to finish
+    await settled();
     const s = jobsStatus();
     expect(s.jobs.map((j) => j.name).sort()).toEqual(expect.arrayContaining(["anchorAuditHead", "closeDueSurveys", "eraseDependentsAt18", "expireInvites", "purgeExpired", "purgeExpiredMedia", "retryErasureOutbox", "sweep", "verifyAuditChain"]));
     for (const j of s.jobs) {
       expect(j.runs, j.name).toBeGreaterThan(0);
       expect(j.lastOk, j.name + " " + j.lastError).toBe(true);
       expect(j.lastRunAt).toBe(now.toISOString());
-      expect(auditActions()).toContainEqual({ action: "job.run", object: "job:" + j.name });
     }
+    // Each run's own audit entry is written after the job records its result; thousands of ticks take a while to land on a database server.
+    await expect.poll(async () => (await auditDb().all<{ object: string }>("SELECT DISTINCT object FROM audit_log WHERE action = 'job.run'")).map((r) => r.object).sort(), { timeout: 90_000, interval: 250 })
+      .toEqual(s.jobs.map((j) => "job:" + j.name).sort());
     expect(s.alarm).toBeNull();
-  }, 120_000); // 25 simulated hours of every job tick: slow on a loaded machine or a two-core CI runner, not a logic fault
+  }, 180_000); // 25 simulated hours of every job tick: slow on a loaded machine or a two-core CI runner, not a logic fault
 
-  it("@E2E-81 anchorAuditHead publishes to the anchor sink", () => {
+  it("@E2E-81 anchorAuditHead publishes to the anchor sink", async () => {
     const got: AnchorRecord[] = [];
     setAnchorSink({ publish: (r) => { got.push(r); }, list: () => got });
-    audit("system", "x.test", "obj");
+    await auditAsync("system", "x.test", "obj");
     startJobs({ force: true });
     expect(runJob("anchorAuditHead", T0)).toBe(true);
+    await settled();
     expect(got.length).toBe(1);
   });
 
-  it("@E2E-81 a failing job does not stop the others and its error is recorded", () => {
+  it("@E2E-81 a failing job does not stop the others and its error is recorded", async () => {
     const ran: string[] = [];
     vi.useFakeTimers();
     startJobs({ force: true, jobs: [
@@ -81,7 +89,8 @@ describe("job scheduler (S-66)", () => {
     expect(j.boom).toMatchObject({ lastOk: false, lastError: "kaboom", failures: 3, runs: 3 });
     expect(j.fine).toMatchObject({ lastOk: true, failures: 0, runs: 3 });
     expect(ran.length).toBe(3);
-    expect(auditActions().filter((a) => a.object === "job:boom").length).toBe(3);
+    vi.useRealTimers();
+    await expect.poll(async () => (await auditActions()).filter((a) => a.object === "job:boom").length).toBe(3);
   });
 
   it("@E2E-81 a job never overlaps itself", () => {
@@ -93,24 +102,26 @@ describe("job scheduler (S-66)", () => {
     expect(runJob("nope")).toBe(false);
   });
 
-  it("@E2E-81 chain tampering raises an alarm (audit entry + exposed status)", () => {
+  it("@E2E-81 chain tampering raises an alarm (audit entry + exposed status)", async () => {
     startJobs({ force: true });
-    audit("system", "a.one", "o"); audit("system", "a.two", "o");
+    await auditAsync("system", "a.one", "o"); await auditAsync("system", "a.two", "o");
     runJob("verifyAuditChain", T0);
+    await settled();
     expect(jobsStatus().alarm).toBeNull();
-    getStore("audit").prepare("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 1").run();
+    await auditDb().run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 1");
     runJob("verifyAuditChain", T0);
+    await settled();
     const s = jobsStatus();
     expect(s.alarm).toMatchObject({ kind: "audit_chain_broken" });
     expect(s.alarm!.detail).toMatch(/seq 1/);
     expect(s.jobs.find((j) => j.name === "verifyAuditChain")).toMatchObject({ lastOk: false });
-    expect(auditActions().some((a) => a.action === "alarm.audit_chain_broken")).toBe(true);
+    await expect.poll(async () => (await auditActions()).some((a) => a.action === "alarm.audit_chain_broken")).toBe(true);
   });
 
   it("@E2E-81 default jobs do their work without error", async () => {
     startJobs({ force: true });
     runAllJobs(T0);
-    await new Promise((r) => setTimeout(r, 100)); // the household jobs finish on the async data layer
+    await settled(); // jobs on the async data layer finish later
     expect(jobsStatus().jobs.every((j) => j.lastOk)).toBe(true);
   });
 

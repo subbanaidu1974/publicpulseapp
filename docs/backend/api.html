@@ -206,7 +206,7 @@
 <tr><td>GET</td><td><code>/civic/issues/moderation/metrics</code></td><td>get_api_v1_civic_issues_moderation_metrics</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/issues/moderation/queue</code></td><td>get_api_v1_civic_issues_moderation_queue</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/issues/officer/queue</code></td><td>get_api_v1_civic_issues_officer_queue</td><td></td><td></td><td>200, 4XX</td></tr>
-<tr><td>DELETE</td><td><code>/civic/media/{mediaId}</code></td><td>deleteMedia</td><td>Delete a media object (owner, or admin for takedown); purge is audited</td><td>mediaId</td><td>204, 403, 404, 4XX</td></tr>
+<tr><td>DELETE</td><td><code>/civic/media/{mediaId}</code></td><td>deleteMedia</td><td>Delete a media object (owner, or admin for takedown); purge is audited</td><td>mediaId</td><td>204, 403, 404, 409, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/{mediaId}</code></td><td>getMedia</td><td>State and variants of one media object</td><td>mediaId</td><td>200, 404, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/{mediaId}/content</code></td><td>getMediaContent</td><td>Stream a private object after an authorisation check</td><td>mediaId, variant</td><td>200, 302, 403, 404, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/admin/library-videos</code></td><td>get_api_v1_civic_media_admin_library_videos</td><td></td><td></td><td>200, 4XX</td></tr>
@@ -235,7 +235,7 @@
 <tr><td>GET</td><td><code>/civic/media/preview</code></td><td>get_api_v1_civic_media_preview</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/report</code></td><td>post_api_v1_civic_media_report</td><td></td><td>#/components/parameters/IdempotencyKey</td><td>201, 409, 422, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/uploads</code></td><td>createUpload</td><td>Start an upload (step 1 of 2)</td><td>#/components/parameters/IdempotencyKey</td><td>201, 400, 401, 403, 413, 429, 4XX</td></tr>
-<tr><td>POST</td><td><code>/civic/media/uploads/{uploadId}/complete</code></td><td>completeUpload</td><td>Finish an upload (step 2 of 2)</td><td>uploadId, #/components/parameters/IdempotencyKey</td><td>200, 404, 409, 422, 4XX</td></tr>
+<tr><td>POST</td><td><code>/civic/media/uploads/{uploadId}/complete</code></td><td>completeUpload</td><td>Finish an upload (step 2 of 2)</td><td>uploadId, #/components/parameters/IdempotencyKey</td><td>200, 404, 409, 422, 4XX, 503</td></tr>
 <tr><td>GET</td><td><code>/civic/media/videos</code></td><td>listVideos</td><td>Library videos for the Watch tab (v2)</td><td>#/components/parameters/Limit, #/components/parameters/Cursor, lang</td><td>200, 304, 400, 401, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/watch</code></td><td>get_api_v1_civic_media_watch</td><td></td><td>state, limit</td><td>200, 400, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/notify/admin/credentials</code></td><td>get_api_v1_civic_notify_admin_credentials</td><td></td><td></td><td>200, 4XX</td></tr>

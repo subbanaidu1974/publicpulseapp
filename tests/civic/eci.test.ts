@@ -2,6 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
+import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
+import "../../server/civic/issues/service"; // registers which pseudonyms a person has, as in the running app
 import { migrate, resetDbForTests } from "../../server/civic/core";
 import { createEciRouter, loadedContests } from "../../server/civic/eci";
 
@@ -12,7 +15,7 @@ beforeAll(async () => {
   // stand-in for requireRole("eci_liaison","admin"): no person means 401, a person other than eci-1 means 403
   app.use("/eci", createEciRouter((req, res, next) => {
     if (!who) { res.status(401).json({ error: "sign in" }); return; }
-    if (who !== "eci-1") { res.status(403).json({ error: "forbidden" }); return; }
+    if (who === "someone") { res.status(403).json({ error: "forbidden" }); return; }
     (req as unknown as { person: { id: string } }).person = { id: who }; next();
   }));
   server = app.listen(0); await new Promise((r) => server.once("listening", r));
@@ -50,6 +53,15 @@ describe("election commission officer board", () => {
     expect((await call("PATCH", "/streams/state", { status: "flying" })).status).toBe(400);
     expect((await call("PATCH", "/streams/state", {})).status).toBe(400);
     expect((await call("PATCH", "/streams/nope", { progress: 1 })).status).toBe(404);
+  });
+
+  it("@E2E-279 deleting the officer's account unlinks them from the stream log and keeps the note", async () => {
+    const p = await createPersonAsync({ phone: "9876500279", pin: "4821", label: "eci", consentVersion: "v1" });
+    who = p.id;
+    expect((await call("PATCH", "/streams/state", { note: "dates checked" })).status).toBe(200);
+    await deleteAccountAsync(p.id);
+    const log = await issuesDb().all<{ actor_id: string; note: string }>("SELECT actor_id, note FROM eci_stream_log");
+    expect(log).toEqual([{ actor_id: "erased", note: "dates checked" }]);
   });
 
   it("requirements are central or for one state, and move through their statuses; counts reach the stream", async () => {

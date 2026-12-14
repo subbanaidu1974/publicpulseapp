@@ -34,13 +34,25 @@ const HOW = "add an entry to UPGRADES in server/data/schema/upgrades.ts (docs/ba
 describe("every SQLite migration of a switchable store has a MySQL counterpart @E2E-350", () => {
   identitySqliteObjects(); issuesSqliteObjects(); surveySqliteObjects(); // loads every module that registers a migration
 
-  it.each(STORE_NAMES)("%s: each migration is in the baseline or has an upgrade, unchanged and in order", (store) => {
+  it.each(STORE_NAMES)("%s: each migration is in the baseline or has an upgrade, unchanged", (store) => {
     const registered = registeredMigrations().filter((m) => m.store === store);
     const covered = BASELINE[store].covers;
     const after = registered.filter((m) => !(m.id in covered));
-    expect(after.map((m) => m.id), `SQLite ${store} migration without a MySQL counterpart: ${HOW}`).toEqual(UPGRADES[store].map((u) => u.sqlite));
+    // compared without order: a new migration of a module that loads early is registered before older ones, while its upgrade is appended last
+    expect(after.map((m) => m.id).sort(), `SQLite ${store} migration without a MySQL counterpart: ${HOW}`).toEqual(UPGRADES[store].map((u) => u.sqlite).sort());
     const expected = { ...covered, ...Object.fromEntries(UPGRADES[store].map((u) => [u.sqlite, u.sqliteSha256])) };
     expect(Object.fromEntries(registered.map((m) => [m.id, checksumOf(m.sql)])), "a SQLite migration was edited, removed or renamed: never do that, add a new one").toEqual(expected);
+  });
+
+  // Databases have applied these as <store>_mysql_002.. : add new ids to the end of the list here too, never insert or reorder.
+  const PINNED: Record<UpgradeStore, string[]> = {
+    identity: ["photo_submissions_002_media_id", "households_004_indexes", "identity_005_enrolment_code_index"],
+    issues: ["issues_006_rebuttal_index"],
+    survey: ["consult_003_audio_media_id"],
+    audit: [],
+  };
+  it.each(STORE_NAMES)("%s: released upgrade entries keep their places", (store) => {
+    expect(UPGRADES[store].map((u) => u.sqlite).slice(0, PINNED[store].length)).toEqual(PINNED[store]);
   });
 
   it.each(STORE_NAMES)("%s: the baseline that databases applied has not been regenerated", (store) => {

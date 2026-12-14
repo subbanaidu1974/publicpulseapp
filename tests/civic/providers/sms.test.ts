@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getDb, migrate, resetDbForTests } from "../../../server/civic/core";
+import { migrate, resetDbForTests } from "../../../server/civic/core";
 import { startMockSmsServer } from "../../../server/civic/providers/mock/smsServer";
 import {
   HttpSmsProvider, ManagedSmsProvider, SmsTemplateRegistry, createSmsReceiptRouter, defaultCivicTemplates, normalizeSmsStatus, setSmsGateway, smsDegraded, smsSegments,
@@ -10,6 +10,7 @@ import {
 } from "../../../server/civic/providers/sms";
 import { ProviderError, setProviderLogger, signedHeaders } from "../../../server/civic/providers/util";
 import { runSmsProviderContract, type SmsHarness } from "./contract/sms.contract";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 const RECEIPT_SECRET = "receipt-secret-test";
 
@@ -107,7 +108,7 @@ describe("SMS provider internals (S-63)", () => {
     const tr = scripted(async () => ({ messageId: "m1", status: "queued" as const }));
     const p = new ManagedSmsProvider(tr, { requireTemplates: false });
     await p.send("+919876500003", "hello 424242");
-    const rows = getDb().prepare("SELECT * FROM sms_ledger").all() as Record<string, unknown>[];
+    const rows = await identityDb().all("SELECT * FROM sms_ledger") as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain("9876500003");
     expect(JSON.stringify(rows)).not.toContain("424242");

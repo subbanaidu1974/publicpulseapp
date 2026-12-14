@@ -21,13 +21,14 @@ Rehearse on a development machine first: `bash scripts/mysql-on-vps-rehearsal.sh
 
 SQLite migrations run on every start that is not refused, but they do **not** reach a switched store. A release that changes a store carries the same change as a numbered MySQL migration (`server/data/schema/upgrades.ts`; `tests/backend/schemaUpgrades.test.ts` fails without it, see [MIGRATIONS.md](MIGRATIONS.md)). The `db-migrate` job applies them. The app does not: it refuses to start on a database that is behind ("is behind this release").
 
-`npm run deploy` does not run the job. When a release has a new entry in `upgrades.ts`:
+`npm run deploy` runs the job when it is needed, for an app whose settings file has `DB_COMPOSE_FILE` (People Pulse does) and once a `PP_..._STORE=data` line is in `staging.env`: it asks the new image whether a database is behind, and only then dumps (`mysql/dump.sh`), runs `db-migrate` and `db-users`, and replaces the app. It stops with the running release untouched when the dump or a job fails ([DEPLOYMENT.md](../DEPLOYMENT.md) section 8). **Tested with stubs only; never run on a server.** For the first such release also run `bash mysql/app-volume.sh save` first, and copy the dump and that file off the server.
 
-1. Deploy. The new app refuses to start and the deploy puts the previous release back. The new image stays on the server. A refused start changes no SQLite file's schema and nothing in MySQL, so the previous release starts again.
-2. Back up (`bash mysql/dump.sh`), then on the server, in the `deploy` folder: `APP_IMAGE=people-pulse:<commit> $DC run --rm db-migrate`, then `APP_IMAGE=people-pulse:<commit> $DC run --rm db-users` (new tables of the audit log need grants).
-3. Deploy again.
+By hand, when the deploy did not do it (the new app refuses to start with "is behind this release", and the deploy puts the previous release back):
 
-Copy the changed `deploy` files to the server first if the release changed them. After step 2 has added a column or a table, the **previous** release no longer starts on these databases (it compares columns exactly): it keeps running until it is restarted, so do step 3 at once, and fix forward if the new release fails.
+1. Back up (`bash mysql/dump.sh`), then on the server, in the `deploy` folder: `APP_IMAGE=people-pulse:<commit> $DC run --rm db-migrate`, then `APP_IMAGE=people-pulse:<commit> $DC run --rm db-users` (new tables of the audit log need grants).
+2. Deploy again.
+
+The previous release starts on a database a newer release upgraded only when the added columns are nullable or have a default, and only if it was built on 2026-12-13 or later: an older one compares columns exactly, keeps running until it is restarted and then does not start. With such a release, do step 2 at once and fix forward if the new release fails. A release that added a table is covered the same way; a changed or removed column never is.
 
 ## Before the server
 
@@ -98,7 +99,7 @@ If the frozen file or the MySQL database is lost, there is no rollback: restore 
 
 `npm run backup` inside the app image has no MySQL tools and does not dump the switched stores, so after the switch it exits 3. Use `bash mysql/dump.sh` for one dump of the MySQL databases by hand, the timer below for the daily one, and keep the app's own backup for the files still on SQLite.
 
-To restore, load the dump into an empty server initialised by `mysql/setup.sh` (it creates `pp_migrate`, which the triggers are defined by); the command is at the top of `mysql/dump.sh`.
+To restore, `bash mysql/restore.sh <file>` loads a dump into an empty server initialised by `mysql/setup.sh` (it creates `pp_migrate`, which the triggers are defined by); then run `$DC run --rm db-users`, because a dump holds no users or grants. The whole recovery, including the app volume (`mysql/app-volume.sh`), is in `docs/RUNBOOK.md` section 13.
 
 The dump and `mysql/secrets/backup.key` are on the same server. Copy both elsewhere, or losing the server loses the data and its backups. Off-server copies are not set up.
 
@@ -117,14 +118,21 @@ systemctl enable --now pp-mysql-backup.timer
 systemctl list-timers pp-mysql-backup.timer
 ```
 
-Optional settings go in `/etc/people-pulse-backup.env` (mode 600), one `NAME=value` per line: `BACKUP_KEEP`, `BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, `BACKUP_COPY_HOOK`. Run `check` with the same `BACKUP_DIR` if you set one.
+Optional settings go in `/etc/people-pulse-backup.env` (mode 600), one `NAME=value` per line: `BACKUP_KEEP`, `BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, `BACKUP_COPY_HOOK`, `BACKUP_ALERT_HOOK` and what your hooks need. Run `check` with the same `BACKUP_DIR` if you set one. A second timer runs `check` daily at 03:30 UTC:
 
-**How a failure shows.** The unit is left failed (`systemctl --failed`), the system log gets an error tagged `pp-mysql-backup` (`journalctl -p err -t pp-mysql-backup`), and a `FAILED` file with the reason stays in the dump folder until a run succeeds. Older dumps are not removed by a failed run. A timer that never runs fails nothing: `bash mysql/backup-run.sh check` catches that (no good backup for 36 hours). **Nobody is notified**: an alert needs a destination that has not been chosen, so someone has to look, or monitoring has to run `check`.
+```sh
+cp mysql/systemd/pp-mysql-backup-check.service mysql/systemd/pp-mysql-backup-check.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now pp-mysql-backup-check.timer
+```
+
+**How a failure shows.** The unit is left failed (`systemctl --failed`), the system log gets an error tagged `pp-mysql-backup` (`journalctl -p err -t pp-mysql-backup`), and a `FAILED` file with the reason stays in the dump folder until a run succeeds. Older dumps are not removed by a failed run. A timer that never runs fails nothing: `bash mysql/backup-run.sh check` catches that (no good backup for 36 hours). **Telling a person (hook, not set up).** Set `BACKUP_ALERT_HOOK` to an executable you write (mail, SMS, a chat webhook). It gets one line as `$1` when a backup or a `check` fails; if it fails itself, the log says nobody was told. Without it **nobody is notified**. A server that is down runs no hook: that needs a check from outside.
 
 **Off-server copy (hook, not set up).** Set `BACKUP_COPY_HOOK` to an executable you write. It gets the path of the new dump as `$1`, and a non-zero exit fails the backup (the local file is kept). The destination is the owner's choice (cost, and data residency: India). Keep the copy of `backup.key` apart from the copies of the dumps. The hook copies one file, so remote retention belongs to the destination.
+
+`mysql/copy-hook-s3.sh` is an example for S3-compatible storage (`curl --aws-sigv4`, curl 8 or later): `S3_COPY_ENDPOINT`, `S3_COPY_BUCKET`, `S3_COPY_PREFIX`, `S3_COPY_REGION`, `S3_COPY_ACCESS_KEY_FILE`, `S3_COPY_SECRET_KEY_FILE` (the header explains each), and `BACKUP_COPY_HOOK=/opt/apps/people-pulse/deploy/mysql/copy-hook-s3.sh` (`chmod +x` it). It was tried on 2026-12-13 against a local MinIO: the upload read back identical, a wrong key and a missing bucket failed. It has never run against a real provider. The script refuses a curl 7 (7.76 signed uploads wrongly here; check `curl --version` on the server).
 
 To stop: `systemctl disable --now pp-mysql-backup.timer`.
 
 ## Not covered
 
-No point-in-time restore, no monitoring of the MySQL container, no certificate renewal (the certificate lasts 825 days), no load test on the server, and no review of concurrent writes beyond the existing tests (SQLite allowed one writer at a time; MySQL does not).
+No point-in-time restore (`mysqlbinlog` is in no image here: `docs/RUNBOOK.md` section 8), no replica, no monitoring of the MySQL container, no automatic certificate renewal (the certificate lasts 825 days; `mysql/server-cert.sh` signs a new one, `mysql/rotate-ca.sh` replaces the authority: `docs/RUNBOOK.md` section 11), no load test on the server, and no review of concurrent writes beyond the existing tests (SQLite allowed one writer at a time; MySQL does not).

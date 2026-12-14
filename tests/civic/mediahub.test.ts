@@ -2,11 +2,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
 import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFor, recallVideo, afterSilence } from "../../server/civic/videocast";
 import { videocastRouter } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { columns } from "./mysqlapp/tables";
 
 process.env.MEDIA_VIDEO_HOSTS = "media.example.org,streams.example.org";
 let server: Server;
@@ -117,7 +119,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW);
     await expect(refreshSource(s.id, feedOf("", false, 503), NOW)).rejects.toThrow(/503/);
     expect((await newsFor(undefined, NOW)).sources[0].stale).toBe(true);
-    expect((getDb().prepare("SELECT last_error FROM mhub_sources WHERE id = ?").get(s.id) as { last_error: string }).last_error).toMatch(/503/);
+    expect((await identityDb().get("SELECT last_error FROM mhub_sources WHERE id = ?", [s.id]) as { last_error: string }).last_error).toMatch(/503/);
     let calls = 0;
     const f: Fetcher = async () => { calls++; return { ok: true, status: 200, text: async () => RSS([{ t: "Back again story", l: "https://daily.example.net/b", d: "Thu, 26 Nov 2026 09:00:00 GMT" }]) }; };
     await refreshDue(f, new Date(NOW.getTime() + 5 * 60_000)); expect(calls).toBe(0); // fetched 5 minutes ago
@@ -151,7 +153,7 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
     await expect((async () => await countClick("other", id, NOW))()).rejects.toThrow();
     await disableSource(a.id, s.id);
     await expect((async () => await countClick("news", id, NOW))()).rejects.toThrow(); // switched off: not countable
-    const cols = (getDb().prepare("PRAGMA table_info(mhub_counts)").all() as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "mhub_counts")).map((c) => c.name);
     expect(cols.filter((c) => /person|viewer|member|reader/i.test(c))).toEqual([]);
   });
 
@@ -166,32 +168,31 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
     await expect((async () => await reportItem(u2.id, { kind: "news", id: nid, reason: "wrong", note: "see https://x.example" }, NOW))()).rejects.toThrow(/note/);
     await expect((async () => await reportItem(u2.id, { kind: "news", id: "missing", reason: "wrong" }, NOW))()).rejects.toThrow(/no such item/);
     await reportItem(u2.id, { kind: "news", id: nid, reason: "partisan" }, NOW);
-    const open = (getDb().prepare("SELECT id FROM mhub_reports WHERE status = 'open'").all() as { id: string }[]);
+    const open = (await identityDb().all("SELECT id FROM mhub_reports WHERE status = 'open'") as { id: string }[]);
     expect(open).toHaveLength(2);
     await resolveReport(b.id, open[0].id, "takedown", NOW);
     expect((await newsFor(undefined, NOW)).items).toEqual([]); // hidden
-    expect((getDb().prepare("SELECT COUNT(*) c FROM mhub_reports WHERE status = 'open'").get() as { c: number }).c).toBe(0); // both reports closed together
-    const cols = (getDb().prepare("PRAGMA table_info(mhub_reports)").all() as { name: string }[]).map((c) => c.name);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM mhub_reports WHERE status = 'open'") as { c: number }).c).toBe(0); // both reports closed together
+    const cols = (await columns(identityDb(), "mhub_reports")).map((c) => c.name);
     expect(cols).not.toContain("person_id");
     // a video report takedown recalls the video
     const v = await createVideo(a.id, { title_en: "Explainer on results", media_url: "https://media.example.org/e.mp4", credit: "Own work 2026", confirm_neutral: true, confirm_rights: true }, NOW);
     await approveVideo(b.id, v.id, NOW);
     await reportItem(u1.id, { kind: "video", id: v.id, reason: "broken" }, NOW);
-    const vr = (getDb().prepare("SELECT id FROM mhub_reports WHERE kind = 'video'").get() as { id: string }).id;
+    const vr = (await identityDb().get("SELECT id FROM mhub_reports WHERE kind = 'video'") as { id: string }).id;
     await resolveReport(a.id, vr, "takedown", NOW);
     expect(await liveFor(new Date(NOW.getTime() + 1000))).toEqual([]);
     // and a dismissal changes nothing
     const ch = await addSource(a.id, { kind: "live", name_en: "Chan", site_url: "https://c.example.net/", permission_note: "Confirmed in writing by them", permission_date: "2026-11-21", contact: "x@c.example.net" }, NOW); await enableSource(b.id, ch.id, NOW);
     await reportItem(u1.id, { kind: "live", id: ch.id, reason: "other" }, NOW);
-    await resolveReport(a.id, (getDb().prepare("SELECT id FROM mhub_reports WHERE kind = 'live'").get() as { id: string }).id, "dismiss", NOW);
+    await resolveReport(a.id, (await identityDb().get("SELECT id FROM mhub_reports WHERE kind = 'live'") as { id: string }).id, "dismiss", NOW);
     expect(await liveChannels()).toHaveLength(1);
   });
 
   it("every step is audited", async () => {
-    const { getStore } = await import("../../server/civic/core");
     const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW); await disableSource(a.id, s.id);
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'media.%'").all() as { action: string }[]).map((r) => r.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'media.%'") as { action: string }[]).map((r) => r.action);
     expect(acts).toEqual(expect.arrayContaining(["media.source.add", "media.source.enable", "media.source.disable"]));
   });
 });

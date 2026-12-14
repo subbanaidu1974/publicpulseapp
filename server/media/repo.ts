@@ -20,6 +20,13 @@ export interface MigratedObject {
 export interface NewMediaObject { id: string; owner_id: string; purpose: string; content_type: string; size_bytes: number; sha256: string; owner_item: string | null; created_at: string; upload_expires_at: string }
 export interface MediaVariantRow { media_id: string; variant: string; object_key: string; content_type: string; width: number | null; height: number | null; size_bytes: number; sha256: string }
 
+/**
+ * A tombstone is a migrated copy that was taken down or erased and whose bytes are gone, kept while its owning row exists so that the local file
+ * is not served in its place (serve.ts): state `deleted`, a `source_ref`, no `object_key`. There is nothing left to purge in it.
+ */
+export const isTombstone = (r: MediaObjectRow): boolean => r.state === "deleted" && !!r.source_ref && !r.object_key;
+const NOT_TOMBSTONE = "NOT (source_ref IS NOT NULL AND object_key IS NULL)";
+
 /** The owner of an object whose person was erased: no pseudonym ever equals it. */
 export const ERASED = "erased";
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -149,7 +156,7 @@ export class MediaRepo {
   }
   /** Objects whose owner was erased and whose bytes have not been removed yet. */
   async erased(limit: number): Promise<MediaObjectRow[]> {
-    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE owner_id = '${ERASED}' ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE owner_id = '${ERASED}' AND ${NOT_TOMBSTONE} ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
   }
   /** Ready objects whose retention date has passed. */
   async expiredReady(now: string, limit: number): Promise<MediaObjectRow[]> {
@@ -161,7 +168,14 @@ export class MediaRepo {
   }
   /** Soft-deleted rows, oldest first (the caller applies the recovery window of each purpose). */
   async deleted(limit: number): Promise<MediaObjectRow[]> {
-    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'deleted' ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+    return (await this.db.all<MediaObjectRow>(`SELECT * FROM media_object WHERE state = 'deleted' AND ${NOT_TOMBSTONE} ORDER BY deleted_at LIMIT ${Math.floor(limit)}`)).map(norm);
+  }
+  /** The bytes are gone but the row stays (isTombstone): the variants go, and nothing points at an object any more. */
+  async tombstone(id: string): Promise<void> {
+    await this.db.tx(async (tx) => {
+      await tx.run("DELETE FROM media_variant WHERE media_id = ?", [id]);
+      await tx.run("UPDATE media_object SET object_key = NULL, stored_bytes = NULL, stored_sha256 = NULL WHERE id = ? AND state = 'deleted' AND source_ref IS NOT NULL", [id]);
+    });
   }
   /** The row and its variants go together. */
   async hardDelete(id: string): Promise<void> {

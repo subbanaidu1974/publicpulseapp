@@ -10,12 +10,13 @@ import { randomUUID } from "node:crypto";
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "officer-letters-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
 
-import { createSessionAsync, getDb, getStore, grantRoleAsync, hasRoleAsync, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, hasRoleAsync, listRolesDetailedAsync, migrate, resetDbForTests, verifyAuditChainAsync } from "../../server/civic/core";
 import { adminRouter, base32Decode, totp } from "../../server/civic/admin/routes";
 import { officersRouter, checkOfficialEmail, officerDomains } from "../../server/civic/officers";
 import { lastMailTo, mailOutbox, setMailProvider, DevMailProvider } from "../../server/civic/providers/mail";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { roleOfAsync } from "../../server/civic/issues/service";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -38,7 +39,7 @@ const letterPng = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d
 
 async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -107,8 +108,8 @@ describe("applying (S-141)", () => {
     const bad = await call(p.token, "POST", "/officers/applications", application(ref, { official_email: "someone@gmail.com" }));
     expect(bad.status).toBe(422);
     expect(bad.body.code).toBe("domain_not_allowed");
-    expect(getDb().prepare("SELECT COUNT(*) c FROM officer_application").get()).toEqual({ c: 0 });
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action = 'officer.application.domain_refused'").get()).toEqual({ c: 1 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM officer_application")).toEqual({ c: 0 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action = 'officer.application.domain_refused'")).toEqual({ c: 1 });
   });
 
   it("validates department, letter and jurisdiction format; the letter must be the applicant's own upload", async () => {
@@ -126,7 +127,7 @@ describe("applying (S-141)", () => {
     const ref = await uploadLetter(p.token);
     const ok = await call(p.token, "POST", "/officers/applications", application(ref, { jurisdiction: "" }));
     expect(ok.status).toBe(201);
-    const raw = JSON.stringify(getDb().prepare("SELECT * FROM officer_application").all());
+    const raw = JSON.stringify(await identityDb().all("SELECT * FROM officer_application"));
     expect(raw).not.toContain("a.officer@ap.gov.in");
     expect(raw).not.toContain("Sample Officer");
     const mine = await call(p.token, "GET", "/officers/applications/mine");
@@ -155,7 +156,7 @@ describe("applying (S-141)", () => {
 describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () => {
   const post = (t: string, id: string, p: string, b: unknown = {}) => call(t, "POST", `/officers/applications/${id}/email/${p}`, b);
   const codeOf = (email = "a.officer@ap.gov.in") => /code is (\d{6})/.exec(lastMailTo(email)!.text)![1];
-  const age = () => getDb().prepare("UPDATE officer_application SET email_sent_at = ?").run(new Date(Date.now() - 120_000).toISOString());
+  const age = async () => await identityDb().run("UPDATE officer_application SET email_sent_at = ?", [new Date(Date.now() - 120_000).toISOString()]);
   async function apply(over: Record<string, unknown> = {}) {
     const p = await mk();
     const r = await call(p.token, "POST", "/officers/applications", application(await uploadLetter(p.token), over));
@@ -170,7 +171,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     expect(mailOutbox).toHaveLength(1);
     expect(mailOutbox[0].to).toBe("a.officer@ap.gov.in");
     expect(mailOutbox[0].text).not.toContain("Sample Officer");
-    expect(JSON.stringify(getDb().prepare("SELECT * FROM officer_application").all())).not.toContain(codeOf());
+    expect(JSON.stringify(await identityDb().all("SELECT * FROM officer_application"))).not.toContain(codeOf());
     expect((await call(p.token, "GET", "/officers/applications/mine")).body.applications[0]).toMatchObject({ id, email_confirmed: false, can_confirm_email: true });
     process.env.CIVIC_EXPOSE_DEV_MAIL = "1";
     const p2 = await mk();
@@ -186,7 +187,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     for (let i = 0; i < 3; i++) expect((await post(p.token, id, "confirm", { code: wrong })).body.code).toBe("email_code_wrong");
     expect((await post(p.token, id, "confirm", { code: wrong })).body.code).toBe("email_code_expired");
     expect((await post(p.token, id, "confirm", { code: good })).body.code).toBe("email_code_expired"); // burnt even for the right code
-    age();
+    await age();
     expect((await post(p.token, id, "resend")).status).toBe(200);
     expect(mailOutbox).toHaveLength(2);
     expect((await post((await mk()).token, id, "confirm", { code: codeOf() })).status).toBe(404); // another person's application
@@ -199,11 +200,11 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     process.env.CIVIC_OFFICER_EMAIL_SENDS = "2";
     const { p, id } = await apply();
     expect((await post(p.token, id, "resend")).body.code).toBe("email_resend_wait");
-    age();
+    await age();
     expect((await post(p.token, id, "resend")).status).toBe(200);
-    age();
+    await age();
     expect((await post(p.token, id, "resend")).body.code).toBe("email_send_limit");
-    getDb().prepare("UPDATE officer_application SET email_code_expires = ?").run(new Date(Date.now() - 1000).toISOString());
+    await identityDb().run("UPDATE officer_application SET email_code_expires = ?", [new Date(Date.now() - 1000).toISOString()]);
     expect((await post(p.token, id, "confirm", { code: codeOf() })).body.code).toBe("email_code_expired");
   });
 
@@ -233,7 +234,7 @@ describe("official e-mail ownership proof (S-141 follow-up, MailProvider)", () =
     await confirmMail(applicant.token, id);
     expect((await call(a1.token, "GET", "/officers/admin/queue")).body.applications[0].email_confirmed).toBe(true);
     expect((await call(a1.token, "POST", `/officers/admin/applications/${id}/verify`, { letter_checked: true }, a1.mfa())).status).toBe(201);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action IN ('officer.application.email_sent','officer.application.email_confirmed')").get()).toEqual({ c: 2 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action IN ('officer.application.email_sent','officer.application.email_confirmed')")).toEqual({ c: 2 });
   });
 });
 
@@ -263,7 +264,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     expect(letter.headers.get("content-type")).toBe("image/png");
     expect(letter.headers.get("cache-control")).toBe("no-store");
     expect((await call(applicant.token, "GET", `/officers/admin/applications/${id}/letter`)).status).toBe(403);
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action = 'read.sensitive'").get()).toMatchObject({ c: 2 }); // queue read and letter view
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action = 'read.sensitive'")).toMatchObject({ c: 2 }); // queue read and letter view
   });
 
   it("first admin verifies, a DIFFERENT admin approves through the role request, and only then the scoped officer role exists", async () => {
@@ -287,9 +288,9 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     expect(await roleOfAsync(applicant.id, "officer")).toMatchObject({ department: "Rural Water Supply", jurisdiction_lgd: "DEMO-M-KLP" }); // the issue workflow honours the department
     const mine = await call(applicant.token, "GET", "/officers/applications/mine");
     expect(mine.body.applications[0]).toMatchObject({ status: "approved", letter_checked: true });
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
     for (const a of ["officer.application.submit", "officer.application.verify", "admin.role_request.create", "admin.role_request.approve", "role.grant", "officer.application.approved"]) expect(acts, a).toContain(a);
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
     // approved applications leave the open queue
     expect((await call(a1.token, "GET", "/officers/admin/queue")).body.applications).toHaveLength(0);
     expect((await call(a1.token, "GET", "/officers/admin/queue?status=approved")).body.applications).toHaveLength(1);
@@ -333,7 +334,7 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const { applicant, id } = await submitted();
     const a1 = await adminWithMfa();
     const v = await call(a1.token, "POST", `/officers/admin/applications/${id}/verify`, { letter_checked: true }, a1.mfa());
-    getDb().prepare("UPDATE role_requests SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), v.body.role_request_id);
+    await identityDb().run("UPDATE role_requests SET expires_at = ? WHERE id = ?", [new Date(Date.now() - 1000).toISOString(), v.body.role_request_id]);
     expect((await call(applicant.token, "GET", "/officers/applications/mine")).body.applications[0].status).toBe("expired");
     const again = await call(applicant.token, "POST", "/officers/applications", application(await uploadLetter(applicant.token)));
     expect(again.status).toBe(201);
@@ -343,6 +344,6 @@ describe("verification queue with dual control (S-141, human letter check)", () 
     const { applicant } = await submitted();
     const { runErasureHooksAsync } = await import("../../server/civic/core");
     await runErasureHooksAsync(applicant.id);
-    expect(getDb().prepare("SELECT COUNT(*) c FROM officer_application").get()).toEqual({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM officer_application")).toEqual({ c: 0 });
   });
 });

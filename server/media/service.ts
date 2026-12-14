@@ -8,18 +8,18 @@
  * Nothing is readable before `ready`, not even by the uploader. The scan runs inside completeUpload (no worker queue yet).
  */
 import crypto from "node:crypto";
-import path from "node:path";
-import { auditAsync, getKeys } from "../civic/core";
+import { auditAsync } from "../civic/core";
 import { linkPersonAsync, mediaOwnerPseudonym } from "../civic/core/pseudonyms";
 import { rateAllowAsync } from "../civic/identity/service";
 import { decryptMedia, encryptMedia, getMediaScanner, MediaError, mediaPerDay, type ScanVerdict } from "../civic/issues/media";
 import type { Db } from "../data";
 import { contentDb } from "./db";
 import { publicUrl } from "./delivery";
-import { LocalObjectStore, type ObjectStore, type SignedRequest } from "./objectStore";
+import type { ObjectStore, SignedRequest } from "./objectStore";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow, type MediaVariantRow } from "./repo";
 import { scanContent } from "./scan";
+import { objectStore } from "./storeSelect";
 import { getThumbnailer, thumbnailEdge } from "../civic/media/thumbnails";
 
 export const UPLOAD_TTL_SECONDS = 600;
@@ -31,16 +31,7 @@ export const uploadsEnabled = (): boolean => process.env.MEDIA_UPLOADS_ENABLED =
 export const uploadsPerDay = (): number => Number(process.env.MEDIA_UPLOADS_PER_DAY || mediaPerDay());
 /** The local store takes a file in one request and holds it in memory; larger files need the multipart upload of an S3 store (not built). */
 export const localMaxBytes = (): number => Number(process.env.MEDIA_LOCAL_MAX_BYTES || 64 * 1024 * 1024);
-export const storeDir = (): string => path.resolve(process.env.MEDIA_STORE_DIR || path.join("data", "media-store"));
-
-let configured: ObjectStore | null = null;
-export function objectStore(): ObjectStore {
-  return configured ?? new LocalObjectStore(storeDir(), getKeys().hmac("media-url", "v1"));
-}
-/** Which kind of store is in use, without touching any key (it is asked at startup, before keys are ready). */
-export const storeKind = (): ObjectStore['kind'] => configured?.kind ?? 'local';
-/** Install another adapter (an S3 store, once S-257 decides the provider), or null for the local one. */
-export function setObjectStore(s: ObjectStore | null): void { configured = s; }
+export { objectStore, setObjectStore, storeDir, storeKind } from "./storeSelect";
 
 const repo = async (db?: Db): Promise<MediaRepo> => new MediaRepo(db ?? (await contentDb()));
 const bad = (status: number, code: string, message: string, extra: Record<string, unknown> = {}): MediaError => new MediaError(status, message, { code, ...extra });
@@ -221,12 +212,14 @@ export async function readBytes(row: MediaObjectRow): Promise<Buffer> {
 }
 
 /** Takedown by the owner or an administrator: unreadable at once, the bytes removed by the purge job. */
-export async function deleteMedia(actor: Actor, id: string, now: Date = new Date()): Promise<void> {
+export async function deleteMedia(actor: Actor, id: string, now: Date = new Date(), inUse?: (row: MediaObjectRow) => Promise<boolean>): Promise<void> {
   const r = await repo();
   const row = await r.get(id);
   if (!row || row.state === "deleted") throw notFound();
   const owner = owns(row, actor.id);
   if (!owner && !actor.isAdmin) throw notFound();
+  // A file that a listed library item points at goes only through that item's takedown (second factor, recall), so the item never points at nothing.
+  if (inUse && (await inUse(row))) throw bad(409, "library_video_in_use", "this file belongs to a library video; take the video down instead");
   if (!(await r.softDelete(id, now.toISOString()))) throw notFound();
   await auditAsync(actor.id, owner ? "media.delete" : "media.takedown", "media:" + id, { purpose: row.purpose });
 }

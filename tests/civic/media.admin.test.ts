@@ -6,12 +6,13 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { videocastRouter } from "../../server/civic/videocast";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { MediaRepo } from "../../server/media/repo";
 import { createMediaStoreRouter } from "../../server/media/router";
 import { mkAdmin, mkPerson, type Admin } from "./notify/helpers";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 /** Admin media API v2 (S-269): library videos held by the store, with the existing two-person approval, a second factor and audit. */
 let server: Server;
@@ -57,7 +58,7 @@ async function uploadVideo(a: Admin, n = 1): Promise<string> {
 }
 const TEXT = { title_en: "How to read your result", note_en: "A two minute explainer.", credit: "People Pulse, 2026", confirm_neutral: true, confirm_rights: true };
 const register = (a: Admin, media_id: string, extra: Record<string, unknown> = {}) => call("POST", M + "/admin/library-videos", a, { media_id, ...TEXT, ...extra }, {}, true);
-const auditActions = (): string[] => (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
+const auditActions = async (): Promise<string[]> => (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
 
 describe("admin library videos (S-269) @E2E-399", () => {
   it("only an admin with a valid second factor registers a ready video upload; the broadcast rules still apply", async () => {
@@ -76,7 +77,7 @@ describe("admin library videos (S-269) @E2E-399", () => {
     expect(ok.status).toBe(201);
     expect(ok.json).toMatchObject({ media_id: id, status: "pending" });
     expect((await register(a, id)).json.code).toBe("already_registered");
-    expect(auditActions()).toContain("media.library.register");
+    expect(await auditActions()).toContain("media.library.register");
 
     // A file that is not ready, or not a video, cannot be registered.
     const pending = await call("POST", M + "/uploads", a, { purpose: "video", filename: "v.mp4", content_type: "video/mp4", size_bytes: 10, sha256: "a".repeat(64) });
@@ -179,6 +180,22 @@ describe("admin library videos (S-269) @E2E-399", () => {
     expect(await repo.get(m2)).toBeUndefined();
     expect((await call("GET", `${M}/admin/videos/${v2}/transcode`, a)).status).toBe(404);
     expect((await call("POST", `${M}/admin/library-videos/${v2}/takedown`, a, {}, {}, true)).status).toBe(404);
-    expect(auditActions()).toEqual(expect.arrayContaining(["media.library.takedown", "media.delete", "media.purged", "videocast.recall", "videocast.reject"]));
+    expect(await auditActions()).toEqual(expect.arrayContaining(["media.library.takedown", "media.delete", "media.purged", "videocast.recall", "videocast.reject"]));
+  });
+
+  it("deleting the file of a listed library video is refused, so no item is left pointing at nothing", async () => {
+    const a = await mkAdmin(), b = await mkAdmin(), member = await mkPerson();
+    const id = await uploadVideo(a, 7);
+    const v = (await register(a, id)).json.video_id as string;
+    const del = () => call("DELETE", `${M}/${id}`, a);
+    expect([(await del()).status, (await del()).json.code]).toEqual([409, "library_video_in_use"]); // waiting for approval
+    await call("POST", `${V}/admin/${v}/approve`, b);
+    expect((await del()).json.code).toBe("library_video_in_use"); // live
+    expect((await call("DELETE", `${M}/${id}`, member)).status).toBe(404); // a member learns nothing
+    expect((await call("GET", V + "/", member)).json.items).toHaveLength(1);
+    expect((await call("GET", `${M}/${id}/content`, member)).status).toBe(200);
+    // Once the item is recalled, nothing lists the file and it may be deleted directly.
+    expect((await call("POST", `${V}/admin/${v}/recall`, a, {})).status).toBe(200);
+    expect((await del()).status).toBe(204);
   });
 });

@@ -12,6 +12,7 @@
 import express, { Router } from "express";
 import { auditAsync, requireAuth } from "../core";
 import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoIdAsync, removeProfilePhotoAsync, setProfilePhotoAsync, storeMedia } from "../issues/media";
+import { storedOrLocal } from "../../media/serve";
 
 export function createProfilePhotoRouter(auth: express.RequestHandler = requireAuth): Router {
   const r = Router();
@@ -29,7 +30,7 @@ export function createProfilePhotoRouter(auth: express.RequestHandler = requireA
     try {
       const id = await profilePhotoIdAsync(req.person!.id);
       const row = id ? await getMediaAsync(id) : null;
-      const buf = row ? readMediaFile(row) : null;
+      const buf = row ? await storedOrLocal("issue_media", row.id, () => readMediaFile(row)) : null;
       if (!row || !buf) return void res.status(404).json({ error: "no photo" });
       res.set({ "Content-Type": row.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'" });
       res.send(buf);

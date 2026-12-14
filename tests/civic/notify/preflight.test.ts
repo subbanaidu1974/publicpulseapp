@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getDb, getStore, grantRoleAsync } from "../../../server/civic/core";
+import { grantRoleAsync } from "../../../server/civic/core";
 import { setNotifyCalendar } from "../../../server/civic/notify";
 import * as d from "../../../server/civic/notify/delivery";
 import * as svc from "../../../server/civic/notify/service";
 import { MSG, call, freshWorld, mkAdmin, mkOrg, mkPerson, mkSender, serve } from "./helpers";
+import { auditDb, identityDb } from "../../../server/civic/core/asyncBridge";
 
 beforeEach(freshWorld);
 const CAL = { schema: 1, coveredFrom: "2026-01-01", coveredThrough: "2027-01-01", entries: [{ state: "AP", mccStart: "2026-06-10", end: "2026-06-20", source: "test", verified: true }] };
@@ -14,7 +15,7 @@ describe("sender pre-flight: lint, public status (S-155)", () => {
     try {
       setNotifyCalendar(CAL);
       const org = await mkOrg(), a = await mkSender(org);
-      const before = (getDb().prepare("SELECT COUNT(*) AS c FROM notify_messages").get() as { c: number }).c;
+      const before = (await identityDb().get("SELECT COUNT(*) AS c FROM notify_messages") as { c: number }).c;
       const blocksBefore = (await svc.publicBlockLog()).length;
       expect((await call(base, "POST", "/messages/lint", { body: MSG })).status).toBe(401);
       expect((await call(base, "POST", "/messages/lint", { token: (await mkPerson()).token, body: MSG })).body.code).toBe("not_a_sender");
@@ -28,7 +29,7 @@ describe("sender pre-flight: lint, public status (S-155)", () => {
       expect(bad.body.findings.find((f: any) => f.rule === "click_here")).toMatchObject({ field: "text_te" });
       expect((await call(base, "POST", "/messages/lint", { token: a.token, body: { slots: { place: "pay by UPI" } } })).body.findings[0]).toMatchObject({ field: "slot:place", rule: "payment" });
       // nothing was created, no block log row, and the real create path still refuses the same text
-      expect((getDb().prepare("SELECT COUNT(*) AS c FROM notify_messages").get() as { c: number }).c).toBe(before);
+      expect((await identityDb().get("SELECT COUNT(*) AS c FROM notify_messages") as { c: number }).c).toBe(before);
       expect((await svc.publicBlockLog()).length).toBe(blocksBefore);
       const real = await call(base, "POST", "/messages", { token: a.token, body: { ...MSG, text_en: "Share your OTP now" } });
       expect(real.status).toBe(422);
@@ -98,9 +99,9 @@ describe("admin lookups (S-155)", () => {
     const { s, base } = await serve();
     try {
       const admin = await mkAdmin(), cand = await mkPerson({ unit: null });
-      getDb().prepare("UPDATE persons SET label = ? WHERE id = ?").run("Sita Rao (volunteer)", cand.id);
+      await identityDb().run("UPDATE persons SET label = ? WHERE id = ?", ["Sita Rao (volunteer)", cand.id]);
       await grantRoleAsync("system", cand.id, "officer", null, "Revenue");
-      const phone = (getDb().prepare("SELECT phone_enc FROM persons WHERE id = ?").get(cand.id) as { phone_enc: string }).phone_enc;
+      const phone = (await identityDb().get("SELECT phone_enc FROM persons WHERE id = ?", [cand.id]) as { phone_enc: string }).phone_enc;
       expect(phone).toBeTruthy();
       expect((await call(base, "GET", "/admin/people?q=abc", { token: (await mkPerson()).token })).status).toBe(403);
       expect((await call(base, "GET", "/admin/people?q=ab", { token: admin.token })).body.code).toBe("query_too_short");
@@ -120,7 +121,7 @@ describe("admin lookups (S-155)", () => {
       expect(byName.body.people[0].matched_by).toBe("name_hint");
       expect(JSON.stringify(byName.body)).not.toMatch(/Sita|Rao/);
       expect((await call(base, "GET", "/admin/people?q=zzzzzz", { token: admin.token })).body.people).toEqual([]);
-      const audits = getStore("audit").prepare("SELECT object, meta FROM audit_log WHERE action = 'read.sensitive' AND object = 'notify_people_lookup'").all() as { object: string; meta: string }[];
+      const audits = await auditDb().all("SELECT object, meta FROM audit_log WHERE action = 'read.sensitive' AND object = 'notify_people_lookup'") as { object: string; meta: string }[];
       expect(audits.length).toBeGreaterThanOrEqual(3);
       expect(audits.map((a) => a.meta).join()).not.toContain(num);
     } finally { s.close(); }
@@ -141,7 +142,7 @@ describe("admin lookups (S-155)", () => {
       expect(JSON.stringify(r.body)).not.toMatch(/spki|public_key/);
       await svc.revokeCredential(admin.id, a.authn.id);
       expect((await call(base, "GET", `/admin/credentials?sender=${a.senderId}`, { token: admin.token })).body.credentials[0].revoked).toBe(true);
-      expect(getStore("audit").prepare("SELECT 1 AS x FROM audit_log WHERE action = 'read.sensitive' AND object LIKE 'notify_credentials:%'").get()).toBeTruthy();
+      expect(await auditDb().get("SELECT 1 AS x FROM audit_log WHERE action = 'read.sensitive' AND object LIKE 'notify_credentials:%'")).toBeTruthy();
     } finally { s.close(); }
   });
 });

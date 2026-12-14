@@ -4,12 +4,13 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, setKeyProvider, verifyAuditChain } from "../../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setKeyProvider, verifyAuditChainAsync } from "../../../server/civic/core";
 import { adminRouter, auditRouter, base32Decode, totp } from "../../../server/civic/admin/routes";
 import { setBreakGlass } from "../../../server/civic/admin/breakglass";
 import { BreakGlass } from "../../../server/civic/providers/breakglass";
 import { EnvelopeKeyProvider, type KmsBackend } from "../../../server/civic/providers/keys";
 import { setProviderLogger } from "../../../server/civic/providers/util";
+import { auditDb, identityDb } from "../../../server/civic/core/asyncBridge";
 
 class LocalKms implements KmsBackend {
   readonly name = "local"; keks = new Map<string, Buffer>();
@@ -42,7 +43,7 @@ afterEach(() => { setBreakGlass(null); kp.destroy(); setKeyProvider(null); setPr
 
 async function mk(): Promise<{ id: string; token: string }> {
   const id = crypto.randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}, root = base) {
@@ -60,7 +61,7 @@ async function adminWithMfa() {
   expect((await call(p.token, "POST", "/mfa/confirm", { code: String(totp(secret, Date.now())) })).status).toBe(200);
   return { ...p, code, h: () => ({ "x-totp-code": code() }) };
 }
-const actions = () => (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'keys.breakglass.%' ORDER BY seq").all() as { action: string }[]).map((r) => r.action);
+const actions = async () => (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'keys.breakglass.%' ORDER BY seq") as { action: string }[]).map((r) => r.action);
 const summary = async () => (await call(null, "GET", "/summary", undefined, {}, abase)).body;
 
 describe("break-glass through the admin API (S-163)", () => {
@@ -91,9 +92,9 @@ describe("break-glass through the admin API (S-163)", () => {
     expect(again.status).toBe(409);
     expect(again.body.code).toBe("already_used");
 
-    expect(actions()).toEqual(["keys.breakglass.request", "keys.breakglass.self_approval_refused", "keys.breakglass.approve", "keys.breakglass.approve", "keys.breakglass.export"]);
+    expect(await actions()).toEqual(["keys.breakglass.request", "keys.breakglass.self_approval_refused", "keys.breakglass.approve", "keys.breakglass.approve", "keys.breakglass.export"]);
     const bundleB64 = out.body.bundle.split("|")[1] as string;
-    const allAudit = JSON.stringify(getStore("audit").prepare("SELECT actor, object, meta FROM audit_log").all());
+    const allAudit = JSON.stringify(await auditDb().all("SELECT actor, object, meta FROM audit_log"));
     expect(allAudit).not.toContain(bundleB64);
     expect(allAudit).not.toContain(clear.toString("hex"));
     expect(allAudit).not.toContain(clear.toString("base64"));
@@ -103,7 +104,7 @@ describe("break-glass through the admin API (S-163)", () => {
     expect(s.total).toBeGreaterThan(5);
     expect(JSON.stringify(s)).not.toContain(bundleB64);
     expect(JSON.stringify(s)).not.toContain(a.id); // counts only: no actor ids
-    expect(verifyAuditChain().ok).toBe(true);
+    expect((await verifyAuditChainAsync()).ok).toBe(true);
 
     const listed = await call(a.token, "GET", "/breakglass/requests");
     expect(listed.body.requests[0]).toMatchObject({ id, status: "used", approvals: 2 });
@@ -135,7 +136,7 @@ describe("break-glass through the admin API (S-163)", () => {
     const use = await call(c.token, "POST", `/breakglass/requests/${r2.body.id}/export`, {}, c.h());
     expect(use.status).toBe(410);
     expect(use.body.code).toBe("request_expired");
-    expect(actions()).not.toContain("keys.breakglass.export");
+    expect(await actions()).not.toContain("keys.breakglass.export");
     expect((await summary()).break_glass.uses).toBe(0);
   });
 

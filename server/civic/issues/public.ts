@@ -7,7 +7,7 @@ import { myIssueIdsAsync, reporterPseudonym } from "../core/pseudonyms";
 import { ancestorsAsync, electionConstituency, getUnitAsync, villageConstituenciesAsync, type Unit } from "../geo/service";
 import { issuesDb } from "../core/asyncBridge";
 import { IssueCore, type IssueRow } from "../../data/repos/issueCore";
-import { IssueReads, publicListSql } from "../../data/repos/issueReads";
+import { IssueReads } from "../../data/repos/issueReads";
 import { CATEGORY_LIST, TRUST_TIERS } from "./categories";
 import { HttpError, clock } from "./service";
 import type { Db } from "../../data/types";
@@ -186,15 +186,17 @@ async function pageIssues(q: Record<string, unknown>, now: Date, defLimit: numbe
   const reads = new IssueReads(publicReadDb("issues", issuesDb()));
   const out: any[] = [];
   let pos = cur, more = false;
+  // S-274: without a filter applied here, a page needs only its rows and one to tell whether more follow (500 capped the list at a quarter of the rate)
+  const batch = needFilter ? 500 : Math.min(500, limit + 1);
   scan: for (;;) {
-    const rows = await reads.publicList(where, params, pos);
+    const rows = await reads.publicList(where, params, pos, batch);
     for (const r of rows) {
       pos = { created: r.created_at, id: r.id };
       if (needFilter && !(await match(r.village_lgd))) continue;
       out.push(r);
       if (out.length > limit) { more = true; break scan; }
     }
-    if (rows.length < 500) break;
+    if (rows.length < batch) break;
   }
   return { ...listResult(out, more, cur), place };
 }

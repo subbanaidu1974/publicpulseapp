@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, grantRoleAsync as grantCoreRole, migrate, resetDbForTests, getStore } from "../../server/civic/core";
+import { ON_MYSQL } from "./mysqlapp/tables";
+import { grantRoleAsync as grantCoreRole, migrate, resetDbForTests } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createCivicRouter } from "../../server/civic/index";
 import {
   clock, escalationChain, grantRoleAsync, moderate, isIssueSweeperRunning, reportIssue, startIssueSweeper, stopIssueSweeper, sweep, transition,
 } from "../../server/civic/issues/service";
+import { auditDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 const T0 = new Date("2026-03-01T10:00:00Z");
 const at = (h: number) => new Date(T0.getTime() + h * 3600_000);
@@ -30,21 +32,24 @@ describe("scheduled sweep (S-25)", () => {
 
   it("starts once (idempotent), runs sweep on the interval, survives errors, and stops", async () => {
     process.env.NODE_ENV = "development"; delete process.env.CIVIC_SWEEP;
+    // the sweep a tick starts is not awaited by the timer; on MySQL it needs real time to finish before the next step
+    const realWait = setTimeout;
+    const tick = async () => { await vi.advanceTimersByTimeAsync(60_000); if (ON_MYSQL) await new Promise((r) => realWait(r, 1500)); };
     vi.useFakeTimers();
     const id = (await reportIssue("rep", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "No drinking water supply" }, T0)).id;
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(startIssueSweeper(60_000)).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
     clock.now = () => at(10);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect((getStore("issues").prepare("SELECT esc_level l FROM issue WHERE id=?").get(id) as any).l).toBe(0);
+    await tick();
+    expect((await issuesDb().get("SELECT esc_level l FROM issue WHERE id=?", [id]) as any).l).toBe(0);
     clock.now = () => at(80); // past the 72 h SLA
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect((getStore("issues").prepare("SELECT esc_level l FROM issue WHERE id=?").get(id) as any).l).toBe(1);
+    await tick();
+    expect((await issuesDb().get("SELECT esc_level l FROM issue WHERE id=?", [id]) as any).l).toBe(1);
     // a failing sweep is logged, not thrown, and the timer keeps running
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     clock.now = () => { throw new Error("boom"); };
-    await vi.advanceTimersByTimeAsync(60_000);
+    await tick();
     expect(err).toHaveBeenCalled();
     expect(isIssueSweeperRunning()).toBe(true);
     stopIssueSweeper();
@@ -78,16 +83,16 @@ describe("escalation includes the constituency liaison (S-25)", () => {
     expect((await escalationChain("DEMO-V-ANM", new Date("2025-06-01"))).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-TNL");
     expect((await escalationChain("DEMO-V-ANM", new Date("2026-06-01"))).find((u) => u.level === "constituency")!.lgd).toBe("DEMO-C-PTR");
     // no constituency link: the step is skipped
-    getStore("issues").prepare("DELETE FROM village_constituency WHERE village_lgd='DEMO-V-HNK'").run();
+    await issuesDb().run("DELETE FROM village_constituency WHERE village_lgd='DEMO-V-HNK'");
     expect((await escalationChain("DEMO-V-HNK")).map((u) => u.level)).toEqual(["village", "mandal", "district", "state"]);
   });
 
   it("escalates village -> mandal -> district -> constituency -> state, audited, re-arming at the top", async () => {
     const id = (await reportIssue("rep", { category: "electricity", village_lgd: "DEMO-V-KLR", description_en: "Transformer burnt out" }, T0)).id; // 48 h SLA
-    const lvl = () => getStore("issues").prepare("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?").get(id) as any;
+    const lvl = async () => await issuesDb().get("SELECT jurisdiction_lgd j, esc_level l FROM issue WHERE id=?", [id]) as any;
     const steps = [[49, "DEMO-M-KLP", 1], [98, "DEMO-D-GNT", 2], [147, "DEMO-C-TNL", 3], [196, "DEMO-S-AP", 4], [245, "DEMO-S-AP", 4]] as const;
-    for (const [h, j, l] of steps) { await sweep(at(h)); expect(lvl()).toMatchObject({ j, l }); }
-    const rows = getStore("audit").prepare("SELECT meta FROM audit_log WHERE action='issue.escalate' ORDER BY seq").all() as any[];
+    for (const [h, j, l] of steps) { await sweep(at(h)); expect(await lvl()).toMatchObject({ j, l }); }
+    const rows = await auditDb().all("SELECT meta FROM audit_log WHERE action='issue.escalate' ORDER BY seq") as any[];
     expect(rows.map((r) => JSON.parse(r.meta).to_level)).toEqual(["mandal", "district", "constituency", "state"]);
   });
 

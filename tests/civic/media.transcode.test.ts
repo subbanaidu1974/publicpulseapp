@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore, migrate, resetDbForTests, useAuditWriter } from "../../server/civic/core";
+import { migrate, resetDbForTests, useAuditWriter } from "../../server/civic/core";
 import { SqliteDb, migrate as migrateData } from "../../server/data";
 import { auditMigrations } from "../../server/data/schema/audit";
 import { registerLibraryVideo, takedownLibraryVideo } from "../../server/media/admin";
@@ -20,6 +20,7 @@ import { hlsArgs, planCommands, posterArgs, RENDITIONS, safePath } from "../../s
 import { MAX_ATTEMPTS, renditionKey, runTranscodeQueue, STALE_MS } from "../../server/media/transcode/queue";
 import { FakeTranscoder, FfmpegTranscoder, FAKE_MARK, setTranscoder, TranscodeFailed, transcoder, transcodeProblems } from "../../server/media/transcode/transcoder";
 import { mkAdmin, type Admin } from "./notify/helpers";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 const A = process.platform === "win32" ? "C:\\work" : "/work";
 const IN = path.join(A, "in", "input.mp4"), OUT = path.join(A, "out");
@@ -138,7 +139,7 @@ async function video(a: Admin, n = 1, approveBy?: Admin): Promise<{ v: string; m
   if (approveBy) expect((await call("POST", `${V}/admin/${v}/approve`, approveBy)).status).toBe(200);
   return { v, m };
 }
-const auditActions = (): string[] => (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
+const auditActions = async (): Promise<string[]> => (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
 const NOW = () => new Date();
 /** Files below a folder (empty folders do not count; the local store leaves them). */
 const filesUnder = (d: string): string[] => (fs.existsSync(d) ? (fs.readdirSync(d, { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((e) => e.isFile()).map((e) => e.name) : []);
@@ -175,7 +176,7 @@ describe("video processing queue with the fake transcoder (S-260) @E2E-316", () 
     expect(playlist.startsWith("#EXTM3U")).toBe(true);
     expect(playlist).toContain(FAKE_MARK); // never mistaken for a real encode
     expect(fs.existsSync(path.join(dir, ...renditionKey(m, "720p/seg00001.ts").split("/")))).toBe(true);
-    expect(auditActions()).toContain("media.transcode");
+    expect(await auditActions()).toContain("media.transcode");
     // A second pass finds nothing to do.
     expect(await runTranscodeQueue(NOW(), { transcoder: fake })).toMatchObject({ waiting: 0, done: 0 });
     expect(fake.runs).toBe(1);

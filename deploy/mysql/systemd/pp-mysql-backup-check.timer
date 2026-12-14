@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the People Pulse MySQL backup every day
+
+[Timer]
+# some hours after the backup of 20:30 UTC
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

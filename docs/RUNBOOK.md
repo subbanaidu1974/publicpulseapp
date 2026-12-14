@@ -1,6 +1,6 @@
 # Operations runbook
 
-Covers backups and key escrow (S-68), restore drills, migration drift and rollback (S-72), and first-response checks (S-67). Breach handling is in `docs/BREACH_RUNBOOK.md`; deployment in `docs/DEPLOYMENT.md`.
+Covers backups and key escrow (S-68), restore drills, migration drift and rollback (S-72), first-response checks (S-67), and, for stores on MySQL, restore, going back, deploys with upgrades, failover and rotation (S-273, S-276: sections 8 and 10 to 13; each step says whether it was rehearsed). Breach handling is in `docs/BREACH_RUNBOOK.md`; deployment in `docs/DEPLOYMENT.md`.
 
 ## 1. Backups
 
@@ -72,7 +72,7 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 8. MySQL backup, point-in-time restore and drill
 
-For the stores once they are on MySQL (today the app's civic stores are SQLite: sections 1 to 4). **Targets are a proposal the owner has not confirmed: lose less than 5 minutes of data, recover in under 1 hour.**
+This is the tool `npm run backup:mysql`, for any MySQL server it can reach. The staging set-up on the VPS has its own dump, restore and timer (section 13). **Targets are a proposal the owner has not confirmed: lose less than 5 minutes of data, recover in under 1 hour.**
 
 ```
 # env: MYSQL_BACKUP_URL, MYSQL_BACKUP_CONTAINER (when the tools are in a container), CIVIC_BACKUP_KEY
@@ -85,10 +85,10 @@ npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic dat
 
 - A restore always goes into a NEW database; point the app at it only after checking it. Key custody is as in section 2.
 - Each dump is one consistent snapshot of its database (the stores have no cross-database joins). Recording the binary log position takes a global read lock for a moment at the start of each dump.
-- `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **It has never been run against a real server: the official MySQL container used here does not ship `mysqlbinlog`.** The drill says so and exits 3. A schema change that names the database inside its statement is not redirected to the new database.
+- `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **Point-in-time restore is blocked and has never run:** neither MySQL image on the development machine ships `mysqlbinlog` (`mysql:8.4`, 8.4.13, and `mysql:8.0.42`, checked 2026-12-13), and none was downloaded. It needs the owner's approval to get the tool (Oracle's client package or a managed service's own recovery). The drill says so and exits 3. Until then, a restore loses everything since the last dump: up to a day with the daily timer, against a proposed target of 5 minutes. A schema change that names the database inside its statement is not redirected to the new database.
 - Point-in-time restore reads the binary logs ON the server. Losing the server's disk loses them. Meeting a 5 minute loss target after that needs the logs copied off the host continuously (`mysqlbinlog --read-from-remote-server --raw --stop-never`, or the managed service's own recovery): not built.
 - Not in a dump: MySQL users and grants, server settings, uploaded files on disk, key material.
-- Schedule `backup` at least daily from the host and keep `binlog_expire_logs_seconds` longer than the oldest backup you may roll forward. Alerting on a missed backup is not built.
+- Schedule `backup` at least daily from the host and keep `binlog_expire_logs_seconds` longer than the oldest backup you may roll forward. Alerting for the scheduled dump of the staging set-up is `BACKUP_ALERT_HOOK` (section 13); this tool has none.
 - Measured on a developer laptop on 2026-12-05 with synthetic data (100,000 + 100,000 rows, 22 MB of dump): backup 0.5 s, restore 2.9 s, comparing every row 7.6 s. This says nothing about production size or hardware. Run the drill monthly on the real infrastructure and record the result.
 
 ## 9. Restore, as run on 2026-12-05 (SQLite stores)
@@ -104,28 +104,99 @@ The stores held a handful of rows, so this proves the commands work and says not
 
 ## 10. Failover
 
-**Not rehearsed on real infrastructure. Nothing below has been run against a real host.** Today there is one app server and SQLite files on one volume, so failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
+**Not rehearsed on real infrastructure.** Today there is one app server and SQLite files on one volume, so app failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
 
-- App server lost, state intact: start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz` (200 only when the database is reachable, no migration is pending or drifted and the audit chain is not alarming; `docs/DEPLOYMENT.md` section 11), move the proxy. With several servers (`docker-compose.replicas.yml`, not yet the live setup) the proxy skips a server that fails `/readyz` (`proxy_next_upstream`); replace it and do nothing else.
-- Database server lost (once on MySQL): restore the newest set into a NEW database (section 8), check it, then point the `PP_DB_<STORE>_URL` settings at it (its certificate must name the host you use: the app refuses an IP address and refuses to start without TLS in production, `docs/backend/DB_SECURITY.md`) and restart one server at a time. Binary-log recovery (`pitr`) is untested and needs the logs off the lost host (section 8).
-- Read replica lost: public issue lists read `CIVIC_ISSUES_READ_DB_URL` and fall back to the primary if the replica errors (docs/backend/READ_PERFORMANCE.md). Unset the variable to stop trying it. **Open decision for the owner:** a replica can show an issue for a short time after a moderator took it down; the detail page reads the primary, the list pages do not.
-- Recovery targets (lose under 5 minutes, recover in under 1 hour) are proposals the owner has not confirmed.
+| Loss | What to do | Rehearsed |
+|---|---|---|
+| App server, volume intact | Start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz` (200 only when the database is reachable, no migration is pending or drifted and the audit chain is not alarming; `docs/DEPLOYMENT.md` section 11), move the proxy. With several servers the proxy skips one that fails `/readyz` (`proxy_next_upstream`); replace it | no (several servers behind the proxy: `npm run deploy:rehearse`) |
+| Database server, with a replica | Promote the replica (below) | locally (15 s from the primary being killed to a sign-in) |
+| Database server, no replica | Restore the newest dump into an empty server (section 13, "Restore"). On another host, its certificate must name the host you use (`mysql/server-cert.sh`), and the `PP_DB_<STORE>_URL` settings must point at it | locally, onto the same host name |
+| Read replica of the issue lists | Lists read `CIVIC_ISSUES_READ_DB_URL` and fall back to the primary if the replica errors (`docs/backend/READ_PERFORMANCE.md`). Unset the variable to stop trying it | no. **Open decision for the owner:** a replica can show an issue for a short time after a moderator took it down |
+
+**No replica exists on any server.** Setting one up and promoting it was rehearsed on one machine (`deploy/mysql/drills/rehearse.sh main`, the steps and exact statements are its "failover to a replica" part):
+
+1. Set up, before anything fails: a second MySQL with its own `--server-id`, the same init SQL and a certificate for its name (`mysql/server-cert.sh`); a `pp_repl` user (`REPLICATION SLAVE`, `REQUIRE SSL`) on the primary; `CHANGE REPLICATION SOURCE TO ... SOURCE_SSL=1, SOURCE_SSL_VERIFY_SERVER_CERT=1` (its password may have at most 32 characters); seed it with `mysqldump --single-transaction --source-data=1` of the four databases (the same trigger clean-up as `mysql/dump.sh`); run the `db-users` job against it (a dump holds no users); `START REPLICA`; `SET PERSIST super_read_only = ON`.
+2. Watch `SHOW REPLICA STATUS`: both threads running, `Seconds_Behind_Source` near 0. Nothing watches it for you.
+3. Primary lost: **make sure it cannot come back and take writes**, then on the replica `STOP REPLICA IO_THREAD`, wait until the status says it has read all of the relay log, `STOP REPLICA; RESET REPLICA ALL; RESET PERSIST super_read_only; SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF`.
+4. Point the `PP_DB_<STORE>_URL` lines of `staging.env` at the new host and start the app (`up -d --no-deps app`); check `/readyz` and sign in.
+5. After it: the jobs in `docker-compose.mysql.staging.yml`, the deploy's database upgrade and `mysql/dump.sh` (`DUMP_SERVICE`) still name `mysql`; point them at the new server before the next deploy or backup. Rebuild the old primary as the new replica; never restart it as it was.
+
+Replication is asynchronous: the last transactions before a crash can be lost, and the rehearsal (one idle machine, two accounts) proves nothing about how many. A replica on the same VPS protects against a broken database volume or container, not against losing the server. Recovery targets (lose under 5 minutes, recover in under 1 hour) are proposals the owner has not confirmed.
 
 ## 11. Key rotation
 
-- Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out).
+- Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out). The staging set-up's `mysql/secrets/backup.key` is a second backup key with the same rules: keep the old one as long as a dump made with it exists. Not rehearsed.
 - Phone hash, pseudonyms, session and other per-purpose keys: `docs/PROVIDERS.md` section "Rotation" lists what each costs and the online procedure (`rotate`, dry run of `rehashTable`, real run, `retire`). The `audit` purpose is not rotated. Tested in `tests/civic/hardening/rotation.test.ts`; never done on production data.
-- Database passwords (one user per store, `npx tsx scripts/db-grants.ts` prints them): `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`; set the new `PP_DB_<STORE>_PASSWORD` and restart servers one at a time (`docs/DEPLOYMENT.md` section 9 loop; `/readyz` 200 before the next); then `ALTER USER u DISCARD OLD PASSWORD`. Update `PP_MIGRATE_<NAME>_PASSWORD` of the migration job at the same time. The `RETAIN CURRENT PASSWORD` test is in `tests/backend/dbSecurity.test.ts` and needs `MYSQL_TEST_URL`. A leaked password: change it without `RETAIN`, end that user's sessions (`KILL`), redeploy, read the audit log for the window.
-- Database certificate authority: put old and new authority in the `PP_DB_TLS_CA` file, restart servers one at a time, change the server certificate, later drop the old authority. Not tried.
+- Database passwords, staging set-up (`deploy` folder; `<who>` is `identity`, `issues`, `survey`, `audit`, `audit_redact`, `audit_verify` or `migrate`). **Rehearsed locally with the app running; never on a server.** One app container, so `/readyz` was not 200 for about 1 to 4 s while it restarted.
+
+```sh
+bash mysql/rotate-password.sh begin <who>    # new password, old one still accepted; secrets files and staging.env updated, app restarted
+# check /readyz and sign in; for "migrate" run: $DC run --rm db-migrate
+bash mysql/rotate-password.sh finish <who>   # the old password stops working
+```
+
+  The script changes nothing, and says why, when a file it would write is missing, a password line it needs is not there, or a password comes from a mounted file (`<NAME>_FILE`). Copy `deploy/mysql/` to the server first: a deploy sends only `dump.sh`. With several servers, or an app set up another way: `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`, give each server the new `PP_DB_<STORE>_PASSWORD` (or `_FILE`, `docs/backend/DB_SECURITY.md`) and restart them one at a time, then `ALTER USER u DISCARD OLD PASSWORD` (the statements are tested in `tests/backend/dbSecurity.test.ts`; the rolling restart for this was not rehearsed). Change `PP_MIGRATE_<NAME>_PASSWORD` of the migration job with them.
+- A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 10 to 17 s, `/readyz` was not 200 for 2 to 5 s of it.
+- Database certificate authority: `bash mysql/rotate-ca.sh prepare`, then `switch`, then `finish`, checking the site between them. **Rehearsed locally with the app running:** 1 to 3 s of `/readyz` failures per step, and afterwards the first authority no longer verified the server. Keep a copy of `mysql/secrets/` until you have finished. A replica or a second database server needs its own new certificate between `prepare` and `finish`.
+- MySQL root password: not scripted and not rehearsed (`docs/backend/DB_SECURITY.md`).
 - The audit key is never rotated (it would break verification of the chain).
 - After any rotation: take a backup, run `npm run restore-drill`, record who and when in the access register.
 
 ## 12. Incident
 
-Order: (1) look, (2) contain, (3) fix, (4) write it down.
-1. Look: section 6 table, `/readyz` (the failing check is named in the body), `/metrics` from loopback (`pulse_audit_chain_alarm`, `pulse_job_last_ok`, 5xx share), JSON logs on stdout filtered by `reqId`.
-2. Contain: a bad release is rolled back, not patched under pressure: put the previous image tag back one server at a time (`docs/DEPLOYMENT.md` section 9; the schema only ever gains columns, so the old image runs on it). A suspected breach, an `auditChain` alarm or an exposed key goes to `docs/BREACH_RUNBOOK.md` (its legal timelines are an unconfirmed draft); rotate the exposed secret first (section 11). A database that stopped answering: section 10. Capacity or overload: `docs/DEGRADED_MODE.md`.
-3. Fix: a failed migration is not rolled back by MySQL; follow `docs/backend/MIGRATIONS.md`, fix the migration, run the job again. A restore is section 4 (or 8 on MySQL), always into a new database first.
+Order: (1) look, (2) contain, (3) fix, (4) write it down. **No incident exercise has been run with people.**
+1. Look: section 6 table, `/readyz` (the failing check is named in the body), `/metrics` from loopback (`pulse_audit_chain_alarm`, `pulse_job_last_ok`, 5xx share), JSON logs on stdout filtered by `reqId`; for MySQL, `$DC logs mysql` and `bash mysql/backup-run.sh check`.
+2. Contain:
+
+| What happened | Do | Rehearsed |
+|---|---|---|
+| A bad release | Roll back, do not patch under pressure: the previous image tag, one server at a time (`docs/DEPLOYMENT.md` section 9). After a release that upgraded a switched store, a release built before 2026-12-13 does not start again: fix forward (section 13) | with several servers, locally (`npm run deploy:rehearse`) |
+| Database password leaked | `mysql/rotate-password.sh leaked <who>` (section 11) | locally |
+| `staging.env` or `mysql/secrets/` leaked, or the host was entered | Treat every secret in them as leaked: each database user (`leaked`), the certificate authority (section 11), the backup keys (section 2), the root password; keys per purpose per `docs/PROVIDERS.md`. `docs/BREACH_RUNBOOK.md` | the database users and the authority only |
+| `auditChain` alarm | Do not restart to clear it: `docs/BREACH_RUNBOOK.md` | no |
+| Database does not answer, or data is damaged | Section 10, or restore (section 13) into an empty server. Keep the damaged volume | restore locally |
+| Capacity or overload | `docs/DEGRADED_MODE.md` | no |
+
+3. Fix: a failed migration is not rolled back by MySQL; follow `docs/backend/MIGRATIONS.md`, fix the migration, run the job again. A restore always goes into an empty server or a new database first.
 4. Write down the time, what was seen, what was done and the data-loss window as you go; afterwards a blameless review with the owner.
 
 Who is called, and the contact details, are not in this repository: the owner has not named an on-call person (open).
+
+## 13. Stores on MySQL: backup, restore, going back, deploy (the staging set-up)
+
+For the set-up of `docs/backend/MYSQL_ON_VPS.md`, in the `deploy` folder, with `APP_IMAGE` and `DC` set as there. **Nothing here has been run on a server.** "Rehearsed" means `bash deploy/mysql/drills/rehearse.sh main` on one developer machine, with throwaway data and the staging compose files.
+
+**What a recovery needs, and where it must be kept.** Losing the server loses anything that is only on it. Keep copies elsewhere of:
+
+1. the dumps (`mysql/dump.sh`, daily by timer), and `mysql/secrets/backup.key`, apart from each other;
+2. the app volume (`bash mysql/app-volume.sh save`): the SQLite files the stores were switched from, the record of the switch, and every store still on SQLite. Take it after the switch and after every release; `npm run backup` in the app covers the live SQLite stores daily;
+3. `staging.env` and `mysql/secrets/` (the passwords, the authority's key, and `CIVIC_DEV_MASTER_KEY`, without which the restored data cannot be read).
+
+**Alerting and the off-server copy.** `BACKUP_ALERT_HOOK` and `BACKUP_COPY_HOOK` in `/etc/people-pulse-backup.env` (`docs/backend/MYSQL_ON_VPS.md`). Neither is configured: the owner has chosen no destination.
+
+**Restore after losing the server** (rehearsed; the rehearsal recreated the database and app volumes on the same machine):
+
+```sh
+# on the new server: the deploy folder, staging.env and mysql/secrets/ put back from their copies; the image of the release
+$DC up -d --wait mysql                        # empty; creates the databases and pp_migrate
+bash mysql/restore.sh <pp-...sql.gz.enc>      # refuses a server that has tables, and a file that is cut short
+$DC run --rm db-users                         # a dump holds no users or grants
+bash mysql/app-volume.sh load <pp-app-...tar.gz.enc>
+$DC up -d --wait app                          # then /readyz, sign in
+```
+
+In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 2.5 to 5 minutes from empty volumes to a signed-in user (the slowest run had a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
+
+**Without a copy of the app volume** (rehearsed): the app refuses to start ("is not a copy of the SQLite store"), because the new volume has no record that the stores were switched. After restoring MySQL as above, write the record and start:
+
+```sh
+$DC create app && $DC cp mysql/secrets/certs/ca.pem app:/var/lib/pulse/db-ca.pem
+$DC run --rm --no-deps --entrypoint sh app -c 'd=$(date -u +%Y-%m-%dT%H:%M:%SZ); printf "{\"identity\":\"%s\",\"issues\":\"%s\",\"survey\":\"%s\"}\n" "$d" "$d" "$d" > /var/lib/pulse/store-cutover.json'
+$DC up -d --wait app
+```
+
+Do this only for stores that really were switched and whose MySQL databases you have just restored: the record switches off the check that the database is a copy of the SQLite file. It needs a release from 2026-12-13 or later: an older one also refuses over the column `ivr_call.dialect`, which a new SQLite file does not have. Everything that was only in the volume (content, history, media files) is gone.
+
+**Going back to SQLite** (rehearsed): `docs/backend/MYSQL_ON_VPS.md`, "Going back". To switch again afterwards, empty the databases first (`cutover wipe`); also rehearsed.
+
+**Deploy with upgrades** (not rehearsed by this drill): `docs/DEPLOYMENT.md` section 8, "In the deploy pipeline": when the new image says a database is behind, the deploy dumps, migrates, runs `db-users` and then replaces the app. It is tested with stubs only (`deploy/vps/test/db-upgrade-test.sh`) and has never run on a server. Before the first such release: run `bash mysql/dump.sh` and `bash mysql/app-volume.sh save` yourself and copy both off the server.

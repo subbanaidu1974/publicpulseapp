@@ -5,14 +5,15 @@
  *   apply              the same checks, then copies: object written, read back and checked, row added (`ready`, with its source in `source_ref`)
  *   rollback           removes what the tool copied (objects and rows). It never touches a local file or an owning row.
  *
- * The local files are never deleted or changed. An apply points the owning photo submission or recording at its object (`media_id`, owners.ts);
- * an issue already refers to its file by the same id. Nothing reads `media_id` yet: files are still served from the local copies. Run it twice: the second run finds everything done and reports it. Counts and checksums are checked after an apply.
+ * These steps never delete or change a local file (removing them is the separate finalize step, finalize.ts). An apply points the owning photo submission or recording at its object (`media_id`, owners.ts);
+ * an issue already refers to its file by the same id. The serving routes read the copy first and fall back to the local file (serve.ts). Run it twice: the second run finds everything done and reports it. Counts and checksums are checked after an apply.
  * Issue media files are re-encrypted with a fresh IV under the same key; the other two sources are encrypted for the first time where the
  * purpose requires it (consultation audio). Upload type rules are not applied: these files already exist.
  */
 import crypto from "node:crypto";
 import { decryptMedia, encryptMedia } from "../civic/issues/media";
 import { contentDb } from "./db";
+import { localMatches, storedMatches } from "./finalize";
 import type { ObjectStore } from "./objectStore";
 import { linkOwner, unlinkOwner } from "./owners";
 import { extFor, RULES } from "./purposes";
@@ -87,6 +88,14 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
         try {
           const ref = sourceRef(item.source, item.ref);
           const done = await repo.bySource(ref);
+          // After the finalize step the local file is gone and the copy is the file: it still has to read back right.
+          if (done && done.state === "ready" && !(await item.read())) {
+            if (!(await storedMatches(store, done))) throw new Problem("copy_not_verified");
+            rep.alreadyDone++;
+            continue;
+          }
+          // Taken down or erased after finalize: there is no local file to check and nothing to copy, which is not a failure.
+          if (done && done.state === "deleted" && !(await item.read())) { bump(rep.skipped, "withdrawn"); continue; }
           const plain = await checked(item);
           if (done) {
             // Already copied: it still has to be the same bytes.
@@ -126,7 +135,7 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
     const mismatches: string[] = [];
     let n = 0;
     for (const row of await repo.migrated(null)) {
-      if (!(o.sources ?? SOURCE_NAMES).some((s) => row.source_ref!.startsWith(s + ":"))) continue;
+      if (row.state === "deleted" || !(o.sources ?? SOURCE_NAMES).some((s) => row.source_ref!.startsWith(s + ":"))) continue; // a taken-down copy has nothing to verify
       n++;
       const obj = row.object_key ? await store.get(row.object_key) : null;
       const rule = RULES[row.purpose as keyof typeof RULES];
@@ -139,17 +148,35 @@ export async function migrateMedia(o: MigrateOptions = {}): Promise<MigrateRepor
   return report;
 }
 
-/** Remove what the tool copied (all sources, or the chosen ones) and clear `media_id` on the owning rows. Local files are not touched. Returns how many were removed. */
-export async function rollbackMigration(o: { sources?: SourceName[]; store?: ObjectStore; repo?: MediaRepo } = {}): Promise<{ removed: number; failed: number }> {
+/**
+ * Remove what the tool copied (all sources, or the chosen ones) and clear `media_id` on the owning rows. Local files are not touched.
+ * A copy is KEPT when its owning row still exists and either the local file is missing or differs (after finalize it is the only copy), or the
+ * copy was taken down or erased (its row is what stops the local file being served).
+ */
+export async function rollbackMigration(o: { sources?: SourceName[]; store?: ObjectStore; repo?: MediaRepo; readers?: Partial<Record<SourceName, SourceReader>> } = {}): Promise<{ removed: number; failed: number; kept: number }> {
   const repo = o.repo ?? new MediaRepo(await contentDb());
   const store = o.store ?? objectStore();
-  let removed = 0, failed = 0;
+  let removed = 0, failed = 0, kept = 0;
   for (const name of o.sources ?? SOURCE_NAMES) {
-    for (const row of await repo.migrated(name + ":")) {
-      try { await unlinkOwner(name, row.source_ref!.slice(name.length + 1)); await remove(repo, store, row); removed++; } catch { failed++; }
+    const rows = await repo.migrated(name + ":");
+    if (!rows.length) continue;
+    const owners = new Map<string, SourceItem>();
+    const src = o.readers?.[name] ?? SOURCES[name];
+    for (let offset = 0; ; offset += PAGE) {
+      const items = await src.list(offset, PAGE);
+      for (const item of items) owners.set(item.ref, item);
+      if (items.length < PAGE) break;
+    }
+    for (const row of rows) {
+      const ref = row.source_ref!.slice(name.length + 1);
+      try {
+        const item = owners.get(ref);
+        if (item && (row.state === "deleted" || (row.state === "ready" && !(await localMatches(item, row))))) { kept++; continue; }
+        await unlinkOwner(name, ref); await remove(repo, store, row); removed++;
+      } catch { failed++; }
     }
   }
-  return { removed, failed };
+  return { removed, failed, kept };
 }
 
 export function formatMigrateReport(r: MigrateReport): string {

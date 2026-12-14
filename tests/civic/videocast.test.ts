@@ -2,9 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, getStore, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { videocastRouter, checkMediaUrl, MIN_VIEWS_SHOWN } from "../../server/civic/videocast";
 import { mkPerson } from "./notify/helpers";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { columns } from "./mysqlapp/tables";
 
 let server: Server;
 let base = "";
@@ -112,14 +114,14 @@ describe("video broadcasts (S-230, S-231) @E2E-221", () => {
     await call("POST", `/${id}/view`, u.token);
     expect((await call("GET", "/admin", a.token)).json.items[0].views).toBe(MIN_VIEWS_SHOWN);
     // the store has no column that could say who watched
-    const cols = (getDb().prepare("PRAGMA table_info(vcast_videos)").all() as { name: string }[]).map((c) => c.name);
+    const cols = (await columns(identityDb(), "vcast_videos")).map((c) => c.name);
     expect(cols.filter((c) => /viewer|person|watch|member/i.test(c))).toEqual([]);
   });
 
   it("every step is audited and at most 20 items can wait", async () => {
     const a = await admin(), b = await admin();
     const id = (await propose(a)).json.id; await call("POST", `/admin/${id}/approve`, b.token); await call("POST", `/admin/${id}/recall`, b.token);
-    const acts = (getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'videocast.%'").all() as { action: string }[]).map((r) => r.action);
+    const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'videocast.%'") as { action: string }[]).map((r) => r.action);
     expect(acts).toEqual(expect.arrayContaining(["videocast.propose", "videocast.approve", "videocast.recall"]));
     for (let i = 0; i < 20; i++) expect((await propose(a)).status).toBe(201); // the first item is already live, so 20 can wait
     const over = await propose(a); expect(over.status).toBe(409); expect(over.json.code).toBe("too_many_pending");

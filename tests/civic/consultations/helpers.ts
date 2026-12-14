@@ -2,12 +2,13 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests } from "../../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { consultationsRouter } from "../../../server/civic/consultations";
 import { setCommentReviewer } from "../../../server/civic/consultations/reviewer";
 import { setRegistryClock } from "../../../server/civic/surveys/types";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 export const DAY = 86_400_000;
 export const T0 = new Date("2026-12-01T10:00:00Z");
@@ -28,7 +29,7 @@ export function endWorld(): void { setRegistryClock(null); setCommentReviewer(nu
 export interface P { id: string; token: string }
 export async function person(o: { role?: RoleName; dept?: string; tier?: "T0" | "T1" | "T2"; village?: string | null } = {}): Promise<P> {
   const id = randomUUID(), old = new Date(T0.getTime() - 60 * DAY).toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from, tier, residence_unit, flags) VALUES (?,?,?,?,?,?)").run(id, old, old, o.tier ?? "T1", o.village === undefined ? "DEMO-V-KLR" : o.village, "[]");
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from, tier, residence_unit, flags) VALUES (?,?,?,?,?,?)", [id, old, old, o.tier ?? "T1", o.village === undefined ? "DEMO-V-KLR" : o.village, "[]"]);
   if (o.role) await grantRoleAsync("system", id, o.role, null, o.dept ?? null);
   return { id, token: await createSessionAsync(id) };
 }

@@ -6,15 +6,20 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { buildRealGeoDataset, hasRealGeo, lgdCode, rawLgd } from "../../server/civic/geo/real";
 import { geoRouter } from "../../server/civic/geo/routes";
 import { ancestorsAsync, electionConstituency, getUnitAsync, importGeoAsync, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
 import { AcLink } from "../../pipeline/geo/link";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
+import { ON_MYSQL } from "./mysqlapp/tables";
 
 const ROOT = resolve(__dirname, "../..");
 let server: Server, base: string;
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, body: (await r.json()) as any }; };
+
+// The real import is some 60,000 upserts, one statement each: seconds on SQLite, minutes on a database server.
+const IMPORT_TIMEOUT = ON_MYSQL ? 300_000 : undefined;
 
 beforeAll(() => {
   const app = express(); app.use("/geo", geoRouter);
@@ -46,10 +51,10 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     const { data } = buildRealGeoDataset(ROOT);
     await importGeoAsync(data);
     const again = await importGeoAsync(data);
-    const c = (t: string) => (getStore("issues").prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c;
-    expect(c("admin_unit")).toBe(again.units);
-    expect(c("village_constituency")).toBe(again.links);
-    expect(c("hamlet")).toBe(0);
+    const c = async (t: string) => (await issuesDb().get(`SELECT COUNT(*) c FROM ${t}`) as { c: number }).c;
+    expect(await c("admin_unit")).toBe(again.units);
+    expect(await c("village_constituency")).toBe(again.links);
+    expect(await c("hamlet")).toBe(0);
     // Karanji (T), Adilabad district, Boath constituency (eci 8)
     const chain = (await ancestorsAsync("V-568945")).map(u => [u.level, u.name_en]);
     expect(chain).toEqual([["village", "Karanji (T)"], ["mandal", "Bheempur"], ["district", "Adilabad"], ["state", "Telangana"]]);
@@ -57,14 +62,14 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     expect(acs.map(a => a.name_en)).toEqual(["Boath"]);
     expect(electionConstituency(acs[0].lgd)).toMatchObject({ state: "TG", acNo: 8, name: expect.stringMatching(/boath/i) });
     expect((await getUnitAsync("D-508"))?.name_te).toBeTruthy();
-  });
+  }, IMPORT_TIMEOUT);
 
   it("geo route adds the election constituency (S-102) next to the LGD constituency", async () => {
     await importGeoAsync(buildRealGeoDataset(ROOT).data);
     const r = await get("/village/V-568945/constituency");
     expect(r.body.constituencies.map((c: any) => c.lgd)).toEqual(["AC-3161"]);
     expect(r.body.electionConstituencies).toEqual([expect.objectContaining({ state: "TG", acNo: 8, pcNo: 1, reservation: "ST" })]);
-  });
+  }, IMPORT_TIMEOUT);
 
   it("electionConstituency honours validity dates and unknown codes", () => {
     resetAcLinkForTests(new AcLink([{ state: "AP", acNo: 5, eci: 124, lgd: "77", name: "X", pcNo: 2, reservation: "GEN", validFrom: "2008-02-19", validTo: "2030-01-01", datesInferred: true }]));

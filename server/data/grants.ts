@@ -55,17 +55,20 @@ export function appGrants(schema: string, user: string, host = "%"): string[] {
   return [`GRANT SELECT, INSERT, UPDATE, DELETE ON \`${ident(schema).replace(/_/g, "\\_")}\`.* TO ${account(user, host)}`];
 }
 
-/** Every grant of the four stores. Refuses a plan in which two stores share a schema or a user. */
-export function storeGrants(a: StoreAccounts, host = "%"): string[] {
+const ALL_STORES: readonly StoreSchema[] = ["identity", "issues", "survey", "audit"];
+
+/**
+ * Every grant of the four stores, or of those in `only` (a server that holds some of them: audit or identity on an instance of its own, where
+ * a table grant on a missing schema would fail). Refuses a plan in which two stores share a schema or a user.
+ */
+export function storeGrants(a: StoreAccounts, host = "%", only: readonly StoreSchema[] = ALL_STORES): string[] {
   const schemas = [a.identity.schema, a.issues.schema, a.survey.schema, a.audit.schema];
   const users = [a.identity.user, a.issues.user, a.survey.user, a.audit.app, a.audit.verifier, a.audit.redactor];
   if (new Set(schemas).size !== schemas.length) throw new Error("every store needs a different schema");
   if (new Set(users).size !== users.length) throw new Error("every store needs a different user");
   return [
-    ...appGrants(a.identity.schema, a.identity.user, host),
-    ...appGrants(a.issues.schema, a.issues.user, host),
-    ...appGrants(a.survey.schema, a.survey.user, host),
-    ...auditGrants(a.audit.schema, a.audit, host),
+    ...(["identity", "issues", "survey"] as const).filter((s) => only.includes(s)).flatMap((s) => appGrants(a[s].schema, a[s].user, host)),
+    ...(only.includes("audit") ? auditGrants(a.audit.schema, a.audit, host) : []),
   ];
 }
 

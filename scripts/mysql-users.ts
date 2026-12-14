@@ -5,11 +5,12 @@
  *
  * Reads PP_SETUP_URL (an administrator, mysql://root@host:port/mysql), PP_SETUP_PASSWORD, PP_DB_TLS_CA and one password per user:
  * PP_DB_IDENTITY_PASSWORD, PP_DB_ISSUES_PASSWORD, PP_DB_SURVEY_PASSWORD, PP_DB_AUDIT_PASSWORD, PP_DB_AUDIT_VERIFY_PASSWORD,
- * PP_DB_AUDIT_REDACT_PASSWORD. Passwords are never printed.
+ * PP_DB_AUDIT_REDACT_PASSWORD (each also as <NAME>_FILE). PP_SETUP_STORES (default identity,issues,survey,audit) names the stores this server
+ * holds: with audit or identity on an instance of its own, run it once per instance. Passwords are never printed.
  */
 import fs from "node:fs";
 import { MysqlDb, mysqlAccount, parseMysqlUrl, storeAccounts, storeGrants } from "../server/data";
-import { readSecret, type SecretEnv } from "../server/data/secrets";
+import { readSecret, type SecretEnv, type StoreSchema } from "../server/data/secrets";
 import { assertDbTls } from "../server/data/tlsPolicy";
 
 export async function main(env: SecretEnv = process.env, log: (s: string) => void = console.log): Promise<number> {
@@ -19,10 +20,13 @@ export async function main(env: SecretEnv = process.env, log: (s: string) => voi
     return v;
   };
   const accounts = storeAccounts("pp_");
-  const wanted: [string, string][] = [
-    [accounts.identity.user, "PP_DB_IDENTITY_PASSWORD"], [accounts.issues.user, "PP_DB_ISSUES_PASSWORD"], [accounts.survey.user, "PP_DB_SURVEY_PASSWORD"],
-    [accounts.audit.app, "PP_DB_AUDIT_PASSWORD"], [accounts.audit.verifier, "PP_DB_AUDIT_VERIFY_PASSWORD"], [accounts.audit.redactor, "PP_DB_AUDIT_REDACT_PASSWORD"],
-  ];
+  const byStore: Record<StoreSchema, [string, string][]> = {
+    identity: [[accounts.identity.user, "PP_DB_IDENTITY_PASSWORD"]], issues: [[accounts.issues.user, "PP_DB_ISSUES_PASSWORD"]], survey: [[accounts.survey.user, "PP_DB_SURVEY_PASSWORD"]],
+    audit: [[accounts.audit.app, "PP_DB_AUDIT_PASSWORD"], [accounts.audit.verifier, "PP_DB_AUDIT_VERIFY_PASSWORD"], [accounts.audit.redactor, "PP_DB_AUDIT_REDACT_PASSWORD"]],
+  };
+  const stores = (readSecret("PP_SETUP_STORES", env) ?? Object.keys(byStore).join(",")).split(",").map((s) => s.trim()).filter(Boolean) as StoreSchema[];
+  if (!stores.length || stores.some((s) => !Object.hasOwn(byStore, s))) throw new Error(`PP_SETUP_STORES takes some of: ${Object.keys(byStore).join(", ")}`);
+  const wanted = stores.flatMap((s) => byStore[s]);
   // everything is checked before anything is connected to or changed
   const passwords = wanted.map(([user, name]) => {
     const password = need(name);
@@ -39,7 +43,7 @@ export async function main(env: SecretEnv = process.env, log: (s: string) => voi
       await db.exec(`CREATE USER IF NOT EXISTS ${account} IDENTIFIED BY '${password}' REQUIRE SSL`);
       await db.exec(`ALTER USER ${account} IDENTIFIED BY '${password}' REQUIRE SSL`);
     }
-    for (const statement of storeGrants(accounts, "%")) await db.exec(statement);
+    for (const statement of storeGrants(accounts, "%", stores)) await db.exec(statement);
     log(`users and grants are in place: ${passwords.map(([u]) => u).join(", ")}`);
     return 0;
   } finally { await db.close().catch(() => undefined); }

@@ -2,10 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, hasRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { hasRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { DEMO_PERSONAS, createDemoRouter, demoEnabled } from "../../server/civic/demo";
 import { identityRouter } from "../../server/civic/identity/routes";
 import { productionProblems } from "../../server/civic/guards";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -55,7 +56,7 @@ describe("demo personas, no registration (S-166)", () => {
       expect(r.status).toBe(200);
       expect((await call("GET", "/identity/me", undefined, r.json.token)).status).toBe(200);
       for (const g of p.roles) expect(await hasRoleAsync(r.json.person.id, g.role)).toBe(true);
-      const row = getDb().prepare("SELECT phone_hash, email_hash, pin_hash FROM persons WHERE id = ?").get(r.json.person.id) as Record<string, string | null>;
+      const row = await identityDb().get("SELECT phone_hash, email_hash, pin_hash FROM persons WHERE id = ?", [r.json.person.id]) as Record<string, string | null>;
       expect({ ...row }).toEqual({ phone_hash: null, email_hash: null, pin_hash: null });
       expect(r.json.person.flags).toContain("demo");
     }
@@ -75,7 +76,7 @@ describe("demo personas, no registration (S-166)", () => {
     process.env.CIVIC_DEMO_PERSONAS = "1"; process.env.NODE_ENV = "test";
     const [a, b, c] = await Promise.all([1, 2, 3].map(() => call("POST", "/demo/login", { persona: "officer" })));
     expect(new Set([a.json.person.id, b.json.person.id, c.json.person.id]).size).toBe(1);
-    expect((getDb().prepare("SELECT COUNT(*) c FROM persons WHERE label = 'demo:officer'").get() as { c: number }).c).toBe(1);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM persons WHERE label = 'demo:officer'") as { c: number }).c).toBe(1);
   });
 
   it("@E2E-191 the verified resident can take surveys, the new and email-only residents cannot, and a demo account cannot sign in by phone", async () => {

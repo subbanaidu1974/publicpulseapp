@@ -132,6 +132,14 @@ export async function transcodeState(videoId: string): Promise<{ video_id: strin
   return { video_id: videoId, media_id: link.media_id, transcode_state: link.transcode_state, transcode_error: link.transcode_error, renditions, poster: variants.some((x) => x.variant === "poster"), transcoder: t?.name ?? "not_configured", transcoder_real: t?.real ?? false, original_playable: file?.state === "ready" };
 }
 
+/** True while a library item that is waiting or live points at this file: deleting the file alone would leave it with nothing to play. */
+export async function inUseByLibrary(row: MediaObjectRow): Promise<boolean> {
+  if (row.purpose !== "video") return false;
+  const link = await (await repos()).lib.byMedia(row.id);
+  const v = link && (await videos().get(link.video_id));
+  return !!v && (v.status === "live" || v.status === "pending");
+}
+
 /** A signed-in member may play the file of a library video that is live. Nothing else about private objects changes. */
 export async function memberMayPlay(row: MediaObjectRow, now: Date = new Date()): Promise<boolean> {
   if (row.purpose !== "video") return false;

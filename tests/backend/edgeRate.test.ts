@@ -50,6 +50,26 @@ function suite(label: string, make: () => Promise<Cluster>): void {
         expect(rows[0].key_hash).not.toContain("127.0.0.1");
       } finally { await a.close(); await b.close(); for (const d of dbs) await d.close(); await c.done(); }
     });
+
+    it("a flood from one address on three instances stays at one limit, and a refused address is not looked up again at once", async () => {
+      const c = await make();
+      const dbs: Db[] = [];
+      let opens = 0;
+      const limiter = async () => {
+        const db = await c.open(); dbs.push(db);
+        // a frozen clock: no token comes back during the flood
+        return instance({ burst: 20, perSecond: 1, now: () => 2_000_000, shared: sharedBuckets({ name: "flood", burst: 20, perSecond: 1, db: async () => { opens++; return db; }, timeoutMs: 20_000 }) });
+      };
+      const before = sharedRateFallbacks();
+      const servers = [await limiter(), await limiter(), await limiter()];
+      try {
+        const all = await Promise.all(Array.from({ length: 300 }, (_, i) => servers[i % 3].get()));
+        expect(all.filter((r) => r.status === 200)).toHaveLength(20);
+        expect(all.filter((r) => r.status === 429)).toHaveLength(280);
+        expect(sharedRateFallbacks()).toBe(before); // no request was judged by one server alone
+        expect(opens).toBeLessThanOrEqual(23); // the 20 admitted and one refusal per server
+      } finally { for (const s of servers) await s.close(); for (const d of dbs) await d.close(); await c.done(); }
+    });
   });
 }
 
@@ -95,6 +115,32 @@ describe("shared edge limiter without its store @E2E-332", () => {
       expect(results).toEqual([true, true, true, false, false]); // three tokens for both servers together
       expect((await photo("203.0.113.9", now))!.ok).toBe(true);  // another limiter, another bucket
     } finally { await closeSharedDb(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("a slow store builds no backlog for a flooding address: what cannot wait is refused without a lookup, never judged locally", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "edge-slow-"));
+    const db = await openSharedDb({ engine: "sqlite", file: path.join(dir, "shared.db") });
+    let lookups = 0;
+    const slow = async (): Promise<Db> => { lookups++; await new Promise((r) => setTimeout(r, 200)); return db; };
+    const before = sharedRateFallbacks();
+    try {
+      // at most `burst` wait, whatever arrives
+      const small = sharedBuckets({ name: "small", burst: 3, perSecond: 1, db: slow, timeoutMs: 5000 });
+      const first = await Promise.all(Array.from({ length: 100 }, () => small("203.0.113.9", 1_000_000)));
+      expect(first.filter((r) => r!.ok)).toHaveLength(3);
+      expect(first.filter((r) => r && !r.ok)).toHaveLength(97);
+      expect(lookups).toBe(3);
+      // and of those, one that has waited past the time limit is not looked up
+      lookups = 0;
+      const big = sharedBuckets({ name: "big", burst: 50, perSecond: 1, db: slow, timeoutMs: 500 });
+      const t0 = Date.now();
+      const second = await Promise.all(Array.from({ length: 100 }, () => big("203.0.113.9", 1_000_000)));
+      expect(Date.now() - t0).toBeLessThan(3000); // 50 lookups one after another would take 10 s
+      expect(lookups).toBeLessThanOrEqual(4);
+      expect(second.filter((r) => r!.ok)).toHaveLength(lookups);
+      expect(second.every((r) => r !== null)).toBe(true);
+      expect(sharedRateFallbacks()).toBe(before);
+      expect((await big("203.0.113.9", 1_000_000))!.ok).toBe(true); // the backlog is gone: the next request is looked up again
+    } finally { await db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
   it("a store that does not answer in time does not hold the request", async () => {
     const s = await instance({ burst: 3, perSecond: 1, shared: sharedBuckets({ name: "api", burst: 3, perSecond: 1, timeoutMs: 50, db: () => new Promise<Db>(() => undefined) }) });

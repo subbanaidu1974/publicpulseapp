@@ -1,6 +1,6 @@
 # Database security: users, TLS, secrets and key rotation (S-272)
 
-**State: built and tested against a local MySQL 8.4 container. Nothing is deployed, and the running application still uses SQLite.**
+**State: built, tested and rehearsed against local MySQL 8.4 containers. No real server has run the rotation procedures, no secrets manager is integrated, and no provider or certificate is chosen.** The staging set-up that uses this is [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md).
 
 ## Users and grants
 `npx tsx scripts/db-grants.ts <host-pattern> [schema-prefix]` prints the SQL. Nothing is executed; a database administrator reads and runs it.
@@ -17,7 +17,7 @@
 - **Schema changes** are not run by these users. Run migrations as a separate administrative user that exists only for the release step.
 - The drift check (`MIGRATIONS.md`) needs a user that can see every object, including triggers.
 - Not in the generator: the content schema for media metadata and any separate store a later story adds. Give each its own user.
-- Separate instances for `pp_audit` and `pp_identity` are recommended in `DATA_MODEL_MYSQL.md`. The code treats them as separate connections, so this is configuration; it has not been set up.
+- Separate instances for `pp_audit` and `pp_identity` are recommended in `DATA_MODEL_MYSQL.md`; they are optional and no server has them (see "Audit and identity on their own instances").
 
 ## TLS
 `tlsOptions()` in `server/data/mysqlAdapter.ts`:
@@ -44,18 +44,28 @@ The rehearsal (`npm run deploy:rehearse`, 2026-12-11) did connect with chain AND
 The message names the variable and never a value. Tests: `tests/backend/tlsPolicy.test.ts`. The grants are also tested against the audit schema (`tests/backend/grantsFromSchema.test.ts`): the audit application user holds SELECT and INSERT on `audit_log` and nothing that changes or deletes a row; no runtime user holds DDL.
 
 ## Secrets
-Database secrets are environment variables read in one place, `server/data/secrets.ts` (`readSecret`, `mysqlConfigFromEnv`): one URL per store (`PP_DB_<STORE>_URL`) and optionally its password apart (`PP_DB_<STORE>_PASSWORD`). There is no shared fallback, so one store cannot be configured with another's user by omission. No secrets manager is integrated; a managed one is put behind `readSecret` when a provider is chosen (S-246). Until then the host's own protected environment holds them, and `.env` files are for development only. The application's other secrets (key provider, SMS, anchor signing) are still read where they are used.
+Database secrets are read in one place, `server/data/secrets.ts` (`readSecret`, `mysqlConfigFromEnv`): one URL per store (`PP_DB_<STORE>_URL`) and optionally its password apart (`PP_DB_<STORE>_PASSWORD`). Every such value can instead come from a file: `<NAME>_FILE` holds the path of a mounted secret, its last line break is ignored, and setting both `<NAME>` and `<NAME>_FILE` is refused (`tests/backend/secrets.test.ts`). Use it for passwords (`PP_DB_<STORE>_PASSWORD_FILE`, `PP_MIGRATE_<NAME>_PASSWORD_FILE`, `PP_SETUP_PASSWORD_FILE`, `MYSQL_BACKUP_URL_FILE`): the audit backup plan reads `PP_DB_AUDIT_URL` directly and does not know `PP_DB_AUDIT_URL_FILE`. The file must be readable by the container user. `mysql/switch.sh` still writes passwords into `staging.env`; mounted files are not part of that set-up. There is no shared fallback, so one store cannot be configured with another's user by omission. No secrets manager is integrated; a managed one is put behind `readSecret` when a provider is chosen (S-246). Until then the host's own protected environment holds them, and `.env` files are for development only. The application's other secrets (key provider, SMS, anchor signing) are still read where they are used.
 
 ## Rotation
-| What | How | Interruption | Tried |
+| What | How | Interruption with one app container | Tried |
 |---|---|---|---|
-| Database password | `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`; give every instance the new secret and restart them one by one; then `ALTER USER u DISCARD OLD PASSWORD` | none | on `pp-mysql` (`tests/backend/dbSecurity.test.ts`) |
-| Database certificate authority | put the old and the new authority in the `PP_DB_TLS_CA` file, restart the instances, change the server certificate, later remove the old one | none expected | not tried |
-| A leaked database password | change it without `RETAIN CURRENT PASSWORD`, end that user's sessions, then redeploy; read the audit log and the server log for the window | yes, for that store | not tried |
+| Database password | `bash mysql/rotate-password.sh begin <who>`, check, `finish <who>` (`ALTER USER ... RETAIN CURRENT PASSWORD`, then `DISCARD OLD PASSWORD`; `mysql/secrets/` and `staging.env` are updated, so the `db-users` job keeps the new password) | about 1 to 4 s while the app restarts; with several servers restarted one by one, none | rehearsed locally with the app running |
+| Database certificate authority | `bash mysql/rotate-ca.sh prepare`, `switch`, `finish` (both authorities trusted, new certificate loaded with `ALTER INSTANCE RELOAD TLS`, old one dropped) | about 1 to 3 s at each of the three steps | rehearsed locally with the app running; after it the first authority no longer verifies the server |
+| Server certificate before it expires (825 days) | `bash mysql/server-cert.sh mysql/secrets/certs mysql`, then `ALTER INSTANCE RELOAD TLS` | none expected | the signing is rehearsed, this use of it is not |
+| A leaked database password | `bash mysql/rotate-password.sh leaked <who>` (changed, old one discarded, that user's sessions ended, app restarted); keep the server log first | about 2 to 5 s; 10 to 17 s for the whole step | rehearsed locally |
+| MySQL root password | change it in MySQL, in `mysql/secrets/root.env` and `jobs.env`, recreate the `mysql` container (its health check signs in with it) | the database restarts | not tried |
 | Application keys (phone hash, encryption, pseudonyms) | the key versions and rehash procedure in `docs/PROVIDERS.md`; they protect the same data in SQLite and MySQL | none | tested on SQLite; the rehash statements also on MySQL |
 | The audit key | do not rotate: it would break verification of the existing chain | - | - |
 
-Rotate database passwords on a schedule the owner sets, and at once when a person with access leaves. No schedule is enforced by code.
+The rehearsal is `deploy/mysql/drills/rehearse.sh main` (2026-12-13 and 14, developer laptop, throwaway data). Rotate database passwords on a schedule the owner sets, and at once when a person with access leaves. No schedule is enforced by code.
+
+## Audit and identity on their own instances
+Optional. `deploy/mysql/drills/rehearse.sh separate` runs it locally: audit on one extra MySQL, identity on another, the other two stores on the first, and the identity and audit passwords from mounted files. What differs from one instance:
+- each server needs its own certificate for its host name (`mysql/server-cert.sh <folder> <host>`), and its init SQL;
+- the migration job runs per instance (`--only`, with `PP_MIGRATE_<NAME>_URL` pointing there), and so does `db-users`, with `PP_SETUP_URL` and `PP_SETUP_STORES=audit` (or `identity`, or `issues,survey`): a table grant for a schema that is not on the server fails;
+- `cutover` takes the other hosts in `PP_DB_<STORE>_URL`; `mysql/switch.sh` writes one host for all four, so the settings are written by hand;
+- **backups are per instance**: `DUMP_SERVICE` and `DUMP_DATABASES` of `mysql/dump.sh`, one folder each. A plain `dump.sh` would save the empty schemas of the first server and call it a backup;
+- the deploy's automatic database upgrade and the daily backup timer assume one instance: change both before using this.
 
 ## Still open
-A secrets manager; the production server and its certificate; encryption at rest at the provider; separate instances; a penetration test (separate, owner and counsel).
+A secrets manager (no vendor chosen); the production server and its certificate (S-246); encryption at rest at the provider; a penetration test (separate, owner and counsel).

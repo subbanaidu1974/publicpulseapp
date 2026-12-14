@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPersonAsync, checkPin, getPersonAsync, pinCeiling } from "../../server/civic/identity/service";
@@ -16,6 +16,7 @@ import {
   CATEGORIES, PROMPTS, allowedRecordingUrl, createChannelsRouter, setRecordingFetcher, type ChannelDeps,
 } from "../../server/civic/channels/routes";
 import { callTtlMs, callStore } from "../../server/civic/channels/callstore";
+import { identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-ivr-media-"));
 process.env.CIVIC_MEDIA_DIR = mediaDir;
@@ -69,7 +70,7 @@ beforeEach(async () => {
   const r = await serve();
   chanServer = r.s; chan = r.url;
   person = await createPersonAsync({ phone: PHONE, pin: PIN, label: "Amma", consentVersion: "v1" });
-  getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?").run("DEMO-V-KLR", new Date().toISOString(), person.id);
+  await identityDb().run("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?", ["DEMO-V-KLR", new Date().toISOString(), person.id]);
 });
 afterEach(() => { chanServer.close(); setRecordingFetcher(null); vi.restoreAllMocks(); });
 
@@ -89,7 +90,7 @@ describe("IVR menu: all nine categories (S-146, S-148)", () => {
       const rec = await post("/ivr", { callId, digits: c.ivrDigit });
       expect(rec.body.state).toBe("record");
       const done = await post("/ivr", { callId, recording: `voice/${c.id}.wav` });
-      expect((getStore("issues").prepare("SELECT category FROM issue WHERE id=?").get(done.body.referenceId) as any).category).toBe(c.id);
+      expect((await issuesDb().get("SELECT category FROM issue WHERE id=?", [done.body.referenceId]) as any).category).toBe(c.id);
       clock += 1;
     }
     chanServer.close(); const fresh = await serve(); chanServer = fresh.s; chan = fresh.url;
@@ -111,7 +112,7 @@ describe("persisted call state (S-146)", () => {
       const next = await post("/ivr", { callId: body.callId, digits: "3" });
       expect(next.status).toBe(200);
       expect(next.body.state).toBe("survey");
-      const row = getStore("issues").prepare("SELECT * FROM ivr_call WHERE call_id=?").get(body.callId) as any;
+      const row = await issuesDb().get("SELECT * FROM ivr_call WHERE call_id=?", [body.callId]) as any;
       expect(row.state).toBe("survey");
       expect(JSON.stringify(row)).not.toContain("9123400001");
       expect(row.phone_enc).toMatch(/^v1\./);
@@ -128,7 +129,7 @@ describe("persisted call state (S-146)", () => {
       expect((await post("/ivr", { callId: body.callId })).status).toBe(200);
       clock += 2000;
       expect((await post("/ivr", { callId: body.callId })).status).toBe(404);
-      expect(getStore("issues").prepare("SELECT COUNT(*) c FROM ivr_call").get()).toMatchObject({ c: 0 });
+      expect(await issuesDb().get("SELECT COUNT(*) c FROM ivr_call")).toMatchObject({ c: 0 });
       const two = await post("/missed-call", { from: "9123400003" });
       expect(await callStore.prune(clock + callTtlMs() + 1)).toBe(1);
       expect((await post("/ivr", { callId: two.body.callId })).status).toBe(404);
@@ -172,7 +173,7 @@ describe("aggregator recordings go through the media route (S-146)", () => {
     const done = await finishCall(goodUrl);
     expect(done.body.state).toBe("done");
     expect(seen).toEqual([{ url: goodUrl, max: 3000 }]);
-    const issue = getStore("issues").prepare("SELECT voice_ref, photo_ref, reporter_id FROM issue WHERE id=?").get(done.body.referenceId) as any;
+    const issue = await issuesDb().get("SELECT voice_ref, photo_ref, reporter_id FROM issue WHERE id=?", [done.body.referenceId]) as any;
     expect(issue.reporter_id).toBe(reporterPseudonym(done.body.referenceId, person.id)); // the issues store holds a pseudonym, never the person id
     expect(issue.photo_ref).toBeNull();
     expect(issue.voice_ref).toMatch(/^media:[0-9a-f]{32}$/);
@@ -191,14 +192,14 @@ describe("aggregator recordings go through the media route (S-146)", () => {
     expect(r.status).toBe(400);
     expect(r.body.error).toBe("invalid_recording_host");
     expect(f).not.toHaveBeenCalled();
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue").get()).toMatchObject({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue")).toMatchObject({ c: 0 });
   });
 
   it("@E2E-161 content that is not audio is rejected (no issue, SMS points to the app) and the oversize cap holds", async () => {
     setRecordingFetcher(async () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50, 1)])); // a JPEG pretending to be a recording
     const notAudio = await finishCall(goodUrl);
     expect(notAudio.body).toMatchObject({ state: "goodbye", error: "recording_rejected" });
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue").get()).toMatchObject({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue")).toMatchObject({ c: 0 });
     expect(smsOutbox.at(-1)!.text).toMatch(/could not file/i);
 
     // the default fetcher streams with a hard cap (CIVIC_VOICE_MAX_BYTES = 3000)
@@ -208,13 +209,13 @@ describe("aggregator recordings go through the media route (S-146)", () => {
       String(input).startsWith("https://rec.aggregator.example") ? Promise.resolve(new Response(wav(6000))) : real(input, init)) as typeof fetch);
     const tooBig = await finishCall(goodUrl);
     expect(tooBig.body).toMatchObject({ state: "goodbye", error: "recording_rejected" });
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media").get()).toMatchObject({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue_media")).toMatchObject({ c: 0 });
   });
 
   it("@E2E-161 the legacy opaque key still works", async () => {
     const done = await finishCall("voice/legacy-1.wav");
     expect(done.body.state).toBe("done");
-    expect(getStore("issues").prepare("SELECT photo_ref, voice_ref FROM issue WHERE id=?").get(done.body.referenceId)).toMatchObject({ photo_ref: "voice/legacy-1.wav", voice_ref: null });
+    expect(await issuesDb().get("SELECT photo_ref, voice_ref FROM issue WHERE id=?", [done.body.referenceId])).toMatchObject({ photo_ref: "voice/legacy-1.wav", voice_ref: null });
   });
 });
 
@@ -234,7 +235,7 @@ describe("one lockout with the web sign-in (S-146)", () => {
     await post("/ivr", { callId: body.callId });
     await post("/ivr", { callId: body.callId, digits: "1" });
     for (let i = 0; i < 5; i++) await post("/ivr", { callId: body.callId, digits: "9999" });
-    const rows = getDb().prepare("SELECT failed, locked_until FROM pin_failures WHERE person_id=?").all(person.id) as any[];
+    const rows = await identityDb().all("SELECT failed, locked_until FROM pin_failures WHERE person_id=?", [person.id]) as any[];
     expect(rows).toHaveLength(1);
     expect(rows[0].locked_until).toBeTruthy();
     const p = (await getPersonAsync(person.id))!;
