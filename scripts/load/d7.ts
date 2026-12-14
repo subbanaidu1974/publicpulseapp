@@ -9,6 +9,7 @@
  *   D7_MYSQL_URL=mysql://root:<password>@127.0.0.1:<port> npm run load:d7                 the full run (about 15 minutes with the set-up)
  *   ... npm run load:d7 -- --smoke                                                          a short run that only shows the script works
  *   ... npm run load:d7 -- --label "what this machine is" --json out.json
+ *   ... npm run load:d7 -- --seconds 90 --bursts 3                                          a diagnostic run for profiling; never the D7 result
  *
  * The server is started by scripts/e2e-mysql-server.ts on port D7_PORT (default 3922), which DROPS and makes the databases e2e_<port>_* and the
  * users e2e_<port>_a_*. Localhost only. People come from the test-only seeding route (CIVIC_E2E_SEED=1); everything else is made and used through
@@ -28,7 +29,8 @@ export const LIMITS = { readP95Ms: 500, writeP95Ms: 1500, ratePerSecond: 30, sec
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : undefined; };
 const smoke = process.argv.includes("--smoke");
-const RUN = smoke ? { seconds: 30, persons: 80, issues: 40, bursts: 1 } : { seconds: LIMITS.seconds, persons: 3000, issues: 2000, bursts: LIMITS.bursts };
+const RUN = smoke ? { seconds: 30, persons: 80, issues: 40, bursts: 1 } : { seconds: Number(arg("seconds") ?? LIMITS.seconds), persons: 3000, issues: 2000, bursts: Number(arg("bursts") ?? LIMITS.bursts) };
+const kindOfRun = smoke ? "SMOKE RUN (not the D7 load)" : RUN.seconds === LIMITS.seconds && RUN.bursts === LIMITS.bursts ? "D7 run" : "DIAGNOSTIC RUN (not the D7 load)";
 
 type Kind = "read" | "write";
 interface Sample { kind: Kind; name: string; phase: "steady" | "burst"; status: number; ms: number; error?: string; code?: string }
@@ -255,10 +257,10 @@ async function main(): Promise<void> {
     const { samples, lateMs, hostCpu } = await run(w);
     const s = summarise(samples);
     const cpus = os.cpus();
-    const result = { label: arg("label") ?? "unlabelled: say what machine this was", startedAt, finishedAt: new Date().toISOString(), smoke, node: process.version,
+    const result = { kind: kindOfRun, label: arg("label") ?? "unlabelled: say what machine this was", startedAt, finishedAt: new Date().toISOString(), smoke, node: process.version,
       machine: `${os.platform()} ${os.release()}, ${cpus[0].model.trim()} x ${cpus.length}, ${Math.round(os.totalmem() / 2 ** 30)} GiB`,
       load: { ...LIMITS, seconds: RUN.seconds, bursts: RUN.bursts, persons: w.persons.length, issues: w.issues.length }, sentLateByAtMostMs: Math.round(lateMs), hostCpu, ...s };
-    console.log(`\n${smoke ? "SMOKE RUN (not the D7 load)" : "D7 run"}: ${result.label}\n${result.machine}; the sender was at most ${result.sentLateByAtMostMs} ms late; host CPU ${hostCpu.average}% on average, ${hostCpu.max}% at most`);
+    console.log(`\n${kindOfRun}: ${result.label}\n${result.machine}; the sender was at most ${result.sentLateByAtMostMs} ms late; host CPU ${hostCpu.average}% on average, ${hostCpu.max}% at most`);
     for (const r of s.rows) console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.phase} ${r.kind}s: ${r.requests} requests, p50 ${r.p50} ms, p95 ${r.p95} ms (limit ${r.limit}), p99 ${r.p99} ms, max ${r.max} ms, 5xx ${r.fiveXX}, no answer ${r.noAnswer}, 429 ${r.refused429}, other 4xx ${r.other4xx}`);
     console.log("by request (p50 / p95 ms):");
     for (const b of s.byName.sort((a, b) => b.p95 - a.p95)) console.log(`  ${b.name}: ${b.n}, ${b.p50} / ${b.p95}`);
