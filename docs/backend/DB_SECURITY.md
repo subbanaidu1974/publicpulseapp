@@ -49,15 +49,15 @@ Database secrets are read in one place, `server/data/secrets.ts` (`readSecret`, 
 ## Rotation
 | What | How | Interruption with one app container | Tried |
 |---|---|---|---|
-| Database password | `bash mysql/rotate-password.sh begin <who>`, check, `finish <who>` (`ALTER USER ... RETAIN CURRENT PASSWORD`, then `DISCARD OLD PASSWORD`; `mysql/secrets/` and `staging.env` are updated, so the `db-users` job keeps the new password) | about 1 s while the app restarts; with several servers restarted one by one, none | rehearsed locally with the app running |
+| Database password | `bash mysql/rotate-password.sh begin <who>`, check, `finish <who>` (`ALTER USER ... RETAIN CURRENT PASSWORD`, then `DISCARD OLD PASSWORD`; `mysql/secrets/` and `staging.env` are updated, so the `db-users` job keeps the new password) | about 1 to 4 s while the app restarts; with several servers restarted one by one, none | rehearsed locally with the app running |
 | Database certificate authority | `bash mysql/rotate-ca.sh prepare`, `switch`, `finish` (both authorities trusted, new certificate loaded with `ALTER INSTANCE RELOAD TLS`, old one dropped) | about 1 to 3 s at each of the three steps | rehearsed locally with the app running; after it the first authority no longer verifies the server |
 | Server certificate before it expires (825 days) | `bash mysql/server-cert.sh mysql/secrets/certs mysql`, then `ALTER INSTANCE RELOAD TLS` | none expected | the signing is rehearsed, this use of it is not |
-| A leaked database password | `bash mysql/rotate-password.sh leaked <who>` (changed, old one discarded, that user's sessions ended, app restarted); keep the server log first | about 2 to 5 s; 11 to 14 s for the whole step | rehearsed locally |
+| A leaked database password | `bash mysql/rotate-password.sh leaked <who>` (changed, old one discarded, that user's sessions ended, app restarted); keep the server log first | about 2 to 5 s; 10 to 14 s for the whole step | rehearsed locally |
 | MySQL root password | change it in MySQL, in `mysql/secrets/root.env` and `jobs.env`, recreate the `mysql` container (its health check signs in with it) | the database restarts | not tried |
 | Application keys (phone hash, encryption, pseudonyms) | the key versions and rehash procedure in `docs/PROVIDERS.md`; they protect the same data in SQLite and MySQL | none | tested on SQLite; the rehash statements also on MySQL |
 | The audit key | do not rotate: it would break verification of the existing chain | - | - |
 
-The rehearsal is `deploy/mysql/drills/rehearse.sh main` (2026-12-13, developer laptop, throwaway data). Rotate database passwords on a schedule the owner sets, and at once when a person with access leaves. No schedule is enforced by code.
+The rehearsal is `deploy/mysql/drills/rehearse.sh main` (2026-12-13 and 14, developer laptop, throwaway data). Rotate database passwords on a schedule the owner sets, and at once when a person with access leaves. No schedule is enforced by code.
 
 ## Audit and identity on their own instances
 Optional. `deploy/mysql/drills/rehearse.sh separate` runs it locally: audit on one extra MySQL, identity on another, the other two stores on the first, and the identity and audit passwords from mounted files. What differs from one instance:

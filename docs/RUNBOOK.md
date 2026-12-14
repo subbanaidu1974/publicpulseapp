@@ -109,11 +109,11 @@ The stores held a handful of rows, so this proves the commands work and says not
 | Loss | What to do | Rehearsed |
 |---|---|---|
 | App server, volume intact | Start the image elsewhere with the same volume and `CIVIC_*` settings, check `/readyz` (200 only when the database is reachable, no migration is pending or drifted and the audit chain is not alarming; `docs/DEPLOYMENT.md` section 11), move the proxy. With several servers the proxy skips one that fails `/readyz` (`proxy_next_upstream`); replace it | no (several servers behind the proxy: `npm run deploy:rehearse`) |
-| Database server, with a replica | Promote the replica (below) | locally, once |
+| Database server, with a replica | Promote the replica (below) | locally (15 s from the primary being killed to a sign-in) |
 | Database server, no replica | Restore the newest dump into an empty server (section 13, "Restore"). On another host, its certificate must name the host you use (`mysql/server-cert.sh`), and the `PP_DB_<STORE>_URL` settings must point at it | locally, onto the same host name |
 | Read replica of the issue lists | Lists read `CIVIC_ISSUES_READ_DB_URL` and fall back to the primary if the replica errors (`docs/backend/READ_PERFORMANCE.md`). Unset the variable to stop trying it | no. **Open decision for the owner:** a replica can show an issue for a short time after a moderator took it down |
 
-**No replica exists on any server.** Setting one up and promoting it was rehearsed once on one machine (`deploy/mysql/drills/rehearse.sh main`, the steps and exact statements are its "failover to a replica" part):
+**No replica exists on any server.** Setting one up and promoting it was rehearsed on one machine (`deploy/mysql/drills/rehearse.sh main`, the steps and exact statements are its "failover to a replica" part):
 
 1. Set up, before anything fails: a second MySQL with its own `--server-id`, the same init SQL and a certificate for its name (`mysql/server-cert.sh`); a `pp_repl` user (`REPLICATION SLAVE`, `REQUIRE SSL`) on the primary; `CHANGE REPLICATION SOURCE TO ... SOURCE_SSL=1, SOURCE_SSL_VERIFY_SERVER_CERT=1` (its password may have at most 32 characters); seed it with `mysqldump --single-transaction --source-data=1` of the four databases (the same trigger clean-up as `mysql/dump.sh`); run the `db-users` job against it (a dump holds no users); `START REPLICA`; `SET PERSIST super_read_only = ON`.
 2. Watch `SHOW REPLICA STATUS`: both threads running, `Seconds_Behind_Source` near 0. Nothing watches it for you.
@@ -127,7 +127,7 @@ Replication is asynchronous: the last transactions before a crash can be lost, a
 
 - Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out). The staging set-up's `mysql/secrets/backup.key` is a second backup key with the same rules: keep the old one as long as a dump made with it exists. Not rehearsed.
 - Phone hash, pseudonyms, session and other per-purpose keys: `docs/PROVIDERS.md` section "Rotation" lists what each costs and the online procedure (`rotate`, dry run of `rehashTable`, real run, `retire`). The `audit` purpose is not rotated. Tested in `tests/civic/hardening/rotation.test.ts`; never done on production data.
-- Database passwords, staging set-up (`deploy` folder; `<who>` is `identity`, `issues`, `survey`, `audit`, `audit_redact`, `audit_verify` or `migrate`). **Rehearsed locally with the app running; never on a server.** One app container, so `/readyz` was not 200 for about 1 s while it restarted.
+- Database passwords, staging set-up (`deploy` folder; `<who>` is `identity`, `issues`, `survey`, `audit`, `audit_redact`, `audit_verify` or `migrate`). **Rehearsed locally with the app running; never on a server.** One app container, so `/readyz` was not 200 for about 1 to 4 s while it restarted.
 
 ```sh
 bash mysql/rotate-password.sh begin <who>    # new password, old one still accepted; secrets files and staging.env updated, app restarted
@@ -136,7 +136,7 @@ bash mysql/rotate-password.sh finish <who>   # the old password stops working
 ```
 
   Copy `deploy/mysql/` to the server first: a deploy sends only `dump.sh`. With several servers, or an app set up another way: `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`, give each server the new `PP_DB_<STORE>_PASSWORD` (or `_FILE`, `docs/backend/DB_SECURITY.md`) and restart them one at a time, then `ALTER USER u DISCARD OLD PASSWORD` (the statements are tested in `tests/backend/dbSecurity.test.ts`; the rolling restart for this was not rehearsed). Change `PP_MIGRATE_<NAME>_PASSWORD` of the migration job with them.
-- A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 11 to 14 s, `/readyz` was not 200 for 2 to 5 s of it.
+- A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 10 to 14 s, `/readyz` was not 200 for 2 to 5 s of it.
 - Database certificate authority: `bash mysql/rotate-ca.sh prepare`, then `switch`, then `finish`, checking the site between them. **Rehearsed locally with the app running:** 1 to 3 s of `/readyz` failures per step, and afterwards the first authority no longer verified the server. Keep a copy of `mysql/secrets/` until you have finished. A replica or a second database server needs its own new certificate between `prepare` and `finish`.
 - MySQL root password: not scripted and not rehearsed (`docs/backend/DB_SECURITY.md`).
 - The audit key is never rotated (it would break verification of the chain).
@@ -185,7 +185,7 @@ bash mysql/app-volume.sh load <pp-app-...tar.gz.enc>
 $DC up -d --wait app                          # then /readyz, sign in
 ```
 
-In the rehearsal of 2026-12-13 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 s, and about 3 minutes from empty volumes to a signed-in user, with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
+In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 3 to 5 minutes from empty volumes to a signed-in user (the slower run with a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
 
 **Without a copy of the app volume** (rehearsed): the app refuses to start ("is not a copy of the SQLite store"), because the new volume has no record that the stores were switched. After restoring MySQL as above, write the record and start:
 
