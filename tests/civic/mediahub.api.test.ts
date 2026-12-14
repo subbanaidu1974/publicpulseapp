@@ -3,10 +3,11 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { addSource, mediaRouter, resolveReport } from "../../server/civic/mediahub";
 import { closeIdempotencyStore, idempotencyStore } from "../../server/http/idempotency";
 import { mkPerson } from "./notify/helpers";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -28,7 +29,7 @@ const admin = async () => { const p = await mkPerson(); await grantRoleAsync("sy
 const when = (n: number) => new Date(Date.UTC(2026, 10, 26, 10, 0, n));
 const source = (by: string, n: number, sameTime = false) => addSource(by, { kind: "news", name_en: "Outlet " + n, site_url: `https://o${n}.example.net/`, feed_url: `https://o${n}.example.net/feed.xml`, allow: "headline", state: "AP" }, when(sameTime ? 0 : n));
 const liveChannel = (by: string, n: number) => addSource(by, { kind: "live", name_en: "Channel " + n, site_url: `https://c${n}.example.net/`, state: "AP" }, when(n));
-const reportCount = () => (getDb().prepare("SELECT COUNT(*) c FROM mhub_reports").get() as { c: number }).c;
+const reportCount = async () => (await identityDb().get("SELECT COUNT(*) c FROM mhub_reports") as { c: number }).c;
 
 /** Follows next_cursor to the end and returns every row, checking each page's size. */
 async function walk(path_: string, field: string, token: string, limit: number): Promise<{ id: string }[]> {
@@ -81,9 +82,9 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
     for (const [i, id] of ids.entries()) {
       const u = await mkPerson();
       expect((await call("POST", "/m/report", u.token, { kind: "live", id, reason: "broken" })).status).toBe(201);
-      getDb().prepare("UPDATE mhub_reports SET created_at = ? WHERE item_id = ?").run(when(i).toISOString(), id);
+      await identityDb().run("UPDATE mhub_reports SET created_at = ? WHERE item_id = ?", [when(i).toISOString(), id]);
     }
-    const newest = (getDb().prepare("SELECT id FROM mhub_reports WHERE item_id = ?").get(ids[3]) as { id: string }).id;
+    const newest = (await identityDb().get("SELECT id FROM mhub_reports WHERE item_id = ?", [ids[3]]) as { id: string }).id;
     await resolveReport(b.id, newest, "dismiss");
     const old = await call("GET", "/m/admin/reports", a.token);
     expect(Object.keys(old.json)).toEqual(["reports"]);
@@ -107,7 +108,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
     const body = { kind: "live", id, reason: "broken" }, key = { "idempotency-key": crypto.randomUUID() };
     expect(await call("POST", "/m/report", u.token, body, key)).toEqual({ status: 201, json: { ok: true }, replayed: null });
     expect(await call("POST", "/m/report", u.token, body, key)).toEqual({ status: 201, json: { ok: true }, replayed: "true" });
-    expect(reportCount()).toBe(1);
+    expect(await reportCount()).toBe(1);
     expect(await call("POST", "/m/report", u.token, { ...body, reason: "other" }, key)).toMatchObject({ status: 422, json: { code: "idempotency_key_reused" } });
     expect(await call("POST", "/m/report", u.token, body)).toMatchObject({ status: 409, json: { code: "already_reported", error: "already_reported" } });
     expect(await (await idempotencyStore()).count()).toBe(1);
@@ -120,7 +121,7 @@ describe("media hub on the shared API helpers (S-265) @E2E-374", () => {
     const all = await Promise.all(Array.from({ length: 8 }, () => call("POST", "/m/report", u.token, { kind: "live", id, reason: "wrong" }, key)));
     expect(all.filter((r) => r.status === 201 && !r.replayed)).toHaveLength(1);
     expect(all.every((r) => r.status === 201 || (r.status === 409 && r.json.code === "idempotency_in_progress"))).toBe(true);
-    expect(reportCount()).toBe(1);
+    expect(await reportCount()).toBe(1);
     expect(await (await idempotencyStore()).count()).toBe(1);
   });
 

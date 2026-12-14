@@ -3,11 +3,12 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { resetExportRate } from "../../server/civic/issues/public";
 import { representativesRouter, MockGrievanceAdapter, setGrievanceAdapter, validateTicket, schemeRegistry, GRIEVANCE_CONTRACT } from "../../server/civic/representatives";
+import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -25,7 +26,7 @@ afterEach(() => { setGrievanceAdapter(null); delete process.env.CIVIC_REP_REPLIE
 
 async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES (?,?,?,?)").run(id, "T1", now, now);
+  await identityDb().run("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES (?,?,?,?)", [id, "T1", now, now]);
   return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown) {
@@ -65,7 +66,7 @@ describe("representative reply (S-145)", () => {
     expect(strip(after.body)).toEqual(strip(before.body));
     // no identity of the representative in the public payload
     expect(after.text).not.toContain(rep.id);
-    expect(JSON.stringify(getStore("issues").prepare("SELECT * FROM rep_reply").all())).not.toContain(rep.id); // pseudonymous author only
+    expect(JSON.stringify(await issuesDb().all("SELECT * FROM rep_reply"))).not.toContain(rep.id); // pseudonymous author only
   });
 
   it("refuses citizens, representatives of another constituency, and issues that are not public", async () => {
@@ -77,7 +78,7 @@ describe("representative reply (S-145)", () => {
     const out = await call(wrong.token, "POST", `/representatives/issues/${id}/reply`, { text: TEXT });
     expect(out.status).toBe(403);
     expect(out.body.code).toBe("outside_scope");
-    expect(getStore("audit").prepare("SELECT COUNT(*) c FROM audit_log WHERE action = 'scope.denied'").get()).toEqual({ c: 1 });
+    expect(await auditDb().get("SELECT COUNT(*) c FROM audit_log WHERE action = 'scope.denied'")).toEqual({ c: 1 });
     const none = await politician();
     expect((await call(none.token, "POST", `/representatives/issues/nope/reply`, { text: TEXT })).status).toBe(404);
     const held = await report("DEMO-V-KLR", "Mr Ramesh Kumar took a bribe");
@@ -118,7 +119,7 @@ describe("representative reply (S-145)", () => {
     const pub = (await call(null, "GET", `/issues/${id}`)).body.official_reply;
     expect(pub).toMatchObject({ version: 2, edited: true, text: expect.stringContaining("Friday"), posted_at: expect.any(String) });
     expect(pub.history).toEqual([{ version: 1, text: TEXT, at: expect.any(String) }]);
-    const rows = getStore("issues").prepare("SELECT version, body, status FROM rep_reply WHERE issue_id = ? ORDER BY version").all(id) as { version: number; body: string; status: string }[];
+    const rows = await issuesDb().all("SELECT version, body, status FROM rep_reply WHERE issue_id = ? ORDER BY version", [id]) as { version: number; body: string; status: string }[];
     expect(rows.map((r) => [r.version, r.body === TEXT || r.body.includes("Friday")])).toEqual([[1, true], [2, true]]); // v1 is untouched
     const mine = await call(rep.token, "GET", `/representatives/issues/${id}/reply/mine`);
     expect(mine.body.versions.map((v: { version: number }) => v.version)).toEqual([1, 2]);
@@ -147,9 +148,9 @@ describe("representative reply (S-145)", () => {
     expect((await call(mod.token, "POST", `/representatives/replies/${rid}/review`, { decision: "hold" })).body.code).toBe("note_required");
     expect((await call(mod.token, "POST", `/representatives/replies/${rid}/review`, { decision: "remove", note: "names a private person" })).body.status).toBe("removed");
     expect((await call(null, "GET", `/issues/${id}`)).body.official_reply).toMatchObject({ version: 1 });
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM rep_reply WHERE issue_id = ?").get(id)).toEqual({ c: 2 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM rep_reply WHERE issue_id = ?", [id])).toEqual({ c: 2 });
     // every step is in the audit chain, and no reply text is
-    const meta = (getStore("audit").prepare("SELECT action, meta FROM audit_log WHERE action LIKE 'representative.%'").all() as { action: string; meta: string }[]);
+    const meta = (await auditDb().all("SELECT action, meta FROM audit_log WHERE action LIKE 'representative.%'") as { action: string; meta: string }[]);
     expect(meta.map((m) => m.action)).toEqual(expect.arrayContaining(["representative.reply.post", "representative.reply.revise", "representative.reply.review"]));
     expect(JSON.stringify(meta)).not.toContain("Ramesh");
     expect(verifyAuditChain().ok).toBe(true);
@@ -191,7 +192,7 @@ describe("grievance-system adapter contract (S-145, mock only)", () => {
     const bad = await call(rep.token, "POST", `/representatives/issues/${id}/grievance`, {});
     expect(bad.status).toBe(502);
     expect(bad.body.code).toBe("grievance_system_error");
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM grievance_link").get()).toEqual({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM grievance_link")).toEqual({ c: 0 });
     const ok = await call(rep.token, "POST", `/representatives/issues/${id}/grievance`, {});
     expect(ok.status).toBe(201);
     expect(ok.body).toMatchObject({ created: true, system: "mock", reference: "MOCK-0001", status: "received" });

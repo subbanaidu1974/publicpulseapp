@@ -1,18 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getDb, getStore, migrate, pendingErasureCountAsync,
-  registerErasureSubjectsAsync, registerStoreErasureHookAsync, resetDbForTests, runErasureHooksAsync, runInStore, verifyAuditChain,
-} from "../../server/civic/core";
-import { identityDb } from "../../server/civic/core/asyncBridge";
+import { auditAsync, collectErasureSubjectsAsync, drainErasureOutboxAsync, enqueueStoreErasureAsync, getStore, migrate, pendingErasureCountAsync, registerErasureSubjectsAsync, registerStoreErasureHookAsync, resetDbForTests, runErasureHooksAsync, verifyAuditChain } from "../../server/civic/core";
 import { createPersonAsync, deleteAccountAsync } from "../../server/civic/identity/service";
+import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 /** S-250: the cross-store part of an erasure. Test hooks stand in for the modules. A store's hooks stand or fall together. */
 let failSecond = false;
 const ran: string[] = [];
 const issues = () => getStore("issues");
-const names = () => (issues().prepare("SELECT name FROM zz_erase ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-const auditActions = () => (getStore("audit").prepare("SELECT action FROM audit_log ORDER BY seq").all() as { action: string }[]).map((r) => r.action);
-const outbox = () => getDb().prepare("SELECT attempts, last_error, stores_done FROM erasure_outbox").all() as { attempts: number; last_error: string | null; stores_done: number }[];
+const names = async () => (await issuesDb().all("SELECT name FROM zz_erase ORDER BY name") as { name: string }[]).map((r) => r.name);
+const auditActions = async () => (await auditDb().all("SELECT action FROM audit_log ORDER BY seq") as { action: string }[]).map((r) => r.action);
+const outbox = async () => await identityDb().all("SELECT attempts, last_error, stores_done FROM erasure_outbox") as { attempts: number; last_error: string | null; stores_done: number }[];
 const queue = () => enqueueStoreErasureAsync("p1", ["mine"], identityDb());
 
 registerStoreErasureHookAsync("issues", "zz.first", async (subjects, db) => {
@@ -27,9 +24,9 @@ registerStoreErasureHookAsync("issues", "zz.second", async (_subjects, db) => {
   await auditAsync("system", "zz.erased", "zz:second");
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   resetDbForTests(); migrate(); failSecond = false; ran.length = 0;
-  issues().exec("CREATE TABLE zz_erase (name TEXT PRIMARY KEY); INSERT INTO zz_erase VALUES ('mine'), ('second'), ('other');");
+  await issuesDb().exec("CREATE TABLE zz_erase (name TEXT PRIMARY KEY); INSERT INTO zz_erase VALUES ('mine'), ('second'), ('other');");
 });
 
 describe("store erasure hooks on the data layer (S-250) @E2E-305", () => {
@@ -50,9 +47,9 @@ describe("store erasure hooks on the data layer (S-250) @E2E-305", () => {
     expect(r).toMatchObject({ done: 1, failed: 0 });
     expect(r.storeHooks.slice(0, 2)).toEqual(["zz.first", "zz.second"]);
     expect(ran).toEqual(["first", "second"]);
-    expect(names()).toEqual(["other"]);
+    expect(await names()).toEqual(["other"]);
     expect(await pendingErasureCountAsync()).toBe(0);
-    expect(auditActions()).toContain("zz.erased");
+    expect(await auditActions()).toContain("zz.erased");
     expect(verifyAuditChain().ok).toBe(true);
   });
 
@@ -60,14 +57,14 @@ describe("store erasure hooks on the data layer (S-250) @E2E-305", () => {
     await queue();
     failSecond = true;
     expect(await drainErasureOutboxAsync()).toMatchObject({ done: 0, failed: 1 });
-    expect(names()).toEqual(["mine", "other", "second"]); // the first hook's delete was undone too
-    expect(outbox()).toEqual([{ attempts: 1, last_error: "boom in the second hook", stores_done: 0 }]);
-    expect(auditActions()).not.toContain("zz.erased");
+    expect(await names()).toEqual(["mine", "other", "second"]); // the first hook's delete was undone too
+    expect(await outbox()).toEqual([{ attempts: 1, last_error: "boom in the second hook", stores_done: 0 }]);
+    expect(await auditActions()).not.toContain("zz.erased");
     // The store is not left inside a transaction: a normal one still works.
-    runInStore("issues", () => issues().prepare("INSERT INTO zz_erase VALUES ('later')").run());
+    await issuesDb().tx(async (t) => { await t.run("INSERT INTO zz_erase VALUES ('later')"); });
     failSecond = false;
     expect(await drainErasureOutboxAsync()).toMatchObject({ done: 1, failed: 0 });
-    expect(names()).toEqual(["later", "other"]);
+    expect(await names()).toEqual(["later", "other"]);
   });
 
   it("two drains at once work a row once", async () => {
@@ -85,7 +82,7 @@ describe("store erasure hooks on the data layer (S-250) @E2E-305", () => {
     const r = await deleteAccountAsync(p.id);
     expect(r.pending_cross_store).toBe(false);
     expect(r.hooks).toEqual(expect.arrayContaining(["core.roles", "zz.first", "zz.second"]));
-    expect(names()).toEqual(["other"]);
+    expect(await names()).toEqual(["other"]);
     expect(await runErasureHooksAsync("nobody")).toEqual(expect.arrayContaining(["zz.first", "zz.second"]));
   });
 });

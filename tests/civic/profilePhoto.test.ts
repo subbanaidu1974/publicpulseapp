@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getStore, migrate, resetDbForTests, runErasureHooksAsync } from "../../server/civic/core";
+import { migrate, resetDbForTests, runErasureHooksAsync } from "../../server/civic/core";
 import { createProfilePhotoRouter } from "../../server/civic/identity/profilePhoto";
 import { clock, sweep } from "../../server/civic/issues/service";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 
 /** Optional profile photo (@E2E-281): owner only, replaced not stacked, scrubbed of metadata, kept while the account lives, gone with it. */
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-photo-"));
@@ -64,7 +65,7 @@ describe("profile photo", () => {
   it("a new photo replaces the old one instead of stacking, and delete removes it", async () => {
     await put("p1", jpeg(100)); await put("p1", jpeg(200));
     expect(files()).toHaveLength(1);
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media WHERE issue_id LIKE 'profile:%'").get()).toMatchObject({ c: 1 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue_media WHERE issue_id LIKE 'profile:%'")).toMatchObject({ c: 1 });
     const d = await fetch(base, { method: "DELETE", headers: { "x-person": "p1" } });
     expect(await d.json()).toMatchObject({ ok: true, removed: true });
     expect(files()).toEqual([]);

@@ -9,6 +9,7 @@ import {
   type Fetcher,
 } from "../../server/civic/mediahub";
 import { mkPerson } from "./notify/helpers";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 // Every feed here is a stand-in function or a local address: nothing outside is contacted.
 let server: Server;
@@ -41,7 +42,7 @@ async function outlet(n: number, o: { state?: string; lang?: string; allow?: str
   return s.id;
 }
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, json: await r.json(), cache: r.headers.get("cache-control") }; };
-const rows = () => getDb().prepare("SELECT title, link, snippet, is_video FROM mhub_news ORDER BY title").all() as { title: string; link: string; snippet: string | null; is_video: number }[];
+const rows = async () => await identityDb().all("SELECT title, link, snippet, is_video FROM mhub_news ORDER BY title") as { title: string; link: string; snippet: string | null; is_video: number }[];
 
 describe("scheduled refresh: one pass, bounded, backing off (S-288) @E2E-455", () => {
   it("callers that arrive while a pass runs share it, each feed is read once, and never more than four at a time", async () => {
@@ -90,7 +91,7 @@ describe("scheduled refresh: one pass, bounded, backing off (S-288) @E2E-455", (
     const id = await outlet(1);
     const limited = (retry: string): Fetcher => async () => answer(429, "", { "retry-after": retry });
     for (const [retry, wait] of [["7200", 2 * HOUR], [after(3 * HOUR).toUTCString(), 3 * HOUR], ["999999", 6 * HOUR]] as const) {
-      getDb().prepare("UPDATE mhub_sources SET fail_count = 0 WHERE id = ?").run(id);
+      await identityDb().run("UPDATE mhub_sources SET fail_count = 0 WHERE id = ?", [id]);
       await expect(refreshSource(id, limited(retry), NOW)).rejects.toThrow(/429/);
       expect((await getSource(id)).next_fetch_at, retry).toBe(after(wait).toISOString());
     }
@@ -118,8 +119,8 @@ describe("scheduled refresh: one pass, bounded, backing off (S-288) @E2E-455", (
     expect(job).toMatchObject({ intervalMs: 5 * MIN, runAtStartMs: 5000 });
     const id = await outlet(1, { at: new Date() });
     // the job uses the default fetcher, so the stand-in for the outlet is a local address
-    getDb().prepare("UPDATE mhub_sources SET feed_url = ? WHERE id = ?").run(base + "/m/preview", id);
-    getDb().prepare("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES ('old',?,'Old story','https://o1.example.net/old',?,?)").run(id, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+    await identityDb().run("UPDATE mhub_sources SET feed_url = ? WHERE id = ?", [base + "/m/preview", id]);
+    await identityDb().run("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES ('old',?,'Old story','https://o1.example.net/old',?,?)", [id, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"]);
     startJobs({ force: true, jobs: [{ ...job, runAtStartMs: 10 } as JobDef] });
     await vi.waitFor(() => expect(jobsStatus().jobs[0]).toMatchObject({ runs: 1, lastOk: true, lastResult: { deleted: { videos: 0, headlines: 1, counts: 0 } } }), { timeout: 20_000 });
     expect((await getSource(id)).last_fetch_at).not.toBeNull();
@@ -128,26 +129,26 @@ describe("scheduled refresh: one pass, bounded, backing off (S-288) @E2E-455", (
   });
 
   it("the public reads write the preview setting only when it or the database changed", async () => {
-    const note = () => (getDb().prepare("SELECT enabled, enabled_at FROM mhub_sources WHERE id = 'cand-live-dw'").get() as { enabled: number; enabled_at: string | null });
+    const note = async () => (await identityDb().get("SELECT enabled, enabled_at FROM mhub_sources WHERE id = 'cand-live-dw'") as { enabled: number; enabled_at: string | null });
     process.env.CIVIC_PREVIEW_SOURCES = "1";
     await get("/m/live");
-    expect(note().enabled).toBe(1);
-    getDb().prepare("UPDATE mhub_sources SET enabled = 0, enabled_by = NULL, permission_note = NULL WHERE id = 'cand-live-dw'").run();
+    expect((await note()).enabled).toBe(1);
+    await identityDb().run("UPDATE mhub_sources SET enabled = 0, enabled_by = NULL, permission_note = NULL WHERE id = 'cand-live-dw'");
     await get("/m/live");
-    expect(note().enabled, "a second read writes nothing").toBe(0);
+    expect((await note()).enabled, "a second read writes nothing").toBe(0);
     resetDbForTests(); migrate();
     await get("/m/live");
-    expect(note().enabled, "a new database is applied").toBe(1);
+    expect((await note()).enabled, "a new database is applied").toBe(1);
     delete process.env.CIVIC_PREVIEW_SOURCES;
     await get("/m/live");
-    expect(note().enabled).toBe(0);
+    expect((await note()).enabled).toBe(0);
   });
 });
 
 describe("the new columns and the languages of the loaded sources (S-291) @E2E-456", () => {
   it("every loaded source has a language; an admin may give one, and a wrong one is refused", async () => {
     for (const [id, lang] of [["cand-ntv", "te"], ["cand-yt-etv", "te"], ["cand-live-abn", "te"], ["cand-feed-pib", "hi"], ["cand-live-sansad", "hi"], ["cand-hindu-ap", "en"], ["cand-live-dw", "en"]]) expect((await getSource(id)).lang, id).toBe(lang);
-    expect((getDb().prepare("SELECT COUNT(*) c FROM mhub_sources WHERE lang IS NULL").get() as { c: number }).c).toBe(0);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM mhub_sources WHERE lang IS NULL") as { c: number }).c).toBe(0);
     expect((await getSource(await outlet(1))).lang).toBeNull();
     expect((await getSource(await outlet(2, { lang: "hi" }))).lang).toBe("hi");
     await expect(outlet(3, { lang: "fr" })).rejects.toThrow(/lang must be/);
@@ -156,7 +157,7 @@ describe("the new columns and the languages of the loaded sources (S-291) @E2E-4
   it("the admin list shows language, failures and next try, and never the validators", async () => {
     const a = await admin(), id = await outlet(1, { lang: "te" });
     await expect(refreshSource(id, async () => answer(500), NOW)).rejects.toThrow(/500/);
-    getDb().prepare("UPDATE mhub_sources SET etag = 'x', last_modified = 'y' WHERE id = ?").run(id);
+    await identityDb().run("UPDATE mhub_sources SET etag = 'x', last_modified = 'y' WHERE id = ?", [id]);
     const r = await fetch(base + "/m/admin/sources", { headers: { authorization: "Bearer " + a.token } });
     const s = ((await r.json()) as { sources: Record<string, unknown>[] }).sources.find((x) => x.id === id)!;
     expect(s).toMatchObject({ lang: "te", fail_count: 1, next_fetch_at: after(15 * MIN).toISOString() });
@@ -178,12 +179,12 @@ describe("videos do not persist (S-292) @E2E-457", () => {
   it("only items inside their window are stored, videos without a snippet, and a deleted video does not come back", async () => {
     const id = await outlet(1, { allow: "snippet" });
     expect(await refreshSource(id, feed(xml), NOW)).toEqual({ added: 3 });
-    expect(rows().map((r) => [r.title, r.is_video, r.snippet])).toEqual([["A recent headline", 0, "Words about the story"], ["A recent short", 1, null], ["A recent video", 1, null]]);
+    expect((await rows()).map((r) => [r.title, r.is_video, r.snippet])).toEqual([["A recent headline", 0, "Words about the story"], ["A recent short", 1, null], ["A recent video", 1, null]]);
     expect(await pruneNews(after(2 * HOUR))).toMatchObject({ videos: 1, headlines: 0 }); // the short is now 13 hours old
     expect(await refreshSource(id, feed(xml), after(2 * HOUR))).toEqual({ added: 0 });
-    expect(rows().map((r) => r.title)).toEqual(["A recent headline", "A recent video"]);
+    expect((await rows()).map((r) => r.title)).toEqual(["A recent headline", "A recent video"]);
     expect(await pruneNews(after(8 * 24 * HOUR))).toMatchObject({ videos: 1, headlines: 1 });
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 
   it("old click counts of deleted items go; a pasted video lasts twelve hours", async () => {
@@ -194,11 +195,11 @@ describe("videos do not persist (S-292) @E2E-457", () => {
     expect(item).toMatchObject({ title: "Pasted video", youtube: "aaaaaaaaaaa", lang: "te" });
     await countClick("news", item.id, NOW);
     await pruneNews(after(13 * HOUR));
-    expect(rows()).toEqual([]);
-    const counts = () => (getDb().prepare("SELECT COUNT(*) c FROM mhub_counts").get() as { c: number }).c;
-    expect(counts()).toBe(1);
+    expect(await rows()).toEqual([]);
+    const counts = async () => (await identityDb().get("SELECT COUNT(*) c FROM mhub_counts") as { c: number }).c;
+    expect(await counts()).toBe(1);
     await pruneNews(after(8 * 24 * HOUR));
-    expect(counts()).toBe(0);
+    expect(await counts()).toBe(0);
   });
 });
 
@@ -209,7 +210,7 @@ describe("the watch and news reads (S-293) @E2E-458", () => {
   it("/watch: videos of the last 12 hours, newest first, by state, with the progress of the first read", async () => {
     const ap = await outlet(1, { lang: "te", at: ago(1) }), tg = await outlet(2, { state: "TG", at: ago(1) });
     // marked as just tried, so that the reads below do not start a pass of their own
-    getDb().prepare("UPDATE mhub_sources SET last_fetch_at = ?").run(new Date().toISOString());
+    await identityDb().run("UPDATE mhub_sources SET last_fetch_at = ?", [new Date().toISOString()]);
     const empty = await get("/m/watch?limit=5");
     expect(empty.cache).toBe("no-store");
     expect(empty.json).toEqual({ items: [], window_hours: 12, updated_at: null, sources_pending: 2 });
@@ -230,7 +231,7 @@ describe("the watch and news reads (S-293) @E2E-458", () => {
     const insert = getDb().prepare("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)");
     const sources: string[] = [];
     for (let n = 1; n <= 17; n++) sources.push(await outlet(n, { at: ago(1) }));
-    getDb().prepare("UPDATE mhub_sources SET last_fetch_at = ?, last_ok_at = ?").run(ago(0).toISOString(), ago(0).toISOString());
+    await identityDb().run("UPDATE mhub_sources SET last_fetch_at = ?, last_ok_at = ?", [ago(0).toISOString(), ago(0).toISOString()]);
     for (const [s, id] of sources.entries()) for (let n = 0; n < 12; n++) insert.run(`${s}-${n}`, id, `Story ${s}-${n}`, `https://o.example.net/${s}-${n}`, ago(60 + n * 20 + s).toISOString(), ago(1).toISOString());
     insert.run("same-link", sources[1], "Another title", "https://o.example.net/0-0", ago(30).toISOString(), ago(1).toISOString());
     insert.run("same-title", sources[2], "  STORY 0-1 ", "https://o.example.net/other", ago(30).toISOString(), ago(1).toISOString());

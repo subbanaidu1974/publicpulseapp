@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DevKeyProvider, getDb, getKeys, migrate, resetDbForTests, setKeyProvider, setSmsProvider } from "../../../server/civic/core";
+import { DevKeyProvider, getKeys, migrate, resetDbForTests, setKeyProvider, setSmsProvider } from "../../../server/civic/core";
 import { setAttestationVerifier } from "../../../server/civic/identity/network";
 import { getNumberIntelligence, isDevNumberIntelligence, setNumberIntelligence } from "../../../server/civic/identity/service";
 import { assertProductionSafe, productionProblems } from "../../../server/civic/guards";
@@ -17,6 +17,7 @@ import { startMockKmsServer, type MockKmsServer } from "../../../server/civic/pr
 import { startMockSmsServer, type MockSmsServer } from "../../../server/civic/providers/mock/smsServer";
 import { HttpSmsProvider, SmsTemplateRegistry, defaultCivicTemplates, getSmsGateway, setSmsGateway } from "../../../server/civic/providers/sms";
 import { setProviderLogger, signedHeaders } from "../../../server/civic/providers/util";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 const ENV = ["NODE_ENV", "CIVIC_ENV", "CIVIC_SWEEP", "CIVIC_JOBS", "CIVIC_ALLOW_DEMO", "CIVIC_GENERATED_DIR", "CIVIC_DEV_MASTER_KEY", "CIVIC_ANCHOR_URL", "CIVIC_ANCHOR_SECRET", "CIVIC_ALLOW_NO_ATTESTATION",
   "CIVIC_KMS_URL", "CIVIC_KMS_SECRET", "CIVIC_KMS_KEK_ID", "CIVIC_SMS_URL", "CIVIC_SMS_SECRET", "CIVIC_SMS_RECEIPT_SECRET", "CIVIC_SMS_RECEIPT_URL", "CIVIC_SMS_TEMPLATES_FILE", "CIVIC_NUMINTEL_URL", "CIVIC_NUMINTEL_SECRET"];
@@ -179,7 +180,7 @@ describe("provider installation from the environment (S-62/63/64)", () => {
       expect((await gw.status(r.idempotencyKey))!.state).toBe("delivered");
       const bad = await fetch(base + "/channels/sms-receipt", { method: "POST", headers: signedHeaders("nope", body), body });
       expect(bad.status).toBe(401);
-      expect((getDb().prepare("SELECT COUNT(*) c FROM sms_ledger").get() as { c: number }).c).toBe(1);
+      expect((await identityDb().get("SELECT COUNT(*) c FROM sms_ledger") as { c: number }).c).toBe(1);
     } finally { srv.closeAllConnections?.(); srv.close(); }
   });
 

@@ -3,11 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import {
-  HttpWitnessAnchorSink, anchorAuditHead, anchorStatusAsync, audit, auditHeadAsync, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getDb, getStore, migrate, resetDbForTests,
-  setAnchorSink, verifyAuditChain,
-} from "../../server/civic/core";
+import { HttpWitnessAnchorSink, anchorAuditHead, anchorStatusAsync, audit, auditHeadAsync, auditPublicEntriesAsync, canonicalJson, getAnchorSink, getStore, migrate, resetDbForTests, setAnchorSink, verifyAuditChain } from "../../server/civic/core";
 import { auditRouter } from "../../server/civic/admin/routes";
+import { auditDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -138,14 +136,14 @@ describe("anchor sinks (S-144)", () => {
     expect(ok.body).toMatchObject({ ok: true, witness: { reachable: true, matches_local: true } });
     // Attacker with DB access and the audit key rewrites entry 3 AND recomputes the rest of the chain so it is internally consistent...
     const d = getStore("audit");
-    const rows = d.prepare("SELECT * FROM audit_log ORDER BY seq").all() as any[];
+    const rows = await auditDb().all("SELECT * FROM audit_log ORDER BY seq") as any[];
     const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
     let prev = rows[1].hash;
     for (const r of rows.slice(2)) {
       const meta = r.seq === 3 ? "{\"forged\":true}" : r.meta;
       const metaD = r.seq === 3 ? (await import("../../server/civic/core")).getKeys().hmac("audit", meta) : r.meta_d;
       const hash = sha(prev + canonicalJson({ seq: r.seq, ts: r.ts, action: r.action, actor_d: r.actor_d, object_d: r.object_d, meta_d: metaD }));
-      d.prepare("UPDATE audit_log SET meta = ?, meta_d = ?, prev_hash = ?, hash = ? WHERE seq = ?").run(meta, metaD, prev, hash, r.seq);
+      await auditDb().run("UPDATE audit_log SET meta = ?, meta_d = ?, prev_hash = ?, hash = ? WHERE seq = ?", [meta, metaD, prev, hash, r.seq]);
       prev = hash;
     }
     // internally consistent, but the anchored hash no longer matches

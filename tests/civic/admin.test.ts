@@ -4,8 +4,10 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { randomUUID } from "node:crypto";
-import { createSessionAsync, getDb, grantRoleAsync, hasRoleAsync, listRolesAsync, migrate, resetDbForTests, verifyAuditChain, getStore } from "../../server/civic/core";
+import { createSessionAsync, getDb, grantRoleAsync, hasRoleAsync, listRolesAsync, migrate, resetDbForTests, verifyAuditChain } from "../../server/civic/core";
 import { adminRouter, base32Decode, base32Encode, hotp, matchTotp, totp } from "../../server/civic/admin/routes";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
+import { ON_MYSQL } from "./mysqlapp/tables";
 
 let server: Server;
 let base = "";
@@ -22,7 +24,7 @@ afterEach(() => { delete process.env.CIVIC_TOTP_WINDOW; });
 
 async function mk(): Promise<{ id: string; token: string }> {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   return { id, token: await createSessionAsync(id) };
 }
 async function call(token: string | null, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -79,7 +81,7 @@ describe("admin roles (S-140)", () => {
     const p = await mk();
     for (const r of ["politician", "journalist", "eci_liaison", "geo_reviewer", "volunteer"] as const) await grantRoleAsync("system", p.id, r);
     expect((await listRolesAsync(p.id)).map((r) => r.role).sort()).toEqual(["eci_liaison", "geo_reviewer", "journalist", "politician", "volunteer"]);
-    expect(getDb().prepare("SELECT role FROM persons WHERE id=?").get(p.id)).toEqual({ role: "volunteer" });
+    expect(await identityDb().get("SELECT role FROM persons WHERE id=?", [p.id])).toEqual({ role: "volunteer" });
     expect((await call(p.token, "GET", "/roles")).status).toBe(403);
     expect((await call(p.token, "POST", "/mfa/enrol")).status).toBe(403);
   });
@@ -104,7 +106,7 @@ describe("admin roles (S-140)", () => {
     const ok = await call(a2.token, "POST", `/roles/requests/${c1.body.id}/approve`, {}, { "x-totp-code": code2 });
     expect(ok.status).toBe(200);
     expect(await hasRoleAsync(target.id, "officer", "village:7")).toBe(true);
-    expect(getDb().prepare("SELECT department, granted_by FROM roles WHERE person_id=? AND role='officer'").get(target.id)).toEqual({ department: "Water", granted_by: a2.id });
+    expect(await identityDb().get("SELECT department, granted_by FROM roles WHERE person_id=? AND role='officer'", [target.id])).toEqual({ department: "Water", granted_by: a2.id });
     // replaying the same code is refused
     const replay = await call(a2.token, "GET", "/roles/requests?status=approved");
     expect(replay.body.requests).toHaveLength(1);
@@ -113,7 +115,7 @@ describe("admin roles (S-140)", () => {
     expect((await call(a2.token, "POST", `/roles/requests/${c2.body.id}/approve`, {}, { "x-totp-code": a2.code() })).status).toBe(200);
     expect(await hasRoleAsync(target.id, "officer")).toBe(false);
     // everything is in the audit log, privileged list reads included, and the chain still verifies
-    const actions = (getStore("audit").prepare("SELECT action FROM audit_log").all() as { action: string }[]).map((r) => r.action);
+    const actions = (await auditDb().all("SELECT action FROM audit_log") as { action: string }[]).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(["admin.role_request.create", "admin.role_request.approve", "admin.role_request.self_approval_refused", "role.grant", "role.revoke", "read.sensitive"]));
     expect(verifyAuditChain().ok).toBe(true);
   });
@@ -122,7 +124,7 @@ describe("admin roles (S-140)", () => {
     const a1 = await adminWithMfa(), a2 = await adminWithMfa();
     const target = await mk();
     const r = await call(a1.token, "POST", "/role-requests", { action: "grant", person_id: target.id, role: "moderator", reason: "district moderator" }, { "x-totp-code": a1.code() });
-    getDb().prepare("UPDATE role_requests SET expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
+    await identityDb().run("UPDATE role_requests SET expires_at = ?", [new Date(Date.now() - 1000).toISOString()]);
     expect((await call(a2.token, "POST", `/role-requests/${r.body.id}/approve`, {}, { "x-totp-code": a2.code() })).status).toBe(410);
     // recovery code instead of TOTP
     const r2 = await call(a1.token, "POST", "/role-requests", { action: "revoke", person_id: a2.id, role: "admin", reason: "leaving the team" }, { "x-recovery-code": a1.recovery[0] });
@@ -153,7 +155,7 @@ describe("admin roles (S-140)", () => {
       const out = await Promise.all([[first, a2], [second, a3]].map(([decision, who]) => call((who as typeof a2).token, "POST", `/roles/requests/${c.body.id}/${decision as string}`, {}, { "x-totp-code": (who as typeof a2).code() })));
       spy.mockRestore();
       expect(out.map((o) => o.status).sort()).toEqual([200, 409]);
-      const status = (getDb().prepare("SELECT status FROM role_requests WHERE id = ?").get(c.body.id) as { status: string }).status;
+      const status = (await identityDb().get("SELECT status FROM role_requests WHERE id = ?", [c.body.id]) as { status: string }).status;
       expect(status).toBe(out.find((o) => o.status === 200)!.body.status);
       expect(await hasRoleAsync(target.id, "moderator")).toBe(status === "approved"); // the role and the record agree
     }
@@ -161,15 +163,16 @@ describe("admin roles (S-140)", () => {
 
   it("@E2E-155 MFA secrets are stored encrypted and recovery codes only as hashes; enrolment cannot be repeated", async () => {
     const a = await adminWithMfa();
-    const row = getDb().prepare("SELECT secret_enc FROM admin_mfa WHERE person_id=?").get(a.id) as { secret_enc: string };
+    const row = await identityDb().get("SELECT secret_enc FROM admin_mfa WHERE person_id=?", [a.id]) as { secret_enc: string };
     expect(row.secret_enc.startsWith("v1.")).toBe(true);
-    expect(JSON.stringify(getDb().prepare("SELECT * FROM admin_mfa_recovery").all())).not.toContain(a.recovery[0]);
+    expect(JSON.stringify(await identityDb().all("SELECT * FROM admin_mfa_recovery"))).not.toContain(a.recovery[0]);
     expect((await call(a.token, "POST", "/mfa/enrol")).status).toBe(409);
     const st = await call(a.token, "GET", "/me");
     expect(st.body.mfa).toEqual({ enrolled: true, confirmed: true, recovery_codes_left: 8 });
   });
 
-  it("@E2E-155 the issues officer_role stub rows are migrated into core roles", async () => {
+  // SQLite only: it re-runs a SQLite migration; a MySQL store gets such rows by the cutover copy (docs/backend/MYSQL_SUITES.md)
+  it.skipIf(ON_MYSQL)("@E2E-155 the issues officer_role stub rows are migrated into core roles", async () => {
     const d = getDb();
     const p = await mk();
     d.exec("DROP TABLE admin_mfa; DROP TABLE admin_mfa_recovery; DROP TABLE role_requests; DELETE FROM migrations WHERE id = 'admin_001_mfa_requests'");
@@ -209,7 +212,7 @@ describe("shared API helpers on the admin lists (S-265) @E2E-357", () => {
       ids.push(r.body.id);
     }
     // make two requests share one creation time, so the tie-break by id is what keeps the order stable
-    getDb().prepare("UPDATE role_requests SET created_at = (SELECT created_at FROM role_requests WHERE id = ?) WHERE id = ?").run(ids[1], ids[2]);
+    await identityDb().run("UPDATE role_requests SET created_at = (SELECT created_at FROM role_requests WHERE id = ?) WHERE id = ?", [ids[1], ids[2]]);
     const plain = await call(a.token, "GET", "/role-requests");
     expect(plain.body.requests).toHaveLength(5);
     expect(plain.body).not.toHaveProperty("next_cursor");

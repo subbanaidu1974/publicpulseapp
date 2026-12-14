@@ -6,11 +6,12 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { migrate, resetDbForTests } from "../../server/civic/core";
 import { buildRealGeoDataset, hasRealGeo, lgdCode, rawLgd } from "../../server/civic/geo/real";
 import { geoRouter } from "../../server/civic/geo/routes";
 import { ancestorsAsync, electionConstituency, getUnitAsync, importGeoAsync, resetAcLinkForTests, villageConstituenciesAsync } from "../../server/civic/geo/service";
 import { AcLink } from "../../pipeline/geo/link";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 
 const ROOT = resolve(__dirname, "../..");
 let server: Server, base: string;
@@ -46,10 +47,10 @@ describe("@E2E-95 real LGD import into the civic geo tables (S-80)", () => {
     const { data } = buildRealGeoDataset(ROOT);
     await importGeoAsync(data);
     const again = await importGeoAsync(data);
-    const c = (t: string) => (getStore("issues").prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c;
-    expect(c("admin_unit")).toBe(again.units);
-    expect(c("village_constituency")).toBe(again.links);
-    expect(c("hamlet")).toBe(0);
+    const c = async (t: string) => (await issuesDb().get(`SELECT COUNT(*) c FROM ${t}`) as { c: number }).c;
+    expect(await c("admin_unit")).toBe(again.units);
+    expect(await c("village_constituency")).toBe(again.links);
+    expect(await c("hamlet")).toBe(0);
     // Karanji (T), Adilabad district, Boath constituency (eci 8)
     const chain = (await ancestorsAsync("V-568945")).map(u => [u.level, u.name_en]);
     expect(chain).toEqual([["village", "Karanji (T)"], ["mandal", "Bheempur"], ["district", "Adilabad"], ["state", "Telangana"]]);

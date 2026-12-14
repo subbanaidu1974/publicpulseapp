@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getDb, migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
+import { migrate, resetDbForTests, setKeyProvider } from "../../../server/civic/core";
 import { createEmailPerson, normalizeEmail, personOnEmailAsync } from "../../../server/civic/identity/email";
 import { EnvelopeKeyProvider, SqlKeyRegistry, type KmsBackend } from "../../../server/civic/providers/keys";
 import { EMAIL_REHASH, rehashTable } from "../../../server/civic/providers/rehash";
 import { setProviderLogger } from "../../../server/civic/providers/util";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 /** In-process KMS stand-in (AES-GCM under a local KEK), as in rehash.test.ts. */
 class LocalKms implements KmsBackend {
@@ -28,7 +29,7 @@ describe("email identity under key rotation (S-165)", () => {
     const p = await createEmailPerson({ email, pin: "7391", consentVersion: "v1" });
     await kp.rotate("phone");
     expect((await personOnEmailAsync(email))?.id).toBe(p.id); // dual-read finds the old hash and moves it
-    expect(getDb().prepare("SELECT email_hash FROM persons WHERE id = ?").get(p.id)).toMatchObject({ email_hash: kp.hmacVersioned("phone", "email:" + email, 2) });
+    expect(await identityDb().get("SELECT email_hash FROM persons WHERE id = ?", [p.id])).toMatchObject({ email_hash: kp.hmacVersioned("phone", "email:" + email, 2) });
     const later = await createEmailPerson({ email: normalizeEmail("second@example.org")!, pin: "7392", consentVersion: "v1" });
     const dry = (await rehashTable(EMAIL_REHASH, { dryRun: true }));
     expect(dry).toMatchObject({ scanned: 2, dryRun: true });

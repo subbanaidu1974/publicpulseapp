@@ -102,13 +102,13 @@ export function migrate(): void {
 /** Reset every store handle (tests only). Also resets the key provider cache, SMS outbox, anchor sink and rate state. */
 export function resetDbForTests(): void {
   closeStores();
-  clearSwitchedStores();
   keyProvider = null;
   smsProvider = null;
   smsOutbox.length = 0;
   auditWriter = null;
   auditWriterDb = null;
   anchorSink = null; // erasure hooks are registered at module load, so they are kept
+  clearSwitchedStores(); // last: the MySQL test harness re-points the audit writer from here
 }
 
 // Identity store: persons (shared by identity and everything else), sessions, consents. The audit log lives in the audit store.

@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
-import { getDb, getKeys, getStore, migrate, resetDbForTests } from "../../server/civic/core";
+import { getKeys, migrate, resetDbForTests } from "../../server/civic/core";
 import { identityRouter, isSurveyEligibleAsync, normalizeEmail } from "../../server/civic/identity/routes";
 import { lastMailTo, mailOutbox, setMailProvider } from "../../server/civic/providers/mail";
 import { EMAIL_REHASH, rehashTable } from "../../server/civic/providers/rehash";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -44,12 +45,12 @@ describe("email accounts for people with no phone (S-165)", () => {
     expect(v.status).toBe(201);
     expect(v.json.person.tier).toBe("T0");
     expect(v.json.person.flags).toContain("email_only");
-    const row = getDb().prepare("SELECT phone_hash, phone_enc, email_hash, email_enc FROM persons WHERE id = ?").get(v.json.person.id) as Record<string, string | null>;
+    const row = await identityDb().get("SELECT phone_hash, phone_enc, email_hash, email_enc FROM persons WHERE id = ?", [v.json.person.id]) as Record<string, string | null>;
     expect(row.phone_hash).toBeNull();
     expect(row.phone_enc).toBeNull();
     expect(row.email_hash).toBe(getKeys().hmac("phone", "email:" + EMAIL));
     expect(getKeys().decrypt("phone", row.email_enc as string)).toBe("email:" + EMAIL);
-    const dump = JSON.stringify(["persons", "otps", "sessions", "consents", "rate_events"].map((t) => getDb().prepare(`SELECT * FROM ${t}`).all())) + JSON.stringify(getStore("audit").prepare("SELECT * FROM audit_log").all());
+    const dump = JSON.stringify(await Promise.all(["persons", "otps", "sessions", "consents", "rate_events"].map(async (t) => await identityDb().all(`SELECT * FROM ${t}`)))) + JSON.stringify(await auditDb().all("SELECT * FROM audit_log"));
     expect(dump).not.toContain(EMAIL);
     expect(dump).not.toContain("asha.rao");
     expect(JSON.stringify([log.mock.calls, warn.mock.calls, err.mock.calls])).not.toContain("asha.rao");
@@ -131,7 +132,7 @@ describe("email accounts for people with no phone (S-165)", () => {
     expect([423, 429]).toContain(last);
     const del = await call("DELETE", "/me", { pin: "4821" }, a.token);
     expect(del.status).toBe(200);
-    const row = getDb().prepare("SELECT email_hash, email_enc FROM persons WHERE id = ?").get(a.id) as Record<string, string | null>;
+    const row = await identityDb().get("SELECT email_hash, email_enc FROM persons WHERE id = ?", [a.id]) as Record<string, string | null>;
     expect(row.email_hash).toBeNull();
     expect(row.email_enc).toBeNull();
   });
@@ -146,7 +147,7 @@ describe("adding a phone to an email-only account (S-167)", () => {
     const add = await call("POST", "/phone/add", { phone: PHONE, otp: await phoneCode(PHONE) }, a.token);
     expect(add.status).toBe(200);
     expect(add.json.person.flags).not.toContain("email_only");
-    const row = getDb().prepare("SELECT phone_hash, phone_enc, email_hash FROM persons WHERE id = ?").get(a.id) as Record<string, string | null>;
+    const row = await identityDb().get("SELECT phone_hash, phone_enc, email_hash FROM persons WHERE id = ?", [a.id]) as Record<string, string | null>;
     expect(row.phone_hash).toBe(getKeys().hmac("phone", PHONE));
     expect(getKeys().decrypt("phone", row.phone_enc as string)).toBe(PHONE);
     expect(row.email_hash).not.toBeNull(); // both ways to sign in now work

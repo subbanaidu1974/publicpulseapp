@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import crypto from "node:crypto";
-import { getDb, getStore } from "../../../server/civic/core";
+
 import { checkEligibilityAsync, minAccountDays } from "../../../server/civic/surveys/eligibility";
 import { credentialClock, idemWindowMs, purgeCredentialIdem } from "../../../server/civic/surveys/credential";
 import { flushResponsesAsync, pendingResponses } from "../../../server/civic/surveys/responses";
@@ -12,6 +12,7 @@ import { setSurveySource } from "../../../server/civic/surveys/source";
 import { deleteAccountAsync } from "../../../server/civic/identity/service";
 import * as client from "../../../src/lib/blind";
 import { GOOD_ANSWERS, GOOD_STRATA, T0, call, freshWorld, getCredential, mkPerson, mkSurvey, serve, useSurveys } from "./helpers";
+import { identityDb, surveyDb } from "../../../server/civic/core/asyncBridge";
 
 let srv: Server, base: string;
 beforeEach(async () => { await freshWorld(); const s = await serve(); srv = s.s; base = s.base; });
@@ -109,7 +110,7 @@ describe("single shot: one response per person per survey, final (S-29)", () => 
     expect(b.req.body.error).toBe("already_responded");
     expect(b.req.body.blind_signature).toBeUndefined();
     expect((await eligibility(s.id, who.token)).body).toMatchObject({ eligible: false, code: "already_responded" });
-    const rows = getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id = ? AND survey_id = ?").get(who.id, s.id) as { c: number };
+    const rows = await identityDb().get("SELECT COUNT(*) c FROM has_responded WHERE person_id = ? AND survey_id = ?", [who.id, s.id]) as { c: number };
     expect(rows.c).toBe(1);
   }, 60_000);
 
@@ -118,9 +119,9 @@ describe("single shot: one response per person per survey, final (S-29)", () => 
     const who = await mkPerson();
     const bad = await call(base, "POST", `/${s.id}/credential/request`, { token: who.token, body: { blinded: Buffer.alloc(256).toString("base64url"), nonce: "n".repeat(20), key_class: "T1" } });
     expect(bad.status).toBe(400); // zero is out of range -> signing refused
-    expect(getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?").get(who.id)).toMatchObject({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?", [who.id])).toMatchObject({ c: 0 });
     expect((await getCredential(base, who, s.id)).req.status).toBe(200); // the shot is still there
-    expect(getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?").get(who.id)).toMatchObject({ c: 1 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?", [who.id])).toMatchObject({ c: 1 });
   }, 60_000);
 
   it("@E2E-38 two people each get one; the same person may answer a different survey", async () => {
@@ -158,7 +159,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
     const again = await send(s, who, body);
     expect(again.status).toBe(200);
     expect(again.body).toMatchObject({ replayed: true, blind_signature: first.body.blind_signature });
-    expect(getDb().prepare("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?").get(who.id)).toMatchObject({ c: 1 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM has_responded WHERE person_id = ?", [who.id])).toMatchObject({ c: 1 });
     await client.finalize(key, st, again.body.blind_signature); // and it is a valid signature on the client's token
   }, 60_000);
 
@@ -180,7 +181,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
     const st = await client.blind(key);
     const body = { blinded: st.blindedB64, nonce: "window-nonce-0123456789", key_class: "T1" };
     const first = await send(s, who, body);
-    const row = getDb().prepare("SELECT * FROM cred_idem").get() as any;
+    const row = await identityDb().get("SELECT * FROM cred_idem") as any;
     expect(JSON.stringify(row)).not.toContain("window-nonce");
     expect(JSON.stringify(row)).not.toContain(first.body.blind_signature);
     expect(row.sig_enc).toMatch(/^v1\./);
@@ -189,7 +190,7 @@ describe("retry window: the same request within 10 minutes returns the same blin
     const late = await send(s, who, body);
     expect(late.status).toBe(409);
     expect(late.body.error).toBe("already_responded");
-    expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(0);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM cred_idem") as any).c).toBe(0);
     expect(await purgeCredentialIdem(new Date(T0.getTime() + 3_600_000))).toBe(0);
   }, 60_000);
 
@@ -197,9 +198,9 @@ describe("retry window: the same request within 10 minutes returns the same blin
     const s = mkSurvey(); useSurveys(s);
     const who = await mkPerson();
     expect((await getCredential(base, who, s.id)).req.status).toBe(200);
-    expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(1);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM cred_idem") as any).c).toBe(1);
     await deleteAccountAsync(who.id);
-    expect((getDb().prepare("SELECT COUNT(*) c FROM cred_idem").get() as any).c).toBe(0);
+    expect((await identityDb().get("SELECT COUNT(*) c FROM cred_idem") as any).c).toBe(0);
   }, 60_000);
 });
 
@@ -217,7 +218,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     const t2 = await call(base, "GET", `/${s.id}/credential/key?class=T2`);
     expect(t2.body.key.n).not.toBe(r.body.key.n); // one key per class
     expect((await call(base, "GET", `/${s.id}/credential/key?class=bad`)).status).toBe(400);
-    const stored = getStore("survey").prepare("SELECT d_enc FROM survey_signing_key WHERE survey_id = ? AND key_class = 'T1'").get(s.id) as { d_enc: string };
+    const stored = await surveyDb().get("SELECT d_enc FROM survey_signing_key WHERE survey_id = ? AND key_class = 'T1'", [s.id]) as { d_enc: string };
     expect(stored.d_enc).toMatch(/^v1\./);
   }, 60_000);
 
@@ -237,7 +238,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     expect(r.headers.get("set-cookie")).toBeNull();
     expect(await pendingResponses()).toBe(1);
     expect(await flushResponsesAsync()).toBe(1);
-    const row = getStore("survey").prepare("SELECT * FROM survey_response").get() as any;
+    const row = await surveyDb().get("SELECT * FROM survey_response") as any;
     expect(row).toMatchObject({ survey_id: s.id, age_band: "25-34", gender: "F", tier: "T1", quality: "normal", mandal: "DEMO-M-KLP" });
     expect(JSON.parse(row.answers)).toEqual({ q1: "a", q2: 4, q3: ["x", "y"] });
     expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -254,7 +255,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     await call(base, "GET", `/${s2.id}/credential/key?class=T1`);
     expect((await call(base, "POST", `/${s2.id}/respond`, { body })).status).toBe(401); // another survey's key did not sign it
     await flushResponsesAsync();
-    expect((getStore("survey").prepare("SELECT COUNT(*) c FROM survey_response").get() as any).c).toBe(1);
+    expect((await surveyDb().get("SELECT COUNT(*) c FROM survey_response") as any).c).toBe(1);
   }, 60_000);
 
   it("@E2E-39 forged or altered credentials are rejected", async () => {
@@ -300,7 +301,7 @@ describe("anonymous credential over HTTP (S-30)", () => {
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...t2.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
     expect((await call(base, "POST", `/${s.id}/respond`, { body: { ...lo.redeem, answers: GOOD_ANSWERS, strata: GOOD_STRATA } })).status).toBe(201);
     await flushResponsesAsync();
-    const rows = getStore("survey").prepare("SELECT tier, quality FROM survey_response").all() as any[];
+    const rows = await surveyDb().all("SELECT tier, quality FROM survey_response") as any[];
     expect(rows.map((r) => `${r.tier}:${r.quality}`).sort()).toEqual(["T1:low", "T2:normal"]);
     const late = mkSurvey(); useSurveys(late);
     const c = await getCredential(base, await mkPerson(), late.id);

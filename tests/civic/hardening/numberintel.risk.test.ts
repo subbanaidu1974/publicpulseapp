@@ -1,13 +1,14 @@
 /** S-162 (@E2E-186): number-intelligence risk in identity: flags, stricter caps, reduced-trust survey key class, and never a refusal because the vendor is down. */
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, migrate, resetDbForTests, getStore } from "../../../server/civic/core";
+import { migrate, resetDbForTests, getStore } from "../../../server/civic/core";
 import { isSurveyEligibleAsync, numberFlags, numberRisk, setNumberIntelligence } from "../../../server/civic/identity/service";
 import { startMockIntelServer, type MockIntelServer } from "../../../server/civic/providers/mock/intelServer";
 import { HttpNumberIntel } from "../../../server/civic/providers/numberintel";
 import { setProviderLogger } from "../../../server/civic/providers/util";
 import { call as svcCall, freshWorld, mkPerson, mkSurvey, serve as serveSurveys, useSurveys } from "../surveys/helpers";
 import { caller, serveIdentity, signupVia } from "./helpers";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 let server: Server, call: ReturnType<typeof caller>, mock: MockIntelServer;
 beforeAll(async () => { const s = await serveIdentity(); server = s.server; call = caller(s.base); mock = await startMockIntelServer(); });
@@ -21,26 +22,26 @@ beforeEach(() => {
 afterEach(() => { setNumberIntelligence(null); setProviderLogger(null); resetDbForTests(); delete process.env.CIVIC_EXPOSE_DEV_OTP; delete process.env.CIVIC_RISK_CAP_FACTOR; });
 
 const PHONE = "+919876500031";
-const flagsOf = (id: string) => JSON.parse((getDb().prepare("SELECT flags FROM persons WHERE id = ?").get(id) as { flags: string }).flags) as string[];
+const flagsOf = async (id: string) => JSON.parse((await identityDb().get("SELECT flags FROM persons WHERE id = ?", [id]) as { flags: string }).flags) as string[];
 const facts = (o: Record<string, unknown>) => mock.answers.set(PHONE, { ...mock.defaults, ...o });
 
 describe("number-intelligence risk in identity (S-162)", () => {
   it("@E2E-186 a clean number gets no risk flag", async () => {
     const p = await signupVia(call, PHONE);
-    expect(flagsOf(p.id)).toEqual([]);
+    expect(await flagsOf(p.id)).toEqual([]);
   });
 
   it("@E2E-186 a recently ported number is flagged medium risk and ported, and answers survey eligibility questions in the LOW key class", async () => {
     facts({ ported_recently: true });
     const p = await signupVia(call, PHONE);
-    expect(flagsOf(p.id).sort()).toEqual(["number_ported", "number_risk_medium"]);
+    expect((await flagsOf(p.id)).sort()).toEqual(["number_ported", "number_risk_medium"]);
     expect(await isSurveyEligibleAsync(p.id, new Date(Date.now() + 40 * 86400000))).toBe(true); // reduced trust, not excluded
   });
 
   it("@E2E-186 a recycled number is flagged recently_reissued: T0-restricted, never survey-eligible until a volunteer confirms it", async () => {
     facts({ recycled: true });
     const p = await signupVia(call, PHONE);
-    expect(flagsOf(p.id)).toEqual(expect.arrayContaining(["recently_reissued", "number_risk_high"]));
+    expect(await flagsOf(p.id)).toEqual(expect.arrayContaining(["recently_reissued", "number_risk_high"]));
     expect(await isSurveyEligibleAsync(p.id, new Date(Date.now() + 40 * 86400000))).toBe(false);
     expect(p.person.flags).toContain("recently_reissued");
   });
@@ -49,7 +50,7 @@ describe("number-intelligence risk in identity (S-162)", () => {
     facts({ line_type: "voip" });
     const rq = await call("POST", "/signup/request", { phone: PHONE });
     expect(rq.status).toBe(403);
-    expect(getDb().prepare("SELECT COUNT(*) AS c FROM otps").get()).toEqual({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) AS c FROM otps")).toEqual({ c: 0 });
   });
 
   it("@E2E-186 a vendor failure never blocks sign-up: the account is created, flagged number_unverified, with no penalty", async () => {
@@ -58,19 +59,19 @@ describe("number-intelligence risk in identity (S-162)", () => {
       setNumberIntelligence(new HttpNumberIntel({ url: mock.url, secret: mock.secret, timeoutMs: 150 }));
       mock.mode = mode;
       const p = await signupVia(call, PHONE);
-      expect(flagsOf(p.id), mode).toEqual(["number_unverified"]);
+      expect(await flagsOf(p.id), mode).toEqual(["number_unverified"]);
     }
   });
 
   it("@E2E-186 an adapter that THROWS is treated the same way (the lookup is wrapped)", async () => {
     setNumberIntelligence({ lookup: async () => { throw new Error("vendor exploded"); } });
     const p = await signupVia(call, PHONE);
-    expect(flagsOf(p.id)).toEqual(["number_unverified"]);
+    expect(await flagsOf(p.id)).toEqual(["number_unverified"]);
   });
 
   it("@E2E-186 elevated-risk numbers get a stricter per-phone OTP cap (CIVIC_RISK_CAP_FACTOR); a normal number keeps 3 per 10 minutes", async () => {
     facts({ ported_recently: true });
-    const send = async (ph: string) => { getDb().prepare("DELETE FROM otps").run(); return call("POST", "/signup/request", { phone: ph }); }; // a still-valid code would answer already_sent first
+    const send = async (ph: string) => { await identityDb().run("DELETE FROM otps"); return call("POST", "/signup/request", { phone: ph }); }; // a still-valid code would answer already_sent first
     expect((await send(PHONE)).status).toBe(200);
     expect((await send(PHONE)).status).toBe(200);
     expect((await send(PHONE)).status).toBe(429); // 3 * 0.67 = 2

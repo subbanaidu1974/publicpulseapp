@@ -1,12 +1,13 @@
 /** S-164 (@E2E-188): the OTP request says what really happened (sent / queued / failed) and a failed send can be retried at once. */
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, migrate, resetDbForTests, setSmsProvider, type SmsProvider } from "../../../server/civic/core";
+import { migrate, resetDbForTests, setSmsProvider, type SmsProvider } from "../../../server/civic/core";
 import { resetDegradedForTests } from "../../../server/degraded";
 import { startMockSmsServer, type MockSmsServer } from "../../../server/civic/providers/mock/smsServer";
 import { HttpSmsProvider, ManagedSmsProvider, setSmsGateway, type SmsSubmit, type SmsTransport } from "../../../server/civic/providers/sms";
 import { ProviderError, setProviderLogger } from "../../../server/civic/providers/util";
 import { caller, serveIdentity } from "./helpers";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 let server: Server, call: ReturnType<typeof caller>, mock: MockSmsServer;
 beforeAll(async () => { const s = await serveIdentity(); server = s.server; call = caller(s.base); mock = await startMockSmsServer(); });
@@ -15,7 +16,7 @@ beforeEach(() => { process.env.CIVIC_EXPOSE_DEV_OTP = "1"; resetDbForTests(); mi
 afterEach(() => { setSmsProvider(null); setSmsGateway(null); setProviderLogger(null); resetDbForTests(); delete process.env.CIVIC_EXPOSE_DEV_OTP; });
 
 const PHONE = "+919876500041";
-const otpRows = () => (getDb().prepare("SELECT COUNT(*) AS c FROM otps").get() as { c: number }).c;
+const otpRows = async () => (await identityDb().get("SELECT COUNT(*) AS c FROM otps") as { c: number }).c;
 const transport = (fn: (m: SmsSubmit, n: number) => Promise<{ messageId: string; status: "queued" | "sent" | "delivered" | "failed" }>): SmsTransport & { calls: number } => {
   const t = { name: "scripted", calls: 0, submit: async (m: SmsSubmit) => { t.calls++; return fn(m, t.calls); } };
   return t;
@@ -26,7 +27,7 @@ describe("honest SMS state on the OTP request (S-164)", () => {
   it("@E2E-188 the dev provider and a vendor that reports sent: delivery is 'sent'", async () => {
     const dev = await call("POST", "/signup/request", { phone: PHONE });
     expect(dev.json).toMatchObject({ ok: true, delivery: "sent" });
-    getDb().prepare("DELETE FROM otps").run();
+    await identityDb().run("DELETE FROM otps");
     setSmsProvider(managed(transport(async (_m, n) => ({ messageId: "m" + n, status: "sent" }))));
     const sent = await call("POST", "/signup/request", { phone: "+919876500042" });
     expect(sent.json).toMatchObject({ ok: true, delivery: "sent" });
@@ -46,7 +47,7 @@ describe("honest SMS state on the OTP request (S-164)", () => {
     const r = await call("POST", "/signup/request", { phone: PHONE });
     expect(r.status).toBe(200);
     expect(r.json.delivery).toBe("queued");
-    expect(otpRows()).toBe(1);
+    expect(await otpRows()).toBe(1);
   });
 
   it("@E2E-188 vendor rejects the message (not retryable): 502 with delivery 'failed', the code is dropped, and a resend works at once", async () => {
@@ -56,14 +57,14 @@ describe("honest SMS state on the OTP request (S-164)", () => {
     expect(bad.status).toBe(502);
     expect(bad.json).toMatchObject({ delivery: "failed", can_retry: true });
     expect(bad.json.dev_otp).toBeUndefined();
-    expect(otpRows()).toBe(0);
+    expect(await otpRows()).toBe(0);
     // vendor recovers: no 5 minute wait, no already_sent trap
     mock.mode = "ok";
     const again = await call("POST", "/signup/request", { phone: PHONE });
     expect(again.status).toBe(200);
     expect(again.json.already_sent).toBeUndefined();
     expect(again.json.delivery).toBe("queued");
-    expect(otpRows()).toBe(1);
+    expect(await otpRows()).toBe(1);
   });
 
   it("@E2E-188 a provider whose send() throws (v1 contract) is reported as failed too, and the resend still respects the per-phone cap and the SMS budget", async () => {

@@ -6,10 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canonicalJson, createSessionAsync, getDb, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
+import { canonicalJson, createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, verifyAuditChain } from "../../../server/civic/core";
 import type { RoleName } from "../../../server/civic/core";
 import { registryRouter, closeDueSurveysAsync, figuresPublishable, getSurveyAsync } from "../../../server/civic/surveys/registry";
 import { registryNow, setRegistryClock } from "../../../server/civic/surveys/types";
+import { auditDb, identityDb, surveyDb } from "../../../server/civic/core/asyncBridge";
 
 let server: Server;
 let base = "";
@@ -36,7 +37,7 @@ afterEach(() => { setRegistryClock(null); for (const k of ENVS) delete process.e
 interface P { id: string; token: string }
 async function person(role?: RoleName, dept?: string): Promise<P> {
   const id = randomUUID(), now = new Date().toISOString();
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)").run(id, now, now);
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", [id, now, now]);
   if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
   return { id, token: await createSessionAsync(id) };
 }
@@ -118,10 +119,10 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
   it("@E2E-37 the creator is a keyed pseudonym, never persons.id", async () => {
     const tdp = await party("TDP");
     const id = await create(tdp);
-    const row = getStore("survey").prepare("SELECT creator_pseudonym FROM surveys WHERE id = ?").get(id) as { creator_pseudonym: string };
+    const row = await surveyDb().get("SELECT creator_pseudonym FROM surveys WHERE id = ?", [id]) as { creator_pseudonym: string };
     expect(row.creator_pseudonym).not.toBe(tdp.id);
     expect(row.creator_pseudonym).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.stringify(getStore("survey").prepare("SELECT * FROM surveys").all())).not.toContain(tdp.id);
+    expect(JSON.stringify(await surveyDb().all("SELECT * FROM surveys"))).not.toContain(tdp.id);
   });
 
   it("@E2E-37 a politician role without a party code, and an officer without a department, cannot create", async () => {
@@ -166,12 +167,12 @@ describe("registry: creation, public list, frozen wording (S-28)", () => {
     expect(frozen.status).toBe(409);
     expect(frozen.body.code).toBe("wording_frozen");
     const d = getStore("survey");
-    expect(() => d.prepare("UPDATE surveys SET title_en = 'x' WHERE id = ?").run(id)).toThrow(/wording_frozen/);
-    expect(() => d.prepare("UPDATE surveys SET closes_at = '2030-01-01T00:00:00.000Z' WHERE id = ?").run(id)).toThrow(/wording_frozen/);
-    expect(() => d.prepare("UPDATE survey_questions SET text_en = 'x' WHERE survey_id = ?").run(id)).toThrow(/wording_frozen/);
-    expect(() => d.prepare("DELETE FROM survey_options WHERE question_id IN (SELECT id FROM survey_questions WHERE survey_id = ?)").run(id)).toThrow(/wording_frozen/);
-    expect(() => d.prepare("UPDATE survey_versions SET wording_hash = 'x' WHERE survey_id = ?").run(id)).toThrow(/append_only/);
-    expect(() => d.prepare("DELETE FROM surveys WHERE id = ?").run(id)).toThrow(/append_only/);
+    await expect(surveyDb().run("UPDATE surveys SET title_en = 'x' WHERE id = ?", [id])).rejects.toThrow(/wording_frozen/);
+    await expect(surveyDb().run("UPDATE surveys SET closes_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", [id])).rejects.toThrow(/wording_frozen/);
+    await expect(surveyDb().run("UPDATE survey_questions SET text_en = 'x' WHERE survey_id = ?", [id])).rejects.toThrow(/wording_frozen/);
+    await expect(surveyDb().run("DELETE FROM survey_options WHERE question_id IN (SELECT id FROM survey_questions WHERE survey_id = ?)", [id])).rejects.toThrow(/wording_frozen/);
+    await expect(surveyDb().run("UPDATE survey_versions SET wording_hash = 'x' WHERE survey_id = ?", [id])).rejects.toThrow(/append_only/);
+    await expect(surveyDb().run("DELETE FROM surveys WHERE id = ?", [id])).rejects.toThrow(/append_only/);
     const pub = (await call(null, "GET", `/${id}`)).body;
     expect(pub.title_en).toBe("Drinking water supply: a clearer title");
     expect(pub.versions).toHaveLength(1);
@@ -351,8 +352,8 @@ describe("registry: lifecycle, cancellation log, closing job (S-28)", () => {
     expect((await call(null, "GET", "/registry/log?kind=cancelled")).body.entries).toHaveLength(1);
     expect((await call(null, "GET", "/registry/log?kind=cancelled")).body.entries[0].detail).toMatchObject({ reason_code: "wording_dispute" });
     const d = getStore("survey");
-    expect(() => d.prepare("DELETE FROM cancellations").run()).toThrow(/append_only/);
-    expect(() => d.prepare("UPDATE survey_registry_log SET kind = 'x'").run()).toThrow(/append_only/);
+    await expect(surveyDb().run("DELETE FROM cancellations")).rejects.toThrow(/append_only/);
+    await expect(surveyDb().run("UPDATE survey_registry_log SET kind = 'x'")).rejects.toThrow(/append_only/);
     expect((await call(await person("admin"), "POST", `/${id}/open`)).status).toBe(403);
   });
 
@@ -523,7 +524,7 @@ describe("election-choice surveys: off by default, fail closed (S-34)", () => {
     process.env.ELECTION_CALENDAR_FILE = calendar([MCC]);
     for (let i = 0; i < 2; i++) { const id = await create(t, electionDraft({ title_en: `Preference survey number ${i}` })); expect((await submit(t, id)).status).toBe(200); }
     expect((await submit(t, await create(t, political()))).status).toBe(429);
-    const acts = (getStore("audit").prepare("SELECT action, meta FROM audit_log WHERE action LIKE 'survey.%'").all() as { action: string; meta: string }[]);
+    const acts = (await auditDb().all("SELECT action, meta FROM audit_log WHERE action LIKE 'survey.%'") as { action: string; meta: string }[]);
     expect(acts.some((a) => a.action === "survey.create")).toBe(true);
     expect(acts.map((a) => a.meta).join("")).not.toMatch(/Which party/);
   });

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import { getStore, verifyAuditChain } from "../../../server/civic/core";
+import { verifyAuditChain } from "../../../server/civic/core";
 import * as svc from "../../../server/civic/notify/service";
 import { publishedKeys, verifySignature } from "../../../server/civic/notify";
 import { cborDecode } from "../../../server/civic/notify/webauthn";
 import { Authn, MSG, assertFor, call, cbor, freshWorld, mkAdmin, mkOrg, mkPerson, mkSender, opt, sendFull, serve } from "./helpers";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 beforeEach(freshWorld);
 const code = async (p: Promise<unknown>): Promise<string> => { try { await p; return "ok"; } catch (e) { return (e as { code?: string }).code ?? String(e); } };
@@ -41,7 +42,7 @@ describe("WebAuthn (in-house) @E2E-46", () => {
     const id = m.id as string;
     const ch = async () => (await svc.assertionOptions(b.id, id, "approve")).challenge as string;
     expect(await code(svc.approveMessage(b.id, id, b.authn.assert(await ch(), { corrupt: true }) as never))).toBe("webauthn_signature_invalid");
-    getStore("identity").prepare("UPDATE notify_credentials SET sign_count = 5 WHERE id = ?").run(b.authn.id);
+    await identityDb().run("UPDATE notify_credentials SET sign_count = 5 WHERE id = ?", [b.authn.id]);
     expect(await code(svc.approveMessage(b.id, id, b.authn.assert(await ch(), { counter: 3 }) as never))).toBe("webauthn_counter_regressed");
     b.authn.counter = 5;
     expect(await code(svc.approveMessage(b.id, id, b.authn.assert(await ch(), { origin: "https://evil.example" }) as never))).toBe("webauthn_origin_not_allowed");
@@ -103,9 +104,9 @@ describe("two-person approval, signing, kill switch @E2E-46", () => {
     expect(await code(svc.sendMessage(a.id, id, undefined as never))).toBe("assertion_required");
     // challenge is bound to the hash: tampering with the stored text after the challenge invalidates it
     const ch = await svc.assertionOptions(a.id, id, "send");
-    getStore("identity").prepare("UPDATE notify_messages SET msg_hash = ? WHERE id = ?").run("f".repeat(64), id);
+    await identityDb().run("UPDATE notify_messages SET msg_hash = ? WHERE id = ?", ["f".repeat(64), id]);
     expect(await code(svc.sendMessage(a.id, id, a.authn.assert(ch.challenge as string) as never))).toBe("message_changed");
-    getStore("identity").prepare("UPDATE notify_messages SET msg_hash = ? WHERE id = ?").run(ch.message_hash, id);
+    await identityDb().run("UPDATE notify_messages SET msg_hash = ? WHERE id = ?", [ch.message_hash, id]);
     const sent = await svc.sendMessage(a.id, id, await assertFor(a, id, "send"));
     expect(sent.status).toBe("sent");
     const key = publishedKeys().find((k) => k.key_id === sent.key_id)!;

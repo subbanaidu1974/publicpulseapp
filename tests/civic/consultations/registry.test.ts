@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore } from "../../../server/civic/core";
+
 import { runConsultationJobs } from "../../../server/civic/consultations";
 import { DAY, P, admin, call, citizen, clock, draft, endWorld, freshWorld, officer, openConsultation, person, startServer, stopServer, tick } from "./helpers";
+import { surveyDb } from "../../../server/civic/core/asyncBridge";
 
 beforeAll(startServer);
 afterAll(stopServer);
@@ -75,8 +76,8 @@ describe("bill consultation registry (S-35)", () => {
     expect((await call(await admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "x" })).body.code).toBe("rejection_needs_notes");
     expect((await call(await admin(), "POST", `/${id2}/panel/review`, { decision: "reject", notes: "the TE summary is not plain language" })).body.result).toBe("draft");
     // the database refuses edits to frozen content too
-    expect(() => getStore("survey").prepare("UPDATE consultations SET title_en = 'x' WHERE id = ?").run(id)).toThrow(/content_frozen/);
-    expect(() => getStore("survey").prepare("DELETE FROM consultation_versions WHERE consultation_id = ?").run(id)).toThrow(/append_only/);
+    await expect(surveyDb().run("UPDATE consultations SET title_en = 'x' WHERE id = ?", [id])).rejects.toThrow(/content_frozen/);
+    await expect(surveyDb().run("DELETE FROM consultation_versions WHERE consultation_id = ?", [id])).rejects.toThrow(/append_only/);
   });
 
   it("@E2E-44 a correction is a new sha256 version with a public change log; it needs the same panel approvals", async () => {
@@ -105,7 +106,7 @@ describe("bill consultation registry (S-35)", () => {
     const kinds = log.body.entries.map((e: any) => e.kind);
     expect(kinds).toEqual(expect.arrayContaining(["registered", "approved", "published", "correction_proposed", "corrected"]));
     expect(log.body.entries.find((e: any) => e.kind === "corrected").detail.reason_en).toMatch(/payment period/);
-    expect(() => getStore("survey").prepare("UPDATE consultation_log SET kind = 'x'").run()).toThrow(/append_only/);
+    await expect(surveyDb().run("UPDATE consultation_log SET kind = 'x'")).rejects.toThrow(/append_only/);
   });
 
   it("@E2E-44 audio is never auto-marked reviewed: only a human panel review of a real recording does", async () => {

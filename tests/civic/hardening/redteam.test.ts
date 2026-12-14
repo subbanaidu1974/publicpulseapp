@@ -14,9 +14,10 @@ import type { AddressInfo } from "node:net";
 import { buildApiApp } from "../../../server/security";
 import { createApiRouter } from "../../../server/api";
 import { createCivicRouter } from "../../../server/civic";
-import { getDb, getStore } from "../../../server/civic/core";
+
 import { allowedRecordingUrl } from "../../../server/civic/channels/routes";
 import { admin, citizen, endWorld, freshWorld, openConsultation, officer, startServer, stopServer, call as consultCall } from "../consultations/helpers";
+import { auditDb, identityDb } from "../../../server/civic/core/asyncBridge";
 
 let server: Server, base = "", prod: Server, prodBase = "";
 const CIVIC = () => base + "/api/v1/civic";
@@ -65,7 +66,7 @@ describe("OTP: replay, cross-purpose use, guessing @E2E-RT", () => {
     const replay = await civic("POST", "/identity/signup/verify", { body: { phone, otp: rq.json.dev_otp, pin: "7345" } });
     expect(replay.status).toBeGreaterThanOrEqual(400);
     expect(replay.json.token).toBeUndefined();
-    expect(getDb().prepare("SELECT COUNT(*) c FROM persons").get()).toMatchObject({ c: 1 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM persons")).toMatchObject({ c: 1 });
   });
 
   it("a recovery code does not work as a sign-up code, and a sign-up code does not reset a PIN", async () => {
@@ -260,9 +261,9 @@ describe("role escalation @E2E-RT", () => {
     await Promise.all(tries);
     const me1 = await civic("GET", "/identity/me", { token: c.token });
     expect(me1.json.roles ?? []).toEqual([]);
-    const row = getDb().prepare("SELECT tier FROM persons WHERE id = ?").get(c.id) as { tier: string };
+    const row = await identityDb().get("SELECT tier FROM persons WHERE id = ?", [c.id]) as { tier: string };
     expect(row.tier).not.toBe("T2");
-    expect(getDb().prepare("SELECT COUNT(*) c FROM roles WHERE person_id = ?").get(c.id)).toMatchObject({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM roles WHERE person_id = ?", [c.id])).toMatchObject({ c: 0 });
     for (const [m, p] of [["GET", "/ops/jobs"], ["GET", "/ops/providers"], ["GET", "/admin/roles"], ["POST", "/admin/roles/requests"], ["GET", "/admin/roles/requests"], ["POST", "/admin/breakglass/requests"], ["GET", "/admin/me"], ["GET", "/issues/moderation/queue"], ["GET", "/issues/officer/queue"], ["GET", "/audit/verify"]] as const) {
       const r = await civic(m, p, { token: c.token, body: m === "GET" ? undefined : {}, headers: { "x-user-role": "admin" } });
       if (p === "/audit/verify") { expect(r.status, p).toBeLessThan(500); continue; } // public verify endpoint by design
@@ -276,7 +277,7 @@ describe("role escalation @E2E-RT", () => {
     const a1 = await admin();
     const r = await civic("POST", "/admin/roles/requests", { token: a1.token, body: { action: "grant", person_id: a1.id, role: "politician", reason: "self" } });
     expect(r.status, r.text).toBeGreaterThanOrEqual(400); // MFA is required before any dual-control request: no silent grant
-    expect(getDb().prepare("SELECT COUNT(*) c FROM roles WHERE person_id = ? AND role = 'politician'").get(a1.id)).toMatchObject({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) c FROM roles WHERE person_id = ? AND role = 'politician'", [a1.id])).toMatchObject({ c: 0 });
   });
 });
 
@@ -409,8 +410,8 @@ describe("personal data in API responses @E2E-RT", () => {
     await civic("POST", `/issues/${rep.json.id}/me-too`, { token: bob.token });
     const { id: cid } = await openConsultation();
     await consultCall({ id: alice.id, token: alice.token }, "POST", `/${cid}/feedback`, { clause: 1, stance: "support", comment: "Good proposal for small farmers." });
-    const row = getDb().prepare("SELECT phone_hash, phone_enc, pin_hash, pin_salt, residence_enc FROM persons WHERE id = ?").get(alice.id) as Record<string, string | null>;
-    const sess = getDb().prepare("SELECT token_hash FROM sessions WHERE person_id = ?").get(alice.id) as { token_hash: string };
+    const row = await identityDb().get("SELECT phone_hash, phone_enc, pin_hash, pin_salt, residence_enc FROM persons WHERE id = ?", [alice.id]) as Record<string, string | null>;
+    const sess = await identityDb().get("SELECT token_hash FROM sessions WHERE person_id = ?", [alice.id]) as { token_hash: string };
     const secrets = [alice.phone, alice.phone.slice(3), row.phone_hash, row.phone_enc, row.pin_hash, row.pin_salt, row.residence_enc, sess.token_hash].filter((x): x is string => !!x && x.length >= 6);
     expect(secrets.length).toBeGreaterThanOrEqual(5);
     const publicGets = ["/issues", "/issues/feed", "/issues/categories", "/issues/export", `/issues/${rep.json.id}`, "/issues/metrics", "/geo/states", "/surveys", "/surveys/registry/log", "/consultations", `/consultations/${cid}`, `/consultations/${cid}/figures`, `/consultations/${cid}/comments`, `/consultations/${cid}/log`,
@@ -452,7 +453,7 @@ describe("personal data in API responses @E2E-RT", () => {
     expect(logs).not.toContain(alice.phone);
     expect(logs).not.toContain(alice.phone.slice(3));
     expect(logs).not.toContain(alice.token);
-    const audit = JSON.stringify(getStore("audit").prepare("SELECT * FROM audit_log").all());
+    const audit = JSON.stringify(await auditDb().all("SELECT * FROM audit_log"));
     expect(audit).not.toContain(alice.phone.slice(3));
     expect(audit).not.toContain(alice.token);
   });

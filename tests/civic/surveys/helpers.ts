@@ -2,13 +2,14 @@ import crypto from "node:crypto";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createSessionAsync, getDb, migrate, resetDbForTests } from "../../../server/civic/core";
+import { createSessionAsync, migrate, resetDbForTests } from "../../../server/civic/core";
 import { loadDemoGeoAsync } from "../../../server/civic/geo/service";
 import { createPersonAsync } from "../../../server/civic/identity/service";
 import { credentialClock, credentialRouter, resetRespondLimiter } from "../../../server/civic/surveys/credential";
 import { setBatching, stopResponseTimer } from "../../../server/civic/surveys/responses";
 import { setOpenSurveyList, setSurveySource, type SurveyForResponse } from "../../../server/civic/surveys/source";
 import * as client from "../../../src/lib/blind";
+import { identityDb } from "../../../server/civic/core/asyncBridge";
 
 export const T0 = new Date("2026-06-01T10:00:00Z");
 let phoneSeq = 0;
@@ -41,7 +42,7 @@ export interface Who { id: string; token: string }
 export async function mkPerson(o: { tier?: "T0" | "T1" | "T2"; village?: string | null; ageDays?: number; flags?: string[] } = {}): Promise<Who> {
   const n = ++phoneSeq;
   const p = await createPersonAsync({ phone: `+9198${String(70000000 + n)}`, pin: "482915", consentVersion: "v1", now: new Date(T0.getTime() - (o.ageDays ?? 30) * 86_400_000) });
-  getDb().prepare("UPDATE persons SET tier = ?, residence_unit = ?, flags = ? WHERE id = ?").run(o.tier ?? "T1", o.village === undefined ? "DEMO-V-KLR" : o.village, JSON.stringify(o.flags ?? []), p.id);
+  await identityDb().run("UPDATE persons SET tier = ?, residence_unit = ?, flags = ? WHERE id = ?", [o.tier ?? "T1", o.village === undefined ? "DEMO-V-KLR" : o.village, JSON.stringify(o.flags ?? []), p.id]);
   return { id: p.id, token: await createSessionAsync(p.id) };
 }
 

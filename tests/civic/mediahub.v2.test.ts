@@ -7,6 +7,7 @@ import { addSource, disableSource, enableSource, mediaRouter, refreshSource, typ
 import { approveVideo, createVideo, recallVideo, videocastRouter } from "../../server/civic/videocast";
 import { etagOf, matches } from "../../server/http/etag";
 import { mkPerson } from "./notify/helpers";
+import { identityDb } from "../../server/civic/core/asyncBridge";
 
 process.env.MEDIA_VIDEO_HOSTS = "media.example.org,streams.example.org";
 let server: Server;
@@ -194,7 +195,7 @@ describe("the news list, paged (S-270) @E2E-377", () => {
     expect(first.etag).toBe(etagOf(first.text));
     expect(first.cache).toBe("no-store");
     expect(await get("/m/news?limit=3", undefined, { "if-none-match": first.etag! })).toMatchObject({ status: 304, text: "" });
-    getDb().prepare("UPDATE mhub_news SET hidden = 1 WHERE id = ?").run(first.json.items[0].id);
+    await identityDb().run("UPDATE mhub_news SET hidden = 1 WHERE id = ?", [first.json.items[0].id]);
     expect((await get("/m/news?limit=3", undefined, { "if-none-match": first.etag! })).status).toBe(200);
   });
 

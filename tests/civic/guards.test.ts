@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DevKeyProvider, getDb, migrate, resetDbForTests, setKeyProvider, setSmsProvider, getStore } from "../../server/civic/core";
+import { DevKeyProvider, migrate, resetDbForTests, setKeyProvider, setSmsProvider } from "../../server/civic/core";
 import { ensureGeoAsync } from "../../server/civic/geo/service";
 import { setNumberIntelligence } from "../../server/civic/identity/service";
 import { setAttestationVerifier } from "../../server/civic/identity/network";
@@ -10,6 +10,7 @@ import { assertProductionSafe, isLocalHost } from "../../server/civic/guards";
 import { setMailProvider } from "../../server/civic/providers/mail";
 import { GenericHttpMailProvider } from "../../server/civic/providers/mailgeneric";
 import { createCivicRouter } from "../../server/civic/index";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 
 const KEYS = ["NODE_ENV", "CIVIC_ENV", "CIVIC_DEMO_PERSONAS", "CIVIC_EXPOSE_DEV_OTP", "CIVIC_EXPOSE_DEV_MAIL", "CIVIC_ALLOW_DEMO", "CIVIC_GENERATED_DIR", "CIVIC_DEV_MASTER_KEY", "CIVIC_SWEEP", "CIVIC_JOBS"];
 const saved: Record<string, string | undefined> = {};
@@ -106,10 +107,10 @@ describe("production startup guards (S-55)", () => {
   it("@E2E-70 ensureGeoAsync does not seed DEMO geography in production", async () => {
     productionReady();
     await ensureGeoAsync();
-    expect((getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number }).c).toBe(0);
+    expect((await issuesDb().get("SELECT COUNT(*) c FROM admin_unit") as { c: number }).c).toBe(0);
     process.env.NODE_ENV = "test";
     await ensureGeoAsync();
-    expect((getStore("issues").prepare("SELECT COUNT(*) c FROM admin_unit").get() as { c: number }).c).toBeGreaterThan(0);
+    expect((await issuesDb().get("SELECT COUNT(*) c FROM admin_unit") as { c: number }).c).toBeGreaterThan(0);
   });
 
   it("@E2E-70 unset NODE_ENV is non-production but warns loudly; dev OTP needs a localhost host", () => {

@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { getDb, migrate, resetDbForTests, runErasureHooksAsync, getStore } from "../../server/civic/core";
+import { migrate, resetDbForTests, runErasureHooksAsync } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { createIssuesRouter } from "../../server/civic/issues/routes";
 import { clock, sweep } from "../../server/civic/issues/service";
 import { sniff, stripJpeg, stripPng } from "../../server/civic/issues/media";
+import { issuesDb } from "../../server/civic/core/asyncBridge";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-media-"));
 process.env.CIVIC_MEDIA_DIR = dir;
@@ -104,15 +105,15 @@ describe("photo and voice intake (S-24)", () => {
     expect(onDisk.toString("latin1")).not.toMatch(/SECRET/);
     expect(onDisk.length).toBe(r.body.bytes + 32); // encrypted at rest: magic(4) + iv(12) + tag(16) + ciphertext
     expect(onDisk.subarray(0, 4).toString()).toBe("PPM1");
-    const row = getStore("issues").prepare("SELECT * FROM issue_media WHERE id=?").get(r.body.id) as any;
+    const row = await issuesDb().get("SELECT * FROM issue_media WHERE id=?", [r.body.id]) as any;
     expect(row.file).toBe(`${r.body.id}.jpg`);
     expect(row).not.toHaveProperty("original_name");
     expect(Date.parse(row.retain_until) - Date.parse(row.created_at)).toBe(180 * 86400_000);
     expect(path.resolve(dir)).not.toContain(path.resolve("data", "civic.db"));
     const rep = await call("POST", "/", "p1", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Big pothole", photo_ref: r.body.ref });
     expect(rep.status).toBe(201);
-    expect(getStore("issues").prepare("SELECT photo_ref, voice_ref FROM issue WHERE id=?").get(rep.body.id)).toMatchObject({ photo_ref: r.body.ref, voice_ref: null });
-    expect((getStore("issues").prepare("SELECT issue_id FROM issue_media WHERE id=?").get(r.body.id) as any).issue_id).toBe(rep.body.id);
+    expect(await issuesDb().get("SELECT photo_ref, voice_ref FROM issue WHERE id=?", [rep.body.id])).toMatchObject({ photo_ref: r.body.ref, voice_ref: null });
+    expect((await issuesDb().get("SELECT issue_id FROM issue_media WHERE id=?", [r.body.id]) as any).issue_id).toBe(rep.body.id);
     // already attached: cannot be reused
     expect((await call("POST", "/", "p1", { category: "roads", village_lgd: "DEMO-V-KLR", description_en: "Another one elsewhere", photo_ref: r.body.ref })).status).toBe(400);
   });
@@ -139,7 +140,7 @@ describe("photo and voice intake (S-24)", () => {
     expect(fs.readFileSync(path.join(dir, stored(mp3.body.id)[0])).toString("latin1")).not.toContain("SECRET-TAG");
     const rep = await call("POST", "/", "p1", { category: "water", village_lgd: "DEMO-V-KLR", description_te: "నీరు రావడం లేదు", voice_ref: v.body.ref });
     expect(rep.status).toBe(201);
-    expect(getStore("issues").prepare("SELECT voice_ref, photo_ref FROM issue WHERE id=?").get(rep.body.id)).toMatchObject({ voice_ref: v.body.ref, photo_ref: null });
+    expect(await issuesDb().get("SELECT voice_ref, photo_ref FROM issue WHERE id=?", [rep.body.id])).toMatchObject({ voice_ref: v.body.ref, photo_ref: null });
     // a voice file is not a photo
     expect((await call("POST", "/", "p1", { category: "water", village_lgd: "DEMO-V-KLR", description_en: "x y z not duplicate", photo_ref: mp3.body.ref })).status).toBe(400);
   });
@@ -198,7 +199,7 @@ describe("photo and voice intake (S-24)", () => {
 
     await runErasureHooksAsync("p9");
     expect(stored(mine.body.id)).toEqual([]);
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue_media WHERE owner_id='p9'").get()).toMatchObject({ c: 0 });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue_media WHERE owner_id='p9'")).toMatchObject({ c: 0 });
 
     expect((await sweep(new Date(T0.getTime() + 181 * 86400_000))).mediaPurged).toBe(1); // retention elapsed
     expect(stored(a.body.id)).toEqual([]);
@@ -212,7 +213,7 @@ describe("one upload, one report (S-251)", () => {
     const file = (category: string, text: string) => call("POST", "/", "p1", { category, village_lgd: "DEMO-V-KLR", description_en: text, photo_ref: m.body.ref });
     const both = await Promise.all([file("roads", "Large pothole by the bus stand"), file("water", "No drinking water since morning")]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 400]);
-    expect(getStore("issues").prepare("SELECT COUNT(*) c FROM issue").get()).toMatchObject({ c: 1 });
-    expect(getStore("issues").prepare("SELECT issue_id FROM issue_media WHERE id=?").get(m.body.id)).toMatchObject({ issue_id: both.find((r) => r.status === 201)!.body.id });
+    expect(await issuesDb().get("SELECT COUNT(*) c FROM issue")).toMatchObject({ c: 1 });
+    expect(await issuesDb().get("SELECT issue_id FROM issue_media WHERE id=?", [m.body.id])).toMatchObject({ issue_id: both.find((r) => r.status === 201)!.body.id });
   });
 });

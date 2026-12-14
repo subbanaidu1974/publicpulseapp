@@ -3,11 +3,12 @@ import { reporterPseudonym } from "../../server/civic/core/pseudonyms";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { getDb, migrate, resetDbForTests, smsOutbox, getStore } from "../../server/civic/core";
+import { getDb, migrate, resetDbForTests, smsOutbox } from "../../server/civic/core";
 import { loadDemoGeoAsync } from "../../server/civic/geo/service";
 import { issuesRouter } from "../../server/civic/issues/routes";
 import { createPersonAsync, isLockedAnywhere } from "../../server/civic/identity/service";
 import { createChannelsRouter } from "../../server/civic/channels/routes";
+import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
 
 /** Shared SIM over IVR: which adult, then the personal PIN (5-attempt lockout shared with app sign-in). Real issues + identity modules. */
 let issuesServer: Server, chanServer: Server, chan = "";
@@ -19,8 +20,8 @@ const post = async (p: string, body: unknown) => {
   const r = await fetch(chan + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as any };
 };
-const fails = (id: string) => ((getDb().prepare("SELECT COALESCE(SUM(failed),0) f FROM pin_failures WHERE person_id=?").get(id) as any).f as number);
-const issueCount = () => (getStore("issues").prepare("SELECT COUNT(*) c FROM issue").get() as any).c as number;
+const fails = async (id: string) => ((await identityDb().get("SELECT COALESCE(SUM(failed),0) f FROM pin_failures WHERE person_id=?", [id]) as any).f as number);
+const issueCount = async () => (await issuesDb().get("SELECT COUNT(*) c FROM issue") as any).c as number;
 async function newCall(from = LOCAL) {
   const { body } = await post("/missed-call", { from });
   return body.callId as string;
@@ -51,8 +52,8 @@ beforeEach(async () => {
   smsOutbox.length = 0;
   a = await createPersonAsync({ phone: PHONE, pin: PIN_A, label: "Amma", consentVersion: "v1" });
   b = await createPersonAsync({ phone: PHONE, pin: PIN_B, label: "Appa", consentVersion: "v1" });
-  getDb().prepare("UPDATE persons SET created_at=? WHERE id=?").run("2026-01-01T00:00:00.000Z", a.id); // fixed order: Amma is adult 1
-  getDb().prepare("UPDATE persons SET created_at=? WHERE id=?").run("2026-01-02T00:00:00.000Z", b.id);
+  await identityDb().run("UPDATE persons SET created_at=? WHERE id=?", ["2026-01-01T00:00:00.000Z", a.id]); // fixed order: Amma is adult 1
+  await identityDb().run("UPDATE persons SET created_at=? WHERE id=?", ["2026-01-02T00:00:00.000Z", b.id]);
   const set = getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?");
   set.run("DEMO-V-KLR", new Date().toISOString(), a.id);
   set.run("DEMO-V-BPL", new Date().toISOString(), b.id);
@@ -76,12 +77,12 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     expect(wrong.body.prompts.map((p: any) => p.id)).toEqual(["pinWrong", "pin"]);
     const ok = await post("/ivr", { callId, digits: PIN_B });
     expect(ok.body.state).toBe("category");
-    expect(issueCount()).toBe(0); // nothing filed before verification
+    expect(await issueCount()).toBe(0); // nothing filed before verification
 
     await post("/ivr", { callId, digits: "2" });
     const done = await post("/ivr", { callId, recording: "voice/shared-1.wav" });
     expect(done.body.state).toBe("done");
-    const row = getStore("issues").prepare("SELECT reporter_id, village_lgd, category FROM issue WHERE id=?").get(done.body.referenceId) as any;
+    const row = await issuesDb().get("SELECT reporter_id, village_lgd, category FROM issue WHERE id=?", [done.body.referenceId]) as any;
     expect(row).toMatchObject({ reporter_id: reporterPseudonym(done.body.referenceId, b.id), village_lgd: "DEMO-V-BPL", category: "roads" });
     expect(smsOutbox.at(-1)!.text).toContain(done.body.referenceId);
   });
@@ -95,7 +96,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     expect((await post("/ivr", { callId, digits: PIN_A })).body.state).toBe("category");
     await post("/ivr", { callId, digits: "1" });
     const done = await post("/ivr", { callId, recording: "voice/shared-2.wav" });
-    expect((getStore("issues").prepare("SELECT reporter_id FROM issue WHERE id=?").get(done.body.referenceId) as any).reporter_id).toBe(reporterPseudonym(done.body.referenceId, a.id));
+    expect((await issuesDb().get("SELECT reporter_id FROM issue WHERE id=?", [done.body.referenceId]) as any).reporter_id).toBe(reporterPseudonym(done.body.referenceId, a.id));
   });
 
   it("cannot skip the steps: a recording before the PIN files nothing", async () => {
@@ -104,18 +105,18 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     expect((await post("/ivr", { callId, recording: "voice/sneaky.wav" })).body.state).toBe("who");
     await post("/ivr", { callId, digits: "1" });
     expect((await post("/ivr", { callId, recording: "voice/sneaky.wav" })).body.state).toBe("pin");
-    expect(issueCount()).toBe(0);
+    expect(await issueCount()).toBe(0);
   });
 
   it("malformed PINs are re-asked without counting as an attempt; 4 wrong then right resets the counter", async () => {
     const callId = await newCall();
     await toWho(callId); await post("/ivr", { callId, digits: "1" });
     expect((await post("/ivr", { callId, digits: "12" })).body.prompts[0].id).toBe("invalid");
-    expect(fails(a.id)).toBe(0);
+    expect(await fails(a.id)).toBe(0);
     for (const bad of ["1111", "2222", "3333", "4444"]) expect((await post("/ivr", { callId, digits: bad })).body.prompts[0].id).toBe("pinWrong");
-    expect(fails(a.id)).toBe(4);
+    expect(await fails(a.id)).toBe(4);
     expect((await post("/ivr", { callId, digits: PIN_A })).body.state).toBe("category");
-    expect(fails(a.id)).toBe(0);
+    expect(await fails(a.id)).toBe(0);
   });
 
   it("locks after 5 wrong PINs across calls, tells the SIM holder; never echoes a PIN", async () => {
@@ -134,7 +135,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     await toWho(callId); await post("/ivr", { callId, digits: "1" });
     const refused = await post("/ivr", { callId, digits: PIN_A });
     expect(refused.body).toMatchObject({ state: "goodbye", error: "pin_locked" });
-    expect(issueCount()).toBe(0);
+    expect(await issueCount()).toBe(0);
     // the other adult on the same SIM is unaffected
     chanServer.close(); // fresh router (the missed-call limiter is per instance)
     const c2 = express(); c2.use("/channels", createChannelsRouter());
@@ -147,7 +148,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     // no PIN digits anywhere in outgoing texts or replies
     for (const m of smsOutbox) for (const pin of [PIN_A, PIN_B, "1111", "2222", "3333", "4444", "5555"]) expect(m.text).not.toContain(pin);
     expect(JSON.stringify(refused.body)).not.toMatch(/4821|7345/);
-    const audits = getStore("audit").prepare("SELECT meta, object, action FROM audit_log WHERE action LIKE 'ivr_pin%' OR action='pin.lockout'").all() as any[];
+    const audits = await auditDb().all("SELECT meta, object, action FROM audit_log WHERE action LIKE 'ivr_pin%' OR action='pin.lockout'") as any[];
     expect(JSON.stringify(audits)).not.toMatch(/4821|7345|1111|2222|3333|4444|5555/);
   });
 
@@ -165,7 +166,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
 
   it("@E2E-71 single-adult SIMs must give the PIN by default; the short flow needs CIVIC_IVR_PIN_ALWAYS=0", async () => {
     const solo = await createPersonAsync({ phone: "+919876500777", pin: "5566", consentVersion: "v1" });
-    getDb().prepare("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?").run(new Date().toISOString(), solo.id);
+    await identityDb().run("UPDATE persons SET residence_unit='DEMO-V-KLR', residence_declared_at=? WHERE id=?", [new Date().toISOString(), solo.id]);
     process.env.CIVIC_IVR_PIN_ALWAYS = "0";
     let callId = await newCall("9876500777");
     await post("/ivr", { callId });

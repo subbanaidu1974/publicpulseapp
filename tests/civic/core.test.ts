@@ -2,20 +2,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  FileAnchorSink, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getDb, getKeys, getSms, migrate, registerMigration,
-  requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsentAsync, redactAuditFor, getStore } from "../../server/civic/core";
+import { FileAnchorSink, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, migrate, registerMigration, requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, verifyAuditChain, recordConsentAsync, redactAuditFor } from "../../server/civic/core";
 
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 describe("core: db and migrations", () => {
-  it("migrate() is idempotent and registerMigration runs once per id", () => {
+  it("migrate() is idempotent and registerMigration runs once per id", async () => {
     registerMigration("core_test_001", "CREATE TABLE core_test (x INTEGER)");
     registerMigration("core_test_001", "CREATE TABLE core_test (x INTEGER)");
     migrate(); migrate();
-    expect(getDb().prepare("SELECT COUNT(*) AS c FROM migrations WHERE id = 'core_test_001'").get()).toEqual({ c: 1 });
+    expect(await identityDb().get("SELECT COUNT(*) AS c FROM migrations WHERE id = 'core_test_001'")).toEqual({ c: 1 });
     resetDbForTests(); migrate(); migrate(); // fresh memory db re-applies
-    expect(getDb().prepare("SELECT COUNT(*) AS c FROM core_test").get()).toEqual({ c: 0 });
+    expect(await identityDb().get("SELECT COUNT(*) AS c FROM core_test")).toEqual({ c: 0 });
   });
 });
 
@@ -53,7 +51,7 @@ describe("core: keys and sms", () => {
 
 describe("core: auth", () => {
   it("requireAuth returns JSON 401 without a valid bearer token and sets req.person with one", async () => {
-    getDb().prepare("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES ('p1','T1','2026-01-01','2026-01-15')").run();
+    await identityDb().run("INSERT INTO persons (id, tier, created_at, eligible_from) VALUES ('p1','T1','2026-01-01','2026-01-15')");
     const token = await createSessionAsync("p1");
     const run = async (auth?: string) => {
       let status = 200, body: unknown, nexted = false;
@@ -69,38 +67,38 @@ describe("core: auth", () => {
 });
 
 describe("core: audit log (S-42)", () => {
-  it("@E2E-51 tampering with an entry breaks chain verification; deleting rows too", () => {
+  it("@E2E-51 tampering with an entry breaks chain verification; deleting rows too", async () => {
     audit("a", "x.one", "obj:1", { n: 1 }); audit("b", "x.two", "obj:2", { n: 2 }); audit("c", "x.three", "obj:3");
     expect(verifyAuditChain()).toMatchObject({ ok: true, checked: 3 });
-    getStore("audit").prepare("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 2").run();
+    await auditDb().run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 2");
     expect(verifyAuditChain()).toMatchObject({ ok: false, brokenAt: 2 });
     resetDbForTests(); migrate();
     audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
-    getStore("audit").prepare("UPDATE audit_log SET action = 'x.changed' WHERE seq = 2").run();
+    await auditDb().run("UPDATE audit_log SET action = 'x.changed' WHERE seq = 2");
     expect(verifyAuditChain().ok).toBe(false);
     resetDbForTests(); migrate();
     audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
-    getStore("audit").prepare("DELETE FROM audit_log WHERE seq = 2").run();
+    await auditDb().run("DELETE FROM audit_log WHERE seq = 2");
     expect(verifyAuditChain()).toMatchObject({ ok: false, brokenAt: 2 });
   });
 
   it("@E2E-51 a privileged read is itself logged", async () => {
     await auditPrivilegedReadAsync("officer-7", "person:abc", "grievance review");
-    const row = getStore("audit").prepare("SELECT actor, action, object, meta FROM audit_log WHERE action = 'read.sensitive'").get() as { actor: string; object: string; meta: string };
+    const row = await auditDb().get("SELECT actor, action, object, meta FROM audit_log WHERE action = 'read.sensitive'") as { actor: string; object: string; meta: string };
     expect(row.actor).toBe("officer-7");
     expect(row.object).toBe("person:abc");
     expect(JSON.parse(row.meta)).toEqual({ purpose: "grievance review" });
     expect(verifyAuditChain().ok).toBe(true);
   });
 
-  it("@E2E-51 an external anchor detects truncation that leaves the chain internally valid", () => {
+  it("@E2E-51 an external anchor detects truncation that leaves the chain internally valid", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-anchor-"));
     setAnchorSink(new FileAnchorSink(path.join(dir, "anchors.jsonl")));
     for (let i = 0; i < 4; i++) audit("a", "step", "obj:" + i);
     const rec = anchorAuditHead();
     expect(rec!.seq).toBe(4);
     expect(verifyAuditChain().ok).toBe(true);
-    getStore("audit").prepare("DELETE FROM audit_log WHERE seq > 2").run(); // attacker drops the tail; remaining chain is valid
+    await auditDb().run("DELETE FROM audit_log WHERE seq > 2"); // attacker drops the tail; remaining chain is valid
     const v = verifyAuditChain();
     expect(v.ok).toBe(false);
     expect(v.anchorMismatch).toBe(4);
@@ -112,22 +110,23 @@ describe("core: audit log (S-42)", () => {
     await recordConsentAsync("p9", "signup", "v1");
     expect(redactAuditFor("p9")).toBe(2);
     expect(verifyAuditChain().ok).toBe(true);
-    expect(JSON.stringify(getStore("audit").prepare("SELECT * FROM audit_log").all())).not.toContain("p9");
-    getStore("audit").prepare("UPDATE audit_log SET redacted = 1, actor = '[redacted]' WHERE seq = 2").run();
+    expect(JSON.stringify(await auditDb().all("SELECT * FROM audit_log"))).not.toContain("p9");
+    await auditDb().run("UPDATE audit_log SET redacted = 1, actor = '[redacted]' WHERE seq = 2");
     expect(verifyAuditChain().ok).toBe(false);
   });
 });
 
 import express from "express";
 import { grantRoleAsync, hasRoleAsync, listRolesAsync, requireRole, revokeRoleAsync, runInTransaction } from "../../server/civic/core";
+import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 
-function mkPerson(id: string) {
-  getDb().prepare("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)").run(id, new Date().toISOString(), new Date().toISOString());
+async function mkPerson(id: string) {
+  await identityDb().run("INSERT INTO persons (id, created_at, eligible_from) VALUES (?, ?, ?)", [id, new Date().toISOString(), new Date().toISOString()]);
 }
 
 describe("core: roles", () => {
   it("only system or an admin can grant; grants are audited, scoped and revocable", async () => {
-    mkPerson("admin1"); mkPerson("off1"); mkPerson("rando");
+    await mkPerson("admin1"); await mkPerson("off1"); await mkPerson("rando");
     await expect(grantRoleAsync("rando", "off1", "officer")).rejects.toThrow();
     await grantRoleAsync("system", "admin1", "admin");
     await grantRoleAsync("admin1", "off1", "officer", "village:123");
@@ -138,7 +137,7 @@ describe("core: roles", () => {
     await grantRoleAsync("admin1", "off1", "moderator");
     expect(await hasRoleAsync("off1", "moderator", "anywhere")).toBe(true); // unscoped covers all
     expect(await listRolesAsync("off1")).toEqual([{ role: "moderator", jurisdiction: null }, { role: "officer", jurisdiction: "village:123" }]);
-    const rows = getStore("audit").prepare("SELECT action FROM audit_log WHERE action LIKE 'role.%'").all() as { action: string }[];
+    const rows = await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'role.%'") as { action: string }[];
     expect(rows.length).toBe(3);
     await expect(revokeRoleAsync("rando", "off1", "officer")).rejects.toThrow("only an admin");
     expect(await hasRoleAsync("off1", "officer")).toBe(true);
@@ -148,7 +147,7 @@ describe("core: roles", () => {
   });
 
   it("requireRole returns 401 without a session, 403 without the role, passes with it", async () => {
-    mkPerson("o2"); mkPerson("u2");
+    await mkPerson("o2"); await mkPerson("u2");
     await grantRoleAsync("system", "o2", "officer");
     const app = express();
     app.get("/x", requireRole("officer"), (req, res) => res.json({ id: req.person!.id, roles: req.person!.roles }));
@@ -166,15 +165,15 @@ describe("core: roles", () => {
 });
 
 describe("core: transactions", () => {
-  it("runInTransaction rolls back everything incl. audit rows on throw, and nests via savepoints", () => {
-    const n = () => (getStore("audit").prepare("SELECT COUNT(*) AS c FROM audit_log").get() as { c: number }).c;
+  it("runInTransaction rolls back everything incl. audit rows on throw, and nests via savepoints", async () => {
+    const n = async () => (await auditDb().get("SELECT COUNT(*) AS c FROM audit_log") as { c: number }).c;
     expect(() => runInTransaction(() => { audit("a", "x.one", "o"); throw new Error("fail"); })).toThrow("fail");
-    expect(n()).toBe(0);
+    expect(await n()).toBe(0);
     runInTransaction(() => {
       audit("a", "x.keep", "o");
       expect(() => runInTransaction(() => { audit("a", "x.drop", "o"); throw new Error("inner"); })).toThrow("inner");
     });
-    expect(n()).toBe(1);
+    expect(await n()).toBe(1);
     expect(verifyAuditChain().ok).toBe(true);
   });
 });

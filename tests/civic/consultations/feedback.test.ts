@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getStore } from "../../../server/civic/core";
+
 import { runConsultationJobs, submitFeedback } from "../../../server/civic/consultations";
 import { clusterComments } from "../../../server/civic/consultations/similarity";
 import { setCommentReviewer } from "../../../server/civic/consultations/reviewer";
 import { DAY, admin, call, citizen, clock, endWorld, freshWorld, officer, openConsultation, person, startServer, stopServer, tick } from "./helpers";
+import { surveyDb } from "../../../server/civic/core/asyncBridge";
 
 beforeAll(startServer);
 afterAll(stopServer);
@@ -30,9 +31,9 @@ describe("feedback (S-35)", () => {
     const mine = await call(p, "GET", `/${id}/mine`);
     expect(mine.body.feedback).toHaveLength(2);
     expect(mine.body.feedback[0]).toMatchObject({ clause: 1, stance: "oppose", edits: 1 });
-    expect(getStore("survey").prepare("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1").get()).toMatchObject({ c: 1 });
+    expect(await surveyDb().get("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1")).toMatchObject({ c: 1 });
     // no person id in the survey store
-    expect(JSON.stringify(getStore("survey").prepare("SELECT * FROM consultation_feedback").all())).not.toContain(p.id);
+    expect(JSON.stringify(await surveyDb().all("SELECT * FROM consultation_feedback"))).not.toContain(p.id);
     // an ineligible caller learns why on /mine
     expect((await call(await person({ tier: "T0", village: null }), "GET", `/${id}/mine`)).body.eligible).toBe(false);
   });
@@ -94,7 +95,7 @@ describe("feedback (S-35)", () => {
     let limited = 0;
     for (let i = 0; i < 9; i++) if ((await call(await citizen(), "POST", `/${id}/feedback`, fb(2, "support"))).status === 429) limited++;
     expect(limited).toBeGreaterThanOrEqual(4);
-    expect((getStore("survey").prepare("SELECT SUM(limited) s FROM consultation_burst").get() as any).s).toBeGreaterThanOrEqual(5);
+    expect((await surveyDb().get("SELECT SUM(limited) s FROM consultation_burst") as any).s).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -127,8 +128,8 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     // 12 organic people with different views
     const organic = ["Support but cap the fee", "Needs a clearer definition of notified produce", "Good for market transparency", "Add an appeal process for traders", "Digital records should be free", "Extend the timeline to six months", "Explain how small yards are covered", "Add Telugu forms at every yard", "Fix payment delays first", "Women self help groups need a counter", "Include fisheries", "Review after one year"];
     for (const [i, t] of organic.entries()) await submitFeedback((await person()).id, id, { clause: 1, stance: i % 2 ? "support_changes" : "support", comment: t }, "198.51.100." + i, clock.now);
-    expect(getStore("survey").prepare("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1").get()).toMatchObject({ c: 512 });
-    expect(getStore("survey").prepare("SELECT COUNT(DISTINCT person_key) c FROM consultation_feedback").get()).toMatchObject({ c: 512 });
+    expect(await surveyDb().get("SELECT COUNT(*) c FROM consultation_feedback WHERE clause_n = 1")).toMatchObject({ c: 512 });
+    expect(await surveyDb().get("SELECT COUNT(DISTINCT person_key) c FROM consultation_feedback")).toMatchObject({ c: 512 });
 
     tick(21 * DAY); await runConsultationJobs(clock.now);
     const o = await officer();
@@ -162,7 +163,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     let an = (await call(a, "GET", `/${id}/analyst`)).body;
     expect(an.coverage).toMatchObject({ comments_total: 4, reviewed_by_human: 0, machine_summarised: 0, machine_assisted: false });
     expect(an.coverage.method).toMatch(/No machine summarisation/);
-    const ids = (getStore("survey").prepare("SELECT id FROM consultation_feedback").all() as any[]).map((r) => r.id);
+    const ids = (await surveyDb().all("SELECT id FROM consultation_feedback") as any[]).map((r) => r.id);
     expect((await call(a, "POST", `/${id}/review/comments`, { feedback_ids: [ids[0], ids[1], "bogus"] })).body.recorded).toBe(2);
     an = (await call(a, "GET", `/${id}/analyst`)).body;
     expect(an.coverage).toMatchObject({ reviewed_by_human: 2, unreviewed: 2 });
@@ -191,7 +192,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     expect(done.status).toBe(409);
     expect(done.body.code).toBe("closing_report_required");
     // the database refuses as well
-    expect(() => getStore("survey").prepare("UPDATE consultations SET status = 'completed' WHERE id = ?").run(id)).toThrow(/closing_report_required/);
+    await expect(surveyDb().run("UPDATE consultations SET status = 'completed' WHERE id = ?", [id])).rejects.toThrow(/closing_report_required/);
     expect((await call(null, "GET", `/${id}/closing-report`)).body.code).toBe("report_not_published");
 
     // the panel cannot publish without a department response per clause
@@ -226,7 +227,7 @@ describe("anti-astroturf and the closing report (S-36)", () => {
     expect(r.review_coverage.method).toMatch(/NOT all read/);
     expect(r.signal_not_referendum).toBe(true);
     expect(rep.body.snapshot_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(() => getStore("survey").prepare("UPDATE consultation_reports SET snapshot_json = '{}'").run()).toThrow(/append_only/);
+    await expect(surveyDb().run("UPDATE consultation_reports SET snapshot_json = '{}'")).rejects.toThrow(/append_only/);
     expect((await call(creator, "POST", `/${id}/closing-report/responses`, { clause: 2, kind: "response", text_en: "Changing the answer after the fact is refused." })).status).toBe(409);
 
     const ok = await call(dept, "POST", `/${id}/complete`);
