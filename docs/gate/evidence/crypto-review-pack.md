@@ -16,8 +16,8 @@ Parameters: RSA-2048 minimum (`CIVIC_SURVEY_KEY_BITS` may raise it, never lower)
 |---|---|---|
 | `server/civic/surveys/blind.ts` | Server primitives: BigInt `modPow`/`modInv`, key generation (`node:crypto`), `blindSign` (re-blinded RSA private operation with a self-check), `verifyCredential` (node OpenSSL RSASSA-PSS), `spentKey`, plus a reference client (`emsaPssEncode`, `referenceBlind`, `referenceFinalize`) used by tests | 124 |
 | `src/lib/blind.ts` | Browser client: random token, prefix and salt, hand-written EMSA-PSS encode, blind (`m * r^e`), finalize (unblind, then verify with WebCrypto before use). Written independently of the server reference client | 94 |
-| `server/civic/surveys/credential.ts` | Protocol composition: eligibility, one signature per person per survey (`has_responded` inserted in the same transaction as the signature), 10-minute idempotent retry window (signature stored encrypted, keyed by nonce hash), key-class binding, signing-key storage (private exponent encrypted with the civic key provider, purpose `survey-credential`), `/respond` redemption, spent-token table, per-network respond limiter | 247 |
-| `server/civic/surveys/responses.ts` | What is stored at redemption: no person id, token, signature or timestamp; encrypted journal, shuffled batch flush, random row ids | 159 |
+| `server/civic/surveys/credential.ts` | Protocol composition: eligibility, one signature per person per survey (`has_responded` inserted in the same transaction as the signature), 10-minute idempotent retry window (signature stored encrypted, keyed by nonce hash), key-class binding, signing-key storage (private exponent encrypted with the civic key provider, purpose `survey-credential`), `/respond` redemption, spent-token table, per-network respond limiter | 245 |
+| `server/civic/surveys/responses.ts` | What is stored at redemption: no person id, token, signature or timestamp; encrypted journal, shuffled batch flush, random row ids | 185 |
 | `server/civic/surveys/eligibility.ts`, `server/civic/core/index.ts` (key provider) | Who may obtain a credential; key custody (DEV-ONLY provider today, gate row 4) | n/a |
 
 ## 3. Tests and vectors present
@@ -53,8 +53,11 @@ Parameters: RSA-2048 minimum (`CIVIC_SURVEY_KEY_BITS` may raise it, never lower)
 
 ```
 npx vitest run tests/civic/surveys/blind.test.ts tests/civic/surveys/credential.test.ts
+npx vitest run tests/civic/surveys/rfc9474.test.ts
 npx vitest run tests/civic/hardening/redteam.test.ts
 ```
+
+Last run by the builders: 2026-12-14, all four files passed, on the code of commit `24ce1b9`. Line counts in section 2 are from that commit. `responses.ts` has grown since this pack was first written (the data layer port); the descriptions in section 2 and the limits in section 4 were **not** re-checked line by line, so the reviewer should not rely on them over the code.
 
 Source is at the commit that contains this file; record the commit hash when commissioning.
 
