@@ -47,6 +47,12 @@ export function tokenOk(token: string, videoId: string, now: Date = new Date()):
   return crypto.timingSafeEqual(Buffer.from(m[2]), Buffer.from(sign(videoId, Number(m[1]))));
 }
 
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", nbsp: " ", lrm: "", rlm: "" };
+/** What a viewer reads: cue tags out, character references resolved, compatibility forms (full width letters and the like) folded. */
+const shown = (s: string): string => s.replace(/<[^>]*>/g, "")
+  .replace(/&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|([a-z]+));/g, (m, d, h, n) => (n ? ENTITIES[n] ?? m : String.fromCodePoint(Math.min(0x10ffff, parseInt(d ?? h, d ? 10 : 16)))))
+  .normalize("NFKC");
+
 /** The caption text that will be kept, or the reason it is refused. */
 export function checkCaptions(raw: unknown): string {
   const bad = (m: string): never => { throw new MediaError(400, m, { code: "bad_captions" }); };
@@ -54,15 +60,18 @@ export function checkCaptions(raw: unknown): string {
   const text = raw.replace(/^﻿/, "").replace(/\r\n?/g, "\n").normalize("NFC");
   if (Buffer.byteLength(text) > CAPTION_MAX_BYTES) return bad(`captions may be at most ${CAPTION_MAX_BYTES} bytes`);
   if (!/^WEBVTT([ \t\n]|$)/.test(text) || text.includes("\0")) return bad("this is not a WebVTT file");
-  const blocks = text.split(/\n{2,}/).slice(1).map((b) => b.split("\n")).filter((b) => b.some((l) => l));
+  const [header, ...rest] = text.split(/\n{2,}/);
+  if (header.includes("-->")) return bad("leave a blank line after WEBVTT: a caption in the first block is not accepted");
+  const blocks = rest.map((b) => b.split("\n")).filter((b) => b.some((l) => l));
   let cues = 0;
   for (const lines of blocks) {
     if (/^(STYLE|REGION)\b/.test(lines[0])) return bad("style and region blocks are not accepted");
     const at = lines.findIndex((l) => l.includes("-->"));
     if (at >= 0) cues++;
     else if (!/^NOTE\b/.test(lines[0])) return bad("every block needs a time line");
-    const words = lines.filter((_, i) => i !== at).join(" ");
-    if (hasLink(words) || asksSecret(words) || asksPartyPreference(words)) return bad("captions must not hold a link, ask for a code or ID number, or ask people to choose a party or candidate");
+    const read = shown(lines.filter((_, i) => i !== at).join(" "));
+    // twice: as written, and without invisible joiners that could split a word the rules look for
+    if ([read, read.replace(/\p{Cf}/gu, "")].some((words) => hasLink(words) || asksSecret(words) || asksPartyPreference(words))) return bad("captions must not hold a link, ask for a code or ID number, or ask people to choose a party or candidate");
   }
   if (!cues) return bad("there are no captions in this file");
   return text;
@@ -155,9 +164,11 @@ export function videoRouter(handle: Handle, send: Send): Router {
   r.get("/play/:token/:videoId/:label/:name", play);
 
   const admin = requireRole("admin");
-  const pending = async (videoId: string): Promise<void> => {
+  /** Only the proposer writes captions, so the administrator who approves has not written any of what they approve. */
+  const ownPending = async (videoId: string, adminId: string): Promise<void> => {
     const v = await new VideoStore(identityDb()).get(videoId);
     if (!v) throw missing();
+    if (v.created_by !== adminId) throw new MediaError(403, "only the administrator who proposed the item can change its captions", { code: "proposer_only" });
     if (v.status !== "pending") throw new MediaError(409, "captions can be changed only while the item waits for approval", { code: "not_pending" });
   };
   const langOf = (req: Request): CaptionLang => {
@@ -175,7 +186,7 @@ export function videoRouter(handle: Handle, send: Send): Router {
   }));
   r.put("/admin/videos/:videoId/captions/:lang", admin, express.json({ limit: "96kb" }), requireMfa, handle(async (req, res) => {
     const id = String(req.params.videoId), lang = langOf(req);
-    await pending(id);
+    await ownPending(id, req.person!.id);
     const vtt = checkCaptions((req.body as { vtt?: unknown } | undefined)?.vtt);
     await new CaptionRepo(await contentDb()).set(id, lang, vtt, new Date().toISOString());
     await auditAsync(req.person!.id, "media.captions.set", "vcast:" + id, { lang, bytes: Buffer.byteLength(vtt) });
@@ -184,7 +195,7 @@ export function videoRouter(handle: Handle, send: Send): Router {
   }));
   r.delete("/admin/videos/:videoId/captions/:lang", admin, requireMfa, handle(async (req, res) => {
     const id = String(req.params.videoId), lang = langOf(req);
-    await pending(id);
+    await ownPending(id, req.person!.id);
     await new CaptionRepo(await contentDb()).remove(id, lang);
     await auditAsync(req.person!.id, "media.captions.remove", "vcast:" + id, { lang });
     res.setHeader("Cache-Control", "no-store");

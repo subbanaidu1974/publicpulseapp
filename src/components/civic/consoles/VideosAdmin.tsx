@@ -14,6 +14,7 @@ export default function VideosAdmin() {
   const [f, setF] = useState({ title_en: "", title_te: "", note_en: "", note_te: "", media_url: "", credit: "", publish_at: "" });
   const [neutral, setNeutral] = useState(false), [rights, setRights] = useState(false), [library, setLibrary] = useState(false), [transcript, setTranscript] = useState("");
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
+  const [read, setRead] = useState<{ id: string; text: string } | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((c) => ({ ...c, [k]: v }));
 
   const propose = async () => {
@@ -63,11 +64,17 @@ export default function VideosAdmin() {
                   <Btn data-testid="va-approve" disabled={v.mine} title={v.mine ? "A different admin must approve it" : undefined} onClick={() => act(() => videocastApi.adminApprove(v.id), "Approved. Members can see it now.")}>Approve</Btn>
                   <Btn secondary data-testid="va-reject" onClick={() => act(() => videocastApi.adminReject(v.id), "Refused.")}>{v.mine ? "Withdraw" : "Refuse"}</Btn>
                   {v.mine && <span className="text-xs">You proposed this; another admin must approve it.</span>}
-                  {data?.video_serving && v.kind === "video" && ([["en", "English"], ["te", "Telugu"]] as const).map(([lang, name]) => (
+                  {v.mine && data?.video_serving && v.kind === "video" && ([["en", "English"], ["te", "Telugu"]] as const).map(([lang, name]) => (
                     <label key={lang} className="text-xs">Captions, {name} (.vtt){" "}
                       <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => videocastApi.adminCaptions(v.id, lang, await file.text()), `${name} captions saved.`); }} />
                     </label>
                   ))}
+                  {data?.video_serving && v.kind === "video" && (
+                    <>
+                      <Btn secondary data-testid="va-cap-read" onClick={() => act(async () => { const r = await videocastApi.adminReadCaptions(v.id); setRead({ id: v.id, text: Object.values(r.captions).join("\n\n") || "No captions have been added." }); }, "Captions shown below the item.")}>Read captions</Btn>
+                      {read?.id === v.id && <pre data-testid="va-cap-text" className="w-full whitespace-pre-wrap break-words text-xs">{read.text}</pre>}
+                    </>
+                  )}
                 </>
               )}
               {(v.status === "live" || v.status === "scheduled") && <Btn secondary data-testid="va-recall" onClick={() => act(() => videocastApi.adminRecall(v.id), "Recalled. Members no longer see it.")}>Recall</Btn>}

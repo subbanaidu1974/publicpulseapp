@@ -51,12 +51,12 @@ async function checkLength(file: MediaObjectRow): Promise<void> {
 const TEXT_FIELDS = ["title_en", "title_te", "note_en", "note_te", "credit", "transcript", "publish_at", "confirm_neutral", "confirm_rights"] as const;
 
 /** Make a ready upload a broadcast item waiting for a second admin's approval. The text rules and the pending limit are the broadcast ones. */
-export async function registerLibraryVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), replaces: string | null = null): Promise<{ video_id: string; media_id: string; status: string }> {
+export async function registerLibraryVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), replaces: string | null = null, overCap = false): Promise<{ video_id: string; media_id: string; status: string }> {
   const file = await readyVideoObject(body.media_id);
   if (videoServing()) await checkLength(file); // S-260: the length limit
   const text: Record<string, unknown> = { library: true };
   for (const k of TEXT_FIELDS) if (body[k] !== undefined) text[k] = body[k];
-  const v = await createVideo(adminId, text, now, { url: contentPath(file.id), kind: "video" });
+  const v = await createVideo(adminId, text, now, { url: contentPath(file.id), kind: "video", replacement: overCap });
   const { lib } = await repos();
   try { await lib.link({ video_id: v.id, media_id: file.id, replaces, created_at: now.toISOString() }); }
   catch (e) {
@@ -66,6 +66,14 @@ export async function registerLibraryVideo(adminId: string, body: Record<string,
   }
   await auditAsync(adminId, "media.library.register", "vcast:" + v.id, { media: file.id, bytes: file.stored_bytes ?? file.size_bytes, ...(replaces ? { replaces } : {}) });
   return { video_id: v.id, media_id: file.id, status: v.status };
+}
+
+const holdsPlace = (v: VideoRow | undefined): boolean => !!v && v.library === 1 && (v.status === "pending" || v.status === "live");
+/** A replacement does not count against the library cap (S-233): the old item holds a place and no other replacement of it does already. */
+async function mayExceedCap(old: VideoRow): Promise<boolean> {
+  if (!holdsPlace(old)) return false;
+  for (const id of await (await repos()).lib.replacementsOf(old.id)) if (holdsPlace(await videos().get(id))) return false;
+  return true;
 }
 
 /**
@@ -80,7 +88,7 @@ export async function replaceLibraryVideo(adminId: string, videoId: string, body
   const carried: Record<string, unknown> = { title_en: old.title_en, title_te: old.title_te, note_en: old.note_en, note_te: old.note_te, credit: old.credit, transcript: old.transcript };
   const text: Record<string, unknown> = { media_id: body.media_id, ...Object.fromEntries(Object.entries(carried).filter(([, v]) => v !== null)) };
   for (const k of TEXT_FIELDS) if (body[k] !== undefined) text[k] = body[k]; // anything sent overrides the carried text; the two confirmations always come from the request
-  const r = await registerLibraryVideo(adminId, text, now, videoId);
+  const r = await registerLibraryVideo(adminId, text, now, videoId, await mayExceedCap(old));
   return { ...r, replaces: videoId };
 }
 

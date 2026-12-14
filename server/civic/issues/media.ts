@@ -359,27 +359,39 @@ async function removeRowsAsync(rows: { id: string; file: string }[]): Promise<nu
   }
   return rows.length;
 }
+/** Every upload of one issue: file, row and any copy in the object store. A code path that deletes an issue calls this. Markers (":") are not issues. */
+export async function removeMediaOfIssue(issueId: string): Promise<number> {
+  if (issueId.includes(":")) return 0;
+  return removeWithCopies(await media().ofIssue(issueId), "issue_deleted");
+}
+async function removeWithCopies(rows: { id: string; file: string }[], reason: string): Promise<number> {
+  if (!rows.length) return 0;
+  const { withdrawCopy } = await import("../../media/serve");
+  for (const r of rows) await withdrawCopy("issue_media", r.id);
+  await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length, reason });
+  return removeRowsAsync(rows);
+}
 /** More than this many uploads without their issue is taken for a wrong or half-restored issues table: nothing is removed. */
 const MISSING_ISSUE_LIMIT = 200;
 /**
- * Media goes with its issue (S-262). No code path deletes an issue today, so this compares the two tables instead of hooking a delete: whatever
- * removed the issue row, its uploads (files, rows and any copy in the object store) are removed by the next hourly run. A takedown keeps the issue
- * row and can be reversed, so it removes nothing. Held when the issues table is empty, or when more than the limit would go
- * (PP_MEDIA_OWNER_PURGE_ALLOW=issues lifts the limit, not the empty-table hold).
+ * Uploads whose issue row is gone (S-262). Only counted and logged unless PP_ISSUE_MEDIA_ORPHAN_PURGE=1: a fresh, half-restored or partly copied
+ * issue table looks the same, and removal cannot be undone. With it set, still held when the issues table is empty, or when more than the limit
+ * would go (PP_MEDIA_OWNER_PURGE_ALLOW=issues lifts the limit, not the empty-table hold). A takedown keeps the issue row, so it is never counted.
  */
 export async function removeMediaOfDeletedIssues(): Promise<number> {
   const m = media();
   const lifted = (process.env.PP_MEDIA_OWNER_PURGE_ALLOW ?? "").split(",").map((s) => s.trim()).includes("issues");
   const rows = await m.missingIssue(lifted ? 5000 : MISSING_ISSUE_LIMIT + 1);
   if (!rows.length) return 0;
+  if (process.env.PP_ISSUE_MEDIA_ORPHAN_PURGE !== "1") {
+    console.warn(`[media] ${rows.length}${rows.length > MISSING_ISSUE_LIMIT ? " or more" : ""} upload(s) refer to issues that are not there; kept (PP_ISSUE_MEDIA_ORPHAN_PURGE=1 removes them)`);
+    return 0;
+  }
   if (!(await m.anyIssue()) || (!lifted && rows.length > MISSING_ISSUE_LIMIT)) {
     console.error(`[media] ${rows.length} upload(s) refer to issues that are not there; nothing was removed (check the issues table)`);
     return 0;
   }
-  const { withdrawCopy } = await import("../../media/serve");
-  for (const r of rows) await withdrawCopy("issue_media", r.id);
-  await auditAsync("system", "issue.media_purge", "issue_media", { count: rows.length, reason: "issue_gone" });
-  return removeRowsAsync(rows);
+  return removeWithCopies(rows, "issue_gone");
 }
 /** The same purge on the async data layer (the hourly job). */
 export async function purgeExpiredMediaAsync(now = new Date()): Promise<number> {

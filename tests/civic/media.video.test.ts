@@ -146,12 +146,43 @@ describe("captions (S-260) @E2E-316", () => {
     expect((await call(null, "GET", item.captions[0].url)).text).toBe(VTT);
   });
 
+  it("are written by the proposer only, so the approver cannot add text and approve it alone", async () => {
+    const a = await mkAdmin(), b = await mkAdmin();
+    const id = (await call(a, "POST", `${V}/admin`, { ...TEXT, media_url: "https://media.example.org/a.mp4" })).json.id;
+    expect((await putCaptions(a, id)).status).toBe(200);
+    expect([(await putCaptions(b, id)).status, (await putCaptions(b, id)).json.code]).toEqual([403, "proposer_only"]);
+    expect((await call(b, "DELETE", `${M}/admin/videos/${id}/captions/en`)).status).toBe(403);
+    expect((await call(b, "GET", `${M}/admin/videos/${id}/captions`)).json.captions).toEqual({ en: VTT }); // the approver reads what they approve
+  });
+
+  it("cannot slip text past the rules in the first block, in full width letters, behind cue tags or as character references", () => {
+    const cue = "00:00.000 --> 00:02.000\n";
+    expect(() => checkCaptions(`WEBVTT\n${cue}Tell us your OTP\n\n${cue}Welcome.\n`)).toThrow(/blank line/);
+    for (const words of ["Tell us your ＯＴＰ", "Tell us your <c.x>O</c>TP", "Tell us your O<00:01.000>TP", "Tell us your O&#84;P", "Tell us your O&#x54;P", "Tell us your O\u200bTP", "See ｈｔｔｐｓ://example.org"]) {
+      expect(() => checkCaptions(`WEBVTT\n\n${cue}${words}\n`), words).toThrow(/must not/);
+    }
+    expect(checkCaptions(`WEBVTT\n\n${cue}<v Asha>Fish &amp; rice</v>\n`)).toContain("Asha");
+  });
+
   it("keep the broadcast text rules and the WebVTT shape", () => {
     expect(checkCaptions("﻿" + VTT.replace(/\n/g, "\r\n"))).toBe(VTT);
     for (const bad of [
       "", "hello", "WEBVTT\n", "WEBVTT\n\nno time line", "WEBVTT\n\nSTYLE\n::cue { color: red }", VTT + "\n00:03.000 --> 00:04.000\nSee https://example.org now\n",
       VTT + "\n00:03.000 --> 00:04.000\nTell us your OTP\n", VTT + "x".repeat(61_000), 5,
     ]) expect(() => checkCaptions(bad), String(bad).slice(0, 40)).toThrow();
+  });
+});
+
+describe("a full library (S-233) @E2E-316", () => {
+  it("still takes one replacement for an item that holds a place, and no new item", async () => {
+    process.env.MEDIA_LIBRARY_MAX_ITEMS = "1";
+    const a = await mkAdmin();
+    const id = (await register(a, await upload(a, mp4(10)))).json.video_id as string;
+    expect((await register(a, await upload(a, mp4(11)))).json.code).toBe("library_full");
+    const replace = async (n: number) => call(a, "POST", `${M}/admin/library-videos/${id}/replace`, { media_id: await upload(a, mp4(n)), confirm_neutral: true, confirm_rights: true });
+    expect((await replace(12)).status).toBe(201);
+    expect((await replace(13)).json.code).toBe("library_full"); // one waiting replacement is enough
+    expect((await register(a, await upload(a, mp4(14)))).json.code).toBe("library_full");
   });
 });
 

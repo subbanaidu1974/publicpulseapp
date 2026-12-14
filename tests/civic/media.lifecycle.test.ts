@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { auditDb, issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
 import { audioRetentionDays, purgeClosedConsultationAudio, removeConsultationAudio } from "../../server/civic/consultations/staff";
 import { defaultJobs } from "../../server/civic/jobs";
-import { purgeExpiredMediaAsync, removeMediaOfDeletedIssues, storeMedia } from "../../server/civic/issues/media";
+import { purgeExpiredMediaAsync, removeMediaOfDeletedIssues, removeMediaOfIssue, storeMedia } from "../../server/civic/issues/media";
 import { IssueMedia } from "../../server/data/repos/issueMedia";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { migrateMedia } from "../../server/media/migrate";
@@ -52,7 +52,27 @@ async function issueRow(id: string): Promise<void> {
 }
 
 describe("media goes with its issue (S-262) @E2E-338", () => {
+  it("removes nothing by default: an issue table that was lost and has one new report costs no photo", async () => {
+    const old = [await attached("ISSUE-old-1"), await attached("ISSUE-old-2")];
+    await issueRow("ISSUE-new");
+    expect(await purgeExpiredMediaAsync()).toBe(0);
+    expect((await issuesDb().all("SELECT id FROM issue_media")).length).toBe(2);
+    for (const id of old) expect(files("CIVIC_MEDIA_DIR").some((f) => f.includes(id))).toBe(true);
+  });
+
+  it("removeMediaOfIssue takes that issue's uploads and stored copies only", async () => {
+    const gone = await attached("ISSUE-1"), kept = await attached("ISSUE-2"), marker = await attached("officer-application:a1");
+    await migrateMedia({ apply: true, sources: ["issue_media"] });
+    expect(await removeMediaOfIssue("officer-application:a1")).toBe(0);
+    expect(await removeMediaOfIssue("ISSUE-1")).toBe(1);
+    expect((await issuesDb().all<{ id: string }>("SELECT id FROM issue_media")).map((r) => r.id).sort()).toEqual([kept, marker].sort());
+    expect(files("CIVIC_MEDIA_DIR").some((f) => f.includes(gone))).toBe(false);
+    await runMediaPurge();
+    expect(await stored()).toBe(2);
+  });
+
   it("removes the file, the row and the stored copy once the issue row is gone, and leaves live issues and markers alone", async () => {
+    process.env.PP_ISSUE_MEDIA_ORPHAN_PURGE = "1";
     await issueRow("ISSUE-kept");
     const kept = await attached("ISSUE-kept"), gone = await attached("ISSUE-gone"), marker = await attached("officer-application:a1");
     await migrateMedia({ apply: true, sources: ["issue_media"] });
@@ -67,6 +87,7 @@ describe("media goes with its issue (S-262) @E2E-338", () => {
   });
 
   it("removes nothing when the issue table is empty or implausibly many uploads have lost their issue", async () => {
+    process.env.PP_ISSUE_MEDIA_ORPHAN_PURGE = "1";
     await attached("ISSUE-gone");
     expect(await removeMediaOfDeletedIssues()).toBe(0); // no issues at all: more likely a wrong database
     await issueRow("ISSUE-other");

@@ -93,7 +93,7 @@ let decorate: (items: MemberItem[]) => Promise<MemberItem[]> = async (items) => 
 export function setMemberItemDecorator(f: typeof decorate): void { decorate = f; }
 
 /** `trusted` is a file this server holds itself (server/media, S-269): its address is not checked against the outside host list. */
-export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio" }): Promise<Row> {
+export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio"; replacement?: boolean }): Promise<Row> {
   const title_en = cleanText("title", body.title_en, 5, 120, true)!, title_te = cleanText("title_te", body.title_te, 3, 160, false);
   const note_en = cleanText("note", body.note_en, 3, 400, false), note_te = cleanText("note_te", body.note_te, 3, 600, false);
   const credit = cleanText("credit", body.credit, 3, 160, true)!;
@@ -109,7 +109,7 @@ export async function createVideo(adminId: string, body: Record<string, unknown>
   }
   if ((await st().pendingCount()) >= MAX_PENDING) throw new Bad("too_many_pending", `at most ${MAX_PENDING} items can wait for approval; decide some first`);
   const max = libraryMax();
-  if (library && max !== null && (await st().libraryCount()) >= max) throw new Bad("library_full", `the Watch library is full (at most ${max} items); take one down or recall one first`);
+  if (library && !trusted?.replacement && max !== null && (await st().libraryCount()) >= max) throw new Bad("library_full", `the Watch library is full (at most ${max} items); take one down or recall one first`);
   const id = crypto.randomUUID();
   await st().insert({ id, title_en, title_te, note_en, note_te, media_url: url, kind, credit, created_by: adminId, at: now.toISOString(), publish_at, library, transcript });
   await auditAsync(adminId, "videocast.propose", "vcast:" + id, { kind });

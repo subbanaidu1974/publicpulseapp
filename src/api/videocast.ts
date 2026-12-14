@@ -10,6 +10,7 @@ export const videocastApi = {
   adminList: () => call<{ items: AdminVideo[]; registered_users: number; library: { count: number; max: number | null }; video_serving: boolean }>("/videocast/admin", { fresh: true }),
   adminCreate: (body: Record<string, unknown>) => call<VideoItem>("/videocast/admin", { method: "POST", body }),
   adminCaptions: (id: string, lang: "en" | "te", vtt: string) => call<{ ok: true }>(`/media/admin/videos/${encodeURIComponent(id)}/captions/${lang}`, { method: "PUT", body: { vtt } }),
+  adminReadCaptions: (id: string) => call<{ captions: Partial<Record<"en" | "te", string>> }>(`/media/admin/videos/${encodeURIComponent(id)}/captions`, { fresh: true }),
   adminApprove: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   adminReject: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/reject`, { method: "POST" }),
   adminRecall: (id: string, note?: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/recall`, { method: "POST", body: { note } }),

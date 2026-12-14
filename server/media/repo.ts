@@ -43,6 +43,7 @@ export class LibraryRepo {
     await this.db.run("INSERT INTO media_library_video (video_id, media_id, replaces, created_at) VALUES (?,?,?,?)", [l.video_id, l.media_id, l.replaces, l.created_at]);
   }
   byVideo(videoId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE video_id = ?", [videoId]); }
+  async replacementsOf(videoId: string): Promise<string[]> { return (await this.db.all<{ video_id: string }>("SELECT video_id FROM media_library_video WHERE replaces = ?", [videoId])).map((r) => r.video_id); }
   byMedia(mediaId: string): Promise<LibraryLink | undefined> { return this.db.get<LibraryLink>("SELECT * FROM media_library_video WHERE media_id = ?", [mediaId]); }
   async setTranscode(videoId: string, state: TranscodeState, error: string | null): Promise<boolean> {
     return (await this.db.run("UPDATE media_library_video SET transcode_state = ?, transcode_error = ? WHERE video_id = ?", [state, error, videoId])).changes === 1;
