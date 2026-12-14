@@ -89,6 +89,9 @@ describe("read-only database for public reads (S-268) @E2E-359", () => {
     expect(asked).toBe(3);
   });
 
+  // wide enough that one check (a write to a file, which a slow CI disk can hold for hundreds of ms) stays well inside it
+  const LAG = 1500;
+
   /** A second file stands for the replica: it shows the beat that the test puts there, as a replica shows the last beat it applied. */
   async function withReplica() {
     const { db } = await fileDb();
@@ -100,18 +103,18 @@ describe("read-only database for public reads (S-268) @E2E-359", () => {
 
   it("reads a replica only while the beat it shows is recent: not before the first check, not when behind, not when stopped (D8)", async () => {
     const { db, replica, shows } = await withReplica();
-    const beat = heartbeat(replica, db, { maxLagMs: 200, everyMs: 0, paused: () => false });
+    const beat = heartbeat(replica, db, { maxLagMs: LAG, everyMs: 0, paused: () => false });
     try {
       await beat.check();
       expect(beat.fresh(), "a replica that shows no beat is not read").toBe(false);
       expect(await db.get("SELECT COUNT(*) AS c FROM read_heartbeat"), "the beat is written on the primary").toEqual({ c: 1 });
-      await shows(1000);
+      await shows(4 * LAG);
       await beat.check();
-      expect(beat.fresh(), "1 s behind with a limit of 200 ms").toBe(false);
+      expect(beat.fresh(), "four times the limit behind").toBe(false);
       await shows(0);
       await beat.check();
       expect(beat.fresh()).toBe(true);
-      await new Promise((r) => setTimeout(r, 300)); // replication stops: the same beat, older and older
+      await new Promise((r) => setTimeout(r, LAG + 100)); // replication stops: the same beat, older and older
       expect(beat.fresh(), "no check ran and the beat aged past the limit").toBe(false);
       await beat.check();
       expect(beat.fresh()).toBe(false);
@@ -126,14 +129,14 @@ describe("read-only database for public reads (S-268) @E2E-359", () => {
     const { db, replica, shows } = await withReplica();
     let frozen = false;
     const flaky: Db = { ...replica, get: <T>(sql: string) => (frozen ? new Promise<T>(() => undefined) : replica.get<T>(sql)) } as Db;
-    const beat = heartbeat(flaky, db, { maxLagMs: 200, everyMs: 0, timeoutMs: 30, paused: () => true });
+    const beat = heartbeat(flaky, db, { maxLagMs: LAG, everyMs: 0, timeoutMs: 30, paused: () => true });
     try {
       await shows(0);
       await beat.check();
       expect(beat.fresh()).toBe(true);
       expect(await db.get("SELECT COUNT(*) AS c FROM read_heartbeat")).toEqual({ c: 0 });
       frozen = true;
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, LAG + 100));
       await beat.check(); // gives up after 30 ms
       expect(beat.fresh()).toBe(false);
     } finally { await beat.stop(); await replica.close(); }
