@@ -47,7 +47,7 @@ describe("every SQLite migration of a switchable store has a MySQL counterpart @
   // Databases have applied these as <store>_mysql_002.. : add new ids to the end of the list here too, never insert or reorder.
   const PINNED: Record<UpgradeStore, string[]> = {
     identity: ["photo_submissions_002_media_id", "households_004_indexes", "identity_005_enrolment_code_index"],
-    issues: ["issues_006_rebuttal_index"],
+    issues: ["issues_006_rebuttal_index", "issues_007_read_heartbeat", "issues_008_sweep_indexes"],
     survey: ["consult_003_audio_media_id"],
     audit: [],
   };

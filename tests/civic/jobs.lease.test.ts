@@ -148,7 +148,7 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/civic/providers/smsgeneric.ts": "per call: request deadline",
     "server/civic/providers/util.ts": "per call: request deadline and sleep",
     "server/data/mysqlAdapter.ts": "per call: back-off sleep before a transaction retry",
-    "server/data/readonly.ts": "per call: the deadline on one read of the optional read-only database",
+    "server/data/readonly.ts": "per process: the deadline on one read of the optional read-only database, and the 1 s heartbeat that checks its lag (every server runs its own)",
   };
   it("lists exactly the files that start a timer", () => {
     const root = path.resolve(__dirname, "../..");

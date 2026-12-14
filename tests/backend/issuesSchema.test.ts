@@ -29,7 +29,7 @@ if (URL_) {
       await root.query(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
       const db = new MysqlDb({ ...parseMysqlUrl(URL_, name), poolSize: 4 });
       try {
-        expect((await migrate(db, issuesMysqlMigrations())).applied).toEqual(["issues_mysql_001_baseline", "issues_mysql_002_issues_006_rebuttal_index"]);
+        expect((await migrate(db, issuesMysqlMigrations())).applied).toEqual(["issues_mysql_001_baseline", "issues_mysql_002_issues_006_rebuttal_index", "issues_mysql_003_issues_007_read_heartbeat", "issues_mysql_004_issues_008_sweep_indexes"]);
         expect((await migrate(db, issuesMysqlMigrations())).applied).toEqual([]);
         issuesMysqlDdl(); // migrates the SQLite issues store
         const lite = getStore("issues");

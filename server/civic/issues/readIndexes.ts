@@ -25,3 +25,17 @@ export const READ_INDEXES: string[] = [
  * the table.
  */
 export const REBUTTAL_INDEX = "CREATE INDEX IF NOT EXISTS officer_rebuttal_issue ON officer_rebuttal(issue_id, at)";
+
+/** The one row the primary writes and a read replica is asked for, to know how far behind it is (server/data/readonly.ts, D8). */
+export const HEARTBEAT_TABLE = "CREATE TABLE IF NOT EXISTS read_heartbeat (id INTEGER PRIMARY KEY, at INTEGER NOT NULL)";
+
+/**
+ * Found in MySQL's slow query log under a local load (scripts/read-perf-slowlog.ts, docs/backend/READ_PERFORMANCE.md): the sweep's two reads of due
+ * confirmation windows and expired exact GPS points, and the rebuttals of one officer, each scanned a whole table. On MySQL the columns are
+ * MEDIUMTEXT in the baseline, so the upgrade indexes prefixes.
+ */
+export const SWEEP_INDEXES: string[] = [
+  "CREATE INDEX IF NOT EXISTS issue_confirm_due ON issue(status, confirm_deadline)",
+  "CREATE INDEX IF NOT EXISTS issue_gps_expiry ON issue(gps_exact_until)",
+  "CREATE INDEX IF NOT EXISTS officer_rebuttal_tag ON officer_rebuttal(officer_tag, at)",
+];

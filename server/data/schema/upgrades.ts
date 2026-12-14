@@ -46,6 +46,18 @@ export const UPGRADES: Record<UpgradeStore, Upgrade[]> = {
     // officer rebuttals by issue (S-268); a prefix index, because both columns are MEDIUMTEXT in the baseline
     sqlite: "issues_006_rebuttal_index", sqliteSha256: "dacf4547114f520625078dc72137547459d7c75da9ed20215fa4b13c314d4054",
     schema: "CREATE INDEX officer_rebuttal_issue ON officer_rebuttal (issue_id(190), at(32));",
+  }, {
+    // D8: the heartbeat that tells how far a read replica is behind
+    sqlite: "issues_007_read_heartbeat", sqliteSha256: "823677de2b4be627d0dd2990f7d90a1a7c2a4bbf89a9f22bed903e59d143635a",
+    schema: "CREATE TABLE read_heartbeat (id INT NOT NULL PRIMARY KEY, at BIGINT NOT NULL);",
+  }, {
+    // S-268: reads of the slow query log that scanned a table; prefix indexes, the columns are MEDIUMTEXT in the baseline
+    sqlite: "issues_008_sweep_indexes", sqliteSha256: "9dee8f6ac1738282858ebd02d6f74643e9aa2cd3c17a89149d9c96eec7dba236",
+    schema: [
+      "CREATE INDEX issue_confirm_due ON issue (status(16), confirm_deadline(32));",
+      "CREATE INDEX issue_gps_expiry ON issue (gps_exact_until(32));",
+      "CREATE INDEX officer_rebuttal_tag ON officer_rebuttal (officer_tag(190), at(32));",
+    ].join("\n"),
   }],
   survey: [{
     sqlite: "consult_003_audio_media_id", sqliteSha256: "4e0a52a0fcb02c5dc91215bda02ae7a4919411ce358db65539d1ceedde5bbe74",
