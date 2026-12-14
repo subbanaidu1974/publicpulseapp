@@ -307,12 +307,12 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 
 | Method | Path and query | Auth | Answers |
 |---|---|---|---|
-| DELETE | `/civic/media/{mediaId}` | member | 204, 403, 404, 4XX |
+| DELETE | `/civic/media/{mediaId}` | member | 204, 403, 404, 409, 4XX |
 | GET | `/civic/media/{mediaId}` | member | 200, 404, 4XX |
 | GET | `/civic/media/{mediaId}/content` ?variant | public | 200, 302, 403, 404, 4XX |
 | GET | `/civic/media/admin/videos/{videoId}/transcode` | admin | 200, 403, 4XX |
 | POST | `/civic/media/uploads` | member | 201, 400, 401, 403, 413, 429, 4XX |
-| POST | `/civic/media/uploads/{uploadId}/complete` | member | 200, 404, 409, 422, 4XX |
+| POST | `/civic/media/uploads/{uploadId}/complete` | member | 200, 404, 409, 422, 4XX, 503 |
 | GET | `/civic/media/videos` ?lang | member | 200, 304, 400, 401, 4XX |
 
 ## Media hub (news, live, reports)
