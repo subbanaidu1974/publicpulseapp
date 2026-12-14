@@ -7,8 +7,7 @@
  *   npx tsx scripts/load/shared-limits.ts --url http://127.0.0.1:18080    a running cluster behind one proxy (the deploy rehearsal); adds the
  *                                                                sign-up code limits, which live in the identity store the servers share
  *
- * The shared store of the started servers is a MySQL database when SHARED_LIMITS_MYSQL_URL or MYSQL_TEST_URL is set (created and dropped here),
- * else a SQLite file. Every request comes from one address, as one abusive client's would, and goes to the servers in turn.
+ * The shared store of the started servers is a MySQL database when MYSQL_TEST_URL is set (created and dropped here), else a SQLite file. Every request comes from one address, as one abusive client's would, and goes to the servers in turn.
  *
  *   edge     the public API limiter (RATE_LIMIT_BURST 120, RATE_LIMIT_PER_SEC 20): in T seconds at most 120 + 20 T requests are served
  *   export   the issue export limit (CIVIC_EXPORT_PER_HOUR 20)
@@ -88,7 +87,7 @@ async function fallbacks(base: string): Promise<number> {
 
 export async function runLocal(o: { instances: number; seconds: number; control?: boolean }): Promise<{ checks: Check[]; engine: string; fallbacks: number[] }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-shared-"));
-  const mysqlUrl = process.env.SHARED_LIMITS_MYSQL_URL || process.env.MYSQL_TEST_URL;
+  const mysqlUrl = process.env.MYSQL_TEST_URL;
   const servers: Started[] = [];
   let drop: () => Promise<void> = async () => undefined;
   try {
