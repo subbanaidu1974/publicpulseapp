@@ -54,9 +54,9 @@ beforeEach(async () => {
   b = await createPersonAsync({ phone: PHONE, pin: PIN_B, label: "Appa", consentVersion: "v1" });
   await identityDb().run("UPDATE persons SET created_at=? WHERE id=?", ["2026-01-01T00:00:00.000Z", a.id]); // fixed order: Amma is adult 1
   await identityDb().run("UPDATE persons SET created_at=? WHERE id=?", ["2026-01-02T00:00:00.000Z", b.id]);
-  const set = getDb().prepare("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?");
-  set.run("DEMO-V-KLR", new Date().toISOString(), a.id);
-  set.run("DEMO-V-BPL", new Date().toISOString(), b.id);
+  const set = { run: (...p: (string | number | null)[]) => identityDb().run("UPDATE persons SET residence_unit=?, residence_declared_at=? WHERE id=?", p) };
+  await set.run("DEMO-V-KLR", new Date().toISOString(), a.id);
+  await set.run("DEMO-V-BPL", new Date().toISOString(), b.id);
   delete process.env.CIVIC_IVR_PIN_ALWAYS;
 });
 

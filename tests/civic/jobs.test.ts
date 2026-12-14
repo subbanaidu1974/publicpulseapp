@@ -2,7 +2,7 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { audit, createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, auditAsync } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, setAnchorSink, type AnchorRecord, auditAsync } from "../../server/civic/core";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import { createCivicRouter } from "../../server/civic/index";
 import { defaultJobs, jobsStatus, resetJobsForTests, runAllJobs, runJob, startJobs, stopJobs } from "../../server/civic/jobs";
@@ -96,7 +96,7 @@ describe("job scheduler (S-66)", () => {
 
   it("@E2E-81 chain tampering raises an alarm (audit entry + exposed status)", async () => {
     startJobs({ force: true });
-    audit("system", "a.one", "o"); audit("system", "a.two", "o");
+    await auditAsync("system", "a.one", "o"); await auditAsync("system", "a.two", "o");
     runJob("verifyAuditChain", T0);
     expect(jobsStatus().alarm).toBeNull();
     await auditDb().run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 1");

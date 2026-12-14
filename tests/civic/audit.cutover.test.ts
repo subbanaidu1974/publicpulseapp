@@ -187,7 +187,7 @@ describe("moved audit callers with the writer switched to the data layer (S-253)
   });
 
   it("@E2E-413 the job scheduler records its runs and the chain alarm in the log in use", async () => {
-    audit("system", "a.one", "o"); audit("system", "a.two", "o");
+    await auditAsync("system", "a.one", "o"); await auditAsync("system", "a.two", "o");
     const before = await switchWriter();
     await auditAsync("system", "b.one", "o");
     await auditAsync("system", "b.two", "o");

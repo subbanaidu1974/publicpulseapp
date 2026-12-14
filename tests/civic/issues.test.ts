@@ -175,20 +175,20 @@ describe("workflow, SLA, confirmation (S-25)", () => {
 });
 
 describe("metrics, rebuttal, feed (S-26)", () => {
-  function bulk(n: number, village: string, dept = "Rural Water Supply", extra: Partial<{ officer: string; status: string }> = {}) {
-    const ins = getStore("issues").prepare(`INSERT INTO issue (id,category,desc_en,village_lgd,department,status,moderation,reporter_id,created_at,updated_at,assigned_officer,resolved_at,confirm_basis)
-      VALUES (?,?,?,?,?,?,'ok',?,?,?,?,?,?)`);
+  async function bulk(n: number, village: string, dept = "Rural Water Supply", extra: Partial<{ officer: string; status: string }> = {}) {
+    const ins = { run: (...p: (string | number | null)[]) => issuesDb().run(`INSERT INTO issue (id,category,desc_en,village_lgd,department,status,moderation,reporter_id,created_at,updated_at,assigned_officer,resolved_at,confirm_basis)
+      VALUES (?,?,?,?,?,?,'ok',?,?,?,?,?,?)`, p) };
     for (let i = 0; i < n; i++) {
       const done = extra.status === "Confirmed";
-      ins.run(`bulk-${village}-${dept}-${i}-${Math.random()}`, "water", "x", village, dept, extra.status ?? "Reported", `bulk-person-${i}`, T0.toISOString(), T0.toISOString(),
+      await ins.run(`bulk-${village}-${dept}-${i}-${Math.random()}`, "water", "x", village, dept, extra.status ?? "Reported", `bulk-person-${i}`, T0.toISOString(), T0.toISOString(),
         extra.officer ?? null, done ? at(24).toISOString() : null, done ? "reporter" : null);
     }
   }
 
   it("@E2E-35 department-level metrics roll small cells up to the parent and mask what stays under 30", async () => {
-    bulk(31, "DEMO-V-ANM");                       // published at village level
-    bulk(20, "DEMO-V-KLR"); bulk(15, "DEMO-V-BPL"); // each < 30, mandal total 35 -> published at mandal
-    bulk(5, "DEMO-V-HNK");                        // 5 in all -> never published
+    await bulk(31, "DEMO-V-ANM");                       // published at village level
+    await bulk(20, "DEMO-V-KLR"); await bulk(15, "DEMO-V-BPL"); // each < 30, mandal total 35 -> published at mandal
+    await bulk(5, "DEMO-V-HNK");                        // 5 in all -> never published
     const m = (await call("GET", "/metrics?level=department")).body;
     const cells = m.cells as any[];
     expect(cells.find(c => c.unit_lgd === "DEMO-V-ANM")).toMatchObject({ unit_level: "village", total: 31, includes_rolled_up: false });
@@ -201,7 +201,7 @@ describe("metrics, rebuttal, feed (S-26)", () => {
   });
 
   it("@E2E-35 officer view needs role plus a jurisdiction tag, and carries the rebuttal field", async () => {
-    bulk(32, "DEMO-V-KLR", "Rural Water Supply", { officer: "RWS Kolluru", status: "Confirmed" });
+    await bulk(32, "DEMO-V-KLR", "Rural Water Supply", { officer: "RWS Kolluru", status: "Confirmed" });
     expect((await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP")).status).toBe(401);
     expect((await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP", "citizen")).status).toBe(403);
     expect((await call("GET", "/metrics?level=officer", "off-kolluru")).status).toBe(400);
@@ -219,7 +219,7 @@ describe("metrics, rebuttal, feed (S-26)", () => {
     expect(row).toHaveProperty("rebuttal_field");
     expect(row.masked).toBe(false); // 33 reports >= 30
     expect(row.resolution_rate).toBeGreaterThan(0.9);
-    bulk(4, "DEMO-V-BPL", "Rural Water Supply", { officer: "Small Officer" });
+    await bulk(4, "DEMO-V-BPL", "Rural Water Supply", { officer: "Small Officer" });
     const o2 = (await call("GET", "/metrics?level=officer&jurisdiction=DEMO-M-KLP", "off-kolluru")).body;
     const small = o2.officers.find((x: any) => x.officer_tag === "Small Officer");
     expect(small.masked).toBe(true);

@@ -10,7 +10,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSessionAsync, getStore, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
+import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests, revokeRoleAsync, useAuditWriter } from "../../server/civic/core";
 import type { RoleName } from "../../server/civic/core";
 import { SqliteDb } from "../../server/data";
 import { broadcastRouter } from "../../server/civic/broadcast";
@@ -22,7 +22,7 @@ import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { registryRouter } from "../../server/civic/surveys/registry";
 import { setRegistryClock } from "../../server/civic/surveys/types";
 import { draft as billDraft } from "./consultations/helpers";
-import { auditDb, identityDb, issuesDb } from "../../server/civic/core/asyncBridge";
+import { auditDb, identityDb, issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
 
 const T0 = new Date("2026-12-01T10:00:00Z");
 const DAY = 86_400_000;
@@ -54,8 +54,9 @@ const person = async (role?: RoleName, dept?: string): Promise<{ id: string; tok
   if (role) await grantRoleAsync("system", id, role, null, dept ?? null);
   return { id, token: await createSessionAsync(id) };
 };
-const rows = (store: "identity" | "survey" | "issues" | "audit", sql: string, ...p: string[]): number => (getStore(store).prepare(`SELECT COUNT(*) AS c FROM ${sql}`).get(...p) as { c: number }).c;
-const logged = (action: string): number => rows("audit", "audit_log WHERE action = ?", action);
+const bridges = { identity: identityDb, survey: surveyDb, issues: issuesDb, audit: auditDb };
+const rows = async (store: keyof typeof bridges, sql: string, ...p: string[]): Promise<number> => Number((await bridges[store]().get<{ c: number }>(`SELECT COUNT(*) AS c FROM ${sql}`, p))!.c);
+const logged = (action: string): Promise<number> => rows("audit", "audit_log WHERE action = ?", action);
 /** Run `fn` while the audit log refuses every write. */
 async function withoutAuditLog(fn: () => Promise<void>): Promise<void> {
   await auditDb().exec("ALTER TABLE audit_log RENAME TO audit_log_off");
@@ -71,13 +72,13 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
     const admin = await person("admin"), p = await person();
     const held = () => rows("identity", "roles WHERE person_id = ? AND role = 'moderator'", p.id);
     await withoutAuditLog(async () => { await expect(grantRoleAsync(admin.id, p.id, "moderator")).rejects.toThrow(/audit_log/); });
-    expect(held()).toBe(0);
+    expect(await held()).toBe(0);
     await grantRoleAsync(admin.id, p.id, "moderator");
-    expect([held(), logged("role.grant") > 0]).toEqual([1, true]);
+    expect([await held(), await logged("role.grant") > 0]).toEqual([1, true]);
     await withoutAuditLog(async () => { await expect(revokeRoleAsync(admin.id, p.id, "moderator")).rejects.toThrow(/audit_log/); });
-    expect(held()).toBe(1);
+    expect(await held()).toBe(1);
     await revokeRoleAsync(admin.id, p.id, "moderator");
-    expect([held(), logged("role.revoke")]).toEqual([0, 1]);
+    expect([await held(), await logged("role.revoke")]).toEqual([0, 1]);
   });
 
   it("the same with the audit writer switched to the data layer", async () => {
@@ -86,9 +87,9 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
     useAuditWriter(broken);
     try {
       await expect(grantRoleAsync(admin.id, p.id, "moderator")).rejects.toThrow(/audit_head/);
-      expect(rows("identity", "roles WHERE person_id = ?", p.id)).toBe(0);
+      expect(await rows("identity", "roles WHERE person_id = ?", p.id)).toBe(0);
       expect((await post(admin.token, "/broadcast/admin", POLL)).status).toBe(500);
-      expect(rows("survey", "bpoll_polls")).toBe(0);
+      expect(await rows("survey", "bpoll_polls")).toBe(0);
     } finally { await broken.close(); }
   });
 
@@ -115,33 +116,33 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
     expect(file()).toBe(before);
     expect(await reviewChange(b, first, "approve")).toMatchObject({ status: "applied" });
     expect(file()).toContain("zzqqterm");
-    expect([logged("lexicon.reject"), logged("lexicon.approve"), logged("lexicon.apply")]).toEqual([1, 1, 1]);
+    expect([await logged("lexicon.reject"), await logged("lexicon.approve"), await logged("lexicon.apply")]).toEqual([1, 1, 1]);
   });
 
   it("broadcast poll open and close", async () => {
     const admin = await person("admin");
     await withoutAuditLog(async () => { expect((await post(admin.token, "/broadcast/admin", POLL)).status).toBe(500); });
-    expect(rows("survey", "bpoll_polls")).toBe(0);
+    expect(await rows("survey", "bpoll_polls")).toBe(0);
     const made = await post(admin.token, "/broadcast/admin", POLL);
     expect(made.status).toBe(201);
     const open = () => rows("survey", "bpoll_polls WHERE status = 'open'");
     await withoutAuditLog(async () => { expect((await post(admin.token, `/broadcast/admin/${made.body.id}/close`)).status).toBe(500); });
-    expect(open()).toBe(1);
+    expect(await open()).toBe(1);
     expect((await post(admin.token, `/broadcast/admin/${made.body.id}/close`)).status).toBe(200);
-    expect(open()).toBe(0);
+    expect(await open()).toBe(0);
   });
 
   it("consultation create and submit", async () => {
     const officer = await person("officer", "Agriculture");
     await withoutAuditLog(async () => { expect((await post(officer.token, "/consultations", billDraft())).status).toBe(500); });
-    expect([rows("survey", "consultations"), rows("survey", "consultation_log")]).toEqual([0, 0]);
+    expect([await rows("survey", "consultations"), await rows("survey", "consultation_log")]).toEqual([0, 0]);
     const made = await post(officer.token, "/consultations", billDraft());
     expect(made.status).toBe(201);
-    const drafts = () => rows("survey", "consultations WHERE status = 'draft'");
+    const drafts = async () => await rows("survey", "consultations WHERE status = 'draft'");
     await withoutAuditLog(async () => { expect((await post(officer.token, `/consultations/${made.body.id}/submit`)).status).toBe(500); });
-    expect(drafts()).toBe(1);
+    expect(await drafts()).toBe(1);
     expect((await post(officer.token, `/consultations/${made.body.id}/submit`)).status).toBe(200);
-    expect([drafts(), logged("consultation.submit")]).toEqual([0, 1]);
+    expect([await drafts(), await logged("consultation.submit")]).toEqual([0, 1]);
   });
 
   it("survey create", async () => {
@@ -153,9 +154,9 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
       questions: [{ kind: "single", text_en: "How reliable is the drinking water supply in your village?", text_te: "మీ గ్రామంలో తాగునీటి సరఫరా ఎంత నమ్మదగినది?", options: [opt("Reliable"), opt("Unreliable")] }],
     };
     await withoutAuditLog(async () => { expect((await post(officer.token, "/surveys", survey)).status).toBe(500); });
-    expect(rows("survey", "surveys")).toBe(0);
+    expect(await rows("survey", "surveys")).toBe(0);
     expect((await post(officer.token, "/surveys", survey)).status).toBe(201);
-    expect(rows("survey", "surveys")).toBe(1);
+    expect(await rows("survey", "surveys")).toBe(1);
   });
 });
 

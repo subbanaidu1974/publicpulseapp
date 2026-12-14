@@ -94,8 +94,8 @@ describe("the video library, v2 (S-270) @E2E-376", () => {
     expect(whole.next_cursor).toBeNull();
     expect(whole.items.map((v: { id: string }) => v.id)).toEqual([ids[6], ids[5], ids[4], ...ids.slice(0, 4).sort().reverse()]);
     for (const limit of [1, 3, 7]) expect(await walk("/m/videos", u.token, limit)).toEqual(whole.items);
-    const insert = getDb().prepare("INSERT INTO vcast_videos (id,title_en,media_url,kind,credit,status,created_by,created_at,live_at,library) VALUES (?,?,?,'video','c','live',?,?,?,1)");
-    for (let n = 0; n < 50; n++) insert.run("bulk-" + String(n).padStart(2, "0"), "Bulk " + n, "https://media.example.org/b.mp4", a.id, ago(500).toISOString(), ago(500).toISOString());
+    const insert = { run: (...p: (string | number | null)[]) => identityDb().run("INSERT INTO vcast_videos (id,title_en,media_url,kind,credit,status,created_by,created_at,live_at,library) VALUES (?,?,?,'video','c','live',?,?,?,1)", p) };
+    for (let n = 0; n < 50; n++) await insert.run("bulk-" + String(n).padStart(2, "0"), "Bulk " + n, "https://media.example.org/b.mp4", a.id, ago(500).toISOString(), ago(500).toISOString());
     const first = (await get("/m/videos", u.token)).json;
     expect(first.items).toHaveLength(50);
     expect(first.next_cursor).toEqual(expect.any(String));
@@ -181,8 +181,8 @@ describe("the news list, paged (S-270) @E2E-377", () => {
 
   it("reaches items past the cap of the single answer, and shows nothing from a source that was switched off", async () => {
     const { a, ap, tg } = await filled();
-    const insert = getDb().prepare("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)");
-    for (let n = 0; n < 160; n++) insert.run("bulk-" + n, tg, "Bulk " + n, "https://o2.example.net/bulk-" + n, ago(600 + n).toISOString(), ago(1).toISOString());
+    const insert = { run: (...p: (string | number | null)[]) => identityDb().run("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)", p) };
+    for (let n = 0; n < 160; n++) await insert.run("bulk-" + n, tg, "Bulk " + n, "https://o2.example.net/bulk-" + n, ago(600 + n).toISOString(), ago(1).toISOString());
     expect((await get("/m/news")).json.items).toHaveLength(16); // 5 AP headlines, 10 of the outlet with many, and the video
     expect(await walk("/m/news", undefined, 200)).toHaveLength(167);
     await disableSource(a.id, ap);

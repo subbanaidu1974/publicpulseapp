@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FileAnchorSink, verifyAuditChain, anchorAuditHead, audit, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, migrate, registerMigration, requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, recordConsentAsync, redactAuditFor, auditAsync, verifyAuditChainAsync } from "../../server/civic/core";
+import { FileAnchorSink, verifyAuditChain, audit, auditPrivilegedReadAsync, createSessionAsync, getKeys, getSms, migrate, registerMigration, requireAuth, resetDbForTests, setAnchorSink, smsOutbox, DevKeyProvider, recordConsentAsync, redactAuditFor, auditAsync, verifyAuditChainAsync, anchorAuditHeadAsync } from "../../server/civic/core";
 
 beforeEach(() => { resetDbForTests(); migrate(); });
 
@@ -69,16 +69,16 @@ describe("core: auth", () => {
 
 describe("core: audit log (S-42)", () => {
   it("@E2E-51 tampering with an entry breaks chain verification; deleting rows too", async () => {
-    audit("a", "x.one", "obj:1", { n: 1 }); audit("b", "x.two", "obj:2", { n: 2 }); audit("c", "x.three", "obj:3");
+    await auditAsync("a", "x.one", "obj:1", { n: 1 }); await auditAsync("b", "x.two", "obj:2", { n: 2 }); await auditAsync("c", "x.three", "obj:3");
     expect(await verifyAuditChainAsync()).toMatchObject({ ok: true, checked: 3 });
     await auditDb().run("UPDATE audit_log SET meta = '{\"n\":99}' WHERE seq = 2");
     expect(await verifyAuditChainAsync()).toMatchObject({ ok: false, brokenAt: 2 });
     resetDbForTests(); migrate();
-    audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
+    await auditAsync("a", "x.one", "obj:1"); await auditAsync("b", "x.two", "obj:2"); await auditAsync("c", "x.three", "obj:3");
     await auditDb().run("UPDATE audit_log SET action = 'x.changed' WHERE seq = 2");
     expect((await verifyAuditChainAsync()).ok).toBe(false);
     resetDbForTests(); migrate();
-    audit("a", "x.one", "obj:1"); audit("b", "x.two", "obj:2"); audit("c", "x.three", "obj:3");
+    await auditAsync("a", "x.one", "obj:1"); await auditAsync("b", "x.two", "obj:2"); await auditAsync("c", "x.three", "obj:3");
     await auditDb().run("DELETE FROM audit_log WHERE seq = 2");
     expect(await verifyAuditChainAsync()).toMatchObject({ ok: false, brokenAt: 2 });
   });
@@ -96,7 +96,7 @@ describe("core: audit log (S-42)", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "civic-anchor-"));
     setAnchorSink(new FileAnchorSink(path.join(dir, "anchors.jsonl")));
     for (let i = 0; i < 4; i++) await auditAsync("a", "step", "obj:" + i);
-    const rec = anchorAuditHead();
+    const rec = await anchorAuditHeadAsync();
     expect(rec!.seq).toBe(4);
     expect((await verifyAuditChainAsync()).ok).toBe(true);
     await auditDb().run("DELETE FROM audit_log WHERE seq > 2"); // attacker drops the tail; remaining chain is valid
@@ -107,7 +107,7 @@ describe("core: audit log (S-42)", () => {
   });
 
   it("redaction replaces content but the chain still verifies; forging the redacted flag is caught", async () => {
-    audit("p9", "x", "person:p9", { a: 1 }); audit("other", "y", "obj");
+    await auditAsync("p9", "x", "person:p9", { a: 1 }); await auditAsync("other", "y", "obj");
     await recordConsentAsync("p9", "signup", "v1");
     expect(ON_MYSQL ? await new AuditStore(auditDb(), getKeys()).redactFor("p9") : redactAuditFor("p9")).toBe(2);
     expect((await verifyAuditChainAsync()).ok).toBe(true);

@@ -190,7 +190,6 @@ describe("media hub: sources, news, live, reports, counts (S-225, S-226, S-228, 
   });
 
   it("every step is audited", async () => {
-    const { getStore } = await import("../../server/civic/core");
     const a = await admin(), b = await admin();
     const s = await addSource(a.id, NEWS, NOW); await enableSource(b.id, s.id, NOW); await disableSource(a.id, s.id);
     const acts = (await auditDb().all("SELECT action FROM audit_log WHERE action LIKE 'media.%'") as { action: string }[]).map((r) => r.action);

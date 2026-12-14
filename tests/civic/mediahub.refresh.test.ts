@@ -228,13 +228,13 @@ describe("the watch and news reads (S-293) @E2E-458", () => {
   });
 
   it("headlines: one copy of a story, at most ten of an outlet and 150 in all; videos=0 leaves the videos out", async () => {
-    const insert = getDb().prepare("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)");
+    const insert = { run: (...p: (string | number | null)[]) => identityDb().run("INSERT INTO mhub_news (id,source_id,title,link,published_at,fetched_at) VALUES (?,?,?,?,?,?)", p) };
     const sources: string[] = [];
     for (let n = 1; n <= 17; n++) sources.push(await outlet(n, { at: ago(1) }));
     await identityDb().run("UPDATE mhub_sources SET last_fetch_at = ?, last_ok_at = ?", [ago(0).toISOString(), ago(0).toISOString()]);
-    for (const [s, id] of sources.entries()) for (let n = 0; n < 12; n++) insert.run(`${s}-${n}`, id, `Story ${s}-${n}`, `https://o.example.net/${s}-${n}`, ago(60 + n * 20 + s).toISOString(), ago(1).toISOString());
-    insert.run("same-link", sources[1], "Another title", "https://o.example.net/0-0", ago(30).toISOString(), ago(1).toISOString());
-    insert.run("same-title", sources[2], "  STORY 0-1 ", "https://o.example.net/other", ago(30).toISOString(), ago(1).toISOString());
+    for (const [s, id] of sources.entries()) for (let n = 0; n < 12; n++) await insert.run(`${s}-${n}`, id, `Story ${s}-${n}`, `https://o.example.net/${s}-${n}`, ago(60 + n * 20 + s).toISOString(), ago(1).toISOString());
+    await insert.run("same-link", sources[1], "Another title", "https://o.example.net/0-0", ago(30).toISOString(), ago(1).toISOString());
+    await insert.run("same-title", sources[2], "  STORY 0-1 ", "https://o.example.net/other", ago(30).toISOString(), ago(1).toISOString());
     await refreshSource(sources[0], feed(rss([video("a", 5)])), new Date());
     const heads = (await get("/m/news?videos=0")).json;
     expect(Object.keys(heads)).toEqual(["items", "digest", "sources", "label"]);
