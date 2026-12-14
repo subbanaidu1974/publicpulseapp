@@ -70,9 +70,12 @@ git ls-files -z | grep -zvE '^(tests|e2e|docs|data/raw|android-twa)/' | xargs -0
   const sql = "ALTER TABLE hamlet ADD COLUMN rehearsal_note TEXT";
   fs.appendFileSync("server/civic/geo/service.ts", `\nregisterMigration("${id}", "${sql}", "issues");\n`); // after the migration that creates hamlet
   const f = "server/data/schema/upgrades.ts", text = fs.readFileSync(f, "utf8");
-  const entry = `issues: [{ sqlite: "${id}", sqliteSha256: "${crypto.createHash("sha256").update(sql).digest("hex")}", schema: "ALTER TABLE hamlet ADD COLUMN rehearsal_note MEDIUMTEXT COLLATE utf8mb4_bin;" }],`;
-  if (!text.includes("  issues: [],")) throw new Error("upgrades.ts: the issues list is no longer empty; adapt the rehearsal");
-  fs.writeFileSync(f, text.replace("  issues: [],", "  " + entry));
+  const entry = `{ sqlite: "${id}", sqliteSha256: "${crypto.createHash("sha256").update(sql).digest("hex")}", schema: "ALTER TABLE hamlet ADD COLUMN rehearsal_note MEDIUMTEXT COLLATE utf8mb4_bin;" }`;
+  // after the released upgrades of the issues store: its place in the list is its number
+  const from = text.search(/^  issues: \[/m), close = text.lastIndexOf("],", text.indexOf("survey: [", from));
+  if (from < 0 || close < from) throw new Error("upgrades.ts: the list of issues upgrades was not found; adapt the rehearsal");
+  const head = text.slice(0, close).trimEnd();
+  fs.writeFileSync(f, head + (head.endsWith("}") ? ", " : "") + entry + text.slice(close));
 ' "$UPGRADE" )
 build "$V2" v2
 
@@ -169,7 +172,7 @@ roll() { # roll <tag> : replace servers one at a time, waiting for health each t
 step "rolling update v1 -> v2 under probes: the migration job of v2 (one upgrade) first, then one server at a time"
 traffic_start
 MIGRATE_TAG=v2 "${DC[@]}" --profile job run --rm -T migrate | tee "$WORK/up.log"
-grep -q "issues: applied issues_mysql_002_$UPGRADE" "$WORK/up.log" || fail "the upgrade was not applied"
+grep -q "issues: applied issues_mysql_[0-9]*_$UPGRADE" "$WORK/up.log" || fail "the upgrade was not applied"
 MIGRATE_TAG=v2 "${DC[@]}" --profile job run --rm -T db-users
 echo "-- app1 restarts still on v1, on the upgraded database (a deploy that stops here must not strand the old release)"
 "${DC[@]}" restart app1 >/dev/null; "${DC[@]}" up -d --no-deps --wait app1 >/dev/null || fail "v1 does not start on the upgraded database"
