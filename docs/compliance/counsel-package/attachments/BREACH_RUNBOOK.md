@@ -14,6 +14,7 @@ Status: **DRAFT.** The timelines and recipients below are placeholders from memo
 ## 2. Contain
 - Revoke affected sessions and credentials; rotate keys per purpose (hmac, encrypt, signing) via the KMS/HSM; disable the affected provider adapter.
 - Preserve evidence: snapshot logs and the audit-log head hash before changes. Do not delete anything.
+- A leaked MySQL password (stores on MySQL): in the `deploy` folder, `bash mysql/rotate-password.sh leaked <identity|issues|survey|audit|audit_redact|audit_verify|migrate>` changes it, ends that user's sessions and restarts the app (rehearsed locally: `docs/RUNBOOK.md` section 11; never on a server). Keep the MySQL container's log first (`docker compose ... logs mysql > mysql.log`). The root password, and a leaked `backup.key` or `staging.env`, are in `docs/RUNBOOK.md` section 12.
 - If the audit log chain is suspect, compare against the externally anchored head.
 
 ## 3. Assess
@@ -34,6 +35,7 @@ Never ask users for OTPs, PINs or links to log in in a breach message; use the i
 
 ## 5. Recover and review
 - Restore from clean state, re-verify audit log integrity, monitor for reuse of leaked data.
+- Data changed or deleted by an attacker (stores on MySQL): restore into a new server or volume to the moment just before the first bad change, keeping the damaged one as evidence (`bash mysql/pitr.sh`, `docs/RUNBOOK.md` section 13; rehearsed locally, never on a server). It also drops every later good change, so the IC decides. Ship the logs first (`bash mysql/binlog-ship.sh`). An attacker with control of the server could have altered logs that had not yet left it.
 - Blameless post-mortem within 7 days: root cause, timeline, what detection missed, actions with owners. Publish a redacted version per the disclosure policy.
 - Update the threat model and retention table if the cause was over-retention.
 

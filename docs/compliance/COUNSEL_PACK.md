@@ -104,9 +104,24 @@ See `INCIDENT_AND_VDP.md` in this folder. Verified from the primary text, read i
 
 See `GRIEVANCE_OFFICER_ROLE.md` in this folder.
 
+## (g) Questions opened in waves 5 to 8 (added for the refreshed package) [VERIFY WITH COUNSEL]
+
+These are engineering's questions, not legal statements. Facts are as of the commit named in `counsel-package/01-ATTACHMENTS.md`. Nothing here has been answered by anyone.
+
+| # | Question | What the build does today |
+|---|---|---|
+| H1 | Media and audio retention (decision D4): is 180 days for photos and other media acceptable, and what period applies to consultation audio? | Media is kept 180 days (`data/civic/retention-policy.json`). Consultation audio retention is a setting that is unset by default, so nothing is deleted on a period nobody has reviewed. The 180-day figure is engineering's, not counsel's. |
+| H2 | Where personal files are held (decision D5): may photos, photo submissions and consultation audio sit in one private bucket in Mumbai, with versioning on and old versions kept 7 days? | No bucket exists yet. Media uploads are behind a switch that is off by default. Files are encrypted by the app before storage. |
+| H3 | Licence for the news-report facts: the panchayat results for 2025 and 2026 are numbers read from news reports and checked against each other, with no article text or images. Is reusing facts this way safe, and what credit must be shown? | Recorded as `news-reports-facts` in `docs/ATTRIBUTION.md`. No text or images are copied. |
+| H4 | Backups that still hold erased files: when a person is erased, copies in database backups, binary logs and old bucket versions may keep the data for a while. What is the longest acceptable time, and what must the notice say? | Erasure removes live rows and objects. Old object versions expire after 7 days (D5). Backup copies age out on the backup schedule; no off-server backup destination exists yet. |
+| H5 | Email accounts: people can sign up with an email address as well as a phone number. Is the notice enough, and what must it say about the email being kept as a keyed hash plus an encrypted copy? | Email sign-up exists (`docs/EMAIL_ACCOUNTS.md`); throwaway domains are refused. |
+| H6 | Mail vendor as a processor: sending notices by a mail provider (Brevo is the adapter written, never run against the real service) makes it a processor. What contract terms, location and sub-processor disclosure are needed? | The adapter exists and is off until a key is set. No vendor is contracted. |
+| H7 | Videos broadcast to members (the video switch): admins may publish a video from an allowed host to signed-in members, with two-person approval. Any duty about the content, hosting or the host's own tracking? | Off unless `MEDIA_VIDEO_HOSTS` names a host; documented in `docs/VIDEO_BROADCASTS.md`. |
+| H8 | The grievance contact is now one setting, shown as "not yet appointed" until a real officer is named (S-305). Is that wording acceptable while no officer exists, and may the pilot start in that state? | Screens say "not yet appointed"; a strict switch can refuse a production start. No officer exists. |
+
 ## What counsel should return
 
-1. Written answers B1-B20, C1-C7, D1-D6, E1-E9.
+1. Written answers B1-B20, C1-C7, D1-D6, E1-E9 and H1-H8.
 2. Redlined EN text for A1-A3, A5-A8 and A10, and approval or edits for the TE text via a named Telugu legal-language reviewer.
 3. A decision on which role to appoint (grievance officer, DPO, both) and its required qualities.
 4. A signed review note per artefact (name, date, version, hash of the reviewed text) to be stored under `docs/compliance/signoffs/` by a human. Statuses change only after that.
