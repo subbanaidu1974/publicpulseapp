@@ -24,6 +24,14 @@ export class VideoStore {
       [v.id, v.title_en, v.title_te, v.note_en, v.note_te, v.media_url, v.kind, v.credit, v.created_by, v.at, v.publish_at, v.library, v.transcript]);
   }
   async get(id: string): Promise<VideoRow | undefined> { return norm(await this.db.get<VideoRow>("SELECT * FROM vcast_videos WHERE id = ?", [id])); }
+  /** One page for the admin list (S-277), newest first; `after` is the [created_at, id] of the last row of the page before. Ask for limit + 1 to know whether there is more. */
+  async listAdminAfter(after: [string, string] | null, n: number): Promise<VideoRow[]> {
+    const lim = Math.max(1, Math.min(1000, Math.floor(n)));
+    const rows = after
+      ? await this.db.all<VideoRow>(`SELECT * FROM vcast_videos WHERE (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ${lim}`, [after[0], after[0], after[1]])
+      : await this.db.all<VideoRow>(`SELECT * FROM vcast_videos ORDER BY created_at DESC, id DESC LIMIT ${lim}`);
+    return rows.map((r) => norm(r)!);
+  }
   async listAdmin(): Promise<VideoRow[]> { return (await this.db.all<VideoRow>("SELECT * FROM vcast_videos ORDER BY created_at DESC LIMIT 100")).map((r) => norm(r)!); }
   async registeredUsers(): Promise<number> { return Number((await this.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM persons WHERE deleted_at IS NULL"))!.c); }
 

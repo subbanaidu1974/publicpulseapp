@@ -18,6 +18,7 @@ import express, { Router } from "express";
 import { auditAsync, registerMigration, requireAuth, requireRole } from "../core";
 import { identityDb } from "../core/asyncBridge";
 import { VideoStore, type VideoRow } from "../../data/repos/videocast";
+import { PageError, pageOf, parsePage } from "../../http/paging";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
 import { mediaVideoHosts } from "../../security";
 
@@ -221,8 +222,12 @@ const adminOnly = [requireAuth, requireRole("admin")];
 videocastRouter.post("/admin", ...adminOnly, wrap(async (req, res) => { const r = await createVideo(req.person!.id, req.body ?? {}); res.status(201).json({ ...member(r), status: r.status, mine: true }); }));
 videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const now = new Date().toISOString();
-  const rows = await st().listAdmin();
-  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() }, video_serving: videoServing() });
+  // S-277: with `limit` or `cursor` the list is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 100).
+  let page;
+  try { page = parsePage(req.query, "vcast-admin", ["string", "string"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.code, e.message); throw e; }
+  const cut = page && pageOf(await st().listAdminAfter(page.after as [string, string] | null, page.limit + 1), page, "vcast-admin", (r) => [r.created_at, r.id]);
+  const rows = cut ? cut.rows : await st().listAdmin();
+  res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() }, video_serving: videoServing(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
 videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id), new Date(), str(req.body?.captions_hash)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
 videocastRouter.post("/admin/:id/reject", ...adminOnly, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));

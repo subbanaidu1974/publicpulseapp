@@ -25,6 +25,16 @@ const SHARED: ListRoute[] = [
   { method: "GET", path: "/videos", source: "server/civic/mediahub/index.ts", list: "mhub-videos", shape: ["string", "string"], marker: /parsePage\(req\.query, "mhub-videos"/ },
   { method: "GET", path: "/admin/sources", source: "server/civic/mediahub/index.ts", list: "mhub-sources", shape: ["string", "string"], marker: /parsePage\(req\.query, "mhub-sources"/ },
   { method: "GET", path: "/admin/reports", source: "server/civic/mediahub/index.ts", list: "mhub-reports", shape: ["number", "string", "string"], marker: /parsePage\(req\.query, "mhub-reports"/ },
+  // S-277 (wave 9): the five lists that did not page
+  { method: "GET", path: "/people/admin/requests", source: "server/people-api.ts", list: "people-requests", shape: ["string", "string"], marker: /parsePage\(req\.query, "people-requests"/ },
+  { method: "GET", path: "/admin", source: "server/civic/videocast/index.ts", list: "vcast-admin", shape: ["string", "string"], marker: /parsePage\(req\.query, "vcast-admin"/ },
+];
+
+/** Routes whose handler is in routes.ts and whose paging is in the service file (through pageQuery, which calls parsePage). */
+const VIA_SERVICE: { path: string; list: string; file: string; marker: RegExp }[] = [
+  { path: "/officer/queue", list: "officer-queue", file: "server/civic/issues/routes.ts", marker: /pageQuery\(oldLimit\(req\.query\), "officer-queue"/ },
+  { path: "/mine", list: "my-issues", file: "server/civic/issues/public.ts", marker: /pageQuery\(query, "my-issues"/ },
+  { path: "/moderation/lexicon/changes", list: "lexicon-changes", file: "server/civic/issues/curation.ts", marker: /pageQuery\(query, "lexicon-changes"/ },
 ];
 
 describe("lists that page keep paging (S-277 B3)", () => {
@@ -50,7 +60,15 @@ describe("lists that page keep paging (S-277 B3)", () => {
     const callers: string[] = [];
     const walk = (d: string) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (e.name.endsWith(".ts") && p !== "server/http/paging.ts" && /\bparsePage\(/.test(read(p))) callers.push(p); } };
     walk("server");
-    expect(callers.sort()).toEqual([...new Set(SHARED.map((r) => r.source))].sort());
+    expect(callers.sort()).toEqual([...new Set([...SHARED.map((r) => r.source), "server/civic/issues/service.ts"])].sort()); // service.ts holds pageQuery, used by VIA_SERVICE
+  });
+
+  it("the officer queue, my issues and lexicon changes page through pageQuery (S-277)", () => {
+    for (const r of VIA_SERVICE) {
+      expect(hasRoute("GET", r.path, "server/civic/issues/routes.ts"), `GET ${r.path} in ROUTE_INVENTORY.md`).toBe(true);
+      expect(read(r.file), `${r.file} pages ${r.path}`).toMatch(r.marker);
+    }
+    expect(read("server/civic/issues/service.ts")).toMatch(/parsePage\(query, list, shape\)/);
   });
 
   it("the routes with their own cursor keep a hard cap (issue list 100, feed 500, export capped, moderation queue 200, officer queue 200, library videos 200)", () => {
@@ -59,19 +77,16 @@ describe("lists that page keep paging (S-277 B3)", () => {
     expect(pub).toMatch(/clampLimit\(q\.limit, 200, 500\)/); // GET /issues/feed: default 200, most 500, next_cursor
     expect(pub).toMatch(/pageIssues\(q, now, exportMaxRows\(\), exportMaxRows\(\)\)/); // GET /issues/export
     expect(read("server/civic/issues/curation.ts")).toMatch(/Math\.min\(Math\.max\(Math\.floor\(Number\(q\.limit\)\) \|\| 50, 1\), 200\)/); // moderation queue
-    expect(read("server/civic/issues/service.ts")).toMatch(/const want = Math\.min\(Math\.max\(limit, 1\), 200\)/); // officer queue (limit only, no cursor)
+    expect(read("server/civic/issues/service.ts")).toMatch(/: Math\.min\(Math\.max\(limit, 1\), 200\)/); // officer queue without limit/cursor: clamped to 200 as before
     expect(read("server/media/router.ts")).toMatch(/limit < 1 \|\| limit > 200/); // admin/library-videos
   });
 
-  it("FINDINGS: these list routes do not page by cursor (bounded by a fixed cap or not bounded); change one and update the checklist row", () => {
-    // bounded by a fixed LIMIT, no cursor
-    expect(read("server/data/repos/peopleRequests.ts")).toMatch(/ORDER BY created_at DESC LIMIT 200/); // GET /people/admin/requests
+  it("FINDINGS: what still does not page by cursor (a fixed cap, or the whole set of one person); change one and update the checklist row", () => {
+    // without limit or cursor the answer is as it was (the newest 200 / 100): paging is opt-in
+    expect(read("server/data/repos/peopleRequests.ts")).toMatch(/ORDER BY created_at DESC LIMIT 200/); // people requests without limit/cursor
     expect(read("server/civic/admin/routes.ts")).toMatch(/without, the answer is as it was \(the newest 200\)/); // role requests without limit/cursor
-    // not bounded and not paged: the whole table or the whole set of one person
     expect(read("server/data/repos/mediahub.ts")).toMatch(/async allSources\(\)[^\n]*ORDER BY created_at DESC"\)/); // admin/sources without limit/cursor
-    expect(read("server/civic/videocast/index.ts")).toMatch(/const rows = await st\(\)\.listAdmin\(\)/); // GET /videocast/admin
-    expect(read("server/civic/issues/public.ts")).toMatch(/for \(const i of await ownedRows\(personId\)\)/); // GET /issues/mine
-    expect(read("server/civic/issues/curation.ts")).toMatch(/items: \(await changes\(\)\.list\(status\)\)\.map\(shape\)/); // lexicon changes
+    expect(read("server/civic/videocast/index.ts")).toMatch(/: await st\(\)\.listAdmin\(\)/); // videocast admin without limit/cursor
   });
 });
 

@@ -21,6 +21,13 @@ export class LexiconChanges {
       : await this.db.all<ChangeRow>("SELECT * FROM lexicon_change ORDER BY created_at DESC LIMIT 200");
     return rows.map((r) => this.fix(r));
   }
+  /** One page (S-277), newest first; `after` is the [created_at, id] of the last row of the page before. Ask for limit + 1 to know whether there is more. */
+  async listAfter(status: string | undefined, after: [string, string] | null, n: number): Promise<ChangeRow[]> {
+    const lim = Math.max(1, Math.min(1000, Math.floor(n)));
+    const where = [...(status ? ["status = ?"] : []), ...(after ? ["(created_at < ? OR (created_at = ? AND id < ?))"] : [])];
+    const params = [...(status ? [status] : []), ...(after ? [after[0], after[0], after[1]] : [])];
+    return (await this.db.all<ChangeRow>(`SELECT * FROM lexicon_change${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY created_at DESC, id DESC LIMIT ${lim}`, params)).map((r) => this.fix(r));
+  }
   /** Pending proposals for one operation and list (the caller compares the normalised term, which SQL cannot do the same on both engines). */
   async pending(op: string, list: string): Promise<ChangeRow[]> {
     return (await this.db.all<ChangeRow>("SELECT * FROM lexicon_change WHERE status = 'pending' AND op = ? AND list = ?", [op, list])).map((r) => this.fix(r));
