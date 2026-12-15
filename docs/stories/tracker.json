@@ -4132,6 +4132,146 @@
       "wave": "W10",
       "source": "user request 2026-12-09",
       "notes": "DONE 2026-12-09: src/App.tsx startsOnSignIn(): a screen up to 767px wide with nobody signed in opens the civic tab (sign-in); deep links, ?home=1 and wide screens are unchanged; every other screen is one tap away. Test helpers open the home page with home=1."
+    },
+    {
+      "id": "S-302",
+      "epic": "Backend",
+      "title": "Database connection wait deadline: a request waiting more than 10 s for a MySQL connection is answered 503 with Retry-After",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-502",
+        "E2E-503",
+        "E2E-504",
+        "E2E-505"
+      ],
+      "source": "S-256 (wave 9 plan, child story; lead-decided L2, L4)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 1. Buildable part of S-256. Done when: a store on MySQL with every connection held answers 503 and Retry-After within about 10 s; it recovers when connections are freed; a store on SQLite is untouched; the setting 0 turns the deadline off; the browser shows 'service busy, try again'. Does not close S-256."
+    },
+    {
+      "id": "S-303",
+      "epic": "Backend",
+      "title": "Media and video range requests read only the bytes asked for (local store and S3 store), memory stays flat",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-522",
+        "E2E-523",
+        "E2E-524",
+        "E2E-525"
+      ],
+      "source": "S-260 (wave 9 plan, child story; wave 8 D3)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 2. Buildable part of S-260; wave 8 D3 says this must be fixed before video serving is turned on. Done when: a range request reads only the requested bytes from both stores, a large-file test shows memory flat, a bad range answers 416. MEDIA_VIDEO_SERVING stays off. Does not close S-260."
+    },
+    {
+      "id": "S-304",
+      "epic": "Providers",
+      "title": "Daily mail cap holds across a restart and across servers through the shared rate store, with a fallback when the store cannot answer",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-552",
+        "E2E-553",
+        "E2E-554",
+        "E2E-555"
+      ],
+      "source": "S-179 (wave 9 plan, child story; lead-decided L6)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 3. The shared store itself already exists (S-264, server/shared/rateStore.ts, CIVIC_RATE_STORE); this story adds the proof and the pilot setting. Done when: tests show the cap holds across a restart and across two servers, and that this server's own count decides when the shared store cannot answer. No default changes. Does not close S-179."
+    },
+    {
+      "id": "S-305",
+      "epic": "Compliance",
+      "title": "Grievance contact comes from one setting; no placeholder address is shown; a strict switch refuses a production start with the placeholder",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-592",
+        "E2E-593",
+        "E2E-594",
+        "E2E-595",
+        "E2E-596"
+      ],
+      "source": "S-171 (wave 9 plan, child story; lead-decided L8)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 5. Buildable part of S-171. Done when: one setting feeds every screen, notice and document that shows the contact; with no contact the screens say 'not yet appointed' in English and Telugu; the strict switch (off by default) refuses a production start with the placeholder; a test fails on any copy of grievance@example.invalid outside a short allowed list. Does not close S-171: the owner must name a real officer and a watched mailbox."
+    },
+    {
+      "id": "S-306",
+      "epic": "Backend",
+      "title": "Media uploads in parts for large files, and a scan queue with states, retries and fail-closed",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-526",
+        "E2E-527",
+        "E2E-528",
+        "E2E-529",
+        "E2E-530",
+        "E2E-531"
+      ],
+      "source": "S-258 (wave 9 plan, child story)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 2. Buildable part of S-258. Done when: large uploads go in parts in the S3 adapter (an aborted upload is cleaned up), scanning runs from a queue with pending, clean, infected and failed states and retries, a failed or unreachable scan keeps the file hidden, an upload request does not wait for the scan, and the media tests pass against the local MinIO. A real scanner and thumbnails need downloads and stay in S-258."
+    },
+    {
+      "id": "S-307",
+      "epic": "Backend",
+      "title": "The Watch and News tabs read the v2 media lists: load more by cursor, revisit answered with 304, posters and renditions only when present",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-572",
+        "E2E-573",
+        "E2E-574",
+        "E2E-575"
+      ],
+      "source": "S-270 (wave 9 plan, child story; lead-decided L3)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 4. Buildable part of S-270. Done when: both tabs page by cursor with no repeats, a revisit sends the validator and is answered 304, a missing poster or rendition is left out without an error, and the browser test passes. The proof on a real encode stays in S-270, which stays blocked."
+    },
+    {
+      "id": "S-308",
+      "epic": "Release",
+      "title": "Pilot limits switch: sign-up by invitation only, in named mandals, at most 3 mandals",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-597",
+        "E2E-598",
+        "E2E-599",
+        "E2E-600",
+        "E2E-601"
+      ],
+      "source": "S-182 (wave 9 plan, child story; lead-decided L9)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 5. Buildable part of S-182. Done when: with the switch off nothing changes; with it on an invited resident in a named mandal signs up and a resident elsewhere or without an invitation is refused with a plain notice; a setting naming more than 3 mandals is refused at start. Does not close S-182: no real pilot has run."
+    },
+    {
+      "id": "S-309",
+      "epic": "Backend",
+      "title": "API reference served by the app at /api-docs, public and read-only, off by default",
+      "agent": "claude",
+      "status": "todo",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-602",
+        "E2E-603",
+        "E2E-604",
+        "E2E-605"
+      ],
+      "source": "S-276 (wave 9 plan, child story; lead-decided L10)",
+      "notes": "OPEN 2026-12-15 WAVE 9: Developer 5. Buildable part of S-276. Done when: with the setting on, /api-docs shows the reference generated from the checked-in OpenAPI and route inventory files, a visitor can search a route and read its description, the page and the inventory agree, and with the setting off the address is not served. Does not close S-276: no on-call person and no rehearsal on a real server."
     }
   ]
 }
