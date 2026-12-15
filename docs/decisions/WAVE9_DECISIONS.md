@@ -98,3 +98,24 @@ Lead-decided, not reviewed by the owner or counsel. Accepted for S-179 and S-174
 
 ## L21. Pilot limits for S-308 (dev5)
 Lead-decided, not reviewed by the owner or counsel. A keyed-hash invitation file outside git; settings `PILOT_LIMITS_ENABLED`, `PILOT_MANDALS` and `PILOT_INVITES_FILE`, all off or unset by default, so the live site is unchanged; sign-up answers 403 `pilot_closed` on `/signup/request` and `/signup/email/request` only while the limits are on; `assertPilotLimits()` in `server/civic/guards.ts`; one-line edits to `SignUpFlow.tsx` and `civicText.ts`. The lead adds the three settings to `.env.example` and the OpenAPI and route-inventory lines for the 403 answer at merge. Dry runs are labelled SIMULATED.
+
+## L22. Media: uploads in parts, scan queue, abort route (dev2; S-303, S-306, S-257, S-259, S-260, S-261)
+Lead-decided, not reviewed by the owner or counsel.
+* `POST /api/v1/civic/media/uploads/:uploadId/abort` is a member route, uploader only, same access class as `.../complete`. It answers 409 `not_abortable` for an upload already completed.
+* With `MEDIA_SCAN_QUEUE=1` the request that completes an upload answers **202** `{media_id, state:"scanning"}`; the file stays hidden until the queue marks it clean. Off by default: the old 200 answer is unchanged. A scan that cannot run is retried (`MEDIA_SCAN_MAX_ATTEMPTS`, default 5, 1 to 20) and then fails closed (file hidden).
+* `MEDIA_MULTIPART_UPLOADS=1` (S3 stores only, off by default) adds a `multipart` block to the upload ticket and the codes `parts_invalid` (400) and `parts_not_joined` (409).
+* `MEDIA_SCANNER=simulated` is a test stand-in that is **refused in production**; it is not a virus scanner. `MEDIA_SCANNER_SIM_DELAY_MS` is for tests only.
+* The length of the rollback window for moving existing files (S-259) is left blank in the run sheet for the owner to decide. The Google Cloud Storage lifecycle rules (S-257) are written from general knowledge and are unproven until run on a real bucket. The price file has every price blank.
+
+## L23. Panchayat tools (dev4; S-209, S-211, S-218, S-204, S-307)
+Lead-decided, not reviewed by the owner or counsel.
+* The review-apply command refuses a review file with an empty "Reviewer's Telugu" row unless told `--partial`; a string is never changed without a reviewer's text. (This replaces the earlier wording "leave empty if the draft is right".)
+* The undivided-state table places a 2013 or 2014 unit in AP or Telangana only from directory data already in the repository; anything it cannot derive is listed as unresolved, never guessed.
+* The intake command, on a real import, files the owner's approval into `data/reference/panchayat/approved-sources.json` (empty until the owner adds one) and then hands over to the existing import; a file with no approval or a changed hash is refused. The shipped approval template is blank.
+* The Watch and News tabs (S-307) keep their ETags in memory only, not in browser storage; a revisit in the same page session is answered 304.
+
+## L24. Changes made by QA 2 and the CI step for the media tabs
+Lead-decided, not reviewed by the owner.
+* The video admin screen (`VideosAdmin`) gets an authenticator-code field, because saving captions needs the second factor and the screen had no way to give it (a real gap found while recording E2E-545). A `src` change, nothing else on the screen moved.
+* The Watch and News v2 browser spec (E2E-572 to 575) skips on the development server and runs in CI against the production build (`E2E_BUILT=1`, a new step in `.github/workflows/ci.yml`, read by the CI gate as the fifth report). QA 2 ran it against a built bundle.
+
