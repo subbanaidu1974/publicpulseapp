@@ -92,3 +92,6 @@ Lead-decided, not reviewed by the owner or counsel. The grievance contact has to
 
 ## L19. S-302 may touch `server/security.ts` and `server/api.ts`
 Lead-decided, not reviewed by the owner or counsel. dev1 may commit two small edits to `server/security.ts` and `server/api.ts` on `claude/wave9-dev1` (in a separate commit) so the database wait deadline can answer 503. New setting `PP_DB_CONNECT_WAIT_SECONDS`: default 10, 0 turns it off, applies to MySQL-backed stores only, so the live site (which uses none) is unchanged. The lead adds it to `.env.example` and the settings docs at merge. Recorded by the main thread because the lead's session was resumed inside a developer's worktree.
+
+## L20. dev3's shared-file lines, applied by the lead at merge
+Lead-decided, not reviewed by the owner or counsel. Accepted for S-179 and S-174: package.json scripts `mail:dns-check` (tsx server/civic/providers/tools/mailDnsCheck.ts), `mail:deliverability` (same folder, mailDeliverability.ts) and `keys:drill` (keyDrill.ts); the setting `CIVIC_KMS_CONTRACT_REAL` in `.env.example`, off by default; release-gate row 4 text refreshed to say rotation and break-glass are built and a SIMULATED drill record exists, while the real drill is still missing (the gate stays 0 of 18). None of these commands is run against a real service.
