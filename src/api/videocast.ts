@@ -9,7 +9,7 @@ export const videocastApi = {
   view: (id: string) => call<{ ok: true }>(`/videocast/${encodeURIComponent(id)}/view`, { method: "POST" }),
   adminList: () => call<{ items: AdminVideo[]; registered_users: number; library: { count: number; max: number | null }; video_serving: boolean }>("/videocast/admin", { fresh: true }),
   adminCreate: (body: Record<string, unknown>) => call<VideoItem>("/videocast/admin", { method: "POST", body }),
-  adminCaptions: (id: string, lang: "en" | "te", vtt: string) => call<{ ok: true }>(`/media/admin/videos/${encodeURIComponent(id)}/captions/${lang}`, { method: "PUT", body: { vtt } }),
+  adminCaptions: (id: string, lang: "en" | "te", vtt: string, totp: string) => call<{ ok: true }>(`/media/admin/videos/${encodeURIComponent(id)}/captions/${lang}`, { method: "PUT", headers: { "x-totp-code": totp }, body: { vtt } }),
   adminReadCaptions: (id: string) => call<{ captions: Partial<Record<"en" | "te", string>>; captions_hash: string }>(`/media/admin/videos/${encodeURIComponent(id)}/captions`, { fresh: true }),
   adminApprove: (id: string, captionsHash = "") => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/approve`, { method: "POST", body: { captions_hash: captionsHash } }),
   adminReject: (id: string) => call<{ ok: true }>(`/videocast/admin/${encodeURIComponent(id)}/reject`, { method: "POST" }),

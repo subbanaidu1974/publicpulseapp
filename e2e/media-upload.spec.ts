@@ -14,6 +14,8 @@ const HARNESS = fs.readFileSync(path.resolve('e2e/fixtures/media/upload-harness.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const MARKER = 'PP-SIMULATED-INFECTED-FILE-TEST-MARKER';
 const CAP = 20_000; // MEDIA_MAX_BYTES_ISSUE_PHOTO for this server: a PNG over this is "too big"
+// contexts made by hand do not inherit the config's video setting (E2E_VIDEO=1, folder E2E_VIDEO_DIR outside the repository)
+const REC = process.env.E2E_VIDEO === '1' && process.env.E2E_VIDEO_DIR ? { recordVideo: { dir: process.env.E2E_VIDEO_DIR, size: { width: 1280, height: 720 } } } : {};
 const beat = (page: import('@playwright/test').Page, ms = 900) => page.waitForTimeout(ms);
 
 let server: MediaServer;
@@ -30,7 +32,7 @@ test.describe('a resident sends a photo: hidden while checked, shown once it pas
     const seeding = await pwRequest.newContext({ baseURL: server.url });
     const me = await seedPerson(seeding, []);
     await seeding.dispose();
-    const ctx = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
+    const ctx = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 }, ...REC });
     await ctx.route('**/__e2e/media-upload.html', (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HARNESS }));
     await ctx.addInitScript((t) => { try { sessionStorage.setItem('civic-token', t); } catch { /* ignore */ } }, me.token);
     const page = await ctx.newPage();

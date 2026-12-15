@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, request as pwRequest, test, type Page } from '@playwright/test';
 import { API, bearer, findVillage, freshText, openCivicAs, report, seedPerson, uniq } from './civic-seed';
+import { startOnCivicTab } from './civic-helpers';
 import { startServer, type Instance } from './degraded-helpers';
 
 /**
@@ -15,6 +16,8 @@ import { startServer, type Instance } from './degraded-helpers';
  */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+// contexts made by hand do not inherit the config's video setting (E2E_VIDEO=1, folder E2E_VIDEO_DIR outside the repository)
+const REC = process.env.E2E_VIDEO === '1' && process.env.E2E_VIDEO_DIR ? { recordVideo: { dir: process.env.E2E_VIDEO_DIR, size: { width: 1280, height: 720 } } } : {};
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 
 let dir = '', server: Instance, env: Record<string, string>;
@@ -43,10 +46,11 @@ test.describe('moving existing photos to the stand-in store (S-259)', () => {
     expect(up.status()).toBe(201);
     await report(api, me.token, { category: 'health', village: village.lgd, text: freshText(tag), photoRef: (await up.json()).ref });
 
-    const ctx = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
+    const ctx = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 }, ...REC });
     const page = await ctx.newPage();
+    await startOnCivicTab(page, 'mine'); // the issue feed (and its search box) is on the "mine" tab; the page opens on "report"
     const seen: { url: string; sha: string }[] = [];
-    page.on('response', async (r) => { if (/\/identity\/photo$|\/issues\/media\/|\/media\/[0-9a-f]{32}\/content/.test(r.url()) && r.ok()) seen.push({ url: r.url().replace(/^https?:\/\/[^/]+/, ''), sha: sha(await r.body().catch(() => Buffer.alloc(0))) }); });
+    page.on('response', async (r) => { if (/\/identity\/photo$|\/issues\/media\/|\/media\/[0-9a-f]{32}\/content/.test(r.url()) && r.ok()) { const body = await r.body().catch(() => null); if (body) seen.push({ url: r.url().replace(/^https?:\/\/[^/]+/, ''), sha: sha(body) }); } }); // a response cut off by the reload has no body to hash: it is not a photo shown
     const show = async () => {
       seen.length = 0;
       await openCivicAs(page, me.token);
