@@ -7,3 +7,5 @@ Collected by the main thread from developer hand-backs. Each is already decided 
 - [ ] package.json scripts: mail:dns-check, mail:deliverability, keys:drill (dev3, L20)
 - [ ] .env.example: CIVIC_KMS_CONTRACT_REAL (dev3, L20; off by default)
 - [ ] docs/RELEASE_GATE.md row 4 text (dev3, L20)
+- [ ] .env.example: PILOT_LIMITS_ENABLED, PILOT_MANDALS, PILOT_INVITES_FILE (dev5, L21)
+- [ ] OpenAPI and route-inventory lines for the 403 pilot_closed answer on /signup/request and /signup/email/request (dev5, L21)

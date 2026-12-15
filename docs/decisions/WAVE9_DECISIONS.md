@@ -95,3 +95,6 @@ Lead-decided, not reviewed by the owner or counsel. dev1 may commit two small ed
 
 ## L20. dev3's shared-file lines, applied by the lead at merge
 Lead-decided, not reviewed by the owner or counsel. Accepted for S-179 and S-174: package.json scripts `mail:dns-check` (tsx server/civic/providers/tools/mailDnsCheck.ts), `mail:deliverability` (same folder, mailDeliverability.ts) and `keys:drill` (keyDrill.ts); the setting `CIVIC_KMS_CONTRACT_REAL` in `.env.example`, off by default; release-gate row 4 text refreshed to say rotation and break-glass are built and a SIMULATED drill record exists, while the real drill is still missing (the gate stays 0 of 18). None of these commands is run against a real service.
+
+## L21. Pilot limits for S-308 (dev5)
+Lead-decided, not reviewed by the owner or counsel. A keyed-hash invitation file outside git; settings `PILOT_LIMITS_ENABLED`, `PILOT_MANDALS` and `PILOT_INVITES_FILE`, all off or unset by default, so the live site is unchanged; sign-up answers 403 `pilot_closed` on `/signup/request` and `/signup/email/request` only while the limits are on; `assertPilotLimits()` in `server/civic/guards.ts`; one-line edits to `SignUpFlow.tsx` and `civicText.ts`. The lead adds the three settings to `.env.example` and the OpenAPI and route-inventory lines for the 403 answer at merge. Dry runs are labelled SIMULATED.
