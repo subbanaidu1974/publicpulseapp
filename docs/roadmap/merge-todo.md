@@ -25,3 +25,7 @@ Collected by the main thread from developer hand-backs. Each is already decided 
 - [ ] Tracker ids to add: S-305 E2E-592..596; S-308 E2E-597..601, 612, 613; S-170 E2E-606..608; S-181 E2E-610, 611; S-309 E2E-602..605; S-276 E2E-614, 615 (dev5)
 - [ ] QA: run e2e/privacy.spec.ts -g E2E-596 (server without GRIEVANCE_OFFICER_*), e2e/pilot-limits.spec.ts, e2e/api-docs.spec.ts with videos (dev5)
 - [ ] Native Telugu review needed for: notices, src/i18n/content.ts, civicText.ts (dev5, machine-written)
+- [ ] .env.example (dev2, all off or unset by default): MEDIA_SCAN_QUEUE, MEDIA_SCAN_MAX_ATTEMPTS (default 5, 1 to 20), MEDIA_MULTIPART_UPLOADS (S3 only), MEDIA_SCANNER=simulated (refused in production), MEDIA_SCANNER_SIM_DELAY_MS
+- [ ] server/authz/table.ts + route inventory: POST /api/v1/civic/media/uploads/:uploadId/abort (signed-in owner, same access as complete) (dev2)
+- [ ] OpenAPI: complete may answer 202 {media_id,state:"scanning"}; optional body {parts:[{number,etag}]}; ticket may carry multipart{part_size,part_count,parts[],expires_at}; GET /:id gains reason and message; new codes parts_invalid, parts_not_joined, not_abortable (dev2)
+- [ ] Tracker ids 522..531 and 544..546 onto S-303, S-306, S-260 as the assignment lists; docs/E2E_SCENARIOS.md rows (dev2)
