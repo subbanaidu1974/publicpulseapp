@@ -1,0 +1,1097 @@
+{
+  "note": "Wave 9 plan, written 2026-12-15 by the planner. Companion to docs/roadmap/WAVE9_ROADMAP.md. The tracker holds 38 open stories in the six epics, not 39: S-176, S-178 and S-183 are open but belong to the epics Geo data, Identity and Data, so they are out of scope (see outOfScope). Browser tests live in e2e/ (playwright.config.ts testDir), not tests/e2e/.",
+  "counts": {
+    "total": 38,
+    "BUILD": 1,
+    "PREPARE": 24,
+    "OWNER": 13
+  },
+  "stories": [
+    {
+      "id": "S-169",
+      "title": "Form the operating entity (name, board, registration, bank account, host agreement)",
+      "epic": "Organisation",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [],
+      "deliverables": [
+        "No agent work on the entity itself.",
+        "Lead: one list in the hand-over of every document and template that still holds an entity placeholder (name, signatory, domain, letterhead), so they can be filled in one pass later."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner, with counsel, chooses the entity type and name, names the board and a signatory, registers the entity, opens a bank account and signs the host agreement (docs/decisions/S-152-entity-checklist.md). Then he tells the lead the entity name, signatory and domain."
+    },
+    {
+      "id": "S-170",
+      "title": "Engage counsel; written memo and counsel-approved notice text (English and Telugu)",
+      "epic": "Compliance",
+      "class": "PREPARE",
+      "owner": "dev5",
+      "phase": 2,
+      "deps": [
+        "S-171"
+      ],
+      "deliverables": [
+        "Refresh docs/compliance/counsel-package/ so every attachment matches the current build (email accounts, media uploads, the video switch, mail vendor as a processor).",
+        "Add the counsel questions opened in waves 5 to 8: media and audio retention (D4), where personal files are held (D5), the news-report facts licence, backups that still hold erased files.",
+        "A test that fails when an attachment differs from its source file.",
+        "A short 'when the memo arrives' procedure: where the approved English and Telugu text goes, which tests to run, which gate rows it supports. Artefact status stays DRAFT in code."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner chooses counsel and sends the package himself. Counsel returns a written memo and the approved notice text in English and Telugu."
+    },
+    {
+      "id": "S-171",
+      "title": "Appoint a real grievance officer or DPO and replace grievance@example.invalid everywhere",
+      "epic": "Compliance",
+      "class": "PREPARE",
+      "owner": "dev5",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "The grievance contact (name, mailbox, postal address) comes from one place and reaches every screen, notice and document that shows it.",
+        "While the contact is the placeholder, screens say 'not yet appointed' instead of showing a fake address.",
+        "A strict switch, off by default, that refuses to start in production with the placeholder. Off by default so the live staging site keeps starting.",
+        "A test that finds every remaining copy of grievance@example.invalid and fails on any copy outside a short allowed list.",
+        "Proposed child story S-305 for the code part, which can be closed."
+      ],
+      "e2e": [
+        {
+          "name": "Grievance contact on the privacy page",
+          "spec": "e2e/privacy.spec.ts",
+          "video": "A visitor opens the privacy page and a sign-up notice in English and Telugu: with no contact set the page says 'not yet appointed'; with a test contact set, the same name and mailbox show in both places."
+        }
+      ],
+      "leadDecisions": [
+        "Names of the settings; the strict switch is off by default (L8)."
+      ],
+      "stillNeeds": "The owner names a real grievance officer or data protection officer and a mailbox that someone watches, and tells the lead."
+    },
+    {
+      "id": "S-172",
+      "title": "SMS gateway and DLT registration: real run on real handsets",
+      "epic": "Providers",
+      "class": "PREPARE",
+      "owner": "dev3",
+      "phase": 2,
+      "deps": [],
+      "deliverables": [
+        "A register of every SMS text the app can send, with its variables, in one file.",
+        "A test that every send path uses a registered text, so the DLT template list the owner files matches the code exactly.",
+        "The gateway simulator gets a strict mode that rejects an unregistered text or sender id, as a real DLT gateway would.",
+        "A handset run sheet (4 carriers by each code flow) as a CSV with the result columns empty.",
+        "DLT rules are written from general knowledge and marked 'check against the chosen gateway's own documents'."
+      ],
+      "e2e": [
+        {
+          "name": "Sign-up code through the strict SMS simulator",
+          "spec": "e2e/civic-signup.spec.ts",
+          "video": "A resident signs up with a phone number; the code arrives in the simulator inbox using a registered text; the resident enters it and reaches the app. Simulator only, no real SMS."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "The entity (S-169). The owner chooses a gateway and signs the contract, completes DLT registration, puts the credentials in the server secret file, and runs real codes on Airtel, Jio, Vi and BSNL handsets."
+    },
+    {
+      "id": "S-173",
+      "title": "Number-intelligence vendor trial with consented test numbers and real field mapping",
+      "epic": "Providers",
+      "class": "PREPARE",
+      "owner": "dev3",
+      "phase": 2,
+      "deps": [],
+      "deliverables": [
+        "Vendor field mapping moved into a checked configuration file, tested against the existing vendor simulator.",
+        "A trial runner that reads consented test numbers from a file kept outside git, writes a report with counts only (no numbers), and refuses a real endpoint unless a consent record is named.",
+        "A draft consent form for test-number owners and a draft list of data-processing agreement points, both marked draft, not reviewed by counsel."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner chooses a vendor and signs a data-processing agreement, collects consent from the test-number owners, and supplies the vendor's real field names. Then the trial is run."
+    },
+    {
+      "id": "S-174",
+      "title": "Real key service: contract tests, short-lived credentials and a rotation and break-glass drill",
+      "epic": "Providers",
+      "class": "PREPARE",
+      "owner": "dev3",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "The existing key contract tests can run against a real key service when a switch and the role settings are present; without them the run says 'skipped', never 'passed'.",
+        "A drill command for rotation and for break-glass, run now against the local fake key service; its record is headed SIMULATED.",
+        "Policy templates for the owner: the role limited to encrypt and decrypt on one key, and the trust policy.",
+        "A note to the lead that release-gate row 4 text is out of date (it says rotation and break-glass are not built)."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The entity and a cloud account, the IAM role and trust policy, CIVIC_AWS_ROLE_ARN and CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE set on the server, and counsel's view on provider location. Then the real contract run and both real drills."
+    },
+    {
+      "id": "S-175",
+      "title": "Telugu audio: linguist-approved scripts and human recordings in three dialects",
+      "epic": "Compliance",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [],
+      "deliverables": [
+        "No agent work. The brief (docs/decisions/S-151-audio-brief.md), the recording guide and the manifest checker already exist. Only needed when IVR is switched on."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner finds a linguist, speakers and a studio; the linguist approves the scripts; recordings are made in three dialects. Agents then install and test the audio."
+    },
+    {
+      "id": "S-177",
+      "title": "ADR consent request sent and the reply filed",
+      "epic": "Compliance",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-169"
+      ],
+      "deliverables": [
+        "No agent work. The send-ready package is in docs/decisions/affidavit-consent-package/. Link-outs stay the only feature."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "After S-169: the signatory signs and sends the package; the reply is given to the lead to file."
+    },
+    {
+      "id": "S-179",
+      "title": "Real mail vendor with SPF, DKIM and DMARC and a deliverability test (officer and email-account codes)",
+      "epic": "Providers",
+      "class": "PREPARE",
+      "owner": "dev3",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "The daily mail cap already asks the shared rate store (S-264, server/shared/rateStore.ts) when CIVIC_RATE_STORE is not memory. CORRECTED by the lead (L6): add the tests that it holds across a restart and across two servers, and the fallback to the local count, and record the pilot setting. Child story S-304.",
+        "A check command for SPF, DKIM and DMARC on a domain, for the owner to run later; tested with a stand-in resolver.",
+        "A deliverability test command that sends only to addresses the owner supplies and only with the real key and an explicit flag. Agents never run it."
+      ],
+      "e2e": [
+        {
+          "name": "Email sign-up and the daily cap",
+          "spec": "e2e/notify-email.spec.ts",
+          "video": "A resident signs up by email, reads the code in the simulator mailbox and gets in. With the daily cap spent, the next sign-up shows the 'try again later' message. The server is restarted and the cap still holds."
+        }
+      ],
+      "leadDecisions": [
+        "Which store holds the counter (L6)."
+      ],
+      "stillNeeds": "A sending domain the entity controls (S-169). The owner verifies the sender in Brevo, adds SPF, DKIM and DMARC records in DNS, and puts CIVIC_BREVO_API_KEY in the server secret file. Then a real test mail and the deliverability test."
+    },
+    {
+      "id": "S-180",
+      "title": "Release gate: real owners, dates, approvers and evidence for all 18 rows",
+      "epic": "Release",
+      "class": "PREPARE",
+      "owner": "lead",
+      "phase": 4,
+      "deps": [
+        "S-171",
+        "S-174",
+        "S-181",
+        "S-182"
+      ],
+      "deliverables": [
+        "For all 18 rows, bring the 'Automated so far' text up to the current build (row 4 is known to be out of date).",
+        "QA 3 re-runs the evidence reports (accessibility sweep, dependency audit, secrets and personal-data scan, capacity) and files them under docs/gate/evidence with the commit hash.",
+        "Save the output of npm run gate:status. Owners, dates and tick boxes are not touched; the gate stays 0 of 18."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner names an owner, a date and an approver for each of the 18 rows; those people attach real evidence; two approvers sign, one of them independent."
+    },
+    {
+      "id": "S-181",
+      "title": "Independent cryptography review and red-team of the pilot build",
+      "epic": "Release",
+      "class": "PREPARE",
+      "owner": "dev5",
+      "phase": 2,
+      "deps": [],
+      "deliverables": [
+        "Refresh docs/gate/evidence/crypto-review-pack.md and docs/RED_TEAM_SCOPE.md to the current build: short-lived credentials, the mail adapter, media encryption, database TLS, secret files; each file listed with the commit hash.",
+        "Re-run the internal self-assessment and head it INTERNAL, NOT INDEPENDENT. It is never filed as gate row 2 evidence."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner chooses independent reviewers and gives them the pack himself. They report; agents then fix and re-test."
+    },
+    {
+      "id": "S-182",
+      "title": "Pilot run in at most 3 mandals with the skew report",
+      "epic": "Release",
+      "class": "PREPARE",
+      "owner": "dev5",
+      "phase": 2,
+      "deps": [],
+      "deliverables": [
+        "Pilot limits as a switch, off by default: sign-up only by invitation and only in the named mandals; a setting with more than 3 mandals is refused. Proposed child story S-308, which can be closed.",
+        "A dry run with invented participants through sign-up, one survey and npm run pilot:skew; the report is headed SIMULATED and is never filed as gate row 3 evidence."
+      ],
+      "e2e": [
+        {
+          "name": "Pilot limits at sign-up",
+          "spec": "e2e/pilot-limits.spec.ts",
+          "video": "With the pilot switch on: a resident with an invitation in a pilot mandal signs up; a resident in another mandal, and one with no invitation, each see a plain refusal message."
+        }
+      ],
+      "leadDecisions": [
+        "Shape of the pilot limits (L9)."
+      ],
+      "stillNeeds": "The owner decides which of S-169 to S-181 are done or deferred under the pilot profile, and chooses at most 3 mandals. Then a real pilot run and its skew report."
+    },
+    {
+      "id": "S-204",
+      "title": "Panchayat source clearance: read the AP and Telangana State Election Commission terms; ask for written reuse permission if needed",
+      "epic": "Elections",
+      "class": "PREPARE",
+      "owner": "lead",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "Lead: try once more to read the two Commission sites, data.gov.in and the state open-data portals. Read pages only, save no file. Record exactly what opened and what did not in docs/PANCHAYAT_DATA.md.",
+        "Lead: bring the two request letters in docs/PANCHAYAT_PERMISSION_REQUESTS.md to send-ready form; placeholders stay for anything only the owner knows. Nothing is sent.",
+        "Developer 4: an intake folder and an approval template, so that a file the owner saves is imported with one command, and a file with no approval is refused."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner opens sec.ap.gov.in and tsec.gov.in in his browser and reads the reuse terms. He then either saves the result files, or sends the request letters himself and reports the answer."
+    },
+    {
+      "id": "S-205",
+      "title": "Panchayat data: Telangana gram panchayat, December 2025 (3 phases, about 12,700 panchayats)",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "No agent work until a cleared file exists. The column mapping is written when the real file is seen."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the Telangana December 2025 result files or written permission."
+    },
+    {
+      "id": "S-206",
+      "title": "Panchayat data: Telangana gram panchayat, January 2019",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "No agent work until a cleared file exists. Party totals are already loaded."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the Telangana January 2019 result files or written permission."
+    },
+    {
+      "id": "S-207",
+      "title": "Panchayat data: Telangana MPTC and ZPTC, 2019, and the next round if held",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "No agent work until a cleared file exists. Whether a round after 2019 was held is not known and is not guessed."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the Telangana MPTC and ZPTC files, and the owner's word on whether a later round was held."
+    },
+    {
+      "id": "S-208",
+      "title": "Panchayat data: Andhra Pradesh gram panchayat, February 2021 (4 phases)",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "No agent work until a cleared file exists. Partial totals are already loaded."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the Andhra Pradesh February 2021 result files or written permission."
+    },
+    {
+      "id": "S-209",
+      "title": "Panchayat data: Andhra Pradesh gram panchayat, 2013",
+      "epic": "Elections",
+      "class": "PREPARE",
+      "owner": "dev4",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "A table that places each 2013 unit of undivided Andhra Pradesh in today's Andhra Pradesh or Telangana, built only from the directory data already in the repository. Anything that cannot be derived is listed as unresolved, never guessed.",
+        "The comparability note in English and Telugu (Telugu as a machine draft, added to the review pack).",
+        "Tests on the invented sample."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the 2013 result files or written permission."
+    },
+    {
+      "id": "S-210",
+      "title": "Panchayat data: Andhra Pradesh MPTC and ZPTC, 2021",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "No agent work until a cleared file exists. The 2021 round has no readable source."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the Andhra Pradesh MPTC and ZPTC 2021 files or written permission."
+    },
+    {
+      "id": "S-211",
+      "title": "Panchayat data: MPTC and ZPTC for 2014 (undivided AP)",
+      "epic": "Elections",
+      "class": "PREPARE",
+      "owner": "dev4",
+      "phase": 2,
+      "deps": [
+        "S-209"
+      ],
+      "deliverables": [
+        "Reuse the S-209 table for the 2014 MPTC and ZPTC round, with the comparability note; tests on the invented sample."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "S-204, then the 2014 result files or written permission."
+    },
+    {
+      "id": "S-213",
+      "title": "Join panchayat units to LGD codes and Telugu names",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "Built on the sample. QA 2 re-runs its test and records the video. No real match rate exists."
+      ],
+      "e2e": [
+        {
+          "name": "Panchayat match and Telugu names (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "A panchayat page shows its directory code and Telugu name; an unmatched unit is listed as unmatched. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "Real result rows with reuse permission (S-204), then a match rate measured on them."
+    },
+    {
+      "id": "S-214",
+      "title": "Panchayat drill-down: state, district, mandal, panchayat",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204",
+        "S-218"
+      ],
+      "deliverables": [
+        "Built on the sample. QA 2 re-runs its tests and records the video."
+      ],
+      "e2e": [
+        {
+          "name": "Panchayat drill-down (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "State, district, mandal, panchayat; search by village name; paging past 200 rows; the same at phone width and in Telugu. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "Real result rows (S-204) and the native Telugu review (S-218)."
+    },
+    {
+      "id": "S-215",
+      "title": "Panchayat trends: unopposed units, turnout and reservation categories across cycles",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "Built on the sample. QA 2 re-runs its tests and records the video."
+      ],
+      "e2e": [
+        {
+          "name": "Panchayat trends (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "Unopposed share, turnout and reserved posts across cycles, each with its source and change note. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "Real result rows for at least two cycles (S-204)."
+    },
+    {
+      "id": "S-216",
+      "title": "Backing-party tallies for panchayat results, sourced only",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "Built on the sample. QA 2 re-runs its test and records the video."
+      ],
+      "e2e": [
+        {
+          "name": "Backing-party counts (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "Counts only where a party is stated, in alphabetical order, with the number of units where nothing is stated. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "Real result rows in which the source itself states the backing party (S-204)."
+    },
+    {
+      "id": "S-217",
+      "title": "Link panchayats from constituency and district pages",
+      "epic": "Elections",
+      "class": "OWNER",
+      "owner": "owner",
+      "phase": 4,
+      "deps": [
+        "S-204"
+      ],
+      "deliverables": [
+        "Built on the sample. QA 2 re-runs its tests and records the video."
+      ],
+      "e2e": [
+        {
+          "name": "From a constituency to its panchayats (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "A constituency page lists its mandals and panchayats; a shared mandal is marked, not split; with no data the page says 'not loaded'. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "Real result rows (S-204)."
+    },
+    {
+      "id": "S-218",
+      "title": "Panchayat section: Telugu review, accessibility pass and end-to-end tests",
+      "epic": "Elections",
+      "class": "PREPARE",
+      "owner": "dev4",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "A command that applies the returned review file to the app text; it refuses a file with empty rows unless told to apply a part, and a test covers it.",
+        "Regenerate the review pack so it includes the new S-209 strings.",
+        "A screen-reader check sheet for a person to fill in (steps per screen, result columns empty)."
+      ],
+      "e2e": [
+        {
+          "name": "Panchayat section by keyboard and in Telugu (sample)",
+          "spec": "e2e/panchayat.spec.ts",
+          "video": "The whole section used with the keyboard only, then in Telugu at phone width, then the 'not loaded' state. Runs on the invented sample file only (e2e/fixtures/panchayat); every screen says so."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "A native Telugu speaker fills docs/data/panchayat-telugu-review.csv, and a person does the screen-reader pass."
+    },
+    {
+      "id": "S-256",
+      "title": "Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev1",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "Step 1: a wait deadline of about 10 seconds for a database connection, answered with 503 and Retry-After, on stores switched to MySQL (D7 note). Tests on MySQL with every connection held. Proposed child story S-302, which can be closed.",
+        "Step 2: a rehearsal kit: one command runs prepare, plan, window, run, verify and back on a copy of a data folder and writes a report with row counts, per-table checksums, timings and an empty signature line.",
+        "Step 3: run the kit on large invented data to measure how long the read-only window must be. The report is headed SYNTHETIC.",
+        "Step 4: lead records that the content, history and shared stores stay on SQLite for the pilot."
+      ],
+      "e2e": [
+        {
+          "name": "Database stalls and recovers",
+          "spec": "e2e/db-deadline.spec.ts",
+          "video": "With every database connection held, a resident opening the issues list sees the 'service busy, try again' banner within about 10 seconds instead of a hung page; when the connections are freed the list loads."
+        },
+        {
+          "name": "Read-only window",
+          "spec": "e2e/window.spec.ts",
+          "video": "During the read-only window a resident can read but a new report is refused with a plain notice; after the window the report goes through."
+        }
+      ],
+      "leadDecisions": [
+        "The deadline value and the 503 wording (L4)."
+      ],
+      "stillNeeds": "An off-server backup must exist first (S-273). Then two rehearsals on a copy of real server data, both reports signed by the data owner, the owner's choice of the read-only window, and the cutover itself."
+    },
+    {
+      "id": "S-257",
+      "title": "Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev2",
+      "phase": 2,
+      "deps": [],
+      "deliverables": [
+        "The bucket script writes lifecycle rules in the Google Cloud Storage form as well as the S3 form. Tested on the generated documents only; it is not proven until run on a real bucket.",
+        "Rules for the quarantine area: bucket-side encryption and a short lifetime.",
+        "A provisioning checklist with every command in order and what each one changes."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner creates the cloud account and billing, approves the cost, takes counsel's view on where personal files are held, puts the keys in the server secret file and chooses the CDN. Then the script is run on the real bucket."
+    },
+    {
+      "id": "S-258",
+      "title": "Media service: presigned two-step upload, size and type caps, virus scan, EXIF removal, thumbnails, app-level encryption for citizen files, metadata tables",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev2",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "Step 1: uploads in parts for large files in the S3 adapter (check what server/media/s3Store.ts already does first).",
+        "Step 2: scanning moves to a queue with states, retries and fail-closed, so an upload request does not wait for the scan. Proposed child story S-306 for steps 1 and 2.",
+        "Step 3: run the media tests against the MinIO image already on this machine. Nothing is downloaded.",
+        "Step 4: media routes added to the recorded response shapes (handed to the lead: shared file).",
+        "Not done here: JPEG and WebP thumbnails and a real virus scanner; both need a download."
+      ],
+      "e2e": [
+        {
+          "name": "Photo upload, scan and refusal",
+          "spec": "e2e/media-upload.spec.ts",
+          "video": "A resident uploads a photo: it is hidden while the scan is pending and shows once it passes. A file carrying the simulator's 'infected' marker and a file over the size cap are each refused with a plain message."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "A real bucket (S-257). The owner's approval to add a ClamAV image and an image library. Then tests with the real scanner and the real bucket."
+    },
+    {
+      "id": "S-259",
+      "title": "Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev2",
+      "phase": 2,
+      "deps": [
+        "S-258"
+      ],
+      "deliverables": [
+        "A test that an interrupted move resumes and ends with the right counts and checksums.",
+        "A rehearsal of several thousand invented files against the local MinIO, with timings.",
+        "An operator run sheet for the production run and the rollback window."
+      ],
+      "e2e": [
+        {
+          "name": "Photos still show after the move",
+          "spec": "e2e/media-migrate.spec.ts",
+          "video": "A resident's profile photo and an issue photo are shown, the files are moved to the object store, and the same pages show the same photos. Local stand-in store."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "A real bucket (S-257, S-258). The owner approves the production run on the server's real files and the length of the rollback window."
+    },
+    {
+      "id": "S-260",
+      "title": "Video pipeline: optional upload, managed or ffmpeg transcode to HLS 360p and 720p, poster, captions, existing two-person approval before showing",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev2",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "Step 1: range requests read only the bytes asked for, from the local store and from the S3 store, in server/media/router.ts and server/media/videoServe.ts. A test serves a large file and checks memory stays flat. Proposed child story S-303, which can be closed.",
+        "Step 2: a test that runs the existing ffmpeg arguments against a real ffmpeg when FFMPEG_PATH is set; without it the run says 'skipped'.",
+        "Step 3: the browser test of the approval flow. MEDIA_VIDEO_SERVING stays off by default."
+      ],
+      "e2e": [
+        {
+          "name": "Video approval by two people",
+          "spec": "e2e/video-pipeline.spec.ts",
+          "video": "An admin uploads a clip with captions; the same admin cannot approve it; a second admin reads the captions and approves; the clip then appears in the residents' list. Uses the stand-in transcoder, so no real encode and no real playback is shown; jumping forward in a clip is shown only if a playable test clip already exists among the fixtures."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "The owner approves an ffmpeg download (or installs it himself). Then a real encode to HLS 360p and 720p with a poster, the owner's decision to release video upload at all (parked by D1), and the switch turned on in staging."
+    },
+    {
+      "id": "S-261",
+      "title": "CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev2",
+      "phase": 2,
+      "deps": [
+        "S-257"
+      ],
+      "deliverables": [
+        "One example file with every price and budget setting present and blank. No price is invented.",
+        "Tests of the monthly cost report and budget alert using prices plainly marked as test values.",
+        "Tests of signed-link expiry and cache headers through the nginx image already on this machine as a stand-in CDN."
+      ],
+      "e2e": [
+        {
+          "name": "Monthly media cost report",
+          "spec": "e2e/media-cost-report.spec.ts",
+          "video": "An admin opens the report: with no prices set it says 'prices not set'; with test prices it shows the month's cost and a budget warning. Only recorded if an admin screen exists; otherwise the evidence is the API test and there is no video."
+        }
+      ],
+      "leadDecisions": [],
+      "stillNeeds": "The owner creates the CDN account, sets a monthly budget and supplies the provider's real prices."
+    },
+    {
+      "id": "S-268",
+      "title": "Read performance: ETag and cache headers on public GETs, read replica for public reads, hot-path indexes from the slow query log",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev1",
+      "phase": 2,
+      "deps": [
+        "S-256"
+      ],
+      "deliverables": [
+        "Close the three cache-header questions left open since wave 1 (the scope export, issue media, and the consultation audio If-None-Match check) as the lead decides, with tests.",
+        "Re-run the local replica rehearsal (docker-compose.replicas.yml) after the S-256 deadline change and record the 5-second lag check."
+      ],
+      "e2e": [
+        {
+          "name": "Takedown disappears from the public list",
+          "spec": "e2e/civic-moderation.spec.ts",
+          "video": "A moderator takes an issue down; the public list no longer shows it; reopening the list with nothing changed is answered from the browser cache (304)."
+        }
+      ],
+      "leadDecisions": [
+        "The three cache-header answers (L5)."
+      ],
+      "stillNeeds": "The owner provisions a second database server and supplies a day of its slow query log. Indexes are then added from that log and replica reads switched on."
+    },
+    {
+      "id": "S-270",
+      "title": "Public media API v2: cursor paging, ETag, renditions and posters for the Watch and News tabs",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev4",
+      "phase": 2,
+      "deps": [
+        "S-260"
+      ],
+      "deliverables": [
+        "The Watch and News tabs read the v2 lists: 'load more' by cursor, and a revisit answered with 304. Posters and renditions are shown when present and left out when absent. Proposed child story S-307, which can be closed.",
+        "Response shapes recorded (handed to the lead: shared file)."
+      ],
+      "e2e": [
+        {
+          "name": "Watch and News tabs on the new list",
+          "spec": "e2e/media-v2-tabs.spec.ts",
+          "video": "A resident opens Watch, presses 'load more' and gets the next page with no repeats; the same on News; going back shows the lists again without a second download."
+        }
+      ],
+      "leadDecisions": [
+        "Whether the front end adopts v2 now, and that the real-encode proof stays in this story (L3)."
+      ],
+      "stillNeeds": "A real encode (the same ffmpeg approval as S-260) to check renditions and posters."
+    },
+    {
+      "id": "S-271",
+      "title": "Full vitest and Playwright suites on MySQL in CI, plus load tests against agreed numbers",
+      "epic": "Backend",
+      "class": "BUILD",
+      "owner": "dev1",
+      "phase": 3,
+      "deps": [
+        "S-256",
+        "S-268"
+      ],
+      "deliverables": [
+        "Step 1: read branch claude/load-burst-reads first; another session may already have work on the burst-read miss.",
+        "Step 2: find where burst reads spend their time (which route; waiting for a connection or the query itself) and fix it. The D7 targets are not changed.",
+        "Step 3: lead decides whether the three files left out of the MySQL application run stay out with their reasons, or are brought in.",
+        "Step 4: the lead runs npm run load:d7 three times in a quiet slot with every agent paused. Every run is recorded. Done only if every limit is met in the recorded runs and CI is green on the integration branch.",
+        "If a run misses, the story stays in progress with the numbers."
+      ],
+      "e2e": [],
+      "leadDecisions": [
+        "Handling of the excluded test files (L7)."
+      ],
+      "stillNeeds": ""
+    },
+    {
+      "id": "S-273",
+      "title": "Backup, point-in-time restore and disaster recovery with a timed drill against agreed recovery targets",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev1",
+      "phase": 1,
+      "deps": [],
+      "deliverables": [
+        "Step 1: repeat the point-in-time restore rehearsal after the log-reader rewrite, timed against D6 (lose at most 5 minutes, recover within 1 hour).",
+        "Step 2: rehearse the off-server copy with the local MinIO as a stand-in second place. This proves the scripts, not that the copy is off the server.",
+        "Step 3: an install script for the timers with a dry-run mode, and a check command that reports the age of the last backup and of the last shipped log.",
+        "Step 4: a drill report template with the result fields empty."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The owner chooses and creates an off-server place for backups and puts its key in the server secret file. Then the timers are installed on the server and a timed drill is run from that place. The owner confirms or changes the D6 targets."
+    },
+    {
+      "id": "S-276",
+      "title": "Runbooks and API documentation: restore, failover, key rotation, incident steps, published API reference",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "dev5",
+      "phase": 2,
+      "deps": [
+        "S-273"
+      ],
+      "deliverables": [
+        "Walk every runbook command against the local rehearsal setup; mark each step 'run locally' with the date and commit, or 'not rehearsed'.",
+        "The API reference is served by the app at a fixed address. Proposed child story S-309, which can be closed.",
+        "The on-call name lives in one place, still a placeholder."
+      ],
+      "e2e": [
+        {
+          "name": "Published API reference",
+          "spec": "e2e/api-docs.spec.ts",
+          "video": "A visitor opens the API reference from the app, searches for a route and reads its description."
+        }
+      ],
+      "leadDecisions": [
+        "Where and to whom the API reference is served (L10)."
+      ],
+      "stillNeeds": "The owner names one on-call person and rehearses restore, failover, key rotation and an incident on a real server with the runbook open."
+    },
+    {
+      "id": "S-277",
+      "title": "Backend readiness review: every exit criterion in BACKEND_ROADMAP.md checked and signed; ties to the go-live review S-180",
+      "epic": "Backend",
+      "class": "PREPARE",
+      "owner": "lead",
+      "phase": 4,
+      "deps": [
+        "S-256",
+        "S-257",
+        "S-258",
+        "S-268",
+        "S-271",
+        "S-273",
+        "S-276"
+      ],
+      "deliverables": [
+        "Developer 1, phase 2: page the lists the checklist names as not paged (officer queue, people requests, videocast admin, my issues, lexicon changes) and put the media hub and video tables in a store list.",
+        "Lead: refresh docs/backend/EXIT_CHECKLIST.md at the end of the wave; each row with the command, date and commit that supports it.",
+        "Lead: list, for the owner, every lead-made decision (wave 8 D1 to D9 and wave 9) he must confirm or overturn. The checklist stays unsigned."
+      ],
+      "e2e": [],
+      "leadDecisions": [],
+      "stillNeeds": "The not-met rows closed on real infrastructure (object storage, a restore that meets the loss target, the load test), the owner's review of the lead-made decisions, and the owner saying who signs and signing."
+    }
+  ],
+  "agents": {
+    "lead": {
+      "focus": "Decisions (docs/decisions/WAVE9_DECISIONS.md), integration of the five branches, every shared file, the quiet-slot load run, the gate and readiness documents, the hand-over to the owner.",
+      "stories": [
+        "S-180",
+        "S-204",
+        "S-277"
+      ]
+    },
+    "dev1": {
+      "focus": "Data layer, cutover, backup and read performance. Files: server/data/**, deploy/mysql/**, scripts/cutover.ts, scripts/mysql-backup.ts, scripts/load/**, scripts/read-perf*.ts, tests/backend/**, tests/load/**, docs/backend/CUTOVER.md, READ_PERFORMANCE.md; for S-268 and S-277 also the list routes it pages and server/civic/consultations audio headers.",
+      "branch": "claude/wave9-dev1",
+      "stories": [
+        "S-256",
+        "S-268",
+        "S-271",
+        "S-273"
+      ],
+      "alsoBuildsFor": [
+        "S-277"
+      ]
+    },
+    "dev2": {
+      "focus": "Media on the server. Files: server/media/**, server/civic/media/**, scripts/media-*.ts, tests/civic/media.*.test.ts, tests/media/**, docs/backend/MEDIA_STORAGE.md, e2e/media-upload.spec.ts, e2e/media-migrate.spec.ts, e2e/media-cost-report.spec.ts, e2e/video-pipeline.spec.ts.",
+      "branch": "claude/wave9-dev2",
+      "stories": [
+        "S-257",
+        "S-258",
+        "S-259",
+        "S-260",
+        "S-261"
+      ]
+    },
+    "dev3": {
+      "focus": "Providers: SMS, mail, number intelligence, keys. Files: server/civic/providers/**, tests/civic/providers/**, docs/PROVIDERS.md, docs/decisions/S-62*, S-63*, S-64*, e2e/notify-email.spec.ts, e2e/civic-signup.spec.ts.",
+      "branch": "claude/wave9-dev3",
+      "stories": [
+        "S-172",
+        "S-173",
+        "S-174",
+        "S-179"
+      ]
+    },
+    "dev4": {
+      "focus": "Panchayat section and the media tabs in the browser. Files: pipeline/panchayat/**, scripts/panchayat-*.ts, src/components/analytics/Panchayat*.tsx, src/lib/panchayat*.ts, tests/pipeline/panchayat*.test.ts, e2e/panchayat.spec.ts, docs/PANCHAYAT_*.md, docs/data/panchayat-*; for S-270: src/components/media/**, src/api media client, e2e/media-v2-tabs.spec.ts.",
+      "branch": "claude/wave9-dev4",
+      "stories": [
+        "S-209",
+        "S-211",
+        "S-218",
+        "S-270"
+      ],
+      "alsoBuildsFor": [
+        "S-204"
+      ]
+    },
+    "dev5": {
+      "focus": "Compliance, release gate, pilot and runbooks. Files: server/civic/households/notices/**, src/i18n/content.ts (legal pages), server/civic/identity/** (pilot limits only), docs/compliance/**, docs/gate/**, docs/RED_TEAM_SCOPE.md, docs/RUNBOOK.md, scripts/pilot-skew.ts, scripts/api-reference.ts, tests/compliance/**, tests/gate/**, tests/pilot/**, e2e/privacy.spec.ts, e2e/pilot-limits.spec.ts, e2e/api-docs.spec.ts.",
+      "branch": "claude/wave9-dev5",
+      "stories": [
+        "S-170",
+        "S-171",
+        "S-181",
+        "S-182",
+        "S-276"
+      ],
+      "alsoBuildsFor": [
+        "S-180"
+      ]
+    },
+    "owner": {
+      "focus": "Real-world steps only (see ownerAfterwards).",
+      "stories": [
+        "S-169",
+        "S-175",
+        "S-177",
+        "S-205",
+        "S-206",
+        "S-207",
+        "S-208",
+        "S-210",
+        "S-213",
+        "S-214",
+        "S-215",
+        "S-216",
+        "S-217"
+      ]
+    },
+    "qa1": {
+      "covers": [
+        "Developer 1 and developer 3 work: S-256, S-268, S-271, S-273, S-172, S-173, S-174, S-179 and the S-277 paging",
+        "Independent re-run of the data-layer and provider tests on SQLite and on MySQL 8.4 (npm run test:backend, test:mysql, test:mysql:app)",
+        "Videos: db-deadline, window, civic-moderation takedown, notify-email cap, civic-signup strict SMS",
+        "Checks that every 'skipped' real-service test reports skipped, and every drill record made here is headed SIMULATED or SYNTHETIC"
+      ]
+    },
+    "qa2": {
+      "covers": [
+        "Developer 2 and developer 4 work: S-257 to S-261, S-270, S-204 intake, S-209, S-211, S-213 to S-218",
+        "Independent re-run of the media, pipeline and panchayat tests; browser tests on desktop and at 375 px",
+        "Videos: media-upload, media-migrate, video-pipeline, media-cost-report (if a screen exists), media-v2-tabs, and the six panchayat videos on the sample",
+        "Checks that no real result row, no downloaded file and no invented source entered data/"
+      ]
+    },
+    "qa3": {
+      "covers": [
+        "Developer 5 and lead work: S-170, S-171, S-180, S-181, S-182, S-276, S-277",
+        "Videos: privacy grievance contact, pilot-limits, api-docs",
+        "Honesty audit at the end of each phase: no story marked done without its tests, no gate box ticked, no owner, date, signature, approval or counsel text added, artefacts still DRAFT, placeholders still placeholders",
+        "Full npm run ci on the integration branch after each merge round; line-ending check on every merged file; npm run tracker -- --check; the video index"
+      ]
+    }
+  },
+  "phases": [
+    {
+      "n": 1,
+      "title": "Foundations: work with no dependency, all five developers in parallel",
+      "stories": [
+        "S-171",
+        "S-174",
+        "S-179",
+        "S-204",
+        "S-209",
+        "S-218",
+        "S-256",
+        "S-258",
+        "S-260",
+        "S-273"
+      ]
+    },
+    {
+      "n": 2,
+      "title": "Second round: work that builds on phase 1",
+      "stories": [
+        "S-170",
+        "S-172",
+        "S-173",
+        "S-181",
+        "S-182",
+        "S-211",
+        "S-257",
+        "S-259",
+        "S-261",
+        "S-268",
+        "S-270",
+        "S-276"
+      ]
+    },
+    {
+      "n": 3,
+      "title": "Verification: full re-runs, videos and the quiet-slot load run",
+      "stories": [
+        "S-271"
+      ]
+    },
+    {
+      "n": 4,
+      "title": "Close-out: gate and readiness documents, tracker notes, hand-over to the owner",
+      "stories": [
+        "S-169",
+        "S-175",
+        "S-177",
+        "S-180",
+        "S-205",
+        "S-206",
+        "S-207",
+        "S-208",
+        "S-210",
+        "S-213",
+        "S-214",
+        "S-215",
+        "S-216",
+        "S-217",
+        "S-277"
+      ]
+    }
+  ],
+  "proposedNewStories": [
+    {
+      "id": "S-302",
+      "from": "S-256",
+      "title": "Database connection wait deadline answered with 503",
+      "owner": "dev1"
+    },
+    {
+      "id": "S-303",
+      "from": "S-260",
+      "title": "Media and video range requests read only the bytes asked for",
+      "owner": "dev2"
+    },
+    {
+      "id": "S-304",
+      "from": "S-179",
+      "title": "Daily mail cap holds across a restart and across servers through the shared rate store (corrected by the lead, L6: the store exists from S-264)",
+      "owner": "dev3"
+    },
+    {
+      "id": "S-305",
+      "from": "S-171",
+      "title": "Grievance contact from one setting; no placeholder address shown",
+      "owner": "dev5"
+    },
+    {
+      "id": "S-306",
+      "from": "S-258",
+      "title": "Uploads in parts and a scan queue",
+      "owner": "dev2"
+    },
+    {
+      "id": "S-307",
+      "from": "S-270",
+      "title": "Watch and News tabs read the v2 lists",
+      "owner": "dev4"
+    },
+    {
+      "id": "S-308",
+      "from": "S-182",
+      "title": "Pilot limits switch: invitation only, at most 3 mandals",
+      "owner": "dev5"
+    },
+    {
+      "id": "S-309",
+      "from": "S-276",
+      "title": "API reference served by the app",
+      "owner": "dev5"
+    }
+  ],
+  "testIdBlocks": {
+    "note": "CORRECTED by the lead (L13): the highest id in the tracker is E2E-501, not E2E-2501. Blocks renumbered from E2E-502; each confirmed free.",
+    "dev1": "E2E-502 to 521",
+    "dev2": "E2E-522 to 551",
+    "dev3": "E2E-552 to 571",
+    "dev4": "E2E-572 to 591",
+    "dev5": "E2E-592 to 621",
+    "lead": "E2E-622 to 641"
+  },
+  "outOfScope": [
+    {
+      "id": "S-176",
+      "epic": "Geo data",
+      "title": "Polling-station lists obtained from each CEO and loaded",
+      "why": "Epic is not one of the six. Waits on the entity letterhead (S-169) and the owner sending the request."
+    },
+    {
+      "id": "S-178",
+      "epic": "Identity",
+      "title": "Officer onboarding outreach, real department domains and the mail sender live",
+      "why": "Epic is not one of the six. Waits on S-169, S-170 and S-179."
+    },
+    {
+      "id": "S-183",
+      "epic": "Data",
+      "title": "AP official office-holder sources, plus linguist review of Telugu portfolios and screens",
+      "why": "Epic is not one of the six. Waits on an official source and a native Telugu reviewer."
+    }
+  ],
+  "ownerAfterwards": [
+    "Read docs/decisions/WAVE9_DECISIONS.md and WAVE8_DECISIONS.md; confirm or overturn each lead-made decision.",
+    "S-204: open sec.ap.gov.in and tsec.gov.in, read the reuse terms; save the result files or send the request letters. This one step unblocks 12 stories.",
+    "S-171: name the grievance officer and a watched mailbox.",
+    "S-273: choose and create an off-server place for backups; put its key in the server secret file.",
+    "S-260, S-270, S-258: say yes or no to downloading ffmpeg, a ClamAV image and an image library.",
+    "S-218: fill docs/data/panchayat-telugu-review.csv and do, or arrange, the screen-reader pass.",
+    "S-276: name one on-call person.",
+    "S-169: form the entity with counsel. Unblocks S-170, S-172, S-173, S-174, S-177, S-179, S-180.",
+    "S-170: choose counsel and send the counsel package.",
+    "S-257, S-261: create the cloud storage and CDN accounts, approve the cost, supply prices and a budget.",
+    "S-179: verify the sender in Brevo, add the DNS records, put the key on the server.",
+    "S-172, S-173, S-174: gateway contract and DLT registration; number-intelligence vendor and consent; cloud account and role for the key service.",
+    "S-256: after the off-server backup exists, approve two rehearsals on a copy of real data, sign both reports, choose the read-only window.",
+    "S-268: provision the second database server and supply a day of its slow query log.",
+    "S-259: approve the production move of files and the rollback window.",
+    "S-181: choose independent reviewers and give them the pack.",
+    "S-177, S-175: sign and send the consent request; arrange the linguist and recordings when IVR is wanted.",
+    "S-182: decide what is deferred under the pilot profile and choose at most 3 mandals.",
+    "S-180, S-277: name owners, dates and approvers for the 18 gate rows; say who signs the backend readiness review; sign when the criteria are met."
+  ]
+}
