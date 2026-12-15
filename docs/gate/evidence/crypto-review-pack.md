@@ -10,15 +10,35 @@ The anonymous survey credential: an RSA blind-signature scheme, RFC 9474 RSABSSA
 
 Parameters: RSA-2048 minimum (`CIVIC_SURVEY_KEY_BITS` may raise it, never lower), e = 65537, SHA-384, MGF1-SHA384, 48-byte salt, 32-byte random message prefix, 32-byte random token. One key pair per (survey, key class), key classes `T1`, `T2`, `T1_LOW`, `T2_LOW`.
 
-## 2. Files in scope
+## 2. Files in scope (refreshed against commit `e2d33a2`, wave 9; the last column is the last commit that changed each file)
 
-| File | Role | Lines |
-|---|---|---|
-| `server/civic/surveys/blind.ts` | Server primitives: BigInt `modPow`/`modInv`, key generation (`node:crypto`), `blindSign` (re-blinded RSA private operation with a self-check), `verifyCredential` (node OpenSSL RSASSA-PSS), `spentKey`, plus a reference client (`emsaPssEncode`, `referenceBlind`, `referenceFinalize`) used by tests | 124 |
-| `src/lib/blind.ts` | Browser client: random token, prefix and salt, hand-written EMSA-PSS encode, blind (`m * r^e`), finalize (unblind, then verify with WebCrypto before use). Written independently of the server reference client | 94 |
-| `server/civic/surveys/credential.ts` | Protocol composition: eligibility, one signature per person per survey (`has_responded` inserted in the same transaction as the signature), 10-minute idempotent retry window (signature stored encrypted, keyed by nonce hash), key-class binding, signing-key storage (private exponent encrypted with the civic key provider, purpose `survey-credential`), `/respond` redemption, spent-token table, per-network respond limiter | 245 |
-| `server/civic/surveys/responses.ts` | What is stored at redemption: no person id, token, signature or timestamp; encrypted journal, shuffled batch flush, random row ids | 185 |
-| `server/civic/surveys/eligibility.ts`, `server/civic/core/index.ts` (key provider) | Who may obtain a credential; key custody (DEV-ONLY provider today, gate row 4) | n/a |
+| File | Role | Lines | Last commit |
+|---|---|---|---|
+| `server/civic/surveys/blind.ts` | Server primitives: BigInt `modPow`/`modInv`, key generation (`node:crypto`), `blindSign` (re-blinded RSA private operation with a self-check), `verifyCredential` (node OpenSSL RSASSA-PSS), `spentKey`, plus a reference client (`emsaPssEncode`, `referenceBlind`, `referenceFinalize`) used by tests | 124 | `f983817` |
+| `src/lib/blind.ts` | Browser client: random token, prefix and salt, hand-written EMSA-PSS encode, blind (`m * r^e`), finalize (unblind, then verify with WebCrypto before use). Written independently of the server reference client | 94 | `f983817` |
+| `server/civic/surveys/credential.ts` | Protocol composition: eligibility, one signature per person per survey (`has_responded` inserted in the same transaction as the signature), 10-minute idempotent retry window (signature stored encrypted, keyed by nonce hash), key-class binding, signing-key storage (private exponent encrypted with the civic key provider, purpose `survey-credential`), `/respond` redemption, spent-token table, per-network respond limiter | 245 | `2d35be4` |
+| `server/civic/surveys/responses.ts` | What is stored at redemption: no person id, token, signature or timestamp; encrypted journal, shuffled batch flush, random row ids | 185 | `13e8110` |
+| `server/civic/surveys/eligibility.ts`, `server/civic/core/index.ts` (key provider) | Who may obtain a credential; key custody (DEV-ONLY provider today, gate row 4) | n/a | `ec6b272`, `852d169` |
+
+### 2b. Controls added since the first pack (outside the blind-signature scheme)
+
+These are not part of the RFC 9474 scheme. They are listed so the reviewer can choose to include them. None has been run against a real service (no real AWS account, mail vendor, bucket or database server exists), only against fakes and a local MySQL.
+
+| Area | File | Last commit | Lines |
+|---|---|---|---|
+| Short-lived credentials (role credentials for the key service) | `server/civic/providers/stsCredentials.ts` | `ddf7ab9` | 131 |
+| Key service adapter (AWS KMS, SigV4) | `server/civic/providers/awskms.ts` | `ddf7ab9` | 162 |
+| Provider install and production settings checks | `server/civic/providers/install.ts` | `e63cb21` | 132 |
+| Mail adapter (interface and dev stand-in) | `server/civic/providers/mail.ts` | `9d2fd85` | 45 |
+| Mail adapter (Brevo) | `server/civic/providers/mailbrevo.ts` | `9d2fd85` | 147 |
+| Mail adapter (generic HTTP) | `server/civic/providers/mailgeneric.ts` | `96e2642` | 110 |
+| Media encryption of private files | `server/civic/issues/media.ts` | `31f87b5` | 434 |
+| Media upload completion (scan, strip, encrypt) | `server/media/finalize.ts` | `057dce8` | 102 |
+| Media object store | `server/media/objectStore.ts` | `d73edd1` | 105 |
+| Database TLS settings checks | `server/data/tlsPolicy.ts` | `bbcaf7e` | 55 |
+| Database connection (MySQL) | `server/data/mysqlAdapter.ts` | `7960af0` | 175 |
+| Secret files (NAME_FILE) and secret reading | `server/data/secrets.ts` | `bbcaf7e` | 50 |
+
 
 ## 3. Tests and vectors present
 
@@ -57,7 +77,7 @@ npx vitest run tests/civic/surveys/rfc9474.test.ts
 npx vitest run tests/civic/hardening/redteam.test.ts
 ```
 
-Last run by the builders: 2026-12-14, all four files passed, on the code of commit `24ce1b9`. Line counts in section 2 are from that commit. `responses.ts` has grown since this pack was first written (the data layer port); the descriptions in section 2 and the limits in section 4 were **not** re-checked line by line, so the reviewer should not rely on them over the code.
+Last run by the builders: 2026-12-15 (wave 9), on the code at commit `e2d33a2`: blind.test.ts 6 passed, credential.test.ts 24 passed, rfc9474.test.ts 5 passed, redteam.test.ts 26 passed. The descriptions in section 2 and the limits in section 4 were still **not** re-checked line by line, so the reviewer should not rely on them over the code. No reviewer has been engaged; this pack is not a review and approves nothing.
 
 Source is at the commit that contains this file; record the commit hash when commissioning.
 
