@@ -56,7 +56,7 @@ test.describe('SMS sign-up through the strict simulator (S-172)', () => {
         CIVIC_SMS_URL: sim.url, CIVIC_SMS_SECRET: sim.secret, CIVIC_SMS_SENDER_ID: 'PPULSE', CIVIC_SMS_TEMPLATES_FILE: templatesFile,
         CIVIC_EXPOSE_DEV_OTP: '0', CIVIC_EXPOSE_DEV_MAIL: '0',
       });
-      const ctx = await browser.newContext({ baseURL: server.url });
+      const ctx = await browser.newContext({ baseURL: server.url, ...(process.env.E2E_VIDEO === '1' ? { recordVideo: { dir: test.info().outputPath('video'), size: { width: 1280, height: 720 } } } : {}) });
       const page = await ctx.newPage();
       await openCivic(page, 'en');
       await page.getByTestId('civic-signup-btn').click();

@@ -158,7 +158,7 @@ test.describe('read-only window of the cutover (S-256)', () => {
     let server: Instance | undefined;
     try {
       server = await startServer(port, { PORT: String(port), PP_READ_ONLY_FILE: flag, CIVIC_DB: path.join(dir, 'civic.db'), CIVIC_E2E_SEED: '1', CIVIC_DEMO_PERSONAS: '1', CIVIC_PREVIEW_SOURCES: '0', CIVIC_DEMO_NEWS: '0' });
-      const ctx = await browser.newContext({ baseURL: server.url });
+      const ctx = await browser.newContext({ baseURL: server.url, ...(process.env.E2E_VIDEO === '1' ? { recordVideo: { dir: test.info().outputPath('video'), size: { width: 1280, height: 720 } } } : {}) });
       const page = await ctx.newPage();
       const request = ctx.request;
       const me = await seedPerson(request);
@@ -171,7 +171,9 @@ test.describe('read-only window of the cutover (S-256)', () => {
       // a resident can still read
       expect((await request.get(`${API}/issues`)).status()).toBe(200);
       await openCivicAs(page, me.token);
+      await page.getByTestId('civic-tab-mine').click(); // the public list is on the My reports tab; the form is on Report an issue (the page opens there)
       await expect(page.getByTestId('issue-feed')).toBeVisible();
+      await page.getByTestId('civic-tab-report').click();
 
       // a new report is refused, with a notice in plain words, and nothing is saved
       const text = freshText('windowtest');

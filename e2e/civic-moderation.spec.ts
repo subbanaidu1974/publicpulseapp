@@ -116,7 +116,15 @@ test.describe('takedown and the public list cache (S-268)', () => {
 
     const lists: { status: number; url: string }[] = [];
     page.on('response', (res) => { if (res.request().method() === 'GET' && /\/civic\/issues\?/.test(res.url()) && res.url().includes(`q=${tag}`)) lists.push({ status: res.status(), url: res.url() }); });
-    await startOnCivicTab(page, 'explore');
+    // Chromium's cache merges a revalidation answered 304 into a 200 for Playwright's response event, so the wire status is read from the protocol:
+    // the status the server really sent for each list request (Network.responseReceivedExtraInfo carries the raw status line).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    const urlOf = new Map<string, string>();
+    const wire: number[] = [];
+    cdp.on('Network.requestWillBeSent', (e) => { urlOf.set(e.requestId, e.request.url); });
+    cdp.on('Network.responseReceivedExtraInfo', (e) => { const u = urlOf.get(e.requestId) ?? ''; if (/\/civic\/issues\?/.test(u) && u.includes(`q=${tag}`)) wire.push(e.statusCode); });
+    await startOnCivicTab(page, 'mine');
     const open = async () => {
       await page.goto('/');
       await openCivicAs(page, reporter.token);
@@ -136,8 +144,8 @@ test.describe('takedown and the public list cache (S-268)', () => {
     const before = lists.length;
     await open(); // nothing changed since the last opening
     await expect(page.getByTestId('issue-feed').getByTestId('issue-item').filter({ hasText: tag })).toHaveCount(0);
-    expect(lists.slice(before).map((l) => l.status), 'the unchanged list is revalidated and answered 304 by the server').toContain(304);
+    expect(wire.slice(-1), 'the unchanged list is revalidated with If-None-Match and the server answers 304 on the wire').toEqual([304]);
     // shown in the test output so the video and the log carry it
-    console.log(`public list answers after the takedown: ${lists.slice(-2).map((l) => l.status).join(', ')}`);
+    console.log(`public list answers after the takedown, as the server sent them: ${wire.slice(-2).join(', ')} (the browser reports them as ${lists.slice(-2).map((l) => l.status).join(', ')})`);
   });
 });
