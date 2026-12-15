@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openHome } from './helpers';
+import { openHome, revealNav } from './helpers';
+import { startServer, type Instance } from './degraded-helpers';
 import { openCivic } from './civic-helpers';
 
 /** Record every request the page makes to a host that is not this origin; all of them are blocked. */
@@ -135,6 +136,40 @@ test.describe('privacy, terms and who-sees-what', () => {
       await openNotice();
       await expect(page.getByTestId('consent-notice-text')).toContainText('test-contact@example.org');
       await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+    });
+  }
+});
+
+// S-305 (QA3 addition): the same check against a REAL server started with the setting, so nothing here is faked in the browser:
+// the privacy page and the sign-up notice both come from GRIEVANCE_OFFICER_* (plainly fake name, example.org mailbox).
+test.describe('grievance contact from a server that has the setting', () => {
+  test.describe.configure({ mode: 'serial' });
+  let server: Instance;
+  test.beforeAll(async () => {
+    server = await startServer(undefined, { GRIEVANCE_OFFICER_NAME: 'Test Person Only', GRIEVANCE_OFFICER_EMAIL: 'test-contact@example.org' });
+  });
+  test.afterAll(async () => { await server?.stop(); });
+
+  for (const lang of ['en', 'te'] as const) {
+    test(`@E2E-596 a test contact set on the server shows the same name and mailbox on the privacy page and the sign-up notice (${lang})`, async ({ page }) => {
+      await page.addInitScript((l) => { try { localStorage.setItem('pp-lang', l); } catch { /* ignore */ } }, lang);
+      await page.goto(`${server.url}/?state=AP&home=1`);
+      await expect(page.getByTestId('state-switcher')).toBeVisible();
+      await footer(page, 'privacy');
+      await expect(page.getByTestId('privacy-page')).toBeVisible();
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('Test Person Only');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).not.toContainText(/not yet appointed|ఇంకా నియమించలేదు/i);
+      await page.goto(`${server.url}/?state=AP&home=1`);
+      await expect(page.getByTestId('state-switcher')).toBeVisible();
+      if (!(await page.getByTestId('nav-civic').isVisible())) await revealNav(page);
+      await page.getByTestId('nav-civic').click();
+      await page.getByTestId('civic-signup-btn').click();
+      await page.getByTestId('su-type-citizen').click();
+      await expect(page.getByTestId('consent-notice')).toBeVisible();
+      await expect(page.getByTestId('consent-notice-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('Test Person Only');
     });
   }
 });
