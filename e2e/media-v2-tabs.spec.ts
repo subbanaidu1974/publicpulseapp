@@ -60,6 +60,8 @@ const titles = (page: Page, id: string) => page.getByTestId(id).allTextContents(
 const unique = (a: string[]) => new Set(a).size === a.length;
 
 test.describe('Watch and News tabs on the v2 lists (S-307)', () => {
+  // Needs the production bundle: the dev server runs React StrictMode and sends every first read twice, so the request counts differ (CI runs this file with E2E_BUILT=1 after the production build).
+  test.skip(process.env.E2E_BUILT !== '1', 'needs the production bundle: run npm run build, then E2E_BUILT=1');
   test('@E2E-572 News: "load more" asks for the next page by cursor and no story is listed twice', async ({ page, request }) => {
     const { news } = await standIn(page);
     await openMedia(page, request, 'news');
