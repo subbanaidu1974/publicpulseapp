@@ -164,6 +164,12 @@ Neutral shape (`CIVIC_NUMINTEL_URL`, secret `CIVIC_NUMINTEL_SECRET`, signed as a
      "activation_age_days": number|null, "activation_confidence": 0..1|null }
 ```
 
+### Number-intelligence trial runner and checked mapping file (S-173, wave 9)
+
+The vendor field mapping is a checked configuration file (`CIVIC_NUMINTEL_MAPPING_FILE`): `server/civic/providers/intelMappingFile.ts` rejects unknown fields, bad dot paths, line-type values outside the contract, constants that look like personal data, and a missing line-type map, and a wrong file now stops the start. The only file in the repository is `server/civic/providers/config/numberintel-mapping.SIMULATOR.json` (the invented simulator vendor). A mapping for a real vendor must be checked against that vendor's own documents by a person, who then sets `confirmedAgainstVendorDocs` to true; nothing here confirms it.
+
+`npx tsx server/civic/providers/tools/intelTrial.ts --url <endpoint> --mapping-file <file> --numbers-file <file outside the repository> [--consent-record <file outside the repository>] [--report <file>]` looks up consented test numbers and writes a report of counts only. It refuses a real endpoint unless a consent record is named, exists, is not empty and is outside the repository, and unless the mapping is confirmed; it refuses a numbers file inside the repository; the key comes from the environment, never an argument. A report from the local simulator is headed SIMULATED and its file name must say so. It has not been run against any real vendor and no real number is in the repository. Two drafts for the owner, both headed "DRAFT, not reviewed by counsel, not approved": `docs/providers/NUMBER_INTEL_CONSENT_FORM.DRAFT.md` and `docs/providers/NUMBER_INTEL_DPA_POINTS.DRAFT.md`.
+
 ## 4a. AWS KMS adapter (S-64) and generic HTTP number-intelligence adapter (S-62)
 
 **Status, read this first: neither adapter has been run against a real vendor.** Both pass the contract suites against local simulators written from public API documentation (`mock/awsKmsServer.ts`, `mock/vendorIntelServer.ts`). A simulator proves the adapter's own logic (request shapes, SigV4, error mapping, failure policy), not AWS or any vendor's real behaviour (latency, quotas, key policy, undocumented errors). S-62 and S-64 stay **blocked** until the checklist below is done against real endpoints.
