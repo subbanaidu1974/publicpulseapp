@@ -14,3 +14,7 @@ Collected by the main thread from developer hand-backs. Each is already decided 
 - [ ] Tracker test ids: S-209 E2E-576..579; S-218 E2E-582..586; S-204 E2E-587..589; S-211 E2E-580,581 (dev4)
 - [ ] docs/E2E_SCENARIOS.md: rows for e2e/media-v2-tabs.spec.ts and E2E-586 in e2e/panchayat.spec.ts (dev4)
 - [ ] QA: run e2e/media-v2-tabs.spec.ts, e2e/panchayat.spec.ts, e2e/news-tiles.spec.ts with videos once the machine is free; check src/lib coverage threshold for panchayatUndivided.ts (dev4)
+- [ ] package.json script: intel:trial (tsx server/civic/providers/tools/intelTrial.ts) (dev3)
+- [ ] Tracker ids: S-179 E2E-556,557; S-174 E2E-558..561; S-172 E2E-562..566; S-173 E2E-567..570. Do NOT count E2E-558 passed from the switch test alone (the real contract run under it is skipped). E2E-571 spare (dev3)
+- [ ] docs/E2E_SCENARIOS.md rows for E2E-555 (notify-email.spec.ts) and E2E-566 (civic-signup.spec.ts) (dev3)
+- [ ] QA: run E2E-555 and E2E-566 with videos once the machine is free (dev3)
