@@ -263,7 +263,7 @@ scopeRouter.get("/export", requireScope("journalist", () => null), asyncRoute(as
   if (!gate.ok) { res.set("Retry-After", String(gate.retryAfterSec)); return deny(res, 429, "export rate limit reached", { retry_after_seconds: gate.retryAfterSec }); }
   const csv = String(req.query.format ?? "ndjson") === "csv";
   const { rows, next_cursor } = await pub.exportRowsAsync(req.query);
-  res.set({ "Content-Type": csv ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="issues.${csv ? "csv" : "ndjson"}"` });
+  res.set({ "Content-Type": csv ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8", "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Disposition": `attachment; filename="issues.${csv ? "csv" : "ndjson"}"` }); // S-268 (L5): a signed-in journalist's download, never held by a shared cache
   if (next_cursor) res.set("X-Next-Cursor", next_cursor);
   res.send(csv ? pub.toCsv(rows) : pub.toNdjson(rows));
 }));
