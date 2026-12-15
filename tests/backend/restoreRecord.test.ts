@@ -29,10 +29,10 @@ describe("timed restore rehearsal record @E2E-514", () => {
     expect(md).toMatch(/\nData owner \(name\): \n\nSignature: \n\nDate: \n/);
   });
   it("says NOT MET when a target is missed, and refuses a value that is not a number of seconds", () => {
-    expect(renderRecord({ lost: 301, recovery: 10, place: "local-folder", shipEvery: 240, at })).toContain("| 301 | NOT MET |");
-    expect(renderRecord({ lost: 1, recovery: 3601, place: "local-folder", shipEvery: 240, at })).toContain("| 3601 | NOT MET |");
-    expect(() => renderRecord({ lost: "soon", recovery: 1, place: "minio", shipEvery: 240, at })).toThrow(/seconds/);
-    expect(() => renderRecord({ lost: 1, recovery: 1, place: "s3-in-india", shipEvery: 240, at })).toThrow(/place/);
+    expect(renderRecord({ lost: 301, recovery: 10, place: "local-folder", shipEvery: 240, rows: undefined, at })).toContain("| 301 | NOT MET |");
+    expect(renderRecord({ lost: 1, recovery: 3601, place: "local-folder", shipEvery: 240, rows: undefined, at })).toContain("| 3601 | NOT MET |");
+    expect(() => renderRecord({ lost: "soon", recovery: 1, place: "minio", shipEvery: 240, rows: undefined, at })).toThrow(/seconds/);
+    expect(() => renderRecord({ lost: 1, recovery: 1, place: "s3-in-india", shipEvery: 240, rows: undefined, at })).toThrow(/place/);
   });
   it.skipIf(!process.env.DRILL_RECORD_FILE)("the record made by a real rehearsal run on this machine is headed SIMULATED and within the targets", () => {
     const md = fs.readFileSync(process.env.DRILL_RECORD_FILE!, "utf8");
