@@ -77,5 +77,5 @@ describe("the SYNTHETIC rehearsal report (S-259) @E2E-542", () => {
     expect(text).toMatch(/^SYNTHETIC\. Invented files/m);
     expect(text).toContain("NOT a forecast of the production run");
     expect(text).toContain("Rows in the content database: 650 of 650");
-  });
+  }, 90_000); // 650 files on disk: about 2 s alone, over 20 s seen in a full parallel run
 });
