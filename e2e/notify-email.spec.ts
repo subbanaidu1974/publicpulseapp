@@ -72,7 +72,7 @@ test.describe('daily mail cap holds across a restart (S-304)', () => {
     });
     let server: Instance | undefined;
     const signUpPage = async (url: string) => {
-      const ctx = await browser.newContext({ baseURL: url });
+      const ctx = await browser.newContext({ baseURL: url, ...(process.env.E2E_VIDEO === '1' ? { recordVideo: { dir: test.info().outputPath('video'), size: { width: 1280, height: 720 } } } : {}) });
       const page = await ctx.newPage();
       await openCivic(page, 'en');
       await page.getByTestId('civic-signup-btn').click();

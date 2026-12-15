@@ -158,7 +158,7 @@ test.describe('read-only window of the cutover (S-256)', () => {
     let server: Instance | undefined;
     try {
       server = await startServer(port, { PORT: String(port), PP_READ_ONLY_FILE: flag, CIVIC_DB: path.join(dir, 'civic.db'), CIVIC_E2E_SEED: '1', CIVIC_DEMO_PERSONAS: '1', CIVIC_PREVIEW_SOURCES: '0', CIVIC_DEMO_NEWS: '0' });
-      const ctx = await browser.newContext({ baseURL: server.url });
+      const ctx = await browser.newContext({ baseURL: server.url, ...(process.env.E2E_VIDEO === '1' ? { recordVideo: { dir: test.info().outputPath('video'), size: { width: 1280, height: 720 } } } : {}) });
       const page = await ctx.newPage();
       const request = ctx.request;
       const me = await seedPerson(request);
