@@ -18,3 +18,10 @@ Collected by the main thread from developer hand-backs. Each is already decided 
 - [ ] Tracker ids: S-179 E2E-556,557; S-174 E2E-558..561; S-172 E2E-562..566; S-173 E2E-567..570. Do NOT count E2E-558 passed from the switch test alone (the real contract run under it is skipped). E2E-571 spare (dev3)
 - [ ] docs/E2E_SCENARIOS.md rows for E2E-555 (notify-email.spec.ts) and E2E-566 (civic-signup.spec.ts) (dev3)
 - [ ] QA: run E2E-555 and E2E-566 with videos once the machine is free (dev3)
+- [ ] .env.example: API_DOCS_ENABLED (dev5; off by default). Run `npm run check:docs`, which fails until all dev5 settings are in
+- [ ] server.ts: `import { apiDocsRouter } from "./server/api-docs";` and `app.use("/api-docs", apiDocsRouter());` before `app.use(api)` and the SPA fallback (dev5, S-309); needed for E2E-604
+- [ ] Dockerfile final stage: COPY docs/backend (the /api-docs page answers 503 in the image without it) (dev5)
+- [ ] OpenAPI + route inventory: grievance-officer response shape, notices carry grievance:{appointed}, 403 pilot_closed reasons no_invitation|other_mandal (dev5)
+- [ ] Tracker ids to add: S-305 E2E-592..596; S-308 E2E-597..601, 612, 613; S-170 E2E-606..608; S-181 E2E-610, 611; S-309 E2E-602..605; S-276 E2E-614, 615 (dev5)
+- [ ] QA: run e2e/privacy.spec.ts -g E2E-596 (server without GRIEVANCE_OFFICER_*), e2e/pilot-limits.spec.ts, e2e/api-docs.spec.ts with videos (dev5)
+- [ ] Native Telugu review needed for: notices, src/i18n/content.ts, civicText.ts (dev5, machine-written)
