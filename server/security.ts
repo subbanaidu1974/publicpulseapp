@@ -6,6 +6,7 @@ import { sharedConfigured, sharedDb } from "./shared/db";
 import { sharedBuckets, type SharedTake } from "./shared/rate";
 import crypto from "crypto";
 import zlib from "zlib";
+import { isDbBusy, sendBusy } from "./http/busy";
 
 /* ---------------- security headers (S-54) ---------------- */
 
@@ -267,6 +268,7 @@ export function buildApiApp(opts: BuildOptions): Express {
   // Red-team finding (internal self-assessment): a malformed or oversized body made the body parser fall through to express' default
   // error page, which prints the stack trace and absolute file paths outside production. Answer with JSON and no internals instead.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (isDbBusy(err)) return sendBusy(res, err); // S-302: no database connection became free in time: 503 + Retry-After
     if (res.headersSent) return next(err);
     const e = err as { status?: number; statusCode?: number; type?: string };
     const status = Number.isInteger(e?.status ?? e?.statusCode) && (e.status ?? e.statusCode)! >= 400 && (e.status ?? e.statusCode)! < 600 ? (e.status ?? e.statusCode)! : 500;
