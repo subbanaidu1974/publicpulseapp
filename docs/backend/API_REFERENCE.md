@@ -2,7 +2,7 @@
 
 Generated from the contract by `npm run backend:reference` (scripts/api-reference.ts). Do not edit by hand. It is a repository file, not a published site.
 
-398 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
+399 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
 
 ## Admin and audit
 
@@ -312,7 +312,8 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | GET | `/civic/media/{mediaId}/content` ?variant | public | 200, 302, 403, 404, 4XX |
 | GET | `/civic/media/admin/videos/{videoId}/transcode` | admin | 200, 403, 4XX |
 | POST | `/civic/media/uploads` | member | 201, 400, 401, 403, 413, 429, 4XX |
-| POST | `/civic/media/uploads/{uploadId}/complete` | member | 200, 404, 409, 422, 4XX, 503 |
+| POST | `/civic/media/uploads/{uploadId}/abort` | member | 200, 404, 409, 4XX |
+| POST | `/civic/media/uploads/{uploadId}/complete` | member | 200, 202, 400, 404, 409, 422, 4XX, 503 |
 | GET | `/civic/media/videos` ?lang | member | 200, 304, 400, 401, 4XX |
 
 ## Media hub (news, live, reports)

@@ -7,8 +7,8 @@
 | Status | Count |
 |---|---|
 | done | 258 |
-| in_progress | 7 |
-| todo | 2 |
+| in_progress | 9 |
+| todo | 0 |
 | blocked | 40 |
 | retired | 2 |
 
@@ -28,12 +28,12 @@
 | W6 | 15 | 0 | 0 | 0 | 0 | 15 |
 | W7 | 0 | 0 | 0 | 7 | 0 | 7 |
 | W8 | 21 | 0 | 0 | 7 | 0 | 28 |
-| W9 | 37 | 6 | 2 | 15 | 0 | 60 |
+| W9 | 37 | 8 | 0 | 15 | 0 | 60 |
 
 | Priority | Done | In progress | Todo | Blocked | Retired | Total (active) |
 |---|---|---|---|---|---|---|
 | P0 | 51 | 1 | 0 | 14 | 0 | 66 |
-| P1 | 105 | 6 | 2 | 12 | 0 | 125 |
+| P1 | 105 | 8 | 0 | 12 | 0 | 125 |
 | P2 | 51 | 0 | 0 | 10 | 0 | 61 |
 | P3 | 3 | 0 | 0 | 4 | 0 | 7 |
 
@@ -43,7 +43,7 @@
 | Accessibility | 1 | 0 | 0 | 0 | 0 | 1 |
 | Admin | 2 | 0 | 0 | 0 | 0 | 2 |
 | Analytics | 7 | 0 | 0 | 0 | 0 | 7 |
-| Backend | 20 | 4 | 2 | 11 | 0 | 37 |
+| Backend | 20 | 6 | 0 | 11 | 0 | 37 |
 | Channels | 1 | 0 | 0 | 0 | 0 | 1 |
 | Civic | 20 | 0 | 0 | 0 | 0 | 20 |
 | Compliance | 5 | 1 | 0 | 4 | 0 | 10 |
@@ -333,11 +333,11 @@
 | S-254 | Backend | Port content and operations tables (broadcast, videocast, mediahub, notify, count day, history, jobs) and decide the optional content schema | claude | done | E2E-344, E2E-345 | yes |
 | S-255 | Backend | Public datasets: decide files with CDN versus MySQL by measurement, load query-heavy history, keep GeoJSON as versioned files | claude | done | E2E-303 | yes |
 | S-256 | Backend | Cutover from SQLite to MySQL: copy tool, row counts and per-table checksums, two rehearsals, read-only window, rollback | claude | blocked | E2E-349, E2E-350, E2E-430, E2E-431, E2E-432, E2E-433, E2E-506, E2E-507 | yes |
-| S-257 | Backend | Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning | - | blocked |  | yes |
+| S-257 | Backend | Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning | - | blocked | E2E-532, E2E-533, E2E-534, E2E-535 | yes |
 | S-258 | Backend | Media service: presigned two-step upload, size and type caps, virus scan, EXIF removal, thumbnails, app-level encryption for citizen files, metadata tables | claude | blocked | E2E-339, E2E-358, E2E-395 | yes |
-| S-259 | Backend | Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window | claude | blocked | E2E-397 | yes |
-| S-260 | Backend | Video pipeline: optional upload, managed or ffmpeg transcode to HLS 360p and 720p, poster, captions, existing two-person approval before showing | claude | blocked | E2E-316 | yes |
-| S-261 | Backend | CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report | claude | blocked | E2E-398 | yes |
+| S-259 | Backend | Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window | claude | blocked | E2E-397, E2E-540, E2E-541, E2E-542, E2E-543 | yes |
+| S-260 | Backend | Video pipeline: optional upload, managed or ffmpeg transcode to HLS 360p and 720p, poster, captions, existing two-person approval before showing | claude | blocked | E2E-316, E2E-544, E2E-545, E2E-546 | yes |
+| S-261 | Backend | CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report | claude | blocked | E2E-398, E2E-548, E2E-549, E2E-550 | yes |
 | S-262 | Backend | Media lifecycle: retention dates, takedown purge, erasure through the outbox, orphan sweeper, bucket versioning, audit of purges | claude | done | E2E-338, E2E-396 | yes |
 | S-263 | Backend | Authorisation table: every mounted route declares public, member, role, admin, admin with second factor or webhook; a test fails for a route without one | claude | done | E2E-360, E2E-361, E2E-362, E2E-363, E2E-364, E2E-365, E2E-366 | yes |
 | S-264 | Backend | Rate limits and session counters on a shared store so several servers share them | claude | done | E2E-331, E2E-332, E2E-353, E2E-434, E2E-435 | yes |
@@ -379,10 +379,10 @@
 | S-300 | Media | Feed health for media admins | - | done | E2E-473 | yes |
 | S-301 | UI | A signed-out phone-sized screen opens on the sign-in screen; wide screens and ?home=1 open the home page | claude | done | E2E-500 | yes |
 | S-302 | Backend | Database connection wait deadline: a request waiting more than 10 s for a MySQL connection is answered 503 with Retry-After | claude | in_progress | E2E-502, E2E-503, E2E-504, E2E-505 | yes |
-| S-303 | Backend | Media and video range requests read only the bytes asked for (local store and S3 store), memory stays flat | claude | todo | E2E-522, E2E-523, E2E-524, E2E-525 | no (missing: E2E-522, E2E-523, E2E-524, E2E-525) |
+| S-303 | Backend | Media and video range requests read only the bytes asked for (local store and S3 store), memory stays flat | claude | in_progress | E2E-522, E2E-523, E2E-524, E2E-525 | yes |
 | S-304 | Providers | Daily mail cap holds across a restart and across servers through the shared rate store, with a fallback when the store cannot answer | claude | in_progress | E2E-552, E2E-553, E2E-554, E2E-555 | yes |
 | S-305 | Compliance | Grievance contact comes from one setting; no placeholder address is shown; a strict switch refuses a production start with the placeholder | claude | in_progress | E2E-592, E2E-593, E2E-594, E2E-595, E2E-596 | yes |
-| S-306 | Backend | Media uploads in parts for large files, and a scan queue with states, retries and fail-closed | claude | todo | E2E-526, E2E-527, E2E-528, E2E-529, E2E-530, E2E-531 | no (missing: E2E-526, E2E-527, E2E-528, E2E-529, E2E-530, E2E-531) |
+| S-306 | Backend | Media uploads in parts for large files, and a scan queue with states, retries and fail-closed | claude | in_progress | E2E-526, E2E-527, E2E-528, E2E-529, E2E-530, E2E-531 | yes |
 | S-307 | Backend | The Watch and News tabs read the v2 media lists: load more by cursor, revisit answered with 304, posters and renditions only when present | claude | in_progress | E2E-572, E2E-573, E2E-574, E2E-575 | yes |
 | S-308 | Release | Pilot limits switch: sign-up by invitation only, in named mandals, at most 3 mandals | claude | in_progress | E2E-597, E2E-598, E2E-599, E2E-600, E2E-601 | yes |
 | S-309 | Backend | API reference served by the app at /api-docs, public and read-only, off by default | claude | in_progress | E2E-602, E2E-603, E2E-604, E2E-605 | yes |

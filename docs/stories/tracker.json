@@ -3510,11 +3510,16 @@
       "title": "Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-532",
+        "E2E-533",
+        "E2E-534",
+        "E2E-535"
+      ],
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: lifecycle rules also written in the Google Cloud Storage form, quarantine-area rules, provisioning checklist; tested on the generated documents only. The GCS rules are written from general knowledge and are UNPROVEN until run on a real bucket. No account, no cloud command was run. Still missing: the owner creates the cloud account and billing, approves the cost, takes counsel's view on where personal files are held, keys on the server, the CDN choice. || 2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
     },
     {
       "id": "S-258",
@@ -3530,7 +3535,7 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: A real bucket; approval to add a ClamAV image and an image library. || 2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built (child S-306): uploads in parts and a scan queue with states, retries and fail-closed, behind switches that are off by default; media tests against the local MinIO. The scanner is the simulator only. Still missing: a real bucket, the owner's approval of a ClamAV image and an image library (JPEG and WebP thumbnails), tests with the real scanner. || 2026-12-14 WAVE 8: A real bucket; approval to add a ClamAV image and an image library. || 2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
     },
     {
       "id": "S-259",
@@ -3539,12 +3544,16 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-397"
+        "E2E-397",
+        "E2E-540",
+        "E2E-541",
+        "E2E-542",
+        "E2E-543"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: an interrupted move resumes with the right counts and checksums (E2E-540, 541), a timed rehearsal on invented files against the local MinIO, an operator run sheet with the rollback window left blank. The browser spec E2E-543 (e2e/media-migrate.spec.ts) has NOT been verified green and is not counted as passed. Still missing: a real bucket and the owner's approval of the production run and the rollback window. || 2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
     },
     {
       "id": "S-260",
@@ -3553,12 +3562,15 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-316"
+        "E2E-316",
+        "E2E-544",
+        "E2E-545",
+        "E2E-546"
       ],
       "priority": "P2",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Serving, captions and limits built behind MEDIA_VIDEO_SERVING (off). Needs approval to download ffmpeg for a real encode. Before switching on: range requests load the whole file into memory. || PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built (child S-303): range requests read only the bytes asked for. E2E-544 (real ffmpeg arguments) is SKIPPED: no ffmpeg is installed and none was downloaded. The browser spec E2E-545 (e2e/video-pipeline.spec.ts, two-person approval with the stand-in transcoder) has NOT been verified green and is not counted as passed. E2E-546: video serving off by default. Still missing: the owner's yes to an ffmpeg download, a real encode, the decision to release video upload at all. || 2026-12-14 WAVE 8: Serving, captions and limits built behind MEDIA_VIDEO_SERVING (off). Needs approval to download ffmpeg for a real encode. Before switching on: range requests load the whole file into memory. || PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
     },
     {
       "id": "S-261",
@@ -3567,12 +3579,15 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-398"
+        "E2E-398",
+        "E2E-548",
+        "E2E-549",
+        "E2E-550"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: example price file with every price and budget blank (server/media/media-prices.example.env), cost report and budget alert tested with prices named TEST VALUES, signed-link expiry and cache headers through the local nginx image (skipped without docker). No admin screen exists, so there is no browser spec or video. Still missing: a CDN account, a monthly budget and the provider's real prices. || 2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
     },
     {
       "id": "S-262",
@@ -4216,7 +4231,7 @@
       "epic": "Backend",
       "title": "Media and video range requests read only the bytes asked for (local store and S3 store), memory stays flat",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "priority": "P1",
       "wave": "W9",
       "tests": [
@@ -4226,7 +4241,7 @@
         "E2E-525"
       ],
       "source": "S-260 (wave 9 plan, child story; wave 8 D3)",
-      "notes": "OPEN 2026-12-15 WAVE 9: Developer 2. Buildable part of S-260; wave 8 D3 says this must be fixed before video serving is turned on. Done when: a range request reads only the requested bytes from both stores, a large-file test shows memory flat, a bad range answers 416. MEDIA_VIDEO_SERVING stays off. Does not close S-260."
+      "notes": "2026-12-15 WAVE 9: range requests read only the bytes asked for from the local and the S3 store, 416 on a bad range (E2E-522 to 525). Open: confirmation by QA 2, including the MinIO test (E2E-523 is skipped without MinIO). The story closes only when QA 2 has re-run them."
     },
     {
       "id": "S-304",
@@ -4268,7 +4283,7 @@
       "epic": "Backend",
       "title": "Media uploads in parts for large files, and a scan queue with states, retries and fail-closed",
       "agent": "claude",
-      "status": "todo",
+      "status": "in_progress",
       "priority": "P1",
       "wave": "W9",
       "tests": [
@@ -4280,7 +4295,7 @@
         "E2E-531"
       ],
       "source": "S-258 (wave 9 plan, child story)",
-      "notes": "OPEN 2026-12-15 WAVE 9: Developer 2. Buildable part of S-258. Done when: large uploads go in parts in the S3 adapter (an aborted upload is cleaned up), scanning runs from a queue with pending, clean, infected and failed states and retries, a failed or unreachable scan keeps the file hidden, an upload request does not wait for the scan, and the media tests pass against the local MinIO. A real scanner and thumbnails need downloads and stay in S-258."
+      "notes": "2026-12-15 WAVE 9: multipart uploads with abort cleanup and a scan queue with states, retries and fail-closed, behind MEDIA_MULTIPART_UPLOADS and MEDIA_SCAN_QUEUE (off by default) (E2E-526 to 530). Open: browser spec E2E-531 (e2e/media-upload.spec.ts) and the MinIO tests have not been confirmed green by QA 2; the story closes when they are."
     },
     {
       "id": "S-307",

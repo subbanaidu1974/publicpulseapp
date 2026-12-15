@@ -504,3 +504,27 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-613 | Unit | The saved report is headed SIMULATED, has SIMULATED in its file name, is current, and is not filed as gate row 3 evidence. `tests/pilot/dry-run.test.ts`. | As described | S-182 |
 | E2E-614 | Unit | Every section and every command block of the runbooks carries a rehearsal status: not rehearsed, or run locally on a date at a real commit. `tests/docs/runbooks.test.ts`. | As described | S-276 |
 | E2E-615 | Unit | The on-call name comes from one place and is still a placeholder. `tests/docs/runbooks.test.ts`. | As described | S-276 |
+| E2E-522 | Unit | A range request on the local store reads only the bytes asked for. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-523 | Unit | A range request on the S3 store reads only the bytes asked for (skipped without MinIO). `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-524 | Unit | A large invented file is served in ranges and memory stays flat. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-525 | Unit | A bad or unsatisfiable range answers 416; a request without Range is unchanged. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-526 | Unit | A large file goes up in parts, each of the signed size, is joined at the bucket, scanned and read back byte for byte. `tests/media/multipart.minio.test.ts`. | As described | S-306 |
+| E2E-527 | Unit | An aborted upload leaves nothing at the bucket; an abandoned one and a stray one are swept. `tests/media/multipart.minio.test.ts`. | As described | S-306 |
+| E2E-528 | Unit | The scan queue holds the states pending, clean, infected and failed. `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-529 | Unit | A scan that cannot run is retried up to the limit and then fails closed: the file stays hidden. `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-530 | Unit | With the queue on, the request that completes an upload returns before the scan finishes (202, scanning). `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-531 | E2E | The photo is hidden while the check is pending and shown when it passes; an infected-marker file and a too-big file are refused plainly. `e2e/media-upload.spec.ts`. | As described | S-306 |
+| E2E-532 | Unit | Lifecycle rules are generated in the Google Cloud Storage form (versioning, 7-day expiry of old versions); unproven until run on a real bucket. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-533 | Unit | Quarantine-area rules are generated: bucket-side encryption and a short lifetime. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-534 | Unit | The provisioning checklist lists every command in order and what each changes; no cloud command is run. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-535 | Unit | The generated documents parse and agree with the S3 form. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-540 | Unit | An interrupted move of existing files resumes. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-541 | Unit | After a resumed move the counts and checksums are right. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-542 | Unit | A timed rehearsal on invented files against the local MinIO writes a SYNTHETIC report. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-543 | E2E | A profile photo and an issue photo show; the files are moved to the stand-in store; the same pages show the same photos. `e2e/media-migrate.spec.ts`. | As described | S-259 |
+| E2E-544 | Unit | The ffmpeg arguments run against a real ffmpeg when FFMPEG_PATH is set; skipped otherwise. `tests/media/ffmpeg.real.test.ts`. | As described | S-260 |
+| E2E-545 | E2E | An admin uploads a clip with captions, cannot approve it, a second admin reads the captions and approves, and residents see it. `e2e/video-pipeline.spec.ts`. | As described | S-260 |
+| E2E-546 | Unit | Video serving and upload are off by default. `tests/media/video.default.test.ts`. | As described | S-260 |
+| E2E-548 | Unit | With no prices set the cost report says prices not set and raises no price-based alert. `tests/media/cost.report.test.ts`. | As described | S-261 |
+| E2E-549 | Unit | With test prices the cost report shows the month's cost and a budget warning. `tests/media/cost.report.test.ts`. | As described | S-261 |
+| E2E-550 | Unit | Signed-link expiry and cache headers through a local nginx stand-in CDN (skipped without docker). `tests/media/cdn.nginx.test.ts`. | As described | S-261 |

@@ -151,7 +151,7 @@ at(`${CIVIC}/media`, {
 /** Media storage (S-258, S-261, S-269, server/media/router.ts): every route answers like an unknown path unless MEDIA_UPLOADS_ENABLED=1. */
 const UPLOADS_NOTE = "answers 404 unless MEDIA_UPLOADS_ENABLED=1";
 at(`${CIVIC}/media`, {
-  "POST /uploads": ["member", UPLOADS_NOTE], "POST /uploads/:uploadId/complete": ["member", "only the uploader; " + UPLOADS_NOTE],
+  "POST /uploads": ["member", UPLOADS_NOTE], "POST /uploads/:uploadId/complete": ["member", "only the uploader; " + UPLOADS_NOTE], "POST /uploads/:uploadId/abort": ["member", "only the uploader; same access as complete"],
   "PUT /blob": ["public", "the signed upload URL is the authority, no session; " + UPLOADS_NOTE],
   "GET /blob": ["public", "the signed download link is the authority, public objects only; " + UPLOADS_NOTE],
   "GET /:mediaId": ["member", "owner, an administrator or reviewer, or anyone for a ready public object; " + UPLOADS_NOTE],

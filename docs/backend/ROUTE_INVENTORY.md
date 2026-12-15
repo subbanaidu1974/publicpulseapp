@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 408 routes in 22 groups.
+Total: 409 routes in 22 groups.
 
 ## Admin and audit (22)
 
@@ -356,7 +356,7 @@ Total: 408 routes in 22 groups.
 |---|---|---|---|
 | POST | `/` | `/api/v1/civic/channels/sms-receipt` | `server/civic/providers/sms.ts` |
 
-## Public data and ops (97)
+## Public data and ops (98)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -430,6 +430,7 @@ Total: 408 routes in 22 groups.
 | GET | `/blob` | `/api/v1/civic/media` | `server/media/router.ts` |
 | PUT | `/blob` | `/api/v1/civic/media` | `server/media/router.ts` |
 | POST | `/uploads` | `/api/v1/civic/media` | `server/media/router.ts` |
+| POST | `/uploads/:uploadId/abort` | `/api/v1/civic/media` | `server/media/router.ts` |
 | POST | `/uploads/:uploadId/complete` | `/api/v1/civic/media` | `server/media/router.ts` |
 | GET | `/admin/videos/:videoId/captions` | `/api/v1/civic/media` | `server/media/videoServe.ts` |
 | DELETE | `/admin/videos/:videoId/captions/:lang` | `/api/v1/civic/media` | `server/media/videoServe.ts` |

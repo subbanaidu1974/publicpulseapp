@@ -77,7 +77,7 @@ HTTP status: 400 invalid input, 401 not signed in, 403 not allowed, 404 not foun
 - Writes get their shapes from the journeys in `tests/contract/journeys.ts`. Where a write needs an outside party, the journey uses a stand-in in the test process (the development SMS and mail outboxes, a software security key, a key capability and a receipt gateway that answer fixed values, a count-day review item written to a temporary folder): such a shape is the shape of our answer and does not show that a provider works.
 - Not covered by a shape: refusals and errors (only the successful answers the scenarios got are recorded), other variants of an answer than the one the journey took, and anything under "part never observed" below.
 
-Shapes recorded: 393 of 393 operations (108 of 108 public reads); 155 of them have a part never observed.
+Shapes recorded: 393 of 394 operations (108 of 108 public reads); 155 of them have a part never observed.
 The 11 media storage routes of `server/media` (S-258, S-261, S-269) are recorded by `mediaStoreJourney` in `tests/contract/journeys.ts`, which runs with `MEDIA_UPLOADS_ENABLED=1` and uploads invented files: a member photo (read and deleted), a public poster (read by its signed link and by the content route), and two library videos (registered, state read, replaced, taken down). Its stand-ins: the local-folder object store (not an S3-compatible one) and the heuristic scanner (not a virus scanner); the files are a few invented bytes with the right magic numbers, and the run removes them. The `DELETE` answer has no body and is recorded as such.
 
 ## 4. Screen to API map (current UI)

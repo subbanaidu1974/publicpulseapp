@@ -61,11 +61,11 @@ paths:
                   description: Multipart parts (part number and etag), only for multipart uploads
                   items:
                     type: object
-                    required: [part, etag]
-                    properties: { part: { type: integer }, etag: { type: string } }
+                    required: [number, etag]
+                    properties: { number: { type: integer, minimum: 1 }, etag: { type: string } }
       responses:
         "200":
-          description: Accepted for processing
+          description: Processed in this request
           content:
             application/json:
               schema:
@@ -74,10 +74,33 @@ paths:
                 properties:
                   media_id: { type: string }
                   state: { type: string, enum: [uploaded, scanning, ready, rejected] }
+        "202":
+          description: With MEDIA_SCAN_QUEUE=1 the file is queued; poll the media object until state is ready or rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [media_id, state]
+                properties:
+                  media_id: { type: string }
+                  state: { type: string, enum: [scanning] }
+        "400": { $ref: "#/components/responses/Error", description: "code parts_invalid: the part numbers or etags do not match the ticket" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "code parts_not_joined: the store could not join the parts; send them again or start a new upload" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /civic/media/uploads/{uploadId}/abort:
+    post:
+      tags: [media]
+      operationId: abortUpload
+      summary: Cancel an upload that has not been completed and clean up its parts
+      description: Only the uploader. Same access as complete. Only with MEDIA_MULTIPART_UPLOADS=1 does an upload have parts to clean up.
+      parameters:
+        - { name: uploadId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Aborted }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "code not_abortable: the upload was already completed" }
   /civic/media/{mediaId}:
     get:
       tags: [media]
@@ -310,7 +333,13 @@ components:
           nullable: true
           properties:
             part_size: { type: integer }
-            part_urls: { type: array, items: { type: string } }
+            part_count: { type: integer }
+            parts:
+              type: array
+              items:
+                type: object
+                properties: { number: { type: integer }, size: { type: integer }, url: { type: string } }
+            expires_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
     Media:
       type: object
@@ -331,6 +360,8 @@ components:
               width: { type: integer, nullable: true }
               height: { type: integer, nullable: true }
               url: { type: string, nullable: true }
+        reason: { type: string, nullable: true, description: "Why a file is rejected or failed (a machine code), when it is" }
+        message: { type: string, nullable: true, description: "A plain sentence for the person, in the language asked for, when reason is set" }
         created_at: { type: string, format: date-time }
     Rendition:
       type: object

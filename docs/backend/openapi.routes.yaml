@@ -2248,7 +2248,7 @@ paths:
       parameters:
         - { name: mediaId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"content_type":{"type":"string"},"created_at":{"type":"string"},"id":{"type":"string"},"purpose":{"type":"string"},"size_bytes":{"type":"integer"},"state":{"type":"string"},"url":{"type":"string","nullable":true},"variants":{"type":"array","items":{}}},"required":["content_type","created_at","id","purpose","size_bytes","state","url","variants"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"content_type":{"type":"string"},"created_at":{"type":"string"},"id":{"type":"string"},"message":{"nullable":true},"purpose":{"type":"string"},"reason":{"nullable":true},"size_bytes":{"type":"integer"},"state":{"type":"string"},"url":{"type":"string","nullable":true},"variants":{"type":"array","items":{}}},"required":["content_type","created_at","id","message","purpose","reason","size_bytes","state","url","variants"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/{mediaId}/content":
     get:
@@ -2447,7 +2447,7 @@ paths:
       x-auth-note: "signed in, then the administrator check is inside the handler; answers 404 unless MEDIA_UPLOADS_ENABLED=1"
       x-source: "server/media/router.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"alerts":{"type":"array","items":{}},"by_purpose":{"type":"array","items":{"type":"object","properties":{"cap_bytes":{"type":"integer"},"cap_is_proposal":{"type":"boolean"},"deleted_bytes":{"type":"integer"},"deleted_objects":{"type":"integer"},"purpose":{"type":"string"},"ready_bytes":{"type":"integer"},"ready_objects":{"type":"integer"},"visibility":{"type":"string"},"waiting_objects":{"type":"integer"}},"required":["cap_bytes","cap_is_proposal","deleted_bytes","deleted_objects","purpose","ready_bytes","ready_objects","visibility","waiting_objects"],"additionalProperties":false}},"cost":{"type":"object","properties":{"egress_per_month":{"type":"string"},"partial":{"type":"boolean"},"storage_per_month":{"type":"string"},"total_per_month":{"type":"string"}},"required":["egress_per_month","partial","storage_per_month","total_per_month"],"additionalProperties":false},"generated_at":{"type":"string"},"inputs":{"type":"object","properties":{"alert_percent":{"type":"integer"},"currency":{"type":"string"},"egress_gb_per_month":{"type":"string"},"egress_price_per_gb":{"type":"string"},"monthly_budget":{"type":"string"},"storage_budget_gb":{"type":"string"},"storage_price_per_gb_month":{"type":"string"}},"required":["alert_percent","currency","egress_gb_per_month","egress_price_per_gb","monthly_budget","storage_budget_gb","storage_price_per_gb_month"],"additionalProperties":false},"totals":{"type":"object","properties":{"deleted_bytes_awaiting_purge":{"type":"integer"},"private_bytes":{"type":"integer"},"public_bytes":{"type":"integer"},"ready_bytes":{"type":"integer"},"ready_objects":{"type":"integer"},"variant_bytes":{"type":"integer"}},"required":["deleted_bytes_awaiting_purge","private_bytes","public_bytes","ready_bytes","ready_objects","variant_bytes"],"additionalProperties":false}},"required":["alerts","by_purpose","cost","generated_at","inputs","totals"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"alerts":{"type":"array","items":{}},"by_purpose":{"type":"array","items":{"type":"object","properties":{"cap_bytes":{"type":"integer"},"cap_is_proposal":{"type":"boolean"},"deleted_bytes":{"type":"integer"},"deleted_objects":{"type":"integer"},"purpose":{"type":"string"},"ready_bytes":{"type":"integer"},"ready_objects":{"type":"integer"},"visibility":{"type":"string"},"waiting_objects":{"type":"integer"}},"required":["cap_bytes","cap_is_proposal","deleted_bytes","deleted_objects","purpose","ready_bytes","ready_objects","visibility","waiting_objects"],"additionalProperties":false}},"cost":{"type":"object","properties":{"egress_per_month":{"type":"string"},"note":{"type":"string"},"partial":{"type":"boolean"},"storage_per_month":{"type":"string"},"total_per_month":{"type":"string"}},"required":["egress_per_month","note","partial","storage_per_month","total_per_month"],"additionalProperties":false},"generated_at":{"type":"string"},"inputs":{"type":"object","properties":{"alert_percent":{"type":"integer"},"currency":{"type":"string"},"egress_gb_per_month":{"type":"string"},"egress_price_per_gb":{"type":"string"},"monthly_budget":{"type":"string"},"storage_budget_gb":{"type":"string"},"storage_price_per_gb_month":{"type":"string"}},"required":["alert_percent","currency","egress_gb_per_month","egress_price_per_gb","monthly_budget","storage_budget_gb","storage_price_per_gb_month"],"additionalProperties":false},"totals":{"type":"object","properties":{"deleted_bytes_awaiting_purge":{"type":"integer"},"private_bytes":{"type":"integer"},"public_bytes":{"type":"integer"},"ready_bytes":{"type":"integer"},"ready_objects":{"type":"integer"},"variant_bytes":{"type":"integer"}},"required":["deleted_bytes_awaiting_purge","private_bytes","public_bytes","ready_bytes","ready_objects","variant_bytes"],"additionalProperties":false}},"required":["alerts","by_purpose","cost","generated_at","inputs","totals"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/admin/videos":
     post:
@@ -2619,6 +2619,18 @@ paths:
         content: { "application/json": { schema: {"type":"object","properties":{"content_type":{"type":"string"},"filename":{"type":"string"},"purpose":{"type":"string"},"sha256":{"type":"string"},"size_bytes":{"type":"integer"}},"required":["content_type","filename","purpose","sha256","size_bytes"],"additionalProperties":false} } }
       responses:
         "201": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"expires_at":{"type":"string"},"headers":{"type":"object","properties":{"content-type":{"type":"string"}},"required":["content-type"],"additionalProperties":false},"method":{"type":"string"},"upload_id":{"type":"string"},"url":{"type":"string"}},"required":["expires_at","headers","method","upload_id","url"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/media/uploads/{uploadId}/abort":
+    post:
+      operationId: post_api_v1_civic_media_uploads_uploadId_abort
+      tags: ["Public data and ops"]
+      x-auth: "member"
+      x-auth-note: "only the uploader; same access as complete"
+      x-source: "server/media/router.ts"
+      parameters:
+        - { name: uploadId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/media/uploads/{uploadId}/complete":
     post:
