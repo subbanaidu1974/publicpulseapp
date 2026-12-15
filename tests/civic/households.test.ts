@@ -199,7 +199,8 @@ describe("DPDP artefacts (S-44)", () => {
     const g = await call(null, "GET", "/grievance-officer");
     expect(g.status).toBe(200);
     expect(g.body.status).toMatch(/DRAFT/);
-    expect(g.body.email).toBeTruthy();
+    expect(g.body.appointed).toBe(false); // S-305: placeholder contact serves no mailbox
+    expect(g.body.email).toBeNull();
   });
 
   it("records a consent via the API and rejects unknown purpose or version", async () => {

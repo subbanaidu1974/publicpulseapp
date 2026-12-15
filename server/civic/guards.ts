@@ -12,6 +12,8 @@ import { isDevAttestationVerifier } from "./identity/network";
 import { getSmsGateway } from "./providers/sms";
 import { isDevMailProvider } from "./providers/mail";
 import { awsRoleConfigProblems } from "./providers/install";
+import { assertPilotLimits } from "./identity/pilot";
+import { strictContactProblem } from "./households/notices/grievanceContact";
 
 export const isProductionEnv = (): boolean => process.env.NODE_ENV === "production" || process.env.CIVIC_ENV === "production";
 
@@ -84,6 +86,8 @@ export function productionProblems(): string[] {
     if (missing.length) p.push(`SMS templates without a DLT template id (they would be refused at send time): ${missing.join(", ")} (CIVIC_SMS_TEMPLATES_FILE)`);
   }
   if (isDevMailProvider()) p.push("dev mail provider is installed (officer e-mail confirmation needs a real one: set CIVIC_BREVO_API_KEY for Brevo, CIVIC_MAIL_URL for the generic HTTP mail adapter, or install your own with setMailProvider)");
+  const contactProblem = strictContactProblem(); // S-305 / L8
+  if (contactProblem) p.push(contactProblem);
   if (process.env.CIVIC_EXPOSE_DEV_OTP === "1") p.push("CIVIC_EXPOSE_DEV_OTP=1");
   if (process.env.CIVIC_DEMO_PERSONAS === "1") p.push("CIVIC_DEMO_PERSONAS=1 (demo personas sign in without registration)");
   if (process.env.CIVIC_EXPOSE_DEV_MAIL === "1") p.push("CIVIC_EXPOSE_DEV_MAIL=1");
@@ -96,6 +100,7 @@ export function productionProblems(): string[] {
 }
 
 export function assertProductionSafe(): void {
+  assertPilotLimits(); // S-308: refuses a start whose pilot settings are unusable (more than 3 mandals, no invitation file); no-op while the switch is off
   if (!isProductionEnv()) {
     if (process.env.NODE_ENV === undefined && process.env.CIVIC_ENV === undefined && !process.env.VITEST) {
       console.warn("[civic] WARNING: NODE_ENV is not set; running with DEV defaults (dev keys, dev SMS, demo data). Set NODE_ENV=production for a real deployment.");

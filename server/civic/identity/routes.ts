@@ -18,6 +18,7 @@ import { registerJob } from "../jobs";
 import { getNotice } from "../households/routes";
 import { markSmsExhausted, otpQueue } from "../../degraded";
 import { createEmailRouter } from "./email";
+import { PILOT_NOTICE, pilotVerdict } from "./pilot";
 import { createProfilePhotoRouter } from "./profilePhoto";
 
 export * from "./service";
@@ -68,6 +69,7 @@ const DUMMY = hashPin("000000");
 async function requestOtp(req: Request, res: Response, purpose: OtpPurpose) {
   const phone = str(req.body?.phone);
   if (!E164_IN.test(phone)) return fail(res, 400, "phone must be an Indian mobile number in +91 E.164 form");
+  if (purpose === "signup") { const v = pilotVerdict({ phone }); if (v.allowed === false) return fail(res, 403, "sign-up is limited to invited residents in the pilot mandals", { code: "pilot_closed", reason: v.reason, ...PILOT_NOTICE }); } // S-308: off unless PILOT_LIMITS_ENABLED=1
   const ctx = await requestContext(req);
   // Per-network cap (IP prefix, plus the ASN only when it is attested/edge-vouched) on top of the per-phone / per-IP / per-device caps.
   for (const k of networkKeys(ctx.ip, ctx.asn)) {

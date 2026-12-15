@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 import { PRIVACY, ROLES, ROLE_LABELS, TERMS, WHO_NOTES, WHO_SEES, reviewStatus } from "../../i18n/content";
 import type { LegalSection, ReviewStatus } from "../../i18n/content";
 import { TranslationNote } from "../TranslationNote";
+import GrievanceContact from "../civic/GrievanceContact";
 
 const DRAFT_VERSION = "draft-1";
 
@@ -50,6 +51,7 @@ export function PrivacyPage() {
   return (
     <Shell testId="privacy-page" title={t("legal.privacyTitle")} lead={t("legal.privacyLead")} status={reviewStatus.privacy}>
       <Sections items={PRIVACY} testId="privacy-sections" />
+      <GrievanceContact />
     </Shell>
   );
 }
@@ -59,6 +61,7 @@ export function TermsPage() {
   return (
     <Shell testId="terms-page" title={t("legal.termsTitle")} lead={t("legal.termsLead")} status={reviewStatus.terms}>
       <Sections items={TERMS} testId="terms-sections" />
+      <GrievanceContact />
     </Shell>
   );
 }

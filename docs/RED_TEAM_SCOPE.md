@@ -86,6 +86,25 @@ These cases are **not yet mapped** to rows of the traceability table in `docs/TH
 
 Report any finding on this section in the same format as section 9, with the case number.
 
+
+## 4B. Components added or changed since this scope was first written (refreshed against commit `e2d33a2`, wave 9)
+
+The areas below are in scope in addition to section 4. Each file shows the last commit that changed it. All run against fakes or local services only; none has met a real vendor, bucket, key service or database server.
+
+| Area | File | Last commit |
+|---|---|---|
+| Short-lived credentials | `server/civic/providers/stsCredentials.ts` | `ddf7ab9` |
+| Mail adapter | `server/civic/providers/mail.ts` | `9d2fd85` |
+| Mail adapter (Brevo) | `server/civic/providers/mailbrevo.ts` | `9d2fd85` |
+| Mail adapter (generic) | `server/civic/providers/mailgeneric.ts` | `96e2642` |
+| Media encryption | `server/civic/issues/media.ts` | `31f87b5` |
+| Media uploads (two-step, scan, strip, encrypt) | `server/media/finalize.ts` | `057dce8` |
+| Media object store | `server/media/objectStore.ts` | `d73edd1` |
+| Database TLS | `server/data/tlsPolicy.ts` | `bbcaf7e` |
+| Secret files | `server/data/secrets.ts` | `bbcaf7e` |
+| Pilot limits (invitation file of keyed hashes) | `server/civic/identity/pilot.ts` | `d3bc0e7` |
+| Grievance contact setting | `server/civic/households/notices/grievanceContact.ts` | `264d838` |
+
 ## 5. Out of scope
 
 - Volumetric denial of service and network-layer flooding, load testing beyond the rates agreed in writing (capacity is measured separately; RELEASE_GATE row 7).

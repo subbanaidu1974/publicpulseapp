@@ -40,6 +40,7 @@ export default function SignUpFlow({ onDone, extras }: { onDone: (s: Session) =>
       else if (smsFailed(e)) setErr(c("c.sms.failed"));
       else if (errCode(e) === "email_domain_blocked") setErr(c("c.email.blocked"));
       else if (errCode(e) === "email_registered") setErr(c("c.email.registered"));
+      else if (errCode(e) === "pilot_closed") setErr(c("c.pilot.closed")); // S-308
       else setErr(c("c.error"));
     } finally { setBusy(false); }
   };
