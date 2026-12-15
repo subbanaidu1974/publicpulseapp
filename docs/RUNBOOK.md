@@ -4,12 +4,16 @@ Covers backups and key escrow (S-68), restore drills, migration drift and rollba
 
 ## 1. Backups
 
+Rehearsal status: run locally on 2026-12-15 at 56079bf (see the command below); the off-site copy and the daily schedule are not rehearsed
+
 What: an online, consistent copy of EACH of the four civic stores (identity, issues, survey, audit; `docs/STORES.md`; `VACUUM INTO`, safe while serving), each encrypted with AES-256-GCM and written as `civic-<UTC timestamp>.<store>.db.enc`, plus ONE `civic-<timestamp>.manifest.json` listing all four (file names, sizes, sha256 of each encrypted file, per-table row counts per store, audit head). The four files are taken one after the other, not as one point in time; that is deliberate, since no query ever joins across stores. The key never appears in the manifest, logs or script output.
 
 ```
 npm run backup                 # tsx scripts/backup.ts   (container: node dist/scripts/backup.cjs)
 # env: CIVIC_DB (or CIVIC_IDENTITY_DB / CIVIC_ISSUES_DB / CIVIC_SURVEY_DB / CIVIC_AUDIT_DB), CIVIC_BACKUP_KEY (required in production), CIVIC_BACKUP_DIR (default data/backups), CIVIC_BACKUP_KEEP (default 14)
 ```
+
+Rehearsal status: run locally on 2026-12-15 at 56079bf: `npm run backup` against a throwaway folder with the public dev backup key wrote four encrypted files and a manifest (rotated=0). Not run on any server, with the real key, or with `PP_AUDIT_STORE=data`.
 
 - **After the audit cutover** (`PP_AUDIT_STORE=data`) the same command also dumps the live audit database (needs `MYSQL_BACKUP_URL`, optional `MYSQL_BACKUP_CONTAINER` and `MYSQL_BACKUP_DIR`) and exits 3 if it could not, because the SQLite audit file in the set is then frozen. Treat exit 3 as a failed backup. `--civic-only` skips the dump deliberately. See `docs/backend/AUDIT_STORE.md`.
 - Schedule it from the host (cron, systemd timer or orchestrator), at least daily and before every deploy. The newest `CIVIC_BACKUP_KEEP` backup sets (four files and a manifest each) are kept; older ones are rotated away.
@@ -19,6 +23,8 @@ npm run backup                 # tsx scripts/backup.ts   (container: node dist/s
 - Media files under `CIVIC_MEDIA_DIR` and the anchor file are not inside the database; back those volumes up separately.
 
 ## 2. Key escrow
+
+Rehearsal status: not rehearsed (no key ceremony or escrow envelope exists; this is a people process)
 
 The backup key protects every resident record in every backup. Losing it makes all backups unreadable; leaking it exposes them.
 
@@ -30,15 +36,21 @@ The backup key protects every resident record in every backup. Losing it makes a
 
 ## 3. Restore drill (monthly, and after any key or schema change)
 
+Rehearsal status: run locally on 2026-12-15 at 56079bf (see the command below)
+
 ```
 npm run restore-drill          # tsx scripts/restore-drill.ts [--file data/backups/civic-<timestamp>.manifest.json]
 ```
+
+Rehearsal status: run locally on 2026-12-15 at 56079bf: `npm run restore-drill` against that backup printed `restore-drill: OK ... stores=4 tables=14 auditChecked=0`. Not run on the real host.
 
 It decrypts the newest (or the given) backup set into temporary store files, checks every manifest sha256, compares per-table row counts of each store with the manifest, checks that no store holds another store's tables, then runs `verifyAuditChain` against the restored audit store. Exit code 0 means every check passed. Run it in its own process with the SAME `CIVIC_BACKUP_KEY` and the same key provider as the source system (audit digests are keyed, so a different key provider reports the chain as edited). Record date, backup file, result and who ran it in the drill log. A drill that has never passed means you do not have a backup.
 
 Failure meanings: "manifest sha256" = file damaged or tampered with in storage; "authentication failed" = wrong key or modified bytes; "table x: manifest N rows" = incomplete restore; "audit chain" = the data in the backup was edited, or the key provider differs. Treat an audit-chain failure on production data as an incident (BREACH_RUNBOOK).
 
 ## 4. Restore for real
+
+Rehearsal status: not rehearsed (the drill of section 3 was run; stopping the app and moving real store files was not)
 
 1. Stop the app. Keep the damaged store files (`civic.identity.db`, `civic.issues.db`, `civic.survey.db`, `civic.audit.db`, and their `-wal`, `-shm`) aside for forensics.
 2. Run the drill (`node dist/scripts/restore-drill.cjs`) first, to prove the chosen backup is good.
@@ -47,12 +59,16 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 5. Migrations: drift and rollback
 
+Rehearsal status: not rehearsed in this walk
+
 - Each store has its own `migrations` table and runner. Every applied migration stores `sha256(sql)` in it. At startup, if the SQL of an applied migration no longer matches, the server refuses to start with "civic migration drift". Cause: someone edited an already-applied migration. Fix: restore the original text and add a NEW migration for the change. `CIVIC_ALLOW_DRIFT=1` overrides it for an emergency start (it warns, and `/readyz` still reports the drift); remove it afterwards.
 - Rows written before checksums existed are stamped on the first start after upgrading.
 - Before pending migrations are applied to a non-empty file database, `<store dir>/backups/pre-migrate-<timestamp>.db` (identity) or `pre-migrate-<store>-<timestamp>.db` (issues, survey, audit) is written for each store that has pending migrations (newest 5 per store kept). It is plaintext SQLite, exactly as sensitive as the live file: keep the directory on the encrypted volume with the same permissions. Disable only with `CIVIC_PREMIGRATE_BACKUP=0`.
 - Rollback of a bad deploy that ran a migration: stop the app, deploy the previous build, move the live DB aside, copy the latest `pre-migrate-*.db` of the affected store to that store's live path, start, check `/readyz`. Data written after the migration started is lost; if that matters, restore from the newest encrypted backup instead and replay what you can. Migrations are forward-only; there are no down scripts.
 
 ## 6. First-response checks
+
+Rehearsal status: not rehearsed in this walk (no server was queried)
 
 | Symptom | Look at |
 |---|---|
@@ -68,9 +84,13 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 7. Alerts
 
+Rehearsal status: not rehearsed (`npm run ops:alerts` needs a running server)
+
 `npm run ops:alerts -- --url http://127.0.0.1:3000/metrics --wait 60` evaluates the rules in `server/shared/alerts.ts` against one server (exit 0 quiet, 1 firing, 2 metrics unreadable; set `METRICS_TOKEN` when the server requires it). Without `--wait`, counter rules look at totals since the server started. It only prints. Nothing delivers an alert to a person yet: that needs a monitoring system and a channel, which have not been chosen, and the thresholds are proposals. Metrics are per process, so run it against every server.
 
 ## 8. MySQL backup, point-in-time restore and drill
+
+Rehearsal status: not rehearsed (needs the MySQL tools or a container, which were not started in this walk; point-in-time restore of this tool is blocked, as the text says)
 
 This is the tool `npm run backup:mysql`, for any MySQL server it can reach. The staging set-up on the VPS has its own dump, restore and timer (section 13). **Targets (decision D6): lose at most 5 minutes of data, recover within 1 hour.** How the staging set-up works toward them is in section 13.
 
@@ -83,6 +103,8 @@ npm run backup:mysql -- pitr    --file <set>.manifest.json --database <db> --int
 npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic data, timed, drops what it creates
 ```
 
+Rehearsal status: not rehearsed (needs the MySQL tools or a container; not started in this walk)
+
 - A restore always goes into a NEW database; point the app at it only after checking it. Key custody is as in section 2.
 - Each dump is one consistent snapshot of its database (the stores have no cross-database joins). Recording the binary log position takes a global read lock for a moment at the start of each dump.
 - `pitr` replays that database's changes from the binary log, up to but not including the given second. It needs `mysqlbinlog` where the other tools run. **This tool's point-in-time restore is blocked and has never run** (the staging set-up has its own, without `mysqlbinlog`: section 13): neither MySQL image on the development machine ships `mysqlbinlog` (`mysql:8.4`, 8.4.13, and `mysql:8.0.42`, checked 2026-12-13), and none was downloaded. It needs the owner's approval to get the tool (Oracle's client package or a managed service's own recovery). The drill says so and exits 3. With this tool alone, a restore loses everything since the last dump. A schema change that names the database inside its statement is not redirected to the new database.
@@ -93,6 +115,8 @@ npm run backup:mysql -- drill   --prefix drill_ --rows 100000    # synthetic dat
 
 ## 9. Restore, as run on 2026-12-05 (SQLite stores)
 
+Rehearsal status: run locally on 2026-12-15 at 56079bf (the two commands below, as in sections 1 and 3)
+
 The commands of sections 1 and 3 were run on a developer laptop against throwaway stores (`CIVIC_DB`, `CIVIC_BACKUP_DIR`, `CIVIC_AUDIT_ANCHOR_FILE` and `CIVIC_MEDIA_DIR` pointed at an empty scratch folder, the public dev backup key):
 
 ```
@@ -100,9 +124,13 @@ npm run backup          # four .enc files and one manifest written, rotated=0
 npm run restore-drill   # restore-drill: OK ... stores=4 tables=14 auditChecked=0
 ```
 
+Rehearsal status: run locally on 2026-12-15 at 56079bf: both commands (`npm run backup`, `npm run restore-drill`), output as in sections 1 and 3
+
 The stores held a handful of rows, so this proves the commands work and says nothing about time at production size. The drill is not yet scheduled anywhere, and nobody has run it on the real host with the real key.
 
 ## 10. Failover
+
+Rehearsal status: not rehearsed in this walk (the text names an earlier rehearsal on one machine; it was not re-run)
 
 **Not rehearsed on real infrastructure.** Today there is one app server and SQLite files on one volume, so app failover means starting the same image on another host with the volume (or the newest backup set, section 4) and the same environment.
 
@@ -125,6 +153,8 @@ Replication is asynchronous: the last transactions before a crash can be lost, a
 
 ## 11. Key rotation
 
+Rehearsal status: not rehearsed in this walk (the text names earlier local rehearsals with the app running; they were not re-run, and none ran on a server)
+
 - Backup key: section 2 (new key, fresh backup, drill with it, switch the secret, keep the old key until its last backup ages out). The staging set-up's `mysql/secrets/backup.key` is a second backup key with the same rules: keep the old one as long as a dump made with it exists. Not rehearsed.
 - Phone hash, pseudonyms, session and other per-purpose keys: `docs/PROVIDERS.md` section "Rotation" lists what each costs and the online procedure (`rotate`, dry run of `rehashTable`, real run, `retire`). The `audit` purpose is not rotated. Tested in `tests/civic/hardening/rotation.test.ts`; never done on production data.
 - Database passwords, staging set-up (`deploy` folder; `<who>` is `identity`, `issues`, `survey`, `audit`, `audit_redact`, `audit_verify` or `migrate`). **Rehearsed locally with the app running; never on a server.** One app container, so `/readyz` was not 200 for about 1 to 4 s while it restarted.
@@ -135,6 +165,8 @@ bash mysql/rotate-password.sh begin <who>    # new password, old one still accep
 bash mysql/rotate-password.sh finish <who>   # the old password stops working
 ```
 
+Rehearsal status: not rehearsed in this walk (needs the deploy stack and its containers; the text names an earlier local rehearsal)
+
   The script changes nothing, and says why, when a file it would write is missing, a password line it needs is not there, or a password comes from a mounted file (`<NAME>_FILE`) other than these (next paragraph). Copy `deploy/mysql/` to the server first: a deploy sends only `dump.sh`. With several servers, or an app set up another way: `ALTER USER u IDENTIFIED BY '<new>' RETAIN CURRENT PASSWORD`, give each server the new `PP_DB_<STORE>_PASSWORD` (or `_FILE`, `docs/backend/DB_SECURITY.md`) and restart them one at a time, then `ALTER USER u DISCARD OLD PASSWORD` (the statements are tested in `tests/backend/dbSecurity.test.ts`; the rolling restart for this was not rehearsed). Change `PP_MIGRATE_<NAME>_PASSWORD` of the migration job with them.
   If the switch was run with `SECRET_FILES=1`, the app's database passwords are files in its volume, not lines in `staging.env`. `rotate-password.sh` handles them the same way (it rewrites the file and restarts the app). A copy of the volume (`app-volume.sh save`) contains them, encrypted with `backup.key`. To go back to `staging.env`: copy the `PP_DB_..._PASSWORD=` lines of `mysql/secrets/app.env` into `staging.env`, remove the `PP_DB_..._PASSWORD_FILE=` lines, restart the app. Rehearsed locally only (`deploy/mysql/drills/secret-files.sh`). A `_FILE` that points anywhere else is rotated by hand.
 - A leaked database password: `bash mysql/rotate-password.sh leaked <who>`. The old password stops at once, that user's sessions are ended, the app restarts. **Rehearsed locally:** the step took 10 to 17 s, `/readyz` was not 200 for 2 to 5 s of it.
@@ -144,6 +176,8 @@ bash mysql/rotate-password.sh finish <who>   # the old password stops working
 - After any rotation: take a backup, run `npm run restore-drill`, record who and when in the access register.
 
 ## 12. Incident
+
+Rehearsal status: not rehearsed (no incident exercise has been run with people)
 
 Order: (1) look, (2) contain, (3) fix, (4) write it down. **No incident exercise has been run with people.**
 1. Look: section 6 table, `/readyz` (the failing check is named in the body), `/metrics` from loopback (`pulse_audit_chain_alarm`, `pulse_job_last_ok`, 5xx share), JSON logs on stdout filtered by `reqId`; for MySQL, `$DC logs mysql` and `bash mysql/backup-run.sh check`.
@@ -161,9 +195,11 @@ Order: (1) look, (2) contain, (3) fix, (4) write it down. **No incident exercise
 3. Fix: a failed migration is not rolled back by MySQL; follow `docs/backend/MIGRATIONS.md`, fix the migration, run the job again. A restore always goes into an empty server or a new database first.
 4. Write down the time, what was seen, what was done and the data-loss window as you go; afterwards a blameless review with the owner.
 
-Who is called, and the contact details, are not in this repository: the owner has not named an on-call person (open).
+Who is called, and the contact details, are not in this repository: the owner has not named an on-call person (open). The on-call name lives in one place, `docs/ONCALL.json`, and is still a placeholder; this runbook never repeats a name or number.
 
 ## 13. Stores on MySQL: backup, restore, going back, deploy (the staging set-up)
+
+Rehearsal status: not rehearsed in this walk (the text names earlier local rehearsals with `deploy/mysql/drills/rehearse.sh`; nothing here has run on a server)
 
 For the set-up of `docs/backend/MYSQL_ON_VPS.md`, in the `deploy` folder, with `APP_IMAGE` and `DC` set as there. **Nothing here has been run on a server.** "Rehearsed" means `bash deploy/mysql/drills/rehearse.sh main` on one developer machine, with throwaway data and the staging compose files.
 
@@ -183,6 +219,8 @@ $DC up -d --wait mysql                                                   # empty
 bash mysql/pitr.sh <folder>/pp-<stamp>.sql.gz.enc <folder> latest        # or a time: 2026-12-14T10:15:00Z
 $DC run --rm db-users                                                    # then the app volume, start, check, and a new dump at once
 ```
+
+Rehearsal status: not rehearsed in this walk (needs the deploy stack; the text names an earlier local rehearsal of point-in-time restore)
 
 To undo damage (a wrong delete, a tampered table) while the old server still exists: stop the app, run `bash mysql/binlog-ship.sh` so the latest changes are in a copy, and restore into a NEW server or a new database volume (keep the old one), with the time just before the damage. Only what was committed before that time comes back; everything after it, including good changes, is lost. `pitr.sh` refuses: a server with People Pulse tables, a time before the dump, a time the copied logs do not reach, a missing or gapped run of logs, a cut-short file, and a dump made before 2026-12-14 (it records no log position). With `latest` it cannot know of a log you did not fetch: compare the last file with the destination's listing.
 
@@ -205,6 +243,8 @@ bash mysql/app-volume.sh load <pp-app-...tar.gz.enc>
 $DC up -d --wait app                          # then /readyz, sign in
 ```
 
+Rehearsal status: not rehearsed in this walk (needs the deploy stack; the text names an earlier local rehearsal)
+
 In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 2.5 to 5 minutes from empty volumes to a signed-in user (the slowest run had a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
 
 **Without a copy of the app volume** (rehearsed): the app refuses to start ("is not a copy of the SQLite store"), because the new volume has no record that the stores were switched. After restoring MySQL as above, write the record and start:
@@ -215,8 +255,14 @@ $DC run --rm --no-deps --entrypoint sh app -c 'd=$(date -u +%Y-%m-%dT%H:%M:%SZ);
 $DC up -d --wait app
 ```
 
+Rehearsal status: not rehearsed in this walk (needs the deploy stack; the text names an earlier local rehearsal)
+
 Do this only for stores that really were switched and whose MySQL databases you have just restored: the record switches off the check that the database is a copy of the SQLite file. It needs a release from 2026-12-13 or later: an older one also refuses over the column `ivr_call.dialect`, which a new SQLite file does not have. Everything that was only in the volume (content, history, media files) is gone.
 
 **Going back to SQLite** (rehearsed): `docs/backend/MYSQL_ON_VPS.md`, "Going back". To switch again afterwards, empty the databases first (`cutover wipe`); also rehearsed.
 
 **Deploy with upgrades** (not rehearsed by this drill): `docs/DEPLOYMENT.md` section 8, "In the deploy pipeline": when the new image says a database is behind, the deploy dumps, migrates, runs `db-users` and then replaces the app. It is tested with stubs only (`deploy/vps/test/db-upgrade-test.sh`) and has never run on a server. Before the first such release: run `bash mysql/dump.sh` and `bash mysql/app-volume.sh save` yourself and copy both off the server.
+
+## 14. Other runbooks (not walked here)
+
+Rehearsal status: not rehearsed in this walk. These files belong to other work and were not changed or run here: `docs/backend/MYSQL_ON_VPS.md`, `docs/backend/MIGRATIONS.md`, `docs/backend/DB_SECURITY.md`, `docs/backend/CUTOVER.md`, `docs/backend/MEDIA_STORAGE.md`, `docs/DEPLOYMENT.md`. The restore rehearsal of S-273 (wave 9) had not been handed over when this walk was made; until it is, treat every command in those files as not rehearsed by this walk.

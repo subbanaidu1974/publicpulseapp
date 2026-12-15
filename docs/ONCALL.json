@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "status": "PLACEHOLDER - nobody is named. The owner has not named an on-call person. Do not treat anything in this file as a real contact.",
+  "name": "PLACEHOLDER-ONCALL-NAME",
+  "contact": "PLACEHOLDER-ONCALL-CONTACT",
+  "backup": "PLACEHOLDER-ONCALL-BACKUP",
+  "usedBy": ["docs/RUNBOOK.md section 12", "docs/BREACH_RUNBOOK.md (roles)"],
+  "rule": "The on-call name and contact live ONLY in this file. The runbooks point here and never repeat a name, number or address."
+}
