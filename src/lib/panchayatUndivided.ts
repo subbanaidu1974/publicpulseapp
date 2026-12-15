@@ -107,3 +107,15 @@ export function placeUndividedUnits(units: UndividedUnit[], lgd: Record<CurrentS
   }
   return { placements, counts };
 }
+
+/** A unit of the 2014 mandal parishad (MPTC) or zilla parishad (ZPTC) round. The level says which; a code of a gram panchayat means nothing for these. */
+export interface ParishadUnit extends UndividedUnit { level: "mptc" | "zptc" }
+
+/**
+ * S-211: the same table for the 2014 MPTC and ZPTC round, by the same rules as the 2013 gram panchayat round (placeUndividedUnits).
+ * The one difference: a directory code is never used, because the directory lists gram panchayats and an MPTC or ZPTC is not one. A unit is placed by its
+ * mandal (and, where the name is in both states, its district) or listed as unresolved.
+ */
+export function placeParishadUnits(units: ParishadUnit[], lgd: Record<CurrentState, UndividedLgd>, pairs: CrosswalkPairs): UndividedTable {
+  return placeUndividedUnits(units.map(({ name, district, mandal }) => ({ name, district, ...(mandal ? { mandal } : {}) })), lgd, pairs);
+}

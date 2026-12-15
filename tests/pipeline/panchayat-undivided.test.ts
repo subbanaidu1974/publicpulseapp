@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { placeUndividedUnits, REASONS } from "../../src/lib/panchayatUndivided";
-import type { CrosswalkPairs, UndividedLgd, UndividedUnit } from "../../src/lib/panchayatUndivided";
+import { placeParishadUnits, placeUndividedUnits, REASONS } from "../../src/lib/panchayatUndivided";
+import type { CrosswalkPairs, ParishadUnit, UndividedLgd, UndividedUnit } from "../../src/lib/panchayatUndivided";
 import { ANALYTICS_TEXT } from "../../src/components/analytics/analyticsText";
 
 const rd = (p: string) => JSON.parse(readFileSync(resolve(__dirname, "../..", p), "utf8"));
@@ -77,5 +77,47 @@ describe("@E2E-579 no unit is placed without a derivation", () => {
   it("a code the directory does not hold falls back to the mandal, not to a guess", () => {
     const p = placeUndividedUnits([{ name: "Z", district: "Adilabad", mandal: "Tamsi", lgdCode: "0" }], lgd, pairs).placements[0];
     expect(p).toMatchObject({ state: "TG", basis: "lgd-mandal" });
+  });
+});
+
+// ---- S-211: the same table for the 2014 MPTC and ZPTC round ----
+const parishad = rd("e2e/fixtures/panchayat/parishad-2014-SAMPLE.json") as { label: string; fixture: boolean; units: (ParishadUnit & { note: string })[] };
+const t14 = () => placeParishadUnits(parishad.units, lgd, pairs);
+
+describe("@E2E-580 the 2014 MPTC and ZPTC round reuses the undivided-state table", () => {
+  it("is a labelled sample, and places units by mandal with the same derivations as 2013", () => {
+    expect(parishad.fixture).toBe(true);
+    expect(parishad.label).toMatch(/^SAMPLE/);
+    expect(parishad.units.map((u) => u.level).sort()).toEqual(["mptc", "mptc", "mptc", "mptc", "zptc", "zptc", "zptc"]);
+    const t = t14();
+    const at = (i: number) => t.placements[i];
+    expect(at(0)).toMatchObject({ state: "TG", basis: "lgd-mandal" }); // the gram panchayat code on an MPTC is not used
+    expect(at(1)).toMatchObject({ state: "TG", basis: "lgd-mandal" });
+    expect(at(2)).toMatchObject({ state: "AP", basis: "lgd-mandal" });
+    expect(at(3)).toMatchObject({ state: "AP", basis: "lgd-mandal+district" });
+    expect(t.counts).toMatchObject({ total: 7, AP: 2, TG: 2, unresolved: 3 });
+  });
+  it("never places by a gram panchayat code: a code that would disagree with the mandal changes nothing", () => {
+    const u: ParishadUnit = { level: "mptc", name: "Bandal Nagpur", district: "Adilabad", mandal: "Kunavaram", lgdCode: "195677" };
+    const p = placeParishadUnits([u], lgd, pairs).placements[0];
+    expect(p).toMatchObject({ state: "AP", basis: "lgd-mandal" });
+    expect(placeUndividedUnits([u], lgd, pairs).placements[0].state).toBeNull(); // the gram panchayat rule would have refused it
+  });
+});
+
+describe("@E2E-581 the 2014 round lists unresolved units and carries its comparability note in both languages", () => {
+  it("lists and counts the unresolved units with their reasons", () => {
+    const t = t14();
+    expect(t.counts.unresolved).toBe(3);
+    expect(t.placements.filter((p) => !p.state).map((p) => p.reason).sort()).toEqual(["mandal_in_both_states_district_unclear", "mandal_not_in_directory", "no_mandal_given"]);
+    expect(t.counts.AP + t.counts.TG + t.counts.unresolved).toBe(t.counts.total);
+    expect(t.placements.every((p) => (p.state ? !!p.basis && !!p.evidence : !!p.reason))).toBe(true);
+  });
+  it("has the note and the heading in English and Telugu", () => {
+    for (const k of ["an2.pn.und14.title", "an2.pn.und14.note"]) {
+      expect((ANALYTICS_TEXT.en as Record<string, string>)[k], k).toBeTruthy();
+      expect((ANALYTICS_TEXT.te as Record<string, string>)[k], k).toMatch(/[\u0C00-\u0C7F]/);
+    }
+    expect((ANALYTICS_TEXT.en as Record<string, string>)["an2.pn.und14.note"]).toMatch(/not the same area/);
   });
 });

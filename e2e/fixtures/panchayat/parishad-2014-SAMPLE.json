@@ -1,0 +1,55 @@
+{
+  "label": "SAMPLE (invented) MPTC and ZPTC units of the undivided-state 2014 round, for tests only. Place names are real directory names; the pairing of district, mandal and level is made up. No result is real.",
+  "fixture": true,
+  "units": [
+    {
+      "level": "mptc",
+      "name": "Sample MPTC 1",
+      "district": "Adilabad",
+      "mandal": "Tamsi",
+      "lgdCode": "195677",
+      "note": "a gram panchayat code on an MPTC is ignored; placed by mandal (TG)"
+    },
+    {
+      "level": "zptc",
+      "name": "Tamsi",
+      "district": "Adilabad",
+      "mandal": "Tamsi",
+      "note": "ZPTC placed by mandal (TG)"
+    },
+    {
+      "level": "mptc",
+      "name": "Sample MPTC 2",
+      "district": "Khammam",
+      "mandal": "Kunavaram",
+      "note": "mandal listed in AP only"
+    },
+    {
+      "level": "zptc",
+      "name": "Atmakur",
+      "district": "Nellore",
+      "mandal": "Atmakur",
+      "note": "name in both directories; Nellore leads to an AP district holding it"
+    },
+    {
+      "level": "zptc",
+      "name": "Atmakur",
+      "district": "Nalgonda",
+      "mandal": "Atmakur",
+      "note": "name in both directories, Nalgonda settles neither: unresolved"
+    },
+    {
+      "level": "mptc",
+      "name": "Sample MPTC 3",
+      "district": "Adilabad",
+      "mandal": "Sample Unlisted Mandal",
+      "note": "mandal not in the directory: unresolved"
+    },
+    {
+      "level": "mptc",
+      "name": "Sample MPTC 4",
+      "district": "Adilabad",
+      "note": "no mandal given: unresolved"
+    }
+  ]
+}
