@@ -6,6 +6,7 @@ import { seedPerson } from './civic-seed';
  * S-307: the Watch and News tabs read the v2 lists (GET /media/videos and GET /media/news with a cursor). The server answers are stood in for here with
  * made-up items, so this checks the screens and the requests they send: load more by cursor with no repeats, a revisit answered 304, and a missing
  * poster or rendition left out without an error. The real encode of a poster or rendition stays open in S-270.
+ * The counts of first-page requests are exact only against the production bundle (E2E_BUILT=1 after npm run build): the dev server runs React StrictMode, which sends every first read twice.
  */
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
@@ -42,6 +43,8 @@ async function standIn(page: Page, o: { videos?: typeof VIDEO_PAGES } = {}) {
   await page.route('**/media/watch*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], window_hours: 12, updated_at: null, sources_pending: 0 }) }));
   await page.route('**/media/preview', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"preview":false}' }));
   await page.route('**/api/v1/civic/videocast', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], corrections: [] }) }));
+  // the page's image policy allows only this site's own origin, so the poster is a path on this site (the server's public media origin is not set in this run)
+  await page.route('**/e2e-media/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }));
   await page.route('https://media.example.org/**', (r) => r.fulfill({ status: 200, contentType: r.request().url().endsWith('.jpg') ? 'image/png' : 'video/mp4', body: r.request().url().endsWith('.jpg') ? Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') : '' }));
   return { news, videos };
 }
@@ -112,7 +115,7 @@ test.describe('Watch and News tabs on the v2 lists (S-307)', () => {
       videos: {
         p1: {
           items: [
-            video(1, { poster_url: 'https://media.example.org/poster-1.jpg', renditions: [{ url: 'https://media.example.org/v1-360.mp4', type: 'video/mp4', height: 360 }] }),
+            video(1, { poster_url: '/e2e-media/poster-1.jpg', renditions: [{ url: 'https://media.example.org/v1-360.mp4', type: 'video/mp4', height: 360 }] }),
             video(2), // no poster, no renditions
             video(3, { poster_url: 'javascript:alert(1)', manifest_url: 'data:text/plain,x', renditions: [{ url: 'javascript:alert(1)' }, null, {}] }), // unusable values
           ], next: null,
@@ -126,7 +129,7 @@ test.describe('Watch and News tabs on the v2 lists (S-307)', () => {
     await row(1).click();
     await expect(page.getByTestId('wp-title')).toHaveText('Library video 1');
     const video1 = page.getByTestId('wp-video');
-    await expect(video1).toHaveAttribute('poster', 'https://media.example.org/poster-1.jpg');
+    await expect(video1).toHaveAttribute('poster', '/e2e-media/poster-1.jpg');
     await expect(video1.locator('source[src="https://media.example.org/v1-360.mp4"]')).toHaveAttribute('type', 'video/mp4');
     for (const n of [2, 3]) {
       await row(n).click();
@@ -161,7 +164,10 @@ test.describe('Watch and News tabs on the v2 lists (S-307)', () => {
     expect(videos.filter((h) => h.cursor === null)[1]).toMatchObject({ ifNoneMatch: '"e2e-videos-p1"', status: 304 });
     await page.getByTestId('media-tab-news').click();
     await expect(page.getByTestId('news-item')).toHaveCount(4);
-    await expect.poll(() => news.filter((h) => h.cursor === null).length).toBe(2);
-    expect(news.filter((h) => h.cursor === null)[1]).toMatchObject({ ifNoneMatch: '"e2e-news-p1"', status: 304 });
+    // The media page opens on News, so its first read (200) happened before Watch was opened; the visit above and this one are each a revalidation, answered 304.
+    await expect.poll(() => news.filter((h) => h.cursor === null).length).toBe(3);
+    const firstPages = news.filter((h) => h.cursor === null);
+    expect(firstPages[0]).toMatchObject({ ifNoneMatch: null, status: 200 });
+    for (const h of firstPages.slice(1)) expect(h).toMatchObject({ ifNoneMatch: '"e2e-news-p1"', status: 304 });
   });
 });
