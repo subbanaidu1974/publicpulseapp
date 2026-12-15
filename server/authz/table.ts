@@ -38,6 +38,7 @@ at("", {
   "GET /healthz": "public", "GET /readyz": "public",
   "GET /metrics": ["public", "network restricted: loopback without X-Forwarded-For, or METRICS_TOKEN; otherwise 404"],
   "GET /basemap/ap-tg.pmtiles": "public", "GET /api/v1/degraded": "public",
+  "GET /api-docs": ["public", "the API reference (S-309): read-only, built from the checked-in contract files; answers 404 unless API_DOCS_ENABLED=1"], "GET /api-docs/openapi.json": "public", "GET /api-docs/api-docs.css": "public", "GET /api-docs/api-docs.js": "public",
   "ALL /api/admin": ["public", "removed endpoint: always 404"], "ALL /api/admin/*": ["public", "removed endpoint: always 404"], "ALL /api/send-otp": ["public", "removed endpoint: always 404"],
 });
 

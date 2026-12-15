@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 404 routes in 22 groups.
+Total: 408 routes in 22 groups.
 
 ## Admin and audit (22)
 
@@ -356,7 +356,7 @@ Total: 404 routes in 22 groups.
 |---|---|---|---|
 | POST | `/` | `/api/v1/civic/channels/sms-receipt` | `server/civic/providers/sms.ts` |
 
-## Public data and ops (93)
+## Public data and ops (97)
 
 | Method | Path (relative to mount) | Mount | Source |
 |---|---|---|---|
@@ -373,6 +373,10 @@ Total: 404 routes in 22 groups.
 | GET | `/elections/:state/turnout` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/history/:state` | `/api/v1 (public)` | `server/analytics-api.ts` |
 | GET | `/party-switches` | `/api/v1 (public)` | `server/analytics-api.ts` |
+| GET | `/` | `/api-docs (public, off by default)` | `server/api-docs.ts` |
+| GET | `/api-docs.css` | `/api-docs (public, off by default)` | `server/api-docs.ts` |
+| GET | `/api-docs.js` | `/api-docs (public, off by default)` | `server/api-docs.ts` |
+| GET | `/openapi.json` | `/api-docs (public, off by default)` | `server/api-docs.ts` |
 | GET | `/census/:state/districts` | `/api/v1 (public)` | `server/api.ts` |
 | GET | `/data-status` | `/api/v1 (public)` | `server/api.ts` |
 | GET | `/data-status/admin` | `/api/v1 (public)` | `server/api.ts` |
