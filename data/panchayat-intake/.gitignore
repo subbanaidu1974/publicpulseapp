@@ -1,0 +1,5 @@
+# Only the README and the blank approval template are committed. A saved results file, the owner's approval and any mapping stay on this machine.
+*
+!.gitignore
+!README.md
+!approval.template.json

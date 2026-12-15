@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { mediaApi, type NewsItem, type NewsPayload } from "../../api/mediahub";
+import { mediaV2 } from "../../api/mediaV2";
+import { appendUnique } from "./mediaV2Logic";
 import { useT } from "../../i18n";
 import { useStateCtx } from "../../state/StateContext";
 import ReportButton from "./ReportButton";
@@ -12,6 +14,8 @@ const readView = (): View | null => { try { const v = sessionStorage.getItem(VIE
 const LANG_KEY = "pp-news-lang";
 const readLang = (): NewsLang => { try { const v = sessionStorage.getItem(LANG_KEY); return NEWS_LANGS.find((x) => x === v) ?? "all"; } catch { return "all"; } };
 const REFRESH_MS = 5 * 60_000;
+/** The news is read a page at a time (S-307): this many items, then "Load more" asks for the next page by cursor. */
+const NEWS_PAGE = 30;
 
 /** True on a phone-sized screen (the swipe feed is the default there). */
 function useIsPhone(): boolean {
@@ -160,6 +164,10 @@ export default function NewsList() {
   const [failed, setFailed] = useState(false);
   const [waiting, setWaiting] = useState(false); // empty because the first read of the feeds is still running
   const [attempt, setAttempt] = useState(0);
+  const [next, setNext] = useState<string | null>(null); // the cursor of the next page; null on the last
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreFail, setMoreFail] = useState(false);
+  const have = useRef<string | null>(null); // the state whose first page is on screen
   const [shown, setShown] = useState(TILE_STEP);
   const [choice, setChoice] = useState<NewsLang>(readLang);
   const pickLang = (l: NewsLang) => { setChoice(l); setShown(TILE_STEP); try { sessionStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } };
@@ -167,9 +175,11 @@ export default function NewsList() {
     let live = true, soon = false, timer = 0;
     const started = Date.now();
     const next = () => { setWaiting(soon); timer = window.setTimeout(load, soon ? RETRY_EVERY_MS : REFRESH_MS); };
-    const load = () => mediaApi.news(state).then((d) => {
+    const load = () => mediaV2.news({ state, limit: NEWS_PAGE }).then(({ body: d, revalidated }) => {
       if (!live) return;
-      setData(d); setFailed(false);
+      // Answered 304 while a page is already shown: nothing changed, so the pages the reader has loaded stay.
+      if (!(revalidated && have.current === (state ?? ""))) { setData(d as NewsPayload); setNext(d.next_cursor ?? null); have.current = state ?? ""; }
+      setFailed(false);
       // A source that has never been read is reported as stale.
       soon = retrySoon(!headlinesOnly(d.items).length, d.sources.some((s) => s.stale), Date.now() - started);
       next();
@@ -177,6 +187,15 @@ export default function NewsList() {
     load();
     return () => { live = false; window.clearTimeout(timer); };
   }, [state, attempt]);
+  const loadMore = () => {
+    if (next === null || moreBusy) return;
+    setMoreBusy(true); setMoreFail(false);
+    mediaV2.news({ state, limit: NEWS_PAGE, cursor: next }).then(({ body }) => {
+      setData((d) => (d ? { ...d, items: appendUnique(d.items, body.items ?? []) } : d));
+      setShown((s) => s + (body.items?.length ?? 0));
+      setNext(body.next_cursor ?? null);
+    }).catch(() => setMoreFail(true)).finally(() => setMoreBusy(false));
+  };
   if (failed && !data) return (
     <div className="space-y-2">
       <p role="alert" data-testid="news-fail" className="text-sm font-bold">{t("m.news.fail")}</p>
@@ -186,11 +205,18 @@ export default function NewsList() {
   if (!data) return <p role="status" data-testid="news-loading" className="text-sm">{t("m.news.loading")}</p>;
   const payload = data as NewsPayload; // the repo has no React types, so state is untyped
   const items = headlinesOnly(payload.items);
+  const more = next === null ? null : (
+    <div className="space-y-2">
+      <button type="button" data-testid="news-load-more" disabled={moreBusy} onClick={loadMore} className="border border-black px-4 min-h-[44px] font-bold text-sm disabled:opacity-60">{t("m.loadmore")}</button>
+      {moreFail && <p role="alert" data-testid="news-load-more-fail" className="text-sm font-bold">{t("m.loadmore.fail")}</p>}
+    </div>
+  );
   if (!items.length) return (
     <div className="space-y-2" data-testid="media-news-empty">
       <h3 className="text-lg font-bold">{t("m.news.h")}</h3>
       <p className="text-sm">{t("m.news.none")}</p>
       {waiting && <p role="status" data-testid="news-reading" className="text-sm font-bold">{t("m.reading")}</p>}
+      {more}
     </div>
   );
   const digest = filterByLang(headlinesOnly(payload.digest), choice);
@@ -250,6 +276,7 @@ export default function NewsList() {
           )}
         </>
       )}
+      {(view === "swipe" || rest.length <= shown) && more}
     </div>
   );
 }
