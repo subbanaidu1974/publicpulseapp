@@ -171,7 +171,9 @@ test.describe('read-only window of the cutover (S-256)', () => {
       // a resident can still read
       expect((await request.get(`${API}/issues`)).status()).toBe(200);
       await openCivicAs(page, me.token);
+      await page.getByTestId('civic-tab-mine').click(); // the public list is on the My reports tab; the form is on Report an issue (the page opens there)
       await expect(page.getByTestId('issue-feed')).toBeVisible();
+      await page.getByTestId('civic-tab-report').click();
 
       // a new report is refused, with a notice in plain words, and nothing is saved
       const text = freshText('windowtest');
