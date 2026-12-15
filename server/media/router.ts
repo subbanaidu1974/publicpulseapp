@@ -28,13 +28,18 @@ import { RULES, type Purpose } from "./purposes";
 import { bufferObject, sendObject, storedObject } from "./range";
 import { usageReport } from "./usage"; // also registers the daily budget check
 import { videoRouter } from "./videoServe";
-import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
+import { kickScanQueue } from "./scanQueue"; // also registers the scan queue job (does nothing unless MEDIA_SCAN_QUEUE=1)
+import "./multipart"; // registers the sweep of unfinished uploads in parts
+import { abortOwnUpload, completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
 export function mediaProductionProblems(): string[] {
-  if (!uploadsEnabled()) return [];
   const production = isProductionEnv();
+  // The scanner applies to every upload path, whether or not the media routes are on.
+  const simulated = production && (process.env.MEDIA_SCANNER ?? "").trim() === "simulated" ? ["MEDIA_SCANNER=simulated is a test stand-in: it finds a file infected only when it carries a marker string"] : [];
+  if (!uploadsEnabled()) return simulated;
   return [
+    ...simulated,
     ...transcodeProblems(process.env, production),
     ...storeConfigProblems(production),
     ...(production && storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : []),
@@ -157,10 +162,18 @@ export function createMediaStoreRouter(): Router {
   }));
 
   // Idempotency-Key (S-265): a client that did not see the answer repeats the call with the same key and gets the same answer, instead of 409 already_completed.
-  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, idempotent(), handle(async (req, res) => {
-    const out = await completeUpload(req.person!.id, req.params.uploadId);
+  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, express.json({ limit: "64kb" }), idempotent(), handle(async (req, res) => {
+    const out = await completeUpload(req.person!.id, req.params.uploadId, new Date(), (req.body ?? {}) as { parts?: unknown });
     res.setHeader("Cache-Control", "no-store");
+    if (out.state === "scanning") { kickScanQueue(); return void res.status(202).json(out); } // queued: poll GET /:mediaId until it is ready or rejected (S-306)
     res.json(out);
+  }));
+
+  // The owner throws away an upload that is not finished (S-306): the parts at the bucket and the quarantine copy go, and the id can never become ready.
+  mediaStoreRouter.post("/uploads/:uploadId/abort", idParam("uploadId"), requireAuth, handle(async (req, res) => {
+    await abortOwnUpload(req.person!.id, req.params.uploadId);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(204).end();
   }));
 
   mediaStoreRouter.get("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {

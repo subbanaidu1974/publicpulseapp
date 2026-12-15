@@ -99,6 +99,28 @@ export const MEDIA_MIGRATIONS: Migration[] = [
   PRIMARY KEY (video_id, lang)
 );`,
   },
+  // S-306: the scan queue (one row per upload waiting to be scanned, with its state, tries and next try) and the open multipart uploads of an S3 store.
+  // Ids and states only: no file content, no person.
+  {
+    id: "media_007_scan_queue_multipart",
+    sql: `CREATE TABLE IF NOT EXISTS media_scan (
+  media_id VARCHAR(32) NOT NULL PRIMARY KEY,
+  state VARCHAR(8) NOT NULL CHECK (state IN ('pending','clean','infected','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at VARCHAR(24) NOT NULL,
+  claimed_at VARCHAR(24),
+  last_error VARCHAR(60),
+  created_at VARCHAR(24) NOT NULL,
+  updated_at VARCHAR(24) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS media_multipart (
+  media_id VARCHAR(32) NOT NULL PRIMARY KEY,
+  upload_id VARCHAR(200) NOT NULL,
+  part_size BIGINT NOT NULL,
+  part_count INTEGER NOT NULL,
+  created_at VARCHAR(24) NOT NULL
+);`,
+  },
 ];
 
 export function migrateContent(db: Db): Promise<{ applied: string[] }> {

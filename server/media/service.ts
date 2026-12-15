@@ -17,7 +17,9 @@ import { contentDb } from "./db";
 import { publicUrl } from "./delivery";
 import type { ObjectStore, SignedRequest } from "./objectStore";
 import { capFor, cleanContent, contentMatches, extFor, isPurpose, RULES, type Purpose } from "./purposes";
-import { MediaRepo, type MediaObjectRow, type MediaVariantRow } from "./repo";
+import { abortUpload, joinParts, PART_TTL_SECONDS, startMultipart, usesParts, type MultipartTicket } from "./multipart";
+import type { S3ObjectStore } from "./s3Store";
+import { MediaRepo, ScanQueueRepo, type MediaObjectRow, type MediaVariantRow } from "./repo";
 import { scanContent } from "./scan";
 import { objectStore } from "./storeSelect";
 import { getThumbnailer, thumbnailEdge } from "../civic/media/thumbnails";
@@ -41,7 +43,8 @@ export const quarantineKey = (id: string): string => `quarantine/${id}`;
 export const owns = (row: { id: string; owner_id: string }, personId: string): boolean => row.owner_id === mediaOwnerPseudonym(row.id, personId);
 
 export interface Actor { id: string; isAdmin: boolean; isReviewer: boolean }
-export interface UploadTicket { upload_id: string; method: "PUT"; url: string; headers: Record<string, string>; expires_at: string }
+/** `url` is the one address a single-file upload goes to; a file sent in parts (S3 store, MEDIA_MULTIPART_UPLOADS=1) has `multipart` instead and an empty `url`. */
+export interface UploadTicket { upload_id: string; method: "PUT"; url: string; headers: Record<string, string>; expires_at: string; multipart?: MultipartTicket }
 
 export async function createUpload(actor: Actor, body: Record<string, unknown>, now: Date = new Date()): Promise<UploadTicket> {
   const purpose = body.purpose;
@@ -70,11 +73,17 @@ export async function createUpload(actor: Actor, body: Record<string, unknown>, 
   if (!(await rateAllowAsync("mobj:" + actor.id, uploadsPerDay(), DAY, now.getTime()))) throw bad(429, "rate_limited", "daily upload limit reached", { limit: uploadsPerDay() });
 
   const id = crypto.randomBytes(16).toString("hex");
-  const signed = await store.presignPut(quarantineKey(id), { size, contentType: type, expiresInSeconds: UPLOAD_TTL_SECONDS, now });
-  await (await repo()).insert({ id, owner_id: mediaOwnerPseudonym(id, actor.id), purpose, content_type: type, size_bytes: size, sha256: hash, owner_item: (item as string | undefined) ?? null, created_at: now.toISOString(), upload_expires_at: signed.expiresAt });
+  const parts = usesParts(store, size); // a large file to an S3 store, with MEDIA_MULTIPART_UPLOADS=1: sent in parts (multipart.ts)
+  const signed = parts ? null : await store.presignPut(quarantineKey(id), { size, contentType: type, expiresInSeconds: UPLOAD_TTL_SECONDS, now });
+  const expires = signed ? signed.expiresAt : new Date(now.getTime() + PART_TTL_SECONDS * 1000).toISOString();
+  await (await repo()).insert({ id, owner_id: mediaOwnerPseudonym(id, actor.id), purpose, content_type: type, size_bytes: size, sha256: hash, owner_item: (item as string | undefined) ?? null, created_at: now.toISOString(), upload_expires_at: expires });
   // A member's own files are linked to them (in the identity store) so that account erasure can find them. Published material is not.
   if (rule.who === "member") await linkPersonAsync(actor.id, "media", id, null, now);
-  await auditAsync(actor.id, "media.upload_start", "media:" + id, { purpose, bytes: size });
+  await auditAsync(actor.id, "media.upload_start", "media:" + id, { purpose, bytes: size, ...(parts ? { parts: true } : {}) });
+  if (!signed) {
+    const multipart = await startMultipart(store as S3ObjectStore, id, type, size, now);
+    return { upload_id: id, method: "PUT", url: "", headers: {}, expires_at: multipart.expires_at, multipart };
+  }
   return { upload_id: id, method: "PUT", url: signed.url, headers: signed.headers, expires_at: signed.expiresAt };
 }
 
@@ -101,20 +110,64 @@ export function openSealed(stored: Buffer, id: string): Buffer {
   return decryptMedia(stored, id);
 }
 
-class Refused extends MediaError {}
+export class Refused extends MediaError {}
 const refuse = (code: string, message: string): Refused => new Refused(422, message, { code });
 
-export async function completeUpload(personId: string, id: string, now: Date = new Date()): Promise<{ media_id: string; state: "ready" }> {
+/**
+ * With MEDIA_SCAN_QUEUE=1 (off by default) the request that completes an upload does not wait for the scan: the file is queued (state `scanning`, nothing
+ * readable) and a worker (scanQueue.ts) finishes it. Without it the scan runs inside the request, as before.
+ */
+export const scanQueueEnabled = (): boolean => process.env.MEDIA_SCAN_QUEUE === "1";
+
+/** The owner abandons an upload that has not been completed. Only a `pending` upload can be aborted: once it is being scanned or is ready it is deleted the ordinary way. */
+export async function abortOwnUpload(personId: string, id: string, now: Date = new Date()): Promise<void> {
+  const r = await repo();
+  const row = await r.get(id);
+  if (!row || !owns(row, personId)) throw notFound();
+  if (row.state !== "pending") throw bad(409, "not_abortable", "only an upload that has not been completed can be aborted", { state: row.state });
+  await abortUpload(r, objectStore(), row, personId, now);
+}
+
+export type CompleteResult = { media_id: string; state: "ready" | "scanning" };
+
+export async function completeUpload(personId: string, id: string, now: Date = new Date(), body: { parts?: unknown } = {}): Promise<CompleteResult> {
   const r = await repo();
   const row = await r.get(id);
   if (!row || !owns(row, personId)) throw notFound();
   if (row.state !== "pending") throw bad(409, "already_completed", "this upload has already been completed", { state: row.state });
   const store = objectStore();
+  // A file sent in parts is joined first: the parts the client names must be the ones the bucket holds.
+  if (!row.put_at) await joinParts(store, row, body.parts);
   // An S3-compatible store receives the file itself, so the server learns of it only by finding it in quarantine.
   if (!row.put_at && !(store.kind === "s3" && (await store.head(quarantineKey(id))) && (await r.observePut(id, now.toISOString())))) throw bad(409, "not_uploaded", "no file has arrived on the upload URL yet");
   if (!(await r.claimScan(id))) throw bad(409, "already_completed", "this upload is already being completed");
-  const rule = RULES[row.purpose as Purpose];
+  if (scanQueueEnabled()) {
+    await new ScanQueueRepo(await contentDb()).enqueue(id, now.toISOString());
+    await auditAsync(personId, "media.scan_queued", "media:" + id, { purpose: row.purpose, bytes: row.size_bytes });
+    return { media_id: id, state: "scanning" };
+  }
   try {
+    return await processClaimed(r, store, row, personId, now);
+  } catch (e) {
+    if (e instanceof Refused) {
+      await r.reject(id, String(e.extra.code), now.toISOString());
+      await store.delete(quarantineKey(id)).catch(() => undefined);
+    } else {
+      await r.backToPending(id); // not the file's fault: the same upload can be completed again
+    }
+    throw e;
+  }
+}
+
+/**
+ * Everything after the upload has been claimed (state `scanning`): size, hash, type, the scan, metadata removal, storing, `ready`. Throws `Refused` when the
+ * FILE is at fault (the caller rejects it) and anything else when something else is (the caller tries again). Used by the request and by the queue worker.
+ */
+export async function processClaimed(r: MediaRepo, store: ObjectStore, row: MediaObjectRow, actor: string, now: Date): Promise<{ media_id: string; state: "ready" }> {
+  const id = row.id;
+  const personId = actor;
+  const rule = RULES[row.purpose as Purpose];
+  {
     const raw = await store.get(quarantineKey(id));
     if (!raw) throw refuse("missing_file", "the uploaded file is no longer there");
     // The local store encrypts a private file on arrival; with an S3-compatible store the client sends it to the bucket directly, so quarantine holds the plain file (briefly, until the scan).
@@ -147,14 +200,6 @@ export async function completeUpload(personId: string, id: string, now: Date = n
     await store.delete(quarantineKey(id)).catch(() => undefined); // the sweeper removes anything left behind
     await auditAsync(personId, "media.ready", "media:" + id, { purpose: row.purpose, bytes: clean.length, scanner: getMediaScanner().name });
     return { media_id: id, state: "ready" };
-  } catch (e) {
-    if (e instanceof Refused) {
-      await r.reject(id, String(e.extra.code), now.toISOString());
-      await store.delete(quarantineKey(id)).catch(() => undefined);
-    } else {
-      await r.backToPending(id); // not the file's fault: the same upload can be completed again
-    }
-    throw e;
   }
 }
 
@@ -172,7 +217,16 @@ async function makeThumb(store: ObjectStore, id: string, rule: (typeof RULES)[Pu
   } catch { return null; }
 }
 
-export interface MediaView { id: string; purpose: string; state: string; content_type: string; size_bytes: number; url: string | null; variants: { variant: string; width: number | null; height: number | null; url: string | null }[]; created_at: string }
+/** Plain words for each reason a file was refused, for the person who sent it. Nothing about the scanner or the file's content. */
+const REASON_TEXT: Record<string, string> = {
+  scan_rejected: "This file did not pass the safety check, so it was not kept.",
+  scan_failed: "We could not check this file in time, so it was not kept. Please send it again.",
+  aborted: "This upload was cancelled.", expired: "This upload was not finished in time and was removed.",
+  size_mismatch: "The file was not the size it said, so it was not kept.", hash_mismatch: "The file changed on the way, so it was not kept.",
+  type_mismatch: "The file is not the kind of file it said, so it was not kept.", invalid_file: "This file could not be read, so it was not kept.", missing_file: "The file never arrived.",
+};
+/** `reason`: why a file was refused (`scan_rejected`, `scan_failed`, `size_mismatch`, ...), shown to its owner and an administrator only; null otherwise. */
+export interface MediaView { id: string; purpose: string; state: string; reason: string | null; message: string | null; content_type: string; size_bytes: number; url: string | null; variants: { variant: string; width: number | null; height: number | null; url: string | null }[]; created_at: string }
 
 export const isPublicRow = (row: MediaObjectRow): boolean => RULES[row.purpose as Purpose].visibility === "public" && !row.object_key?.startsWith("private/");
 
@@ -187,7 +241,7 @@ export async function describeMedia(actor: Actor, id: string): Promise<MediaView
   // Public objects get a cacheable link (S-261); where the store cannot make one the authorised content route stands in.
   const link = async (key: string | null, type: string): Promise<string | null> => (publicReady && key ? ((await publicUrl(store, key, type)) ?? `/api/v1/civic/media/${id}/content`) : null);
   return {
-    id, purpose: row.purpose, state: row.state, content_type: row.content_type, size_bytes: row.stored_bytes ?? row.size_bytes,
+    id, purpose: row.purpose, state: row.state, reason: owns(row, actor.id) || actor.isAdmin ? row.reject_reason : null, message: row.reject_reason && owns(row, actor.id) ? REASON_TEXT[row.reject_reason] ?? "This file was not kept." : null, content_type: row.content_type, size_bytes: row.stored_bytes ?? row.size_bytes,
     url: await link(row.object_key, row.content_type),
     variants: await Promise.all(variants.map(async (v) => ({ variant: v.variant, width: v.width, height: v.height, url: await link(v.object_key, v.content_type) }))), created_at: row.created_at,
   };

@@ -14,7 +14,10 @@ export class SimulatedScanner implements MediaScanner {
   mode: ScannerMode = "normal";
   /** How many files were looked at (no content is kept). */
   scanned = 0;
+  /** Milliseconds each scan takes, so a queue and a screen can be seen while a file waits (MEDIA_SCANNER=simulated with MEDIA_SCANNER_SIM_DELAY_MS). */
+  constructor(public delayMs = 0) {}
   async scan(data: Buffer): Promise<ScanVerdict> {
+    if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
     if (this.mode === "down") throw new Error("simulated scanner is unavailable");
     this.scanned++;
     return data.includes(SIM_INFECTED_MARKER) ? { ok: false, reason: "simulated_marker" } : { ok: true };
