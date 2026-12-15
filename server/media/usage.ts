@@ -29,7 +29,7 @@ export interface UsageReport {
   totals: { ready_objects: number; ready_bytes: number; private_bytes: number; public_bytes: number; variant_bytes: number; deleted_bytes_awaiting_purge: number };
   by_purpose: PurposeUsage[];
   inputs: { currency: string | typeof NOT_SET; storage_price_per_gb_month: number | typeof NOT_SET; egress_price_per_gb: number | typeof NOT_SET; egress_gb_per_month: number | typeof NOT_SET; monthly_budget: number | typeof NOT_SET; storage_budget_gb: number | typeof NOT_SET; alert_percent: number };
-  cost: { storage_per_month: number | typeof NOT_SET; egress_per_month: number | typeof NOT_SET; total_per_month: number | typeof NOT_SET; partial: boolean };
+  cost: { storage_per_month: number | typeof NOT_SET; egress_per_month: number | typeof NOT_SET; total_per_month: number | typeof NOT_SET; partial: boolean; /** "prices not set" while no price has been given; a short note when only some have; "" when both are. */ note: string };
   alerts: UsageAlert[];
 }
 
@@ -75,7 +75,7 @@ export async function usageReport(now: Date = new Date(), repo?: MediaRepo): Pro
   return {
     generated_at: now.toISOString(), totals, by_purpose,
     inputs: { currency: (process.env.MEDIA_PRICE_CURRENCY ?? "").trim() || NOT_SET, storage_price_per_gb_month: or(storagePrice), egress_price_per_gb: or(egressPrice), egress_gb_per_month: or(egressGb), monthly_budget: or(monthly), storage_budget_gb: or(storageBudget), alert_percent: pct },
-    cost: { storage_per_month: or(storageCost), egress_per_month: or(egressCost), total_per_month: or(total), partial: total !== null && known.length < 2 },
+    cost: { storage_per_month: or(storageCost), egress_per_month: or(egressCost), total_per_month: or(total), partial: total !== null && known.length < 2, note: total === null ? "prices not set" : known.length < 2 ? "prices partly set: the total leaves out what is not set" : "" },
     alerts,
   };
 }

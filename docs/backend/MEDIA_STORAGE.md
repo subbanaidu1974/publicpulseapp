@@ -222,3 +222,23 @@ Code: `server/media/erasure.ts`. A member's files (issue photos, consultation au
 ## 24. Range requests (S-303)
 
 `range.ts`. A request with `Range` reads only those bytes: the local store opens the file at the offset (`getRange`), the S3 store sends a `Range` request and streams the answer, and the response is piped, never gathered, so a 500 MB video seeks as cheaply as a small one. A start past the end, a reversed range or a zero-length suffix answers 416 with `Content-Range: bytes */size`; a header that is not a bytes range is ignored (200, the whole file, streamed); a request without `Range` is unchanged (200, ETag and 304 for public files). A file sealed by app-level encryption (a citizen's photo or recording) cannot be read in pieces and is still opened whole: those are small. A store without `getRange` (the in-memory simulator and test stubs) is read whole, by range.ts. Tests: `tests/civic/media.range.test.ts` (local store, a 200 MB invented file with memory growth under 48 MB; measured about 11 MB) and `tests/media/range.minio.test.ts` (S3, skipped without MEDIA_TEST_S3_*).
+
+## 25. Run sheet for the production move (S-259)
+
+For the operator. **Nothing in it has been run on production**; it was written from the tool as built and from the SYNTHETIC rehearsal (`npm run` is not needed: `npx tsx scripts/media-rehearsal.ts --count 5000 --out <folder>/SYNTHETIC-media-migration-rehearsal.md`; its times belong to the machine it ran on and are not a forecast). Blanks are for the owner.
+
+Before: an S3-compatible bucket exists with the rules of section 20 (and, for Google Cloud Storage, the checklist printed by `npx tsx scripts/media-bucket.ts --gcs-checklist`, unproven); the owner approved the cost; `MEDIA_OBJECT_STORE=s3` and the `MEDIA_S3_*` settings are set on the server; a backup of the civic databases and of the media folders is taken and a restore of it has been tried.
+
+1. **Dry run.** `npx tsx scripts/media-migrate.ts`. Reads every row and file, writes nothing. Read the counts: seen, would migrate, skipped (with reasons), failed. Any failed row is looked at before going on.
+2. **Trial.** `npx tsx scripts/media-migrate.ts --apply --limit 20`. Open a few of the photos on the site.
+3. **Apply.** `npx tsx scripts/media-migrate.ts --apply`. Safe to run again if it stops: a second run finds what is done and carries on. Expect the last line "all checksums match"; any MISMATCH stops the move.
+4. **Compare.** Rows in the content database against files seen in step 1; objects in the bucket against rows. The numbers must agree.
+5. **Rollback window.** The site now serves the copy and keeps the local files. Length of the window: **______ days (the owner decides; the tool refuses to remove local files until it is stated)**.
+6. **If something is wrong during the window.** `npx tsx scripts/media-migrate.ts --rollback` removes what the tool copied and clears `media_id`; local files were never touched, so the site serves them again.
+7. **After the window.** `npx tsx scripts/media-migrate.ts --finalize --window-days <N>` for the dry run, then add `--apply` to remove local copies that read back right from the bucket. After this, the bucket copy is the only copy: the backup of section 19 must be running first.
+
+Stop signs: a failed count that does not fall on a second run, any checksum mismatch, the bucket answering errors, or the disk or the bill growing faster than step 1 said.
+
+## 26. Cost report inputs (S-261)
+
+`server/media/media-prices.example.env` names every price and budget setting and leaves every one **blank**: no price is invented. While a price is blank the usage report (`GET /civic/media/admin/usage`, and the daily budget check) says "prices not set" and raises no alert that depends on it. A signed public link is the same for everyone for an hour and is sent with `public, max-age=..., immutable`, so a caching proxy keeps it; an expired or altered link is refused with 403 and not kept (`tests/media/cdn.nginx.test.ts`, which uses the nginx image already on the machine as a stand-in for a CDN, runs only with `PP_DEV2_DOCKER=1`, and says nothing about a real CDN). There is no admin screen for the report, so none was built: the API tests are the evidence.
