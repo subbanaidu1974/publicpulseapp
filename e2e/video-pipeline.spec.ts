@@ -14,6 +14,8 @@ import { startMediaServer, type MediaServer } from './fixtures/media/server';
 const M = `${API}/media`;
 const TITLE = `Reading your result (SAMPLE clip) ${Date.now() % 100000}`;
 const VTT = 'WEBVTT\n\n00:00.000 --> 00:02.000\nWelcome. This is a SAMPLE caption.\n\n00:02.000 --> 00:04.000\nThis clip is not real video.\n';
+// contexts made by hand do not inherit the config's video setting (E2E_VIDEO=1, folder E2E_VIDEO_DIR outside the repository)
+const REC = process.env.E2E_VIDEO === '1' && process.env.E2E_VIDEO_DIR ? { recordVideo: { dir: process.env.E2E_VIDEO_DIR, size: { width: 1280, height: 720 } } } : {};
 const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 
 const box = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length + 8); h.write(type, 4, 'latin1'); return Buffer.concat([h, body]); };
@@ -48,9 +50,9 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const reg = await api.post(`${M}/admin/library-videos`, { headers: { ...bearer(a.token), 'x-totp-code': await totpA.next() }, data: { title_en: TITLE, credit: 'People Pulse, SAMPLE, 2026', confirm_neutral: true, confirm_rights: true, media_id: ticket.upload_id } });
     expect(reg.status(), await reg.text()).toBe(201);
 
-    const ctxA = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
-    const ctxB = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
-    const ctxU = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
+    const ctxA = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 }, ...REC });
+    const ctxB = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 }, ...REC });
+    const ctxU = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 }, ...REC });
     try {
       const A = await ctxA.newPage(), B = await ctxB.newPage(), U = await ctxU.newPage();
 
