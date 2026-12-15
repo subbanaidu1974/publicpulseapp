@@ -20,7 +20,7 @@ describe("CI workflow", () => {
   it("@E2E-421 every report the gate reads is written by exactly one step with a json reporter, and uploaded", () => {
     const gate = steps.find((s) => s.includes("npm run tracker -- --check"))!;
     const reports = [...gate.matchAll(/--report (\S+)/g)].map((m) => m[1]);
-    expect(reports).toEqual(["vitest.json", "vitest-mysql.json", "playwright.json", "playwright-built.json", "playwright-built-media.json"]);
+    expect(reports).toEqual(["vitest.json", "vitest-mysql.json", "playwright.json", "playwright-built.json", "playwright-built-media.json", "playwright-mysql-deadline.json"]);
     const upload = steps.find((s) => s.includes("upload-artifact") && /name: reports\n/.test(s))!;
     for (const file of reports) {
       const writers = steps.filter((s) => s.includes(`--outputFile.json=${file}`) || s.includes(`PLAYWRIGHT_JSON_OUTPUT_NAME: ${file}`));
