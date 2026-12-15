@@ -123,7 +123,7 @@ describe("usage report and budget alerts (S-261) @E2E-398", () => {
     expect(u.by_purpose.find((p) => p.purpose === "source_logo")).toMatchObject({ ready_objects: 1, visibility: "public", cap_bytes: 500 * 1024, cap_is_proposal: false });
     expect(u.by_purpose.find((p) => p.purpose === "video")).toMatchObject({ cap_bytes: 500 * 1024 * 1024, cap_is_proposal: true });
     expect(u.inputs).toEqual({ currency: NOT_SET, storage_price_per_gb_month: NOT_SET, egress_price_per_gb: NOT_SET, egress_gb_per_month: NOT_SET, monthly_budget: NOT_SET, storage_budget_gb: NOT_SET, alert_percent: 80 });
-    expect(u.cost).toEqual({ storage_per_month: NOT_SET, egress_per_month: NOT_SET, total_per_month: NOT_SET, partial: false });
+    expect(u.cost).toEqual({ storage_per_month: NOT_SET, egress_per_month: NOT_SET, total_per_month: NOT_SET, partial: false, note: "prices not set" });
     expect(u.alerts).toEqual([]);
   });
 
@@ -136,11 +136,11 @@ describe("usage report and budget alerts (S-261) @E2E-398", () => {
     process.env.MEDIA_PRICE_CURRENCY = "INR"; process.env.MEDIA_PRICE_STORAGE_PER_GB_MONTH = "2";
     process.env.MEDIA_STORAGE_BUDGET_GB = "12"; process.env.MEDIA_MONTHLY_BUDGET = "30";
     let u = await usageReport();
-    expect(u.cost).toEqual({ storage_per_month: 20, egress_per_month: NOT_SET, total_per_month: 20, partial: true });
+    expect(u.cost).toEqual({ storage_per_month: 20, egress_per_month: NOT_SET, total_per_month: 20, partial: true, note: "prices partly set: the total leaves out what is not set" });
     expect(u.alerts.map((a) => [a.kind, a.level])).toEqual([["storage_budget", "warning"]]); // 10 of 12 GB is past 80%, 20 of 30 is not
     process.env.MEDIA_PRICE_EGRESS_PER_GB = "1"; process.env.MEDIA_EGRESS_GB_PER_MONTH = "6";
     u = await usageReport();
-    expect(u.cost).toMatchObject({ egress_per_month: 6, total_per_month: 26, partial: false });
+    expect(u.cost).toMatchObject({ egress_per_month: 6, total_per_month: 26, partial: false, note: "" });
     expect(u.alerts.map((a) => [a.kind, a.level])).toEqual([["storage_budget", "warning"], ["monthly_budget", "warning"]]);
     process.env.MEDIA_STORAGE_BUDGET_GB = "10"; process.env.MEDIA_MONTHLY_BUDGET = "26"; process.env.MEDIA_BUDGET_ALERT_PERCENT = "99";
     expect((await usageReport()).alerts.map((a) => [a.kind, a.level])).toEqual([["storage_budget", "over"], ["monthly_budget", "over"]]);

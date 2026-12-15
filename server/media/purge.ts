@@ -12,6 +12,7 @@ import { retentionPolicy } from "../civic/issues/media";
 import { registerJob } from "../civic/jobs";
 import { contentDb, contentDbFile } from "./db";
 import type { ObjectStore } from "./objectStore";
+import { abortOpen } from "./multipart";
 import { ownerRowExists } from "./ownerRows";
 import { RULES, type Purpose } from "./purposes";
 import { MediaRepo, type MediaObjectRow } from "./repo";
@@ -40,6 +41,7 @@ export interface PurgeDeps { repo?: MediaRepo; store?: ObjectStore }
  */
 export async function remove(repo: MediaRepo, store: ObjectStore, row: MediaObjectRow): Promise<void> {
   const keys = [quarantineKey(row.id), ...(row.object_key ? [row.object_key] : []), ...(await repo.variants(row.id)).map((v) => v.object_key)];
+  await abortOpen(store, row.id); // parts of an upload nobody finished (S-306); throws, so the row is kept and tried again
   for (const k of keys) await store.delete(k);
   for (const o of await store.list(`private/${row.id}.hls`)) await store.delete(o.key); // the segments of the renditions (S-260) have no rows of their own
   if (row.state === "deleted" && row.source_ref && (await ownerRowExists(row.source_ref))) await repo.tombstone(row.id);

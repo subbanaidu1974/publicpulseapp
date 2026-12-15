@@ -8,6 +8,8 @@
  * caller keeps the row and tries again.
  */
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { checkKey, type ObjectHead, type ObjectStore, type Presigned, type PresignGet, type PresignPut } from "./objectStore";
 
 export interface S3Config {
@@ -23,6 +25,9 @@ export interface S3Config {
 }
 
 export const MIN_PART = 5 * 1024 * 1024;
+/** S3 allows at most 10 000 parts in one upload. */
+export const MAX_PARTS = 10_000;
+export interface PartDone { number: number; etag: string }
 const DEFAULT_PART = 16 * 1024 * 1024;
 
 /** The configuration from the environment, or every reason it cannot be used. */
@@ -90,7 +95,8 @@ export class S3ObjectStore implements ObjectStore {
     return { signature: hmac(signingKey, toSign).toString("hex"), signedHeaders, scope };
   }
 
-  private async send(op: string, method: string, key: string, opts: { query?: Record<string, string>; headers?: Record<string, string>; body?: Buffer | string } = {}): Promise<Response> {
+  /** `streaming`: the timeout covers the wait for the answer only, not the time the caller takes to read the body (a long video range). */
+  private async send(op: string, method: string, key: string, opts: { query?: Record<string, string>; headers?: Record<string, string>; body?: Buffer | string; streaming?: boolean } = {}): Promise<Response> {
     const t = this.target(key);
     const body = opts.body === undefined ? undefined : Buffer.from(opts.body);
     const hash = sha256hex(body ?? "");
@@ -99,9 +105,11 @@ export class S3ObjectStore implements ObjectStore {
     const query = canonicalQuery(opts.query ?? {});
     const s = this.signature(method, t.path, query, { ...headers, host: t.host }, hash, amzDate);
     headers.authorization = `AWS4-HMAC-SHA256 Credential=${this.c.accessKeyId}/${s.scope}, SignedHeaders=${s.signedHeaders}, Signature=${s.signature}`;
+    const abort = opts.streaming ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), this.c.timeoutMs) : null;
     try {
-      return await fetch(`${t.origin}${t.path}${query ? "?" + query : ""}`, { method, headers, body: body ? new Uint8Array(body) : undefined, redirect: "error", signal: AbortSignal.timeout(this.c.timeoutMs) });
-    } catch { throw new S3Error(op, 0, "unreachable"); }
+      return await fetch(`${t.origin}${t.path}${query ? "?" + query : ""}`, { method, headers, body: body ? new Uint8Array(body) : undefined, redirect: "error", signal: abort ? abort.signal : AbortSignal.timeout(this.c.timeoutMs) });
+    } catch { throw new S3Error(op, 0, "unreachable"); } finally { if (timer) clearTimeout(timer); }
   }
 
   private async fail(op: string, res: Response): Promise<never> {
@@ -109,6 +117,9 @@ export class S3ObjectStore implements ObjectStore {
     throw new S3Error(op, res.status, tag(text, "Code") ?? "error");
   }
 
+  /** Bytes in one part of this store's own multipart uploads; a file larger than this goes in parts. */
+  get partSize(): number { return this.c.partSize; }
+  encryptionHeadersFor(): Record<string, string> { return this.encryptionHeaders(); }
   private encryptionHeaders(): Record<string, string> {
     if (!this.c.sse) return {};
     return { "x-amz-server-side-encryption": this.c.sse, ...(this.c.sse === "aws:kms" && this.c.sseKmsKeyId ? { "x-amz-server-side-encryption-aws-kms-key-id": this.c.sseKmsKeyId } : {}) };
@@ -164,28 +175,76 @@ export class S3ObjectStore implements ObjectStore {
   }
 
   private async putMultipart(key: string, data: Buffer, headers: Record<string, string>): Promise<void> {
-    const started = await this.send("multipart", "POST", key, { query: { uploads: "" }, headers });
-    if (!started.ok) await this.fail("multipart", started);
-    const uploadId = tag(await started.text(), "UploadId");
-    if (!uploadId) throw new S3Error("multipart", started.status, "no_upload_id");
+    const uploadId = await this.createMultipart(key, headers);
     try {
-      const parts: string[] = [];
+      const parts: PartDone[] = [];
       for (let n = 1, from = 0; from < data.length; n++, from += this.c.partSize) {
         const res = await this.send("uploadPart", "PUT", key, { query: { partNumber: String(n), uploadId }, body: data.subarray(from, from + this.c.partSize) });
         if (!res.ok) await this.fail("uploadPart", res);
         await res.arrayBuffer();
         const etag = res.headers.get("etag");
         if (!etag) throw new S3Error("uploadPart", res.status, "no_etag");
-        parts.push(`<Part><PartNumber>${n}</PartNumber><ETag>${etag.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}</ETag></Part>`);
+        parts.push({ number: n, etag });
       }
-      const done = await this.send("completeMultipart", "POST", key, { query: { uploadId }, headers: { "content-type": "application/xml" }, body: `<CompleteMultipartUpload>${parts.join("")}</CompleteMultipartUpload>` });
-      if (!done.ok) await this.fail("completeMultipart", done);
-      const text = await done.text(); // a 200 can still carry an error document
-      if (text.includes("<Error>")) throw new S3Error("completeMultipart", done.status, tag(text, "Code") ?? "error");
+      await this.completeMultipart(key, uploadId, parts);
     } catch (e) {
-      await this.send("abortMultipart", "DELETE", key, { query: { uploadId } }).then((r) => r.arrayBuffer()).catch(() => undefined); // a leftover is for the bucket's lifecycle rule
+      await this.abortMultipart(key, uploadId).catch(() => undefined); // a leftover is for sweepMultipart (multipart.ts) and the bucket's lifecycle rule
       throw e;
     }
+  }
+
+  // ---- Multipart uploads for a client that sends the file itself, part by part (S-306) ----
+
+  /** Starts a multipart upload; the returned id names it in every later call. `headers` are the object's content type and encryption headers. */
+  async createMultipart(key: string, headers: Record<string, string>): Promise<string> {
+    const started = await this.send("multipart", "POST", checkKey(key), { query: { uploads: "" }, headers });
+    if (!started.ok) await this.fail("multipart", started);
+    const uploadId = tag(await started.text(), "UploadId");
+    if (!uploadId) throw new S3Error("multipart", started.status, "no_upload_id");
+    return uploadId;
+  }
+  /** A signed address for one part. The part's exact size is signed (content-length), so the bucket refuses any other size. */
+  presignPart(key: string, uploadId: string, partNumber: number, size: number, o: { expiresInSeconds: number; now?: Date }): { url: string; expiresAt: string } {
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) throw new RangeError("a part number is 1 to " + MAX_PARTS);
+    return this.presign("PUT", key, o, { "content-length": String(size) }, { partNumber: String(partNumber), uploadId });
+  }
+  /** Joins the parts, in the order given. A 200 that carries an error document is a failure. */
+  async completeMultipart(key: string, uploadId: string, parts: PartDone[]): Promise<void> {
+    if (!parts.length) throw new S3Error("completeMultipart", 400, "no_parts");
+    const xml = parts.map((p) => `<Part><PartNumber>${p.number}</PartNumber><ETag>${p.etag.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}</ETag></Part>`).join("");
+    const done = await this.send("completeMultipart", "POST", checkKey(key), { query: { uploadId }, headers: { "content-type": "application/xml" }, body: `<CompleteMultipartUpload>${xml}</CompleteMultipartUpload>` });
+    if (!done.ok) await this.fail("completeMultipart", done);
+    const text = await done.text(); // a 200 can still carry an error document
+    if (text.includes("<Error>")) throw new S3Error("completeMultipart", done.status, tag(text, "Code") ?? "error");
+  }
+  /** Throws the parts away. An upload that is already gone is not an error. */
+  async abortMultipart(key: string, uploadId: string): Promise<void> {
+    const res = await this.send("abortMultipart", "DELETE", checkKey(key), { query: { uploadId } });
+    if (!res.ok && res.status !== 404) await this.fail("abortMultipart", res);
+    await res.arrayBuffer().catch(() => undefined);
+  }
+  /** The uploads that were started and neither completed nor aborted, under a key prefix such as "quarantine". */
+  async listMultipart(prefix: string): Promise<{ key: string; uploadId: string; initiatedAt: string }[]> {
+    checkKey(prefix + "/x");
+    const out: { key: string; uploadId: string; initiatedAt: string }[] = [];
+    let marker: Record<string, string> = {};
+    for (;;) {
+      const res: Response = await this.send("listMultipart", "GET", "", { query: { uploads: "", ...marker } });
+      if (!res.ok) await this.fail("listMultipart", res);
+      const xml = await res.text();
+      // every open upload is listed and narrowed here: MinIO matches a multipart listing only on an exact key or no prefix at all (seen on the bundled image)
+      for (const b of blocks(xml, "Upload")) if (tag(b, "Key")!.startsWith(prefix + "/")) out.push({ key: tag(b, "Key")!, uploadId: tag(b, "UploadId")!, initiatedAt: new Date(tag(b, "Initiated")!).toISOString() });
+      if (tag(xml, "IsTruncated") !== "true") return out;
+      const next = tag(xml, "NextKeyMarker"), id = tag(xml, "NextUploadIdMarker");
+      if (!next) throw new S3Error("listMultipart", res.status, "truncated_without_marker");
+      marker = { "key-marker": next, ...(id ? { "upload-id-marker": id } : {}) };
+    }
+  }
+  /** The parts stored so far for an upload, for a client that lost track of which it has sent. */
+  async listParts(key: string, uploadId: string): Promise<{ number: number; size: number; etag: string }[]> {
+    const res = await this.send("listParts", "GET", checkKey(key), { query: { uploadId } });
+    if (!res.ok) await this.fail("listParts", res);
+    return blocks(await res.text(), "Part").map((b) => ({ number: Number(tag(b, "PartNumber")), size: Number(tag(b, "Size")), etag: tag(b, "ETag")! }));
   }
 
   async get(key: string): Promise<Buffer | null> {
@@ -194,6 +253,17 @@ export class S3ObjectStore implements ObjectStore {
     const code = tag(await res.text(), "Code");
     if (res.status === 404 && code !== "NoSuchBucket") return null;
     throw new S3Error("get", res.status, code ?? "error");
+  }
+
+  /** A `Range` request for these bytes only; the body is streamed to the caller and never gathered. */
+  async getRange(key: string, start: number, end: number): Promise<Readable | null> {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) throw new RangeError("not a byte range");
+    const res = await this.send("getRange", "GET", checkKey(key), { headers: { range: `bytes=${start}-${end}` }, streaming: true });
+    if (res.status === 206 && res.body) return Readable.fromWeb(res.body as unknown as NodeReadableStream);
+    if (res.status === 200) { await res.body?.cancel().catch(() => undefined); throw new S3Error("getRange", 200, "range_ignored"); } // the store sent the whole object: not passed on as the range
+    const code = tag(await res.text(), "Code");
+    if (res.status === 404 && code !== "NoSuchBucket") return null;
+    throw new S3Error("getRange", res.status, code ?? "error");
   }
 
   async head(key: string): Promise<ObjectHead | null> {
