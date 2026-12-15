@@ -1,0 +1,17 @@
+{
+  "label": "SIMULATOR mapping: the invented vendor in server/civic/providers/mock/vendorIntelServer.ts. Not any real vendor's field names.",
+  "confirmedAgainstVendorDocs": false,
+  "numberField": "phone_number",
+  "requestIdField": null,
+  "extraBody": {},
+  "apiKeyHeader": "x-api-key",
+  "response": {
+    "lineType": "data.carrier.type",
+    "carrierCircle": "data.carrier.circle",
+    "portedRecently": "data.flags.ported",
+    "recycled": "data.flags.recycled",
+    "activationAgeDays": "data.activation.days",
+    "activationConfidence": "data.activation.confidence",
+    "lineTypeMap": { "PREPAID": "mobile_prepaid", "POSTPAID": "mobile_postpaid", "VOIP": "voip", "FIXED": "landline", "UNKNOWN": "unknown" }
+  }
+}

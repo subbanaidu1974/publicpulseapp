@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import type { NextFunction, Request, Response } from "express";
 import { AwsKmsKeyProvider } from "./awskms";
+import { loadIntelMappingFile } from "./intelMappingFile";
 import { GenericHttpNumberIntel, type GenericIntelMapping } from "./numberintelHttp";
 import { isDevKeyProvider, isDevSmsProvider, setKeyProvider, setSmsProvider, getKeys } from "../core";
 import { isDevNumberIntelligence, setNumberIntelligence } from "../identity/service";
@@ -96,7 +97,7 @@ export function installProvidersFromEnv(env: NodeJS.ProcessEnv = process.env): I
   if (env.CIVIC_NUMINTEL_URL && isDevNumberIntelligence()) {
     // CIVIC_NUMINTEL_API_KEY selects the generic API-key adapter (mapping from CIVIC_NUMINTEL_MAPPING_FILE); otherwise the neutral signed shape.
     if (env.CIVIC_NUMINTEL_API_KEY) {
-      const mapping = env.CIVIC_NUMINTEL_MAPPING_FILE ? JSON.parse(fs.readFileSync(env.CIVIC_NUMINTEL_MAPPING_FILE, "utf8")) as GenericIntelMapping : undefined;
+      const mapping: GenericIntelMapping | undefined = env.CIVIC_NUMINTEL_MAPPING_FILE ? loadIntelMappingFile(env.CIVIC_NUMINTEL_MAPPING_FILE).mapping : undefined; // checked (S-173): a wrong file stops the start
       setNumberIntelligence(new GenericHttpNumberIntel({ url: env.CIVIC_NUMINTEL_URL, apiKey: env.CIVIC_NUMINTEL_API_KEY, mapping, timeoutMs: n(env.CIVIC_NUMINTEL_TIMEOUT_MS), cacheTtlMs: n(env.CIVIC_NUMINTEL_CACHE_TTL_MS) }));
     } else setNumberIntelligence(new HttpNumberIntel({ url: env.CIVIC_NUMINTEL_URL, secret: env.CIVIC_NUMINTEL_SECRET ?? "", timeoutMs: n(env.CIVIC_NUMINTEL_TIMEOUT_MS), cacheTtlMs: n(env.CIVIC_NUMINTEL_CACHE_TTL_MS) }));
     out.numberIntel = true;

@@ -21,6 +21,7 @@
  * NEUTRAL RECEIPT        POST /api/v1/civic/channels/sms-receipt  (same signature scheme, secret CIVIC_SMS_RECEIPT_SECRET)
  *   { "receipts": [ { "message_id": "...", "status": "delivered", "at": "ISO"?, "error_code": "..."? } ] }
  */
+import { SMS_REGISTER } from "./smsRegister";
 import { runExclusive } from "../../shared/lease";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -98,20 +99,8 @@ export class SmsTemplateRegistry {
  * DLT registration and are supplied with CIVIC_SMS_TEMPLATES_FILE (a JSON array of SmsTemplate, merged over these by id).
  */
 export function defaultCivicTemplates(senderId?: string): SmsTemplate[] {
-  const base = { language: "en", senderId };
-  return [
-    { id: "otp", category: "otp", body: "People Pulse code: {{code:8}}. Valid for 5 minutes. Do not share it.", ...base },
-    { id: "pin_lockout", category: "service", body: "People Pulse: sign-in for a person linked to your number was locked from one device after repeated wrong PINs. It unlocks automatically in 30 minutes. You can reset the PIN with a code sent to this number.", ...base },
-    { id: "adult_added", category: "service", body: "People Pulse: another adult was added to your number. If this was not you, reply STOP or contact the grievance officer.", ...base },
-    { id: "issue_reference", category: "transactional", body: "People Pulse: your issue reference is {{ref:40}}. We never ask for OTP or bank details.", ...base },
-    { id: "ivr_failed", category: "service", body: "People Pulse: we could not file this by phone. Please sign up or sign in on the app, then try again. We never ask for OTP or bank details.", ...base },
-    { id: "enrol_activation", category: "transactional", body: "{{notice:1500}}\n\nPeople Pulse activation. Code: {{activation:16}}  OTP: {{otp:8}}\nEnter both in the app and choose your OWN PIN. Never tell the PIN to anyone, including the volunteer. Valid 72 hours (OTP 5 minutes).", ...base },
-    { id: "household_invite", category: "service", body: "{{te:1500}}\n\n{{en:1500}}\n\nInvite code: {{invite:40}}\nValid 72 hours. [DRAFT NOTICE {{version:20}}]", ...base },
-    // Government notifications (server/civic/notify): SMS fallback. NO dltTemplateId on purpose: UNAPPROVED placeholders until the operator registers
-    // them on the DLT portal (production refuses to send them). The Telugu text is a DRAFT that needs human review.
-    { id: "notify_sms_en", category: "service", body: "People Pulse [{{word:30}}] {{org:60}}: {{text:480}} We never ask for OTP, PIN, payment or login.", ...base },
-    { id: "notify_sms_te", category: "service", body: "పీపుల్ పల్స్ [{{word:30}}] {{org:60}}: {{text:480}} మేము ఎప్పుడూ OTP, PIN, చెల్లింపు లేదా లాగిన్ అడగము.", ...base, language: "te" },
-  ];
+  // the list lives in ./smsRegister.ts (S-172): one register, so the DLT list the owner files cannot drift from the code
+  return SMS_REGISTER.map((r) => ({ id: r.id, category: r.category, body: r.body, language: r.language, senderId }));
 }
 
 /** Defaults merged with the operator's DLT file (CIVIC_SMS_TEMPLATES_FILE). A malformed file throws: fail at startup, not at first send. */
