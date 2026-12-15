@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { expect, request as pwRequest, test, type Page } from '@playwright/test';
-import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, enrolAdmin, openCivicAs, seedPerson } from './civic-seed';
 import { clickMediaNav, openCivic } from './civic-helpers';
 import { startMediaServer, type MediaServer } from './fixtures/media/server';
 
@@ -34,6 +34,9 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const api = await pwRequest.newContext({ baseURL: server.url });
     const a = await seedPerson(api, [{ role: 'admin' }]);
     const b = await seedPerson(api, [{ role: 'admin' }]);
+    const resident = await seedPerson(api, []);
+    const totpA = await enrolAdmin(api, a.token);
+    await enrolAdmin(api, b.token);
 
     // the clip goes up through the real routes (the screen takes a link, not a file) and is registered as a library video
     const bytes = clip(30);
@@ -42,7 +45,7 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const ticket = await t.json();
     expect((await api.put(ticket.url, { headers: ticket.headers, data: bytes })).status()).toBe(200);
     expect((await api.post(`${M}/uploads/${ticket.upload_id}/complete`, { headers: bearer(a.token) })).status()).toBe(200);
-    const reg = await api.post(`${M}/admin/library-videos`, { headers: { ...bearer(a.token) }, data: { title_en: TITLE, credit: 'People Pulse, SAMPLE, 2026', confirm_neutral: true, confirm_rights: true, media_id: ticket.upload_id } });
+    const reg = await api.post(`${M}/admin/library-videos`, { headers: { ...bearer(a.token), 'x-totp-code': await totpA.next() }, data: { title_en: TITLE, credit: 'People Pulse, SAMPLE, 2026', confirm_neutral: true, confirm_rights: true, media_id: ticket.upload_id } });
     expect(reg.status(), await reg.text()).toBe(201);
 
     const ctxA = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });
@@ -71,6 +74,7 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
       await expect(itemA.getByTestId('va-approve')).toBeDisabled(); // the proposer cannot approve
       await expect(itemA).toContainText('another admin must approve it');
       await beat(A);
+      await A.getByTestId('va-totp').fill(await totpA.next());
       await itemA.getByTestId('va-cap-en').setInputFiles({ name: 'captions-en.vtt', mimeType: 'text/vtt', buffer: Buffer.from(VTT) });
       await expect(A.getByTestId('va-msg')).toContainText('English captions saved');
       await beat(A);
@@ -79,9 +83,7 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
       await beat(A, 1500);
 
       // ---- RESIDENT: nothing yet ----
-      await openCivic(U);
-      await U.getByTestId('demo-resident_verified').click();
-      await expect(U.getByTestId('civic-signed-in')).toBeVisible();
+      await openCivicAs(U, resident.token); // the media test server has no demo sign-in, so the resident is a seeded person
       await clickMediaNav(U);
       await U.getByTestId('media-tab-ours').click();
       await expect(U.getByTestId('video-card').filter({ hasText: TITLE })).toHaveCount(0);
@@ -108,11 +110,10 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
       // ---- RESIDENT: the clip is in the list, with its captions track ----
       await U.reload();
       await openCivic(U);
-      await U.getByTestId('demo-resident_verified').click();
       await expect(U.getByTestId('civic-signed-in')).toBeVisible();
       await clickMediaNav(U);
       await U.getByTestId('media-tab-ours').click();
-      const card = U.getByTestId('video-card').filter({ hasText: TITLE });
+      const card = U.getByTestId('video-list').getByTestId('video-card').filter({ hasText: TITLE }); // a library video is also in the library block, so the resident list is named
       await expect(card).toBeVisible();
       await expect(card.locator('track[kind="captions"]')).toHaveCount(1);
       await expect(card).toContainText('SAMPLE');
