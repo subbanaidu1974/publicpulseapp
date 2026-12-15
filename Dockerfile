@@ -30,6 +30,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/data/schema/*.mysql.sql ./dist/scripts/
 COPY --from=build /app/data/generated ./data/generated
 COPY --from=build /app/data/civic ./data/civic
+# The /api-docs page (API_DOCS_ENABLED=1, S-309) reads the OpenAPI and route inventory files; without them it answers 503.
+COPY --from=build /app/docs/backend ./docs/backend
 COPY package.json ./
 # Names the release inside the container (docker inspect, the rollback rehearsal); the code does not read it.
 ARG RELEASE=dev
