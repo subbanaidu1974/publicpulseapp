@@ -37,6 +37,16 @@ Callers still pass rendered text to `getSms().send(to, text)`. The gateway match
 
 Per message: `segments` (GSM-7 160/153 chars, anything else such as Telugu is UCS-2 70/67) times the unit price. The price is the vendor's reported `unit_cost` if any, else `CIVIC_SMS_UNIT_COST`, else **unknown**: cost 0 with `cost_known = 0`, and `costSummary()` reports `unknownCostMessages` so unknown is never silently free. `CIVIC_SMS_DAILY_COST_CAP` holds further sends (`state: "budget_exhausted"`) once known spend over 24 h reaches the cap. The existing per-hour message budget (`smsBudgetAllow`) is unchanged.
 
+### SMS register, strict simulator and handset run sheet (S-172, wave 9)
+
+`server/civic/providers/smsRegister.ts` is the ONE list of every SMS text the app can send: id, category, language, body with its variables (`{{name:maxLength}}`), what it is for and which source file sends it. `defaultCivicTemplates()` is built from it, so the list the owner files on the DLT portal cannot differ from the code. `tests/civic/providers/smsRegister.test.ts` fails when a file that sends SMS is not listed, when a text literal in a send file matches no registered text, or when a registered text is no longer sent from its file (E2E-562, 563).
+
+The DLT rules in the register's header are written from general knowledge and are NOT checked against any gateway or the regulator: **check against the chosen gateway's own documents**. The DLT template ids are not in the register: the portal issues them and the owner supplies them in `CIVIC_SMS_TEMPLATES_FILE`.
+
+`startMockSmsServer(secret, { templates, senderIds })` is the STRICT mode of the simulator: like a DLT gateway it refuses (400) an unregistered sender id, an unregistered template, a template quoted with the wrong DLT id, and a text that does not match its template's body; refusals are listed in `rejected` (E2E-564). The browser test E2E-566 signs a resident up with a phone number against it (SIMULATED DLT ids, no real SMS).
+
+`docs/decisions/S-63-handset-run-sheet.csv` is the blank run sheet for real handsets: four carriers (Airtel, Jio, Vi, BSNL) by each code flow, with the tester, times, sender shown, whether Telugu text arrived intact and the result left EMPTY for a person to fill in (E2E-565). Nothing in it has been run.
+
 ### Receipts
 
 `POST /api/v1/civic/channels/sms-receipt`, authenticated with `X-Civic-Timestamp` (ms) + `X-Civic-Signature: sha256=hex(HMAC-SHA256(CIVIC_SMS_RECEIPT_SECRET, "<ts>.<raw body>"))`, 5-minute skew window:
