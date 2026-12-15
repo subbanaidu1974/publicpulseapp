@@ -16,6 +16,9 @@ async function seriousViolations(page: Page, testId: string) {
   return r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary})`).join(' | ')}`);
 }
 
+/** Only when a video is being recorded (E2E_VIDEO=1): stay on what was just checked, scrolled into view, so the recording shows it. */
+const dwell = async (page: Page, what?: Locator, ms = 2500) => { if (process.env.E2E_VIDEO !== '1') return; await what?.scrollIntoViewIfNeeded(); await page.waitForTimeout(ms); };
+
 const group = (page: Page, key: string) => page.locator(`[data-testid=panchayat-group][data-key="${key}"]`);
 const openGroup = (page: Page, key: string) => group(page, key).getByTestId('panchayat-open').click();
 
@@ -78,12 +81,14 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(cycles).toHaveCount(2);
     for (const c of await cycles.all()) await expect(c.getByTestId('panchayat-row-source')).toContainText(/SAMPLE DATA FOR TESTS/);
     await expect(cycles.nth(1).getByTestId('panchayat-changes')).toContainText(/2 unit\(s\) not found in the earlier cycle/);
+    await dwell(page, trend);
     const counts = page.getByTestId('panchayat-party-counts');
     await expect(counts).toHaveAttribute('data-basis', 'backed');
     await expect(counts).toContainText(/officially non-party/);
     const names = await counts.getByTestId('panchayat-party-row').locator('th').allInnerTexts();
     expect(names).toEqual(['Sample Party A', 'Sample Party B']);
     await expect(counts.getByTestId('panchayat-party-notstated')).toHaveText('No party stated for 2 of 14 units.');
+    await dwell(page, counts);
   });
 
   test('@E2E-391 the pager moves through a long list and keeps the page in the address', async ({ page }) => {
