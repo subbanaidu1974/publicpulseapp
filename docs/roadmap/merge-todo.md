@@ -29,3 +29,9 @@ Collected by the main thread from developer hand-backs. Each is already decided 
 - [ ] server/authz/table.ts + route inventory: POST /api/v1/civic/media/uploads/:uploadId/abort (signed-in owner, same access as complete) (dev2)
 - [ ] OpenAPI: complete may answer 202 {media_id,state:"scanning"}; optional body {parts:[{number,etag}]}; ticket may carry multipart{part_size,part_count,parts[],expires_at}; GET /:id gains reason and message; new codes parts_invalid, parts_not_joined, not_abortable (dev2)
 - [ ] Tracker ids 522..531 and 544..546 onto S-303, S-306, S-260 as the assignment lists; docs/E2E_SCENARIOS.md rows (dev2)
+- [ ] .env.example and settings docs: PP_DB_CONNECT_WAIT_SECONDS=10 "seconds a call may wait for a free MySQL connection before the request is answered 503 Retry-After 'service busy, try again'; 0 = off; MySQL stores only" (dev1)
+- [ ] tests/contract/caching.test.ts line 31: "GET /civic/scope/export": "private, max-age=300" (dev1, S-268)
+- [ ] OpenAPI: optional next_cursor on officer queue, people admin requests, videocast admin, /issues/mine, lexicon changes (dev1, S-277); confirm mhub_* and vcast_* belong in STORE_TABLES identity list in server/civic/core/stores.ts
+- [ ] Tracker: S-277 drop the "not paged" note; ids E2E-502..507 and 510..517, 520, 521 per assignment (dev1)
+- [ ] When the machine is free: Playwright E2E-504, 507, 513 (PORT=3101 + video), pitr rehearsal record, E2E-515 own MinIO, large SYNTHETIC window rehearsal, replica lag run (dev1)
+- [ ] Possible conflict: dev1 (stores.ts, paging) and dev5 (pilot limits, guards.ts): check at merge
