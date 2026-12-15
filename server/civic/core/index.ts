@@ -370,7 +370,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   try {
     const th = getKeys().hmac("session", m[1]);
     const st = core();
-    const row = await st.authRow(th);
+    const row = await st.authSession(th); // the session and the role names in one query
     const now = Date.now();
     if (!row || row.exp < new Date(now).toISOString()) { res.status(401).json({ error: "invalid or expired session" }); return; }
     // Sliding refresh (at most every 5 minutes), never past the absolute cap.
@@ -379,7 +379,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       const nextExp = Math.min(now + sessionTtlDays() * 86400000, cap);
       await st.touch(th, new Date(now).toISOString(), new Date(nextExp).toISOString());
     }
-    req.person = { id: row.id, tier: row.tier as Tier, roles: await st.roleNames(row.id) };
+    req.person = { id: row.id, tier: row.tier as Tier, roles: row.roles };
     if (row.sid) req.sessionId = row.sid;
   } catch (e) { return authUnavailable(res, e); }
   try { next(); } catch (e) { next(e); } // an error of a later handler is its own, never an authentication failure
