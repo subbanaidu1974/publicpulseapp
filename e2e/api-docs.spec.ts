@@ -33,14 +33,14 @@ test.describe('API reference at /api-docs', () => {
     await expect(page.getByTestId('api-docs-shown')).toContainText(/^\d+ of \d+ shown$/);
     const hits = page.locator('#rows tr:not([hidden])');
     expect(await hits.count()).toBeLessThan(total);
-    await expect(hits.first()).toContainText('/households/grievance-officer');
+    await expect(hits.first()).toContainText('/civic/households/grievance-officer');
     await expect(hits.first()).toContainText(/public/);
     await expect(hits.first().locator('td').last()).not.toBeEmpty(); // the description cell is read
     await page.getByTestId('api-docs-search').fill('zzzz-no-such-route');
     await expect(page.locator('#rows tr:not([hidden])')).toHaveCount(0);
     const spec = await request.get(`${on.url}/api-docs/openapi.json`);
     expect(spec.status()).toBe(200);
-    expect((await spec.json()).paths['/households/grievance-officer'] ?? Object.keys((await spec.json()).paths).some((p: string) => p.includes('grievance-officer'))).toBeTruthy();
+    expect(Object.keys((await spec.json()).paths)).toContain('/civic/households/grievance-officer');
     const none = await request.get(`${off.url}/api-docs`);
     expect(none.status()).toBe(404);
     expect((await request.get(`${off.url}/api-docs/openapi.json`)).status()).toBe(404);
