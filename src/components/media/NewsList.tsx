@@ -167,7 +167,7 @@ export default function NewsList() {
   const [next, setNext] = useState<string | null>(null); // the cursor of the next page; null on the last
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreFail, setMoreFail] = useState(false);
-  const have = useRef(false); // a first page is already on screen
+  const have = useRef<string | null>(null); // the state whose first page is on screen
   const [shown, setShown] = useState(TILE_STEP);
   const [choice, setChoice] = useState<NewsLang>(readLang);
   const pickLang = (l: NewsLang) => { setChoice(l); setShown(TILE_STEP); try { sessionStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } };
@@ -178,7 +178,7 @@ export default function NewsList() {
     const load = () => mediaV2.news({ state, limit: NEWS_PAGE }).then(({ body: d, revalidated }) => {
       if (!live) return;
       // Answered 304 while a page is already shown: nothing changed, so the pages the reader has loaded stay.
-      if (!(revalidated && have.current)) { setData(d as NewsPayload); setNext(d.next_cursor ?? null); have.current = true; }
+      if (!(revalidated && have.current === (state ?? ""))) { setData(d as NewsPayload); setNext(d.next_cursor ?? null); have.current = state ?? ""; }
       setFailed(false);
       // A source that has never been read is reported as stale.
       soon = retrySoon(!headlinesOnly(d.items).length, d.sources.some((s) => s.stale), Date.now() - started);
