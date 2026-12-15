@@ -46,5 +46,6 @@ export function mysqlConfigFromEnv(store: StoreSchema | "audit_redact", env: Sec
   assertDbTls({ NODE_ENV: env.NODE_ENV, CIVIC_ENV: env.CIVIC_ENV, PP_DB_TLS_CA: env.PP_DB_TLS_CA, [`${key}_URL`]: url }); // S-272: refuse non-TLS settings before anything connects
   const password = readSecret(`${key}_PASSWORD`, env);
   const caFile = env.PP_DB_TLS_CA || undefined; // already a path, so it has no _FILE form
-  return { ...cfg, ...(password ? { password } : {}), ...(caFile ? { ca: fs.readFileSync(caFile, "utf8") } : {}) };
+  const pool = Number(env[`${key}_POOL`]); // connections this process holds to the store; unset or not a whole number from 1 to 100: the adapter default (10)
+  return { ...cfg, ...(password ? { password } : {}), ...(caFile ? { ca: fs.readFileSync(caFile, "utf8") } : {}), ...(Number.isInteger(pool) && pool >= 1 && pool <= 100 ? { poolSize: pool } : {}) };
 }

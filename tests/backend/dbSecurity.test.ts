@@ -218,6 +218,12 @@ describe("database secrets are read in one place (S-272) @E2E-313", () => {
     expect(mysqlConfigFromEnv("issues", env)).toBeNull();
     expect(readSecret("X", { X: "" })).toBeUndefined();
   });
+  it("the pool size of a store is its own setting, and a value that is not a whole number from 1 to 100 leaves the default", () => {
+    const base = { PP_DB_IDENTITY_URL: "mysql://pp_identity_app@db.example:3306/pp_identity", PP_DB_IDENTITY_PASSWORD: "x" };
+    expect(mysqlConfigFromEnv("identity", { ...base, PP_DB_IDENTITY_POOL: "24" })!.poolSize).toBe(24);
+    for (const bad of ["", "0", "-3", "101", "2.5", "many"]) expect(mysqlConfigFromEnv("identity", { ...base, PP_DB_IDENTITY_POOL: bad })!.poolSize, bad).toBeUndefined();
+    expect(mysqlConfigFromEnv("identity", base)!.poolSize).toBeUndefined();
+  });
   it("a bad setting is reported without its value", () => {
     let said = "";
     try { mysqlConfigFromEnv("audit", { PP_DB_AUDIT_URL: "hunter2 not a url" }); } catch (e) { said = (e as Error).message; }

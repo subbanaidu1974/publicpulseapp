@@ -24,6 +24,9 @@ Tuning knobs:
 
 - `CIVIC_SCRYPT_CONCURRENCY` (default 4): hashes allowed in flight. Keep it at or below `UV_THREADPOOL_SIZE` (default 4) so file and DNS
   work sharing that pool is not starved. On a bigger box set `UV_THREADPOOL_SIZE=8` and the concurrency to 6.
+- `PP_DB_<STORE>_POOL` (default 10): MySQL connections one process keeps to a store. A signed-in request now needs one identity query (session and roles together),
+  so the identity pool serves about 10 such requests at a time. In the agreed load run (300 requests at once) the server was about 90% idle while requests waited
+  for a connection; raise the identity pool before adding CPU, and keep servers x stores x pool below the MySQL `max_connections` (151 by default).
 - Stored format is unchanged (hex salt + hex scrypt, N=16384 r=8 p=1), so sync and async hashes interoperate.
 - Abuse limits protect the pool: per-source login limit (`CIVIC_LOGIN_SOURCE_LIMIT`, 10 per 15 min), per-phone ceiling
   (`CIVIC_LOGIN_PHONE_CEILING`, 100 per 15 min, new sources only), per-IP limit, and the shared SMS budget (`CIVIC_SMS_HOURLY_BUDGET`).
