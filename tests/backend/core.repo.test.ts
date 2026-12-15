@@ -66,6 +66,21 @@ function suite(label: string, make: () => Promise<{ db: Db; done: () => Promise<
         expect(await s.authRow("h4")).toBeUndefined();
       } finally { await done(); }
     });
+    it("authSession answers the session row and the role names in one query, as authRow and roleNames do together", async () => {
+      const { db, done } = await make();
+      try {
+        await seed(db);
+        await db.run("INSERT INTO sessions (token_hash, person_id, created_at, expires_at, id, last_seen_at, label) VALUES ('hv','p2',?,?,'sv',?,NULL)", [at(1), at(40), at(1)]);
+        const s = new CoreStore(db);
+        for (const h of ["h1", "h2", "h3", "h4", "hv", "nope"]) {
+          const row = await s.authRow(h), got = await s.authSession(h);
+          if (!row) { expect(got, h).toBeUndefined(); continue; }
+          expect(got, h).toEqual({ ...row, roles: await s.roleNames(row.id) });
+        }
+        expect((await s.authSession("h1"))!.roles).toEqual(["moderator", "officer"]);
+        expect((await s.authSession("hv"))!.roles).toEqual(["volunteer"]); // the flag on the person row
+      } finally { await done(); }
+    });
     it("role reads: names once each, the volunteer flag counts, any-of checks ignore deleted people and scope", async () => {
       const { db, done } = await make();
       try {

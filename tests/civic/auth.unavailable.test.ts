@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 describe("session and role checks when the store fails", () => {
-  it.each([["the session lookup", "authRow"], ["the role names", "roleNames"]] as const)("answers 503 with Retry-After when %s fails", async (_n, method) => {
+  it.each([["the session lookup", "authSession"]] as const)("answers 503 with Retry-After when %s fails", async (_n, method) => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(CoreStore.prototype, method).mockImplementation(broken);
     for (const p of PATHS) {

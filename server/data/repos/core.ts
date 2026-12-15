@@ -9,6 +9,8 @@ import type { Db } from "../types";
 export type Row = Record<string, any>;
 export interface SessionInfo { id: string; created_at: string; last_seen_at: string | null; expires_at: string; label: string | null }
 export interface AuthRow { id: string; tier: string; exp: string; sid: string | null; created: string; seen: string | null }
+/** The session row with the person's role names, as one request answers them (authSession). */
+export interface AuthSession extends AuthRow { roles: string[] }
 
 export interface OutboxRow { id: string; person_id: string; subjects: string; stores_done: number; audit_done: number }
 export interface NewPerson { id: string; phone_hash: string | null; phone_enc: string | null; email_hash: string | null; email_enc: string | null; pin_salt: string | null; pin_hash: string | null; label: string | null; flags: string; created_at: string; eligible_from: string }
@@ -144,6 +146,23 @@ export class CoreStore {
       `SELECT p.id AS id, p.tier AS tier, s.expires_at AS exp, s.id AS sid, s.created_at AS created, s.last_seen_at AS seen
          FROM sessions s JOIN persons p ON p.id = s.person_id
         WHERE s.token_hash = ? AND p.deleted_at IS NULL`, [tokenHash]);
+  }
+  /**
+   * authRow and roleNames in one round trip (S-271). Every signed-in request starts with this check, and under a burst two queries per request kept
+   * the identity pool waiting: the server was idle while requests queued for a connection. Same answer as the two calls: role names once each in
+   * order, and the volunteer flag on the person row counts as a volunteer grant.
+   */
+  async authSession(tokenHash: string): Promise<AuthSession | undefined> {
+    const row = await this.db.get<AuthRow & { prole: string | null; rolelist: string | null }>(
+      `SELECT p.id AS id, p.tier AS tier, s.expires_at AS exp, s.id AS sid, s.created_at AS created, s.last_seen_at AS seen, p.role AS prole,
+              (SELECT GROUP_CONCAT(DISTINCT r.role) FROM roles r WHERE r.person_id = p.id) AS rolelist
+         FROM sessions s JOIN persons p ON p.id = s.person_id
+        WHERE s.token_hash = ? AND p.deleted_at IS NULL`, [tokenHash]);
+    if (!row) return undefined;
+    const { prole, rolelist, ...auth } = row;
+    const roles = rolelist ? [...new Set(rolelist.split(","))].sort() : [];
+    if (!roles.includes("volunteer") && prole === "volunteer") roles.push("volunteer");
+    return { ...auth, roles };
   }
   /** Slides the session: marks it seen and pushes the expiry out, never pulling it in. */
   async touch(tokenHash: string, seenIso: string, expiresIso: string): Promise<void> {
