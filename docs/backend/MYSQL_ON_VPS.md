@@ -135,6 +135,8 @@ systemctl daemon-reload && systemctl enable --now pp-mysql-backup-check.timer
 
 To stop: `systemctl disable --now pp-mysql-backup.timer`.
 
+**Installing the three timers in one step, and checking their age (S-273, wave 9).** `bash mysql/install-timers.sh --dry-run` prints every step (copy the seven units, `daemon-reload`, `enable --now` of the backup, check and log timers) and changes nothing; with no option it does the same. `sudo bash mysql/install-timers.sh --yes` does it; `--remove --yes` undoes it; `--unit-dir` and `--no-systemctl` copy into a throw-away folder. It is not run by any deploy. `bash mysql/backup-age.sh` prints how long ago the last backup and the last shipped log were made (the time written inside `LAST_SUCCESS`), and exits 1 when either is past its limit (`BACKUP_MAX_AGE_HOURS`, default 36; `BINLOG_MAX_AGE_MINUTES`, default 10), when a run failed, or when none is recorded. It checks the records on this server only: it does not prove that a copy exists anywhere else. A blank drill report is in `mysql/drills/RESTORE-DRILL-REPORT-SAMPLE-TEMPLATE.md`. Tests: tests/backend/backupTimers.test.ts (E2E-516, E2E-517).
+
 ### Point-in-time restore: shipping the binary logs
 
 For the target of decision D6 (lose at most 5 minutes) the logs must leave the server between two dumps. Set `BACKUP_COPY_HOOK` first (the same hook and settings file as the dumps), then as root:
