@@ -60,7 +60,6 @@ test.describe('moving existing photos to the stand-in store (S-259)', () => {
       return [...new Set(seen.map((s) => s.sha))].sort();
     };
     try {
-      await page.addInitScript(() => { const d = document.createElement('div'); void d; });
       console.log('STAND-IN STORE: a local folder stands in for the bucket; no cloud account or bucket exists.');
       const before = await show();
       expect(before.length).toBeGreaterThan(0);
