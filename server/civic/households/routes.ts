@@ -11,7 +11,7 @@ import { ENROL_CONTEXTS, createEnrolment, enrolQuota as enrolQuotaFn } from "../
 import householdInviteV1 from "./notices/household_invite.v1.json";
 import minorDependentV1 from "./notices/minor_dependent.v1.json";
 import signupV1 from "./notices/signup.v1.json";
-import grievanceOfficer from "./notices/grievance_officer.json";
+import { grievanceContact, withGrievanceContact } from "./notices/grievanceContact";
 
 /**
  * Households (S-21, S-22) and DPDP artefacts (S-44). All legal wording is DRAFT and needs counsel (DESIGN_2028 3.10).
@@ -176,14 +176,14 @@ householdRouter.use(express.json({ limit: "10kb" }));
 householdRouter.get("/notices/:purpose", (req, res) => {
   const n = getNotice(req.params.purpose, typeof req.query.version === "string" ? req.query.version : undefined);
   if (!n) return fail(res, 404, "unknown notice");
-  res.json(n);
+  res.json(withGrievanceContact(n)); // S-305: the contact line comes from the one setting
 });
-householdRouter.get("/grievance-officer", (_req, res) => { res.json(grievanceOfficer); });
+householdRouter.get("/grievance-officer", (_req, res) => { res.json(grievanceContact()); });
 householdRouter.get("/invites/:inviteId/notice", asyncRoute(async (req, res) => {
   await expireStaleInvites(Date.now());
   const inv = await st().inviteState(String(req.params.inviteId));
   if (!inv) return fail(res, 404, "invite not found");
-  res.json({ status: inv.status, expiresAt: inv.expires_at, notice: getNotice("household_invite") });
+  res.json({ status: inv.status, expiresAt: inv.expires_at, notice: withGrievanceContact(getNotice("household_invite")!) });
 }));
 
 householdRouter.use(requireAuth);
