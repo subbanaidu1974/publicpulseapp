@@ -148,6 +148,8 @@ describe("every timer in server/ is accounted for @E2E-322", () => {
     "server/civic/providers/smsgeneric.ts": "per call: request deadline",
     "server/civic/providers/util.ts": "per call: request deadline and sleep",
     "server/data/mysqlAdapter.ts": "per call: back-off sleep before a transaction retry",
+    "server/civic/media/scannerSim.ts": "per call: the simulated scanner waits MEDIA_SCANNER_SIM_DELAY_MS (tests only, refused in production)",
+    "server/media/s3Store.ts": "per call: the request deadline that aborts a hung object-store call",
     "server/data/readonly.ts": "per process: the deadline on one read of the optional read-only database, and the 1 s heartbeat that checks its lag (every server runs its own)",
   };
   it("lists exactly the files that start a timer", () => {
