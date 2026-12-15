@@ -104,7 +104,7 @@ export async function rehearse(o: RehearsalOptions): Promise<RehearsalResult> {
   const lines: string[] = [];
   const sub = (s: string) => { lines.push(s); log("   " + s); };
   const tables: TableCheck[] = [];
-  let windowMs = 0, ok = false, untouched = false, copyHash = "";
+  let windowMs = 0, ok: boolean, untouched: boolean, copyHash: string;
   try {
     for (const s of CUTOVER_STORES) {
       await admin.run(`CREATE DATABASE ${names[s]} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
