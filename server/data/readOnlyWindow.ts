@@ -42,6 +42,8 @@ export function readOnlyWindow(opts: { env?: NodeJS.ProcessEnv; retryAfterSecond
     if (!on) return next();
     res.setHeader("Retry-After", String(retry));
     res.setHeader("Cache-Control", "no-store");
-    res.status(503).json({ error: "read_only_window", code: "read_only_window", message: "The service is read-only for a short maintenance window. Nothing was saved; try again in a few minutes.", retry_after_seconds: retry });
+    const notice = "The service is read-only for a short maintenance window. Nothing was saved; try again in a few minutes.";
+    // degraded / shed / notice_*: the fields the browser already shows as a notice with a retry countdown (src/lib/degraded.ts, S-256 window flow)
+    res.status(503).json({ error: "read_only_window", code: "read_only_window", message: notice, retry_after_seconds: retry, degraded: true, shed: "read_only_window", notice_en: notice, notice_te: "కొద్దిసేపు నిర్వహణ కారణంగా సేవ చదవడానికి మాత్రమే. ఏదీ సేవ్ కాలేదు; కొన్ని నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి." });
   };
 }

@@ -45,6 +45,19 @@ export function parsePage(query: Record<string, unknown>, list: string, shape: C
   return { limit: n, after: decodeCursor(list, shape, cursor) };
 }
 
+/** Order two sort keys of one list: strings and numbers compare by value, key part by key part. */
+export function cmpKey(a: CursorKey, b: CursorKey): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return a.length - b.length;
+}
+
+/** Page a list that is already in memory and already sorted (`order` says how): the rows after the cursor, `limit` of them, and the next cursor. */
+export function pageFrom<T>(sorted: T[], page: Page, list: string, keyOf: (row: T) => CursorKey, order: "asc" | "desc" = "asc"): { rows: T[]; next_cursor: string | null } {
+  const after = page.after;
+  const rest = after ? sorted.filter((r) => (order === "asc" ? cmpKey(keyOf(r), after) > 0 : cmpKey(keyOf(r), after) < 0)) : sorted;
+  return pageOf(rest.slice(0, page.limit + 1), page, list, keyOf);
+}
+
 /** `rows` is what the store returned when asked for `page.limit + 1` rows after `page.after`. */
 export function pageOf<T>(rows: T[], page: Page, list: string, keyOf: (row: T) => CursorKey): { rows: T[]; next_cursor: string | null } {
   const shown = rows.slice(0, page.limit);

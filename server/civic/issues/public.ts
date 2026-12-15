@@ -9,7 +9,8 @@ import { issuesDb } from "../core/asyncBridge";
 import { IssueCore, type IssueRow } from "../../data/repos/issueCore";
 import { IssueReads } from "../../data/repos/issueReads";
 import { CATEGORY_LIST, TRUST_TIERS } from "./categories";
-import { HttpError, clock } from "./service";
+import { HttpError, clock, pageQuery } from "./service";
+import { pageFrom } from "../../http/paging";
 import type { Db } from "../../data/types";
 import { officialReplyFor } from "../representatives/store";
 import { assistedVisible } from "../assisted/config";
@@ -322,17 +323,21 @@ async function ownerBase(i: IssueRow, place: PlaceResolver) {
 }
 
 /** The caller's own reports (visible, held and taken down), newest first. */
-export async function myReports(personId: string, now = clock.now()) {
+export async function myReports(personId: string, now = clock.now(), query: Record<string, unknown> = {}) {
+  // S-277: with `limit` or `cursor` the list is paged (the same newest-first order) and `next_cursor` is added; without, every report of the caller is sent as before.
+  const page = pageQuery(query, "my-issues", ["string", "string"]);
   const place = createPlaceResolverAsync(now);
   const core = new IssueCore(issuesDb());
   const items = [];
-  for (const i of await ownedRows(personId)) {
+  const owned = (await ownedRows(personId)).sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1));
+  const cut = page ? pageFrom(owned, page, "my-issues", (i) => [i.created_at, i.id], "desc") : null;
+  for (const i of cut ? cut.rows : owned) {
     const { description_en, description_te, ...rest } = await ownerBase(i, place);
     const text = description_en ?? description_te ?? "";
     items.push({ ...rest, snippet: text.length > 160 ? text.slice(0, 157) + "..." : text, support: await core.support(i.id) });
   }
   items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1));
-  return { items };
+  return { items, ...(cut ? { next_cursor: cut.next_cursor } : {}) };
 }
 
 /** One of the caller's own reports in full. 404 for anything the caller did not report (never says whether it exists). */

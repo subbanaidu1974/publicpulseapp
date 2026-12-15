@@ -32,6 +32,8 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
     } catch (e) { fail(e); }
   };
   const pid = (req: Request) => req.person!.id;
+  /** A `limit` that is not 1..200 and no cursor: this list has always clamped it, so it is not an error here (S-277: only a request that pages is held to the page rules). */
+  const oldLimit = (q: Request["query"]): Request["query"] => (q.cursor === undefined && !(typeof q.limit === "string" && /^[1-9]\d{0,2}$/.test(q.limit) && Number(q.limit) <= 200) ? { ...q, limit: undefined } : q);
 
   // Public: identical for every caller, no reporter identity, no auth dependence.
   // Filters: village, mandal, district, constituency (LGD codes), category, status. Cursor: `cursor` (or legacy `since`) = last seq seen;
@@ -68,9 +70,9 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   // UI-friendly aliases: {term, action: add|remove, list?} proposes a change; /moderation/lexicon/:id/review {decision: approve|reject}.
   r.post("/moderation/lexicon", auth, wrap((req, res) => { res.status(201); return cur.proposeChange(pid(req), { op: req.body?.action === "remove" ? "retire" : "add", list: req.body?.list ?? "abuse.en", term: req.body?.term, note: req.body?.note }); }));
   r.post("/moderation/lexicon/:id/review", auth, wrap(req => cur.reviewChange(pid(req), req.params.id, String(req.body?.decision))));
-  r.get("/officer/queue", auth, wrap(req => svc.officerQueue(pid(req), Number(req.query.limit) || 100)));
+  r.get("/officer/queue", auth, wrap(req => svc.officerQueue(pid(req), Number(req.query.limit) || 100, svc.pageQuery(oldLimit(req.query), "officer-queue", ["string", "string"]))));
   r.post("/:id/escalate", auth, wrap(req => svc.moderate(req.params.id, pid(req), "escalate", svc.clock.now(), typeof req.body?.note === "string" ? req.body.note : undefined)));
-  r.get("/moderation/lexicon/changes", auth, wrap(req => cur.listChanges(pid(req), req.query.status as string | undefined)));
+  r.get("/moderation/lexicon/changes", auth, wrap(req => cur.listChanges(pid(req), req.query.status as string | undefined, req.query)));
   r.post("/moderation/lexicon/changes", auth, wrap((req, res) => { res.status(201); return cur.proposeChange(pid(req), req.body ?? {}); }));
   r.post("/moderation/lexicon/changes/:id/review", auth, wrap(req => cur.reviewChange(pid(req), req.params.id, String(req.body?.decision))));
 
@@ -128,7 +130,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   r.post("/:id/moderate", auth, wrap(req => svc.moderate(req.params.id, pid(req), String(req.body?.decision), svc.clock.now(), typeof req.body?.note === "string" ? req.body.note : undefined)));
   r.post("/:id/rebuttal", auth, wrap((req, res) => { res.status(201); return svc.rebuttal(req.params.id, pid(req), req.body?.text); }));
   // Owner view (S-157): the caller's own reports including held / taken-down ones, with the moderation class and whether an appeal can be filed.
-  r.get("/mine", auth, wrap(req => pub.myReports(pid(req))));
+  r.get("/mine", auth, wrap(req => pub.myReports(pid(req), undefined, req.query)));
   r.get("/mine/:id", auth, wrap(req => pub.myReport(pid(req), req.params.id)));
   // Public detail (no reporter identity). Registered last so it never shadows the fixed paths above.
   r.get("/:id", wrap((req, res) => { res.set("Cache-Control", "public, max-age=30"); return pub.publicIssue(req.params.id); }));

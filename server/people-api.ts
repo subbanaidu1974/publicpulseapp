@@ -21,6 +21,7 @@ import type { ElectionType, StateCode } from "../src/lib/states";
 import { auditAsync, getKeys, registerMigration, requireRole } from "./civic/core";
 import { identityDb } from "./civic/core/asyncBridge";
 import { asyncRoute } from "./data/http";
+import { PageError, pageOf, parsePage } from "./http/paging";
 import { PeopleRequests } from "./data/repos/peopleRequests";
 import { rateLimiter, sharedLimit } from "./security";
 import { windowState } from "./window";
@@ -209,7 +210,11 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
 
   router.get("/people/admin/requests", requireRole("admin"), asyncRoute(async (req, res) => {
     const status = str(req.query.status, 10);
-    const list = (await repo().listRequests(status)) as unknown as Record<string, unknown>[];
+    // S-277: with `limit` or `cursor` the list is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 200).
+    let page;
+    try { page = parsePage(req.query, "people-requests", ["string", "string"]); } catch (e) { if (e instanceof PageError) return err(res, 400, e.message, e.code); throw e; }
+    const cut = page && pageOf(await repo().listRequestsAfter(status, page.after as [string, string] | null, page.limit + 1), page, "people-requests", (r) => [r.created_at, r.id]);
+    const list = (cut ? cut.rows : await repo().listRequests(status)) as unknown as Record<string, unknown>[];
     const now = Date.now();
     const out = list.map(r => {
       let contact: string | null;
@@ -218,7 +223,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
       return { ...rest, contact, overdue: r.status === "open" && Date.parse(String(r.sla_due)) < now };
     });
     res.set("Cache-Control", "no-store");
-    res.json({ requests: out, takedowns: await repo().listTakedowns() });
+    res.json({ requests: out, takedowns: await repo().listTakedowns(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
   }));
 
   router.post("/people/admin/requests/:id/resolve", requireRole("admin"), asyncRoute(async (req, res) => {

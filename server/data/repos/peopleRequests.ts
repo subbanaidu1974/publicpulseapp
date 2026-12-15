@@ -23,6 +23,13 @@ export class PeopleRequests {
     return status ? this.db.all<PeopleRequestRow>("SELECT * FROM people_requests WHERE status = ? ORDER BY created_at DESC LIMIT 200", [status])
       : this.db.all<PeopleRequestRow>("SELECT * FROM people_requests ORDER BY created_at DESC LIMIT 200");
   }
+  /** One page, newest first, for the admin list (S-277): `after` is the [created_at, id] of the last row of the page before. Ask for limit + 1 to know whether there is more. */
+  listRequestsAfter(status: string | undefined, after: [string, string] | null, n: number): Promise<PeopleRequestRow[]> {
+    const lim = Math.max(1, Math.min(1000, Math.floor(n)));
+    const where = [...(status ? ["status = ?"] : []), ...(after ? ["(created_at < ? OR (created_at = ? AND id < ?))"] : [])];
+    const params = [...(status ? [status] : []), ...(after ? [after[0], after[0], after[1]] : [])];
+    return this.db.all<PeopleRequestRow>(`SELECT * FROM people_requests${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY created_at DESC, id DESC LIMIT ${lim}`, params);
+  }
   async closeRequest(id: string, status: "resolved" | "rejected", at: string, resolution: string | null): Promise<void> {
     await this.db.run("UPDATE people_requests SET status = ?, resolved_at = ?, resolution = ? WHERE id = ?", [status, at, resolution, id]);
   }

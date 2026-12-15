@@ -28,6 +28,7 @@ import { createRefreshRouter } from "./refresh";
 import { createCountdayRouter } from "./countday/router";
 import { createAnalyticsRouter } from "./analytics-api";
 import { createHistoryRouter } from "./history/api";
+import { isDbBusy, sendBusy } from "./http/busy";
 
 export interface DatasetStatus {
   name: string;
@@ -388,6 +389,7 @@ export function createApiRouter(data: Datasets, opts: { baseDir?: string } = {})
   // Catch-all error handler: JSON only, never a stack trace
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (isDbBusy(err)) return sendBusy(res, err); // S-302: no database connection became free in time: 503 + Retry-After
     if (err instanceof ApiError) return res.status(err.status).json({ error: err.message, code: err.code });
     const status = (err as { status?: number })?.status;
     if (typeof status === "number" && status >= 400 && status < 500) {
