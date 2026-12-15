@@ -12,6 +12,7 @@ import { isDevAttestationVerifier } from "./identity/network";
 import { getSmsGateway } from "./providers/sms";
 import { isDevMailProvider } from "./providers/mail";
 import { awsRoleConfigProblems } from "./providers/install";
+import { assertPilotLimits } from "./identity/pilot";
 import { strictContactProblem } from "./households/notices/grievanceContact";
 
 export const isProductionEnv = (): boolean => process.env.NODE_ENV === "production" || process.env.CIVIC_ENV === "production";
@@ -99,6 +100,7 @@ export function productionProblems(): string[] {
 }
 
 export function assertProductionSafe(): void {
+  assertPilotLimits(); // S-308: refuses a start whose pilot settings are unusable (more than 3 mandals, no invitation file); no-op while the switch is off
   if (!isProductionEnv()) {
     if (process.env.NODE_ENV === undefined && process.env.CIVIC_ENV === undefined && !process.env.VITEST) {
       console.warn("[civic] WARNING: NODE_ENV is not set; running with DEV defaults (dev keys, dev SMS, demo data). Set NODE_ENV=production for a real deployment.");

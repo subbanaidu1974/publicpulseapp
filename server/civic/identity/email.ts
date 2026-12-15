@@ -30,6 +30,7 @@ import {
 } from "./service";
 import type { PersonRow } from "./service";
 import { capScale, requestContext, sourceKey } from "./network";
+import { PILOT_NOTICE, pilotVerdict } from "./pilot";
 
 const MIN = 60 * 1000;
 const DAY = 86_400_000;
@@ -103,6 +104,7 @@ async function requestEmailCode(req: Request, res: Response, purpose: "signup" |
   const email = normalizeEmail(req.body?.email);
   if (!email) return fail(res, 400, "enter a valid email address");
   if (purpose === "signup" && isBlockedEmailDomain(email)) return fail(res, 400, "this kind of email address cannot be used to sign up; use a regular email address", { code: "email_domain_blocked" });
+  if (purpose === "signup") { const v = pilotVerdict({ email }); if (v.allowed === false) return fail(res, 403, "sign-up is limited to invited residents in the pilot mandals", { code: "pilot_closed", reason: v.reason, ...PILOT_NOTICE }); } // S-308
   const key = emailKey(email);
   const ctx = await requestContext(req);
   for (const k of networkKeys(ctx.ip, ctx.asn)) {
