@@ -17,6 +17,9 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        # the document tests (E2E-610, E2E-614) check the commits the documents cite, so the history is needed
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.13
