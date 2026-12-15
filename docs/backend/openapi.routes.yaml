@@ -1446,7 +1446,7 @@ paths:
       x-auth: "public"
       x-source: "server/civic/households/routes.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"acknowledgeWithinDays":{"type":"integer"},"email":{"type":"string"},"languages":{"type":"array","items":{"type":"string"}},"name":{"type":"string"},"postalAddress":{"type":"string"},"resolveWithinDays":{"type":"integer"},"status":{"type":"string"}},"required":["acknowledgeWithinDays","email","languages","name","postalAddress","resolveWithinDays","status"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"acknowledgeWithinDays":{"type":"integer"},"appointed":{"type":"boolean"},"email":{"nullable":true},"languages":{"type":"array","items":{"type":"string"}},"name":{"nullable":true},"postalAddress":{"nullable":true},"resolveWithinDays":{"type":"integer"},"status":{"type":"string"}},"required":["acknowledgeWithinDays","appointed","email","languages","name","postalAddress","resolveWithinDays","status"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/households/invites/{inviteId}/notice":
     get:
@@ -1458,7 +1458,7 @@ paths:
       parameters:
         - { name: inviteId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"expiresAt":{"type":"integer"},"notice":{"type":"object","properties":{"purpose":{"type":"string"},"status":{"type":"string"},"text":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"title":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"version":{"type":"string"}},"required":["purpose","status","text","title","version"],"additionalProperties":false},"status":{"type":"string"}},"required":["expiresAt","notice","status"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"expiresAt":{"type":"integer"},"notice":{"type":"object","properties":{"grievance":{"type":"object","properties":{"appointed":{"type":"boolean"}},"required":["appointed"],"additionalProperties":false},"purpose":{"type":"string"},"status":{"type":"string"},"text":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"title":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"version":{"type":"string"}},"required":["grievance","purpose","status","text","title","version"],"additionalProperties":false},"status":{"type":"string"}},"required":["expiresAt","notice","status"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/households/invites/accept":
     post:
@@ -1535,7 +1535,7 @@ paths:
       parameters:
         - { name: purpose, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"purpose":{"type":"string"},"status":{"type":"string"},"text":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"title":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"version":{"type":"string"}},"required":["purpose","status","text","title","version"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"grievance":{"type":"object","properties":{"appointed":{"type":"boolean"}},"required":["appointed"],"additionalProperties":false},"purpose":{"type":"string"},"status":{"type":"string"},"text":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"title":{"type":"object","properties":{"en":{"type":"string"},"te":{"type":"string"}},"required":["en","te"],"additionalProperties":false},"version":{"type":"string"}},"required":["grievance","purpose","status","text","title","version"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/households/transfer-head":
     post:
