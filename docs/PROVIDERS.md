@@ -247,3 +247,19 @@ The transport mapping (auth scheme, endpoints, field names, error taxonomy, rate
 - **Availability vs safety:** the key provider chooses safety (fail closed); SMS and number intelligence choose availability (quiet failure, reduced trust). That asymmetry is intentional.
 - **Clear number to the intelligence vendor** is unavoidable; the contract minimizes what accompanies it and requires TLS.
 - **Dev stand-ins:** production refuses the dev key, SMS, number-intelligence and attestation providers, an HTTP witness without `CIVIC_ANCHOR_SECRET`, half-configured provider URLs, non-https provider URLs, and SMS templates without DLT ids (tests in `tests/civic/providers/guards.providers.test.ts`).
+
+## 9. Owner commands and drills built in wave 9 (S-179, S-174): none has been run against a real service
+
+All commands live in `server/civic/providers/tools/`. Agents never run them against a real domain, mail vendor or key service.
+
+| Command | What it does | Refuses when |
+|---|---|---|
+| `npx tsx server/civic/providers/tools/mailDnsCheck.ts <domain> --selector <name> [--spf-include <host>] [--json]` | Reads the SPF, DKIM and DMARC records of the sending domain and says ok, warning, missing or malformed for each (one SPF record, a closing `all`, at most 10 lookups, a DMARC policy, a usable DKIM key). Reads public DNS only. Exit 0 only when everything is ok. | no domain given; a DNS fault is an error, never "missing". DKIM is not checked unless a selector is given (the mail vendor's dashboard names its selectors; check them against the vendor's own documents). |
+| `npx tsx server/civic/providers/tools/mailDeliverability.ts --yes-send-real-mail --to <address> ... (or --to-file <file>)` | Sends one plain test message (no code in it) through the Brevo adapter to the addresses the OWNER lists, then prints a report of counts only. The owner then opens each inbox and checks the headers show SPF, DKIM and DMARC as pass. | the flag is missing; `CIVIC_BREVO_API_KEY` or `CIVIC_BREVO_SENDER_EMAIL` is not set; no address list; more than 10 addresses; an entry that is not a plain address. The daily cap still applies. |
+| `npx tsx server/civic/providers/tools/keyDrill.ts rotation|breakglass [--out <file>]` | Drill of key rotation (dual read, migrate, outage during rotation, retire, restart) or of break-glass (reason, two other admins, single use, expiry, zeroizing, audit) against the LOCAL FAKE key service. Its record is headed SIMULATED. | `CIVIC_KMS_URL` or `CIVIC_AWS_KMS_KEY_ID` is set (it would not be the fake service); an `--out` name without SIMULATED. |
+
+The first records are in `docs/decisions/S-64-SIMULATED-rotation-drill-record.md` and `S-64-SIMULATED-breakglass-drill-record.md`. They prove the code paths on SYNTHETIC data; they are not the real drill S-174 needs.
+
+**Key contract against a real key service.** `tests/civic/providers/awskms.real.contract.test.ts` runs the whole key contract suite against a real key service only when `CIVIC_KMS_CONTRACT_REAL=1` and `CIVIC_AWS_KMS_KEY_ID`, `CIVIC_AWS_KMS_REGION`, `CIVIC_AWS_ROLE_ARN` and `CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE` are set and no static AWS keys are present. Otherwise it reports the run as skipped, with the reason in its title. It is the owner's step after the role exists.
+
+**Policy templates (nothing applied).** `docs/decisions/S-64-iam-role-policy.TEMPLATE.json` is a role limited to `kms:Encrypt` and `kms:Decrypt` on one key; `docs/decisions/S-64-iam-trust-policy.TEMPLATE.json` is the trust policy that lets only the app workload assume it by web identity. Placeholders in angle brackets are for the owner to fill from their own account; the key's own key policy must also allow the role (not templated here). Check both against the cloud provider's current documents and counsel's advice on provider location before use.

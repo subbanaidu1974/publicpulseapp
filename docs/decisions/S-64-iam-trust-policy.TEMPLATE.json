@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Id": "TEMPLATE-not-applied-trust-policy-letting-only-the-app-workload-assume-the-role",
+  "Statement": [
+    {
+      "Sid": "AppWorkloadAssumesTheRoleByWebIdentity",
+      "Effect": "Allow",
+      "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<OIDC_PROVIDER_HOST>" },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "<OIDC_PROVIDER_HOST>:aud": "<AUDIENCE_THE_APP_TOKEN_IS_ISSUED_FOR>",
+          "<OIDC_PROVIDER_HOST>:sub": "<SUBJECT_OF_THE_APP_WORKLOAD>"
+        }
+      }
+    }
+  ]
+}
