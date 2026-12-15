@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { expect, request as pwRequest, test, type Page } from '@playwright/test';
-import { API, bearer, enrolAdmin, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
 import { clickMediaNav, openCivic } from './civic-helpers';
 import { startMediaServer, type MediaServer } from './fixtures/media/server';
 
@@ -34,8 +34,6 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const api = await pwRequest.newContext({ baseURL: server.url });
     const a = await seedPerson(api, [{ role: 'admin' }]);
     const b = await seedPerson(api, [{ role: 'admin' }]);
-    const totpA = await enrolAdmin(api, a.token);
-    await enrolAdmin(api, b.token);
 
     // the clip goes up through the real routes (the screen takes a link, not a file) and is registered as a library video
     const bytes = clip(30);
@@ -44,7 +42,7 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const ticket = await t.json();
     expect((await api.put(ticket.url, { headers: ticket.headers, data: bytes })).status()).toBe(200);
     expect((await api.post(`${M}/uploads/${ticket.upload_id}/complete`, { headers: bearer(a.token) })).status()).toBe(200);
-    const reg = await api.post(`${M}/admin/library-videos`, { headers: { ...bearer(a.token), 'x-totp-code': await totpA.next() }, data: { title_en: TITLE, credit: 'People Pulse, SAMPLE, 2026', confirm_neutral: true, confirm_rights: true, media_id: ticket.upload_id } });
+    const reg = await api.post(`${M}/admin/library-videos`, { headers: { ...bearer(a.token) }, data: { title_en: TITLE, credit: 'People Pulse, SAMPLE, 2026', confirm_neutral: true, confirm_rights: true, media_id: ticket.upload_id } });
     expect(reg.status(), await reg.text()).toBe(201);
 
     const ctxA = await browser.newContext({ baseURL: server.url, viewport: { width: 1280, height: 720 } });

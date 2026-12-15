@@ -229,10 +229,11 @@ export class S3ObjectStore implements ObjectStore {
     const out: { key: string; uploadId: string; initiatedAt: string }[] = [];
     let marker: Record<string, string> = {};
     for (;;) {
-      const res: Response = await this.send("listMultipart", "GET", "", { query: { uploads: "", prefix: prefix + "/", ...marker } });
+      const res: Response = await this.send("listMultipart", "GET", "", { query: { uploads: "", ...marker } });
       if (!res.ok) await this.fail("listMultipart", res);
       const xml = await res.text();
-      for (const b of blocks(xml, "Upload")) out.push({ key: tag(b, "Key")!, uploadId: tag(b, "UploadId")!, initiatedAt: new Date(tag(b, "Initiated")!).toISOString() });
+      // every open upload is listed and narrowed here: MinIO matches a multipart listing only on an exact key or no prefix at all (seen on the bundled image)
+      for (const b of blocks(xml, "Upload")) if (tag(b, "Key")!.startsWith(prefix + "/")) out.push({ key: tag(b, "Key")!, uploadId: tag(b, "UploadId")!, initiatedAt: new Date(tag(b, "Initiated")!).toISOString() });
       if (tag(xml, "IsTruncated") !== "true") return out;
       const next = tag(xml, "NextKeyMarker"), id = tag(xml, "NextUploadIdMarker");
       if (!next) throw new S3Error("listMultipart", res.status, "truncated_without_marker");

@@ -24,7 +24,7 @@ const MB = 1024 * 1024;
 const env = {
   MEDIA_OBJECT_STORE: "s3", MEDIA_S3_ENDPOINT: endpoint ?? "", MEDIA_S3_BUCKET: bucket, MEDIA_S3_ACCESS_KEY_ID: process.env.MEDIA_TEST_S3_ACCESS_KEY_ID ?? "",
   MEDIA_S3_SECRET_ACCESS_KEY: process.env.MEDIA_TEST_S3_SECRET_ACCESS_KEY ?? "", MEDIA_S3_SSE: process.env.MEDIA_TEST_S3_SSE ?? "", MEDIA_S3_PART_BYTES: String(5 * MB),
-  MEDIA_UPLOADS_ENABLED: "1", MEDIA_MULTIPART_UPLOADS: "1",
+  MEDIA_UPLOADS_ENABLED: "1", MEDIA_MULTIPART_UPLOADS: "1", MEDIA_MAX_BYTES_VIDEO_POSTER: String(64 * MB),
 };
 const saved = { ...process.env };
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
