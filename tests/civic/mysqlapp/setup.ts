@@ -93,7 +93,8 @@ class FreshDb implements Db {
 }
 
 const run = inject("mysqlRun");
-const dbs = Object.fromEntries(STORES.map((s) => [s, new FreshDb(s, new MysqlDb({ ...serverConfig(url), database: databaseName(run, worker, s), poolSize: 4 }))])) as Record<Store, FreshDb>;
+// The 10 s connection wait deadline (S-302) is off here: the fake-clock job test advances 25 hours at once, which would fire the deadline of every queued call. The deadline has its own tests (tests/backend/dbDeadline.test.ts).
+const dbs = Object.fromEntries(STORES.map((s) => [s, new FreshDb(s, new MysqlDb({ ...serverConfig(url), database: databaseName(run, worker, s), poolSize: 4, waitMs: 0 }))])) as Record<Store, FreshDb>;
 /** What the application is given: a new object after every reset, as resetDbForTests gives on SQLite (code remembers per handle what it has written). */
 const handle = (d: FreshDb): Db => ({
   engine: d.engine, get: (sql, p) => d.get(sql, p), all: (sql, p) => d.all(sql, p), run: (sql, p) => d.run(sql, p), exec: (sql) => d.exec(sql),
