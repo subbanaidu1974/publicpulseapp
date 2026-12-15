@@ -9,7 +9,9 @@
 #   APP_IMAGE=people-pulse:<commit> bash deploy/mysql/drills/rehearse.sh pitr       dump, logs shipped on the real 4 minute interval, the
 #                                                                                   server lost just before the next run, and the restore from
 #                                                                                   the copies only: what was lost, and how long it took (D6)
-# Env: DRILL_SHIP_SECONDS (pitr: seconds between log runs, default 240), DRILL_PORT (app, default 3205), DRILL_ROWS (rows added to each database before the timed restore, default 100000), KEEP=1.
+# Env: DRILL_RECORD_DIR (pitr: a folder; the timed result is written there as a record headed SIMULATED), DRILL_S3=1 (pitr: the second place is an
+# S3-compatible store reached by mysql/copy-hook-s3.sh and fetched back by s3-fetch.sh, from the S3_COPY_* settings; for a MinIO on THIS machine that
+# proves the scripts and is not an off-server copy), DRILL_SHIP_SECONDS (pitr: seconds between log runs, default 240), DRILL_PORT (app, default 3205), DRILL_ROWS (rows added to each database before the timed restore, default 100000), KEEP=1.
 # The server and the users job of this checkout are built here (npx esbuild) and mounted over the image's copies; DRILL_SERVER_SRC names
 # another source tree for the server.
 set -euo pipefail
@@ -186,9 +188,17 @@ if [ "$MODE" = pitr ]; then
   SHIP=${DRILL_SHIP_SECONDS:-240}
   OFF=$WORK/offsite
   mkdir -p "$OFF"
-  printf '#!/usr/bin/env bash\ncp "$1" "%s/"\n' "$OFF" >"$WORK/copy-hook.sh"
-  chmod +x "$WORK/copy-hook.sh"
-  export BACKUP_COPY_HOOK=$WORK/copy-hook.sh
+  if [ -n "${DRILL_S3:-}" ]; then
+    : "${S3_COPY_ENDPOINT:?DRILL_S3 needs the S3_COPY_* settings}"
+    export S3_COPY_ENDPOINT S3_COPY_BUCKET S3_COPY_PREFIX S3_COPY_REGION S3_COPY_ACCESS_KEY S3_COPY_SECRET_KEY S3_COPY_ACCESS_KEY_FILE S3_COPY_SECRET_KEY_FILE
+    export BACKUP_COPY_HOOK=$REPO/deploy/mysql/copy-hook-s3.sh
+    PLACE=minio
+  else
+    printf '#!/usr/bin/env bash\ncp "$1" "%s/"\n' "$OFF" >"$WORK/copy-hook.sh"
+    chmod +x "$WORK/copy-hook.sh"
+    export BACKUP_COPY_HOOK=$WORK/copy-hook.sh
+    PLACE=local-folder
+  fi
   step "$ROWS added rows per database, a heartbeat table, rows an accident will delete"
   for s in identity issues survey audit; do
     sql mysql "SET SESSION cte_max_recursion_depth = 10000000; CREATE TABLE pp_$s.drill_pad (id INT PRIMARY KEY, body VARCHAR(600)) ENGINE=InnoDB; INSERT INTO pp_$s.drill_pad WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $ROWS) SELECT i, REPEAT(SHA2(i, 512), 4) FROM n"
@@ -196,6 +206,7 @@ if [ "$MODE" = pitr ]; then
   sql mysql "CREATE TABLE pp_identity.drill_beat (id INT AUTO_INCREMENT PRIMARY KEY, t DATETIME(6) NOT NULL) ENGINE=InnoDB; CREATE TABLE pp_identity.drill_keep (id INT PRIMARY KEY) ENGINE=InnoDB; INSERT INTO pp_identity.drill_keep VALUES (1), (2), (3)"
   step "dump and app volume, copied off the server"
   bash mysql/app-volume.sh save "$OFF" >/dev/null
+  [ -z "${DRILL_S3:-}" ] || "$BACKUP_COPY_HOOK" "$OFF"/pp-app-*.tar.gz.enc
   t=$(now); bash mysql/backup-run.sh; echo "scheduled backup run: $(since "$t") s"
   ( while [ ! -e "$WORK/stop-beat" ]; do sql mysql "INSERT INTO pp_identity.drill_beat (t) VALUES (UTC_TIMESTAMP(6))" >/dev/null 2>&1 || true; sleep 1; done ) &
   BEAT=$!
@@ -221,6 +232,10 @@ if [ "$MODE" = pitr ]; then
   dc down >/dev/null 2>&1
   docker volume rm "${PROJECT}_pulse-mysql" "${PROJECT}_pulse-data" >/dev/null
   rm -rf mysql/dumps mysql/binlogs # the copies on the lost server
+  if [ -n "${DRILL_S3:-}" ]; then
+    rm -rf "$OFF"; mkdir -p "$OFF" # the only copies left are in the bucket: fetch them (part of the recovery time)
+    t=$(now); bash "$REPO/deploy/mysql/drills/s3-fetch.sh" "$OFF"; echo "fetched from the bucket: $(since "$t") s"
+  fi
   restore_to() { # restore_to <until>
     dc up -d --wait mysql >/dev/null
     bash mysql/pitr.sh "$OFF"/pp-2*.sql.gz.enc "$OFF" "$1"
@@ -236,6 +251,9 @@ if [ "$MODE" = pitr ]; then
   lost=$(sql mysql "SELECT ROUND(TIMESTAMPDIFF(MICROSECOND, MAX(t), '$LOST_AT') / 1000000, 1) FROM pp_identity.drill_beat")
   echo "D6 MEASURED: lost the last $lost s of changes (target 300), recovered in $rto s (target 3600)"
   [ "$(sql mysql 'SELECT COUNT(*) FROM pp_identity.drill_keep')" = 0 ] || fail "latest must include the accident"
+  if [ -n "${DRILL_RECORD_DIR:-}" ]; then
+    node "$REPO/deploy/mysql/drills/drill-record.mjs" "$DRILL_RECORD_DIR" "$lost" "$rto" "$PLACE" "$SHIP" "$ROWS"
+  fi
   awk -v l="$lost" -v r="$rto" 'BEGIN { exit !(l <= 300 && r <= 3600) }' || fail "D6 is not met"
   step "restore to just before the accident"
   dc down >/dev/null 2>&1
