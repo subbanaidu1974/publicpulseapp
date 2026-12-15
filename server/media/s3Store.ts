@@ -8,6 +8,8 @@
  * caller keeps the row and tries again.
  */
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { checkKey, type ObjectHead, type ObjectStore, type Presigned, type PresignGet, type PresignPut } from "./objectStore";
 
 export interface S3Config {
@@ -90,7 +92,8 @@ export class S3ObjectStore implements ObjectStore {
     return { signature: hmac(signingKey, toSign).toString("hex"), signedHeaders, scope };
   }
 
-  private async send(op: string, method: string, key: string, opts: { query?: Record<string, string>; headers?: Record<string, string>; body?: Buffer | string } = {}): Promise<Response> {
+  /** `streaming`: the timeout covers the wait for the answer only, not the time the caller takes to read the body (a long video range). */
+  private async send(op: string, method: string, key: string, opts: { query?: Record<string, string>; headers?: Record<string, string>; body?: Buffer | string; streaming?: boolean } = {}): Promise<Response> {
     const t = this.target(key);
     const body = opts.body === undefined ? undefined : Buffer.from(opts.body);
     const hash = sha256hex(body ?? "");
@@ -99,9 +102,11 @@ export class S3ObjectStore implements ObjectStore {
     const query = canonicalQuery(opts.query ?? {});
     const s = this.signature(method, t.path, query, { ...headers, host: t.host }, hash, amzDate);
     headers.authorization = `AWS4-HMAC-SHA256 Credential=${this.c.accessKeyId}/${s.scope}, SignedHeaders=${s.signedHeaders}, Signature=${s.signature}`;
+    const abort = opts.streaming ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), this.c.timeoutMs) : null;
     try {
-      return await fetch(`${t.origin}${t.path}${query ? "?" + query : ""}`, { method, headers, body: body ? new Uint8Array(body) : undefined, redirect: "error", signal: AbortSignal.timeout(this.c.timeoutMs) });
-    } catch { throw new S3Error(op, 0, "unreachable"); }
+      return await fetch(`${t.origin}${t.path}${query ? "?" + query : ""}`, { method, headers, body: body ? new Uint8Array(body) : undefined, redirect: "error", signal: abort ? abort.signal : AbortSignal.timeout(this.c.timeoutMs) });
+    } catch { throw new S3Error(op, 0, "unreachable"); } finally { if (timer) clearTimeout(timer); }
   }
 
   private async fail(op: string, res: Response): Promise<never> {
@@ -194,6 +199,17 @@ export class S3ObjectStore implements ObjectStore {
     const code = tag(await res.text(), "Code");
     if (res.status === 404 && code !== "NoSuchBucket") return null;
     throw new S3Error("get", res.status, code ?? "error");
+  }
+
+  /** A `Range` request for these bytes only; the body is streamed to the caller and never gathered. */
+  async getRange(key: string, start: number, end: number): Promise<Readable | null> {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) throw new RangeError("not a byte range");
+    const res = await this.send("getRange", "GET", checkKey(key), { headers: { range: `bytes=${start}-${end}` }, streaming: true });
+    if (res.status === 206 && res.body) return Readable.fromWeb(res.body as unknown as NodeReadableStream);
+    if (res.status === 200) { await res.body?.cancel().catch(() => undefined); throw new S3Error("getRange", 200, "range_ignored"); } // the store sent the whole object: not passed on as the range
+    const code = tag(await res.text(), "Code");
+    if (res.status === 404 && code !== "NoSuchBucket") return null;
+    throw new S3Error("getRange", res.status, code ?? "error");
   }
 
   async head(key: string): Promise<ObjectHead | null> {

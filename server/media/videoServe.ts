@@ -23,6 +23,7 @@ import { contentDb } from "./db";
 import { CaptionRepo, LibraryRepo, MediaRepo } from "./repo";
 import { hasContent } from "./purge";
 import { objectStore } from "./storeSelect";
+import { bufferObject, storedObject, type RangedObject, type SendOptions } from "./range";
 import { PLAYLIST_NAME, POSTER_NAME, RENDITIONS } from "./transcode/args";
 import { renditionKey } from "./transcode/queue";
 
@@ -126,14 +127,14 @@ export async function decorate(items: MemberItem[]): Promise<MemberItem[]> {
 
 const missing = () => new MediaError(404, "no such media", { code: "not_found" });
 
-interface Served { data: Buffer; type: string }
+interface Served { obj: RangedObject; type: string }
 async function fileFor(videoId: string, name: string, label: string | null): Promise<Served> {
   const db = await contentDb();
   const caption = label === null ? /^captions-(en|te)\.vtt$/.exec(name) : null;
   if (caption) {
     const vtt = await new CaptionRepo(db).get(videoId, caption[1]);
     if (vtt === undefined) throw missing();
-    return { data: Buffer.from(vtt), type: "text/vtt; charset=utf-8" };
+    return { obj: bufferObject(Buffer.from(vtt)), type: "text/vtt; charset=utf-8" };
   }
   const link = await new LibraryRepo(db).byVideo(videoId);
   const media = new MediaRepo(db);
@@ -141,9 +142,9 @@ async function fileFor(videoId: string, name: string, label: string | null): Pro
   if (!link || !file || file.state !== "ready" || !file.object_key) throw missing();
   const variants = await media.variants(file.id);
   const read = async (key: string, type: string): Promise<Served> => {
-    const data = await objectStore().get(key);
-    if (!data) throw missing();
-    return { data, type };
+    const obj = await storedObject(objectStore(), key); // the size only: the bytes are read as the request asks for them (S-303)
+    if (!obj) throw missing();
+    return { obj, type };
   };
   if (label !== null) {
     const rendition = RENDITIONS.find((r) => r.label === label);
@@ -155,12 +156,12 @@ async function fileFor(videoId: string, name: string, label: string | null): Pro
   if (name === "master.m3u8" && link.transcode_state === "ready") {
     const streams = RENDITIONS.filter((r) => variants.some((v) => v.variant === "hls_" + r.label))
       .map((r) => `#EXT-X-STREAM-INF:BANDWIDTH=${(r.videoKbps + r.audioKbps) * 1000},RESOLUTION=${r.width}x${r.height}\n${r.label}/${PLAYLIST_NAME}\n`);
-    if (streams.length) return { data: Buffer.from("#EXTM3U\n" + streams.join("")), type: "application/vnd.apple.mpegurl" };
+    if (streams.length) return { obj: bufferObject(Buffer.from("#EXTM3U\n" + streams.join(""))), type: "application/vnd.apple.mpegurl" };
   }
   throw missing();
 }
 
-type Send = (res: Response, data: Buffer, mime: string, cache: string, range?: string) => void;
+type Send = (res: Response, obj: RangedObject, mime: string, cache: string, o?: SendOptions) => Promise<void>;
 type Handle = (fn: (req: Request, res: Response) => Promise<unknown>) => RequestHandler;
 
 /** The routes, mounted by router.ts before the upload switch: captions of linked videos need no uploads. With serving off they do not exist. */
@@ -175,7 +176,7 @@ export function videoRouter(handle: Handle, send: Send): Router {
     if (!tokenOk(token!, videoId!)) throw new MediaError(403, "the link has expired or is not valid", { code: "link_expired" });
     if (!(await liveNow(videoId!))) throw missing();
     const f = await fileFor(videoId!, name!, label ?? null);
-    send(res, f.data, f.type, "private, no-store", req.headers.range); // as the content route: nothing private is kept
+    await send(res, f.obj, f.type, "private, no-store", { range: req.headers.range, headOnly: req.method === "HEAD" }); // as the content route: nothing private is kept
   });
   r.get("/play/:token/:videoId/:name", play);
   r.get("/play/:token/:videoId/:label/:name", play);

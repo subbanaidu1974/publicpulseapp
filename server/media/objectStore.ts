@@ -9,6 +9,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { Readable } from "node:stream";
 
 export interface ObjectHead { key: string; size: number; modifiedAt: string }
 export interface Presigned { url: string; headers: Record<string, string>; expiresAt: string }
@@ -20,6 +21,11 @@ export interface ObjectStore {
   put(key: string, data: Buffer, opts?: { contentType?: string }): Promise<void>;
   /** The bytes, or null when there is no such object. */
   get(key: string): Promise<Buffer | null>;
+  /**
+   * The bytes `start` to `end` inclusive, as a stream that reads nothing else (S-303), or null when there is no such object. The caller has the
+   * size from `head` and has checked the range against it. A store without it is read whole by range.ts: only simulators and stubs lack it.
+   */
+  getRange?(key: string, start: number, end: number): Promise<Readable | null>;
   head(key: string): Promise<ObjectHead | null>;
   /** Deleting a missing object is not an error (as in S3). */
   delete(key: string): Promise<void>;
@@ -54,6 +60,11 @@ export class LocalObjectStore implements ObjectStore {
   }
   async get(key: string): Promise<Buffer | null> {
     try { return await fs.readFile(this.file(key)); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
+  }
+  async getRange(key: string, start: number, end: number): Promise<Readable | null> {
+    let fh;
+    try { fh = await fs.open(this.file(key), "r"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
+    return fh.createReadStream({ start, end, autoClose: true }); // reads from the offset: the rest of the file is never touched
   }
   async head(key: string): Promise<ObjectHead | null> {
     try { const s = await fs.stat(this.file(key)); return { key, size: s.size, modifiedAt: s.mtime.toISOString() }; }
