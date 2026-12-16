@@ -113,7 +113,19 @@ D7_MYSQL_URL=mysql://root:<password>@127.0.0.1:<port> npm run load:d7
 
 `scripts/load/d7.ts` starts the application (`tsx`, as `scripts/e2e-mysql-server.ts` does), makes 3,000 people, 2,000 issues, 5 surveys and 5 consultations through the routes, then sends 80 percent reads and 20 percent writes, with five bursts of 300.
 
-**Not met yet. The run that counts is still to be made**, on the integration branch on a quiet machine. Both runs so far were on the developer laptop of the other sections, busy with other containers, against a MySQL 8.4 container of its own with default settings on the Docker Desktop disk.
+**Met on 15 December 2026**, on one quiet developer laptop, with the change in PR 18 (the session and roles read in one query). Two full runs:
+
+| p95 (limit) | run 1 | run 2 |
+|---|---|---|
+| steady reads (500 ms) | 17 ms | 16 ms |
+| steady writes (1,500 ms) | 65 ms | 73 ms |
+| burst reads (500 ms) | 461 ms | 467 ms |
+| burst writes (1,500 ms) | 948 ms | 903 ms |
+| 5xx | 0 | 0 |
+
+Before the change, two full runs missed on burst reads only (542 and 552 ms). The server was about 90% idle during bursts while requests waited for an identity pool connection. The margin is about 7%; if a run misses, raise `PP_DB_IDENTITY_POOL` first. This is not a measurement of a server.
+
+The earlier runs below are kept as a record. Both were on the developer laptop of the other sections, busy with other containers, against a MySQL 8.4 container of its own with default settings on the Docker Desktop disk.
 
 | p95 (limit) | 1: before the changes, host CPU about 96% | 2: after, host CPU 73% on average, 100% at most |
 |---|---|---|
@@ -145,7 +157,7 @@ Diagnostic runs of 90 seconds with three bursts (`-- --seconds 90 --bursts 3`; t
 | pool 10, commits not flushed to disk (`innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`; unsafe, only to isolate the disk) | 255 ms | 340 ms | 24% |
 | pool 10, again | 858 ms | 1,842 ms | 74% |
 
-So the commit on this disk and the machine's load decide the result here; the pool of 30 may help but its run also had less other load. **No pool default changed.** To be checked in this order if the quiet run still misses: a disk where a commit takes a few milliseconds; a larger pool for identity (there is no setting for it yet); a shorter hold of the audit head lock.
+So the commit on this disk and the machine's load decide the result here; the pool of 30 may help but its run also had less other load. **No pool default changed.** To be checked in this order if the quiet run still misses: a disk where a commit takes a few milliseconds; a larger pool for identity (`PP_DB_IDENTITY_POOL`, added since); a shorter hold of the audit head lock.
 
 ## Not measured
 
