@@ -23,3 +23,13 @@ Automated: `tests/civic/hardening/redteam.test.ts`, "no response ... contains th
 ## Limits
 
 Regexes miss secrets without a recognisable shape and anything outside tracked files (the deployed environment, CI settings, the host). Free-text audit metadata (threat model risk R-08) is protected only by the scrubber and was exercised by the flows above, not exhaustively.
+
+## Re-run 2026-12-16 (wave 10; internal, not independent)
+
+Run on the branch `claude/wave10-dev5` (from commit `a919180` plus the scanner change described here). The counts in "Results" above are those of 2026-11-24.
+
+- `npm run scan:secrets`: 0 findings.
+- `npm run scan:pii`: at first 51 high and 1272 medium. All 51 high were development database addresses (this machine, a container name, the word `host`, or a password filled from a variable), and most medium were OpenStreetMap node ids read as mobile numbers. The scanner now counts the first as information and skips the second (`tests/tooling/scanPii.test.ts`). A credentialed address for a dotted, non-loopback host is still high.
+- After the change: 0 high, 43 medium, 438 info. Medium, triaged by the builders as benign: patterned dummy numbers in the rehearsal and load scripts and in two fixture lines of `server/civic/identity/service.ts`, and the two log lines already noted above (41 number lines, 2 log lines).
+- Tracked database or key files: none. History since 2026-11-24, outside `tests/` and `docs/`, searched for private keys, AWS, GitHub and Brevo keys: only the simulated key id in `server/civic/providers/mock/awsKmsServer.ts`.
+- Not re-run: `npm audit` (it sends the dependency list to the public registry), and nothing on the preview server or its settings files was scanned.
