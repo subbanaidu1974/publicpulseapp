@@ -11,6 +11,10 @@
  *   npm run cutover -- back --stores identity,issues --yes   AFTER the switch: new SQLite files from the MySQL rows, the switch records removed.
  *                                           Stop the application and switch the window on first (docs/backend/MYSQL_ON_VPS.md, "Going back").
  *   npm run cutover -- wipe --confirm a,b,c,d   empty the four MySQL databases (rehearsals only); names must match the real databases
+ *   npm run cutover -- rehearse (--from <data folder> | --synthetic <rows>) [--mysql-url <url>] [--out <folder>] [--keep]
+ *                                           the rehearsal kit: prepare, plan, window, run, verify and back on a COPY of the folder (or on invented data)
+ *                                           against four throw-away databases on THIS machine, then a report with counts, checksums, timings and an
+ *                                           empty signature line (headed SYNTHETIC for invented data). The folder itself is never written.
  * Add --report <file> to write the JSON report. Exit codes: 0 done, 1 refused or verification failed, 2 usage or configuration.
  *
  * Sources: the files of CIVIC_IDENTITY_DB / CIVIC_ISSUES_DB / CIVIC_SURVEY_DB / CIVIC_AUDIT_DB (or derived from CIVIC_DB).
@@ -18,6 +22,8 @@
  * The user in those URLs needs CREATE/DROP TRIGGER on its database for `run` (the load takes the insert triggers off and puts them back).
  */
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { getKeys } from "../server/civic/core";
 import { registeredMigrations, storeFile } from "../server/civic/core/stores";
 import { readStoreMarker, requestedStores, storeMarkerPath } from "../server/civic/core/storeSwitch";
@@ -31,6 +37,7 @@ import { auditMigrations } from "../server/data/schema/audit";
 import { identityMysqlMigrations } from "../server/data/schema/identity";
 import { issuesMysqlMigrations } from "../server/data/schema/issues";
 import { surveyMysqlMigrations } from "../server/data/schema/survey";
+import { rehearse, renderReport, reportFileName } from "../server/data/rehearsal";
 import { enterWindow, leaveWindow, readOnlyFile, windowActive } from "../server/data/readOnlyWindow";
 
 const MIGRATIONS = { identity: identityMysqlMigrations, issues: issuesMysqlMigrations, survey: surveyMysqlMigrations, audit: auditMigrations };
@@ -58,6 +65,34 @@ export function openStores(env: NodeJS.ProcessEnv = process.env, only?: CutoverS
     plans.push({ store, source, target });
   }
   return { plans, close: cleanup };
+}
+
+/**
+ * Invented data for a rehearsal (nothing here is a real person or report): `rows` issues, a tenth as many people and audit entries (at most
+ * 5000, the chain is hashed one entry at a time), through the real stores so the files have this release's schema. Returns the CIVIC_DB value.
+ */
+export async function seedSynthetic(dir: string, rows: number): Promise<string> {
+  const saved = process.env.CIVIC_DB;
+  const file = path.join(dir, "civic.db");
+  process.env.CIVIC_DB = file;
+  try {
+    await import("../server/civic/index"); await import("../server/people-api"); await import("../server/photo-submissions");
+    const core = await import("../server/civic/core");
+    const { getStore, closeStores } = await import("../server/civic/core/stores");
+    closeStores(); core.migrate();
+    const t = new Date().toISOString();
+    const many = (db: ReturnType<typeof getStore>, sql: string, n: number, args: (i: number) => (string | number)[]): void => {
+      const st = db.prepare(sql);
+      db.exec("BEGIN");
+      try { for (let i = 0; i < n; i++) st.run(...args(i)); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; }
+    };
+    many(getStore("identity"), "INSERT INTO persons (id, created_at, eligible_from) VALUES (?,?,?)", Math.max(1, Math.floor(rows / 10)), (i) => ["synthetic-person-" + i, t, t]);
+    many(getStore("issues"), "INSERT INTO issue (id, category, village_lgd, department, status, reporter_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)", rows,
+      (i) => ["synthetic-issue-" + i, ["water", "road", "power", "health"][i % 4], "SYNTHETIC-V" + (i % 500), "SYNTHETIC-DEPT", "open", "synthetic-pseudonym-" + i, t, t]);
+    for (let i = 0; i < Math.min(5000, Math.max(25, Math.floor(rows / 10))); i++) core.audit("system", "rehearsal.synthetic", "obj-" + i, { n: i });
+    closeStores();
+  } finally { if (saved === undefined) delete process.env.CIVIC_DB; else process.env.CIVIC_DB = saved; }
+  return file;
 }
 
 /** The way back after the switch: every store asked for is built and compared first, then the files and the switch records change. */
@@ -137,7 +172,20 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       await goBack([...new Set(stores)], env, log);
       return 0;
     }
-    if (!cmd || !["prepare", "plan", "run", "verify", "wipe"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|back|wipe (see the header of this file)"); return 2; }
+    if (cmd === "rehearse") {
+      const url = value("--mysql-url") ?? env.MYSQL_REHEARSAL_URL ?? env.MYSQL_TEST_URL;
+      const from = value("--from"), synth = value("--synthetic") === undefined ? undefined : Number(value("--synthetic"));
+      if (!url || (synth !== undefined && !(synth > 0))) { log("usage: rehearse (--from <data folder> | --synthetic <rows>) --mysql-url <mysql://user:pass@127.0.0.1:port> [--out <folder>] [--keep]"); return 2; }
+      const r = await rehearse({ mysqlUrl: url, from, synthetic: synth, keep: flag("--keep"), run: main, open: (e) => openStores(e), seed: seedSynthetic, log });
+      const out = path.resolve(value("--out") ?? os.tmpdir());
+      fs.mkdirSync(out, { recursive: true });
+      const file = path.join(out, reportFileName(r));
+      fs.writeFileSync(file, renderReport(r));
+      fs.writeFileSync(file.replace(/\.md$/, ".json"), JSON.stringify(r, null, 2) + "\n");
+      log(`rehearsal ${r.ok ? "clean" : "NOT CLEAN"}: ${r.totalRows} rows, window ${(r.windowMs / 1000).toFixed(2)} s, report ${file}`);
+      return r.ok ? 0 : 1;
+    }
+    if (!cmd || !["prepare", "plan", "run", "verify", "wipe"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|back|wipe|rehearse (see the header of this file)"); return 2; }
     const { plans, close } = openStores(env);
     try {
       if (cmd === "prepare") {

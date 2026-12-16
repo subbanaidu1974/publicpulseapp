@@ -5,11 +5,12 @@ import { useT } from "../../i18n";
 import { mediaText as mt, type MediaKey } from "./mediaText";
 
 /** Inside a <video>: the HLS playlist first where there is one (a browser that cannot play it takes the file), and the caption tracks (S-260). */
-export function VideoSources({ hls, file, captions, lang, onError }: { hls?: string; file: string; captions?: VideoItem["captions"]; lang: string; onError: () => void }) {
+export function VideoSources({ hls, renditions, file, captions, lang, onError }: { hls?: string; renditions?: { url: string; type?: string }[]; file: string; captions?: VideoItem["captions"]; lang: string; onError: () => void }) {
   return (
     <>
       {hls && <source src={hls} type="application/vnd.apple.mpegurl" />}
-      {hls && <source src={file} onError={onError} />}
+      {renditions?.map((r) => <source key={r.url} src={r.url} type={r.type} />)}
+      {(hls || !!renditions?.length) && <source src={file} onError={onError} />}
       {captions?.map((c) => <track key={c.lang} kind="captions" src={c.url} srcLang={c.lang} label={c.lang === "te" ? "తెలుగు" : "English"} default={c.lang === lang} />)}
     </>
   );

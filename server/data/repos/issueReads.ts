@@ -30,8 +30,11 @@ export class IssueReads {
   }
   async hasEventAfter(seq: number): Promise<boolean> { return !!(await this.db.get("SELECT 1 AS x FROM issue_event WHERE seq > ? LIMIT 1", [seq])); }
   /** One page of visible open issues in due order. */
-  openQueue(offset: number, limit: number): Promise<IssueRow[]> {
-    return this.db.all<Row>(`SELECT * FROM issue WHERE moderation = 'ok' AND status IN ${OPEN} ORDER BY sla_due, id LIMIT ${lim(limit)} OFFSET ${lim(offset)}`) as Promise<IssueRow[]>;
+  openQueue(offset: number, limit: number, after?: [string, string] | null): Promise<IssueRow[]> {
+    // `after` is the [sla_due, id] of the last row of the page before (S-277): the queue goes on from there
+    return (after
+      ? this.db.all<Row>(`SELECT * FROM issue WHERE moderation = 'ok' AND status IN ${OPEN} AND (sla_due > ? OR (sla_due = ? AND id > ?)) ORDER BY sla_due, id LIMIT ${lim(limit)} OFFSET ${lim(offset)}`, [after[0], after[0], after[1]])
+      : this.db.all<Row>(`SELECT * FROM issue WHERE moderation = 'ok' AND status IN ${OPEN} ORDER BY sla_due, id LIMIT ${lim(limit)} OFFSET ${lim(offset)}`)) as Promise<IssueRow[]>;
   }
   /** Support count per issue (issues without support are absent). */
   async supportOf(ids: string[]): Promise<Map<string, number>> {

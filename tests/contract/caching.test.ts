@@ -28,13 +28,11 @@ const CIVIC_PUBLIC_COPIES = [
 /** Signed-in civic reads that are not `no-store`, each with the reason. */
 const CIVIC_SIGNED_IN_KEPT: Record<string, string> = {
   "GET /civic/issues/media/{id}": "private, max-age=3600", // a photo the caller may see, kept by the caller's own browser only
-  "GET /civic/scope/export": "public, max-age=300", // the same bytes and headers as the public export, by design
+  "GET /civic/scope/export": "private, max-age=300", // the scoped export is kept by the caller's own browser only, never a shared cache (wave 9 L5)
 };
 
 /** Reads that answer 304 only to their exact tag, each with the reason. */
-const EXACT_TAG_ONLY: Record<string, string> = {
-  "GET /civic/consultations/{id}/clauses/{n}/audio/{group}": "compares If-None-Match as one exact string (server/civic/consultations/staff.ts)",
-};
+const EXACT_TAG_ONLY: Record<string, string> = {}; // empty since wave 9 (L5): the consultation audio now also answers a list of tags and a weak tag
 
 interface Again { key: string; url: string; first: number; cache: string; etag: string; exact: number; exactBody: number; listed: number; other: number; head: number; headEtag: string; headCache: string }
 let run: Run;

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { API, FAULT, bearer, findVillage, openCivicAs, report, seedPerson, uniq } from './civic-seed';
+import { API, FAULT, bearer, findVillage, freshText, openCivicAs, report, seedPerson, uniq } from './civic-seed';
 import { startOnCivicTab } from './civic-helpers';
 test.beforeEach(async ({ page }) => { await startOnCivicTab(page, 'roles'); });
 
@@ -100,5 +100,52 @@ test.describe('moderation (S-142)', () => {
     await page.getByTestId('console-tab-moderator').click();
     await expect(page.getByTestId('mod-queue').getByTestId('gate-403')).toBeVisible();
     await expect(page.getByTestId('mod-lexicon').getByTestId('gate-403')).toBeVisible();
+  });
+});
+
+// S-268 (E2E-513): a moderator takes a public report down; the public list stops showing it at once, and opening the list again when nothing changed is
+// answered 304 from the browser's cache (the list is asked with cache: no-cache, so each opening revalidates with If-None-Match).
+test.describe('takedown and the public list cache (S-268)', () => {
+  test('@E2E-513 after a takedown the public list no longer shows the report, and reopening the unchanged list is answered 304', async ({ page, request }) => {
+    const village = await findVillage(request, 'Kolluru');
+    const mod = await seedPerson(request, [{ role: 'moderator' }]);
+    const reporter = await seedPerson(request);
+    const tag = `takedown${uniq()}`;
+    const r = await report(request, reporter.token, { category: 'water', village: village.lgd, text: freshText(tag) });
+    expect(r.held).toBeFalsy(); // public from the start
+
+    const lists: { status: number; url: string }[] = [];
+    page.on('response', (res) => { if (res.request().method() === 'GET' && /\/civic\/issues\?/.test(res.url()) && res.url().includes(`q=${tag}`)) lists.push({ status: res.status(), url: res.url() }); });
+    // Chromium's cache merges a revalidation answered 304 into a 200 for Playwright's response event, so the wire status is read from the protocol:
+    // the status the server really sent for each list request (Network.responseReceivedExtraInfo carries the raw status line).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    const urlOf = new Map<string, string>();
+    const wire: number[] = [];
+    cdp.on('Network.requestWillBeSent', (e) => { urlOf.set(e.requestId, e.request.url); });
+    cdp.on('Network.responseReceivedExtraInfo', (e) => { const u = urlOf.get(e.requestId) ?? ''; if (/\/civic\/issues\?/.test(u) && u.includes(`q=${tag}`)) wire.push(e.statusCode); });
+    await startOnCivicTab(page, 'mine');
+    const open = async () => {
+      await page.goto('/');
+      await openCivicAs(page, reporter.token);
+      const answered = page.waitForResponse((x) => /\/civic\/issues\?/.test(x.url()) && x.url().includes(`q=${tag}`));
+      await page.getByTestId('if-q').fill(tag);
+      await answered;
+    };
+    await open();
+    await expect(page.getByTestId('issue-feed')).toContainText(tag, { timeout: 15_000 });
+
+    const down = await request.post(`${API}/issues/${r.id}/moderate`, { headers: bearer(mod.token), data: { decision: 'reject' } });
+    expect(down.ok(), await down.text()).toBe(true);
+    await open();
+    await expect(page.getByTestId('issue-feed').getByTestId('issue-item').filter({ hasText: tag })).toHaveCount(0); // gone at once: the answer changed, so it is a full 200
+    expect(lists[lists.length - 1].status).toBe(200);
+
+    const before = lists.length;
+    await open(); // nothing changed since the last opening
+    await expect(page.getByTestId('issue-feed').getByTestId('issue-item').filter({ hasText: tag })).toHaveCount(0);
+    expect(wire.slice(-1), 'the unchanged list is revalidated with If-None-Match and the server answers 304 on the wire').toEqual([304]);
+    // shown in the test output so the video and the log carry it
+    console.log(`public list answers after the takedown, as the server sent them: ${wire.slice(-2).join(', ')} (the browser reports them as ${lists.slice(-2).map((l) => l.status).join(', ')})`);
   });
 });

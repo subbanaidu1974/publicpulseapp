@@ -168,8 +168,8 @@ export const PRIVACY: LegalSection[] = [
     id: "rights",
     h: { en: "Your rights", te: "మీ హక్కులు" },
     p: {
-      en: "You can ask to see, correct or erase your data, or complain, through the grievance officer. Withdrawing consent deletes your account data on the schedule in the retention table. The grievance officer is not yet appointed; until then this page is a draft.",
-      te: "మీ డేటాను చూడమని, సవరించమని, తొలగించమని అడగవచ్చు, లేదా ఫిర్యాదు చేయవచ్చు; ఫిర్యాదుల అధికారి ద్వారా. అంగీకారం ఉపసంహరిస్తే, నిలుపుదల పట్టిక ప్రకారం మీ ఖాతా డేటా తొలగించబడుతుంది. ఫిర్యాదుల అధికారిని ఇంకా నియమించలేదు; అప్పటివరకు ఈ పేజీ ముసాయిదా మాత్రమే.",
+      en: "You can ask to see, correct or erase your data, or complain, through the grievance officer. Withdrawing consent deletes your account data on the schedule in the retention table. The grievance contact is shown at the end of this page (it says so while no officer is appointed); this page is a draft.",
+      te: "మీ డేటాను చూడమని, సవరించమని, తొలగించమని అడగవచ్చు, లేదా ఫిర్యాదు చేయవచ్చు; ఫిర్యాదుల అధికారి ద్వారా. అంగీకారం ఉపసంహరిస్తే, నిలుపుదల పట్టిక ప్రకారం మీ ఖాతా డేటా తొలగించబడుతుంది. ఫిర్యాదుల అధికారి సంప్రదింపు వివరాలు ఈ పేజీ చివర చూపబడతాయి (అధికారిని నియమించకపోతే అదే అని చెబుతుంది); ఈ పేజీ ముసాయిదా మాత్రమే.",
     },
   },
   {
@@ -220,8 +220,8 @@ export const TERMS: LegalSection[] = [
     id: "changes",
     h: { en: "Changes and contact", te: "మార్పులు, సంప్రదింపు" },
     p: {
-      en: "These terms may change; the version and date will be shown here. Contact details for the grievance officer will be published here once appointed.",
-      te: "ఈ నిబంధనలు మారవచ్చు; వెర్షన్, తేదీ ఇక్కడ చూపబడతాయి. ఫిర్యాదుల అధికారి నియమితులయ్యాక వారి సంప్రదింపు వివరాలు ఇక్కడ ప్రచురిస్తాము.",
+      en: "These terms may change; the version and date will be shown here. Contact details for the grievance officer are shown at the end of this page, or it says that none is appointed yet.",
+      te: "ఈ నిబంధనలు మారవచ్చు; వెర్షన్, తేదీ ఇక్కడ చూపబడతాయి. ఫిర్యాదుల అధికారి సంప్రదింపు వివరాలు ఈ పేజీ చివర చూపబడతాయి; ఎవరినీ ఇంకా నియమించకపోతే ఆ విషయం చెబుతుంది.",
     },
   },
 ];

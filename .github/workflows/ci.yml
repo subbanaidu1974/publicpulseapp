@@ -17,6 +17,9 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        # the document tests (E2E-610, E2E-614) check the commits the documents cite, so the history is needed
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.13
@@ -175,8 +178,21 @@ jobs:
         env:
           CI: 'true'
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-built.json
+      - name: Watch and News v2 lists against the production build (S-307)
+        # request counts are exact only on the production bundle (the dev server runs StrictMode); own report so the tracker gate sees it
+        run: E2E_BUILT=1 npx playwright test e2e/media-v2-tabs.spec.ts --project=chromium --reporter=list,json --output=test-results-built-media
+        env:
+          CI: 'true'
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-built-media.json
+      - name: Database deadline on a MySQL-backed server (S-302)
+        # E2E-504 is skipped on the SQLite server above (no connection deadline there); own report so the tracker gate sees it pass
+        run: npx playwright test e2e/db-deadline.spec.ts --project=chromium --reporter=list,json --output=test-results-mysql-deadline
+        env:
+          CI: 'true'
+          E2E_MYSQL_URL: mysql://root:pp_root@127.0.0.1:3307
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-mysql-deadline.json
       - name: Story tracker gate (every tagged test passed in some report and failed in none; STORY_TRACKER.md current)
-        run: npm run tracker -- --check --report vitest.json --report vitest-mysql.json --report playwright.json --report playwright-built.json
+        run: npm run tracker -- --check --report vitest.json --report vitest-mysql.json --report playwright.json --report playwright-built.json --report playwright-built-media.json --report playwright-mysql-deadline.json
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -191,4 +207,6 @@ jobs:
             vitest-mysql.json
             playwright.json
             playwright-built.json
+            playwright-built-media.json
+            playwright-mysql-deadline.json
           retention-days: 14

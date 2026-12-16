@@ -37,6 +37,16 @@ Callers still pass rendered text to `getSms().send(to, text)`. The gateway match
 
 Per message: `segments` (GSM-7 160/153 chars, anything else such as Telugu is UCS-2 70/67) times the unit price. The price is the vendor's reported `unit_cost` if any, else `CIVIC_SMS_UNIT_COST`, else **unknown**: cost 0 with `cost_known = 0`, and `costSummary()` reports `unknownCostMessages` so unknown is never silently free. `CIVIC_SMS_DAILY_COST_CAP` holds further sends (`state: "budget_exhausted"`) once known spend over 24 h reaches the cap. The existing per-hour message budget (`smsBudgetAllow`) is unchanged.
 
+### SMS register, strict simulator and handset run sheet (S-172, wave 9)
+
+`server/civic/providers/smsRegister.ts` is the ONE list of every SMS text the app can send: id, category, language, body with its variables (`{{name:maxLength}}`), what it is for and which source file sends it. `defaultCivicTemplates()` is built from it, so the list the owner files on the DLT portal cannot differ from the code. `tests/civic/providers/smsRegister.test.ts` fails when a file that sends SMS is not listed, when a text literal in a send file matches no registered text, or when a registered text is no longer sent from its file (E2E-562, 563).
+
+The DLT rules in the register's header are written from general knowledge and are NOT checked against any gateway or the regulator: **check against the chosen gateway's own documents**. The DLT template ids are not in the register: the portal issues them and the owner supplies them in `CIVIC_SMS_TEMPLATES_FILE`.
+
+`startMockSmsServer(secret, { templates, senderIds })` is the STRICT mode of the simulator: like a DLT gateway it refuses (400) an unregistered sender id, an unregistered template, a template quoted with the wrong DLT id, and a text that does not match its template's body; refusals are listed in `rejected` (E2E-564). The browser test E2E-566 signs a resident up with a phone number against it (SIMULATED DLT ids, no real SMS).
+
+`docs/decisions/S-63-handset-run-sheet.csv` is the blank run sheet for real handsets: four carriers (Airtel, Jio, Vi, BSNL) by each code flow, with the tester, times, sender shown, whether Telugu text arrived intact and the result left EMPTY for a person to fill in (E2E-565). Nothing in it has been run.
+
 ### Receipts
 
 `POST /api/v1/civic/channels/sms-receipt`, authenticated with `X-Civic-Timestamp` (ms) + `X-Civic-Signature: sha256=hex(HMAC-SHA256(CIVIC_SMS_RECEIPT_SECRET, "<ts>.<raw body>"))`, 5-minute skew window:
@@ -66,6 +76,19 @@ Installed by `installProvidersFromEnv()` when `CIVIC_SMSGW_URL` is set and `CIVI
 ## 2b. Mail (officer e-mail ownership proof, S-141)
 
 Contract: `MailProvider { name; send({to, subject, text, idempotencyKey?}) }` in `server/civic/providers/mail.ts`, installed with `setMailProvider`. Rules for every adapter: throw on failure (the officer route reports `email_confirmation: "failed"` and offers a resend), make one bounded attempt, honour the idempotency key, and never log the recipient or the body (it carries a one-time code). `DevMailProvider` keeps the newest 200 messages in memory (`mailOutbox`, `lastMailTo`) and refuses to run in production. `CIVIC_EXPOSE_DEV_MAIL=1` makes `POST /officers/applications` and `.../email/resend` echo `dev_email_code`, only outside production and only for a request addressed to localhost (like `CIVIC_EXPOSE_DEV_OTP`). `productionProblems()` flags the dev mailer and `CIVIC_EXPOSE_DEV_MAIL=1`, so a production server does not start until a real adapter is installed. **Generic HTTP adapter (`GenericHttpMailProvider`, `server/civic/providers/mailgeneric.ts`)**: configuration-driven, one authenticated POST per message (JSON or form), one bounded attempt with no retries, in-process dedupe by idempotency key (also sent as an `Idempotency-Key` header and a mapped field), and the recipient and body are never logged or put in errors (tested). Installed by `installProvidersFromEnv()` when `CIVIC_MAIL_URL` is set and no non-dev mailer is already installed. Env vars (all in `.env.example`): `CIVIC_MAIL_URL` (https in production), `CIVIC_MAIL_AUTH_HEADER`, `CIVIC_MAIL_AUTH_VALUE` (secret), `CIVIC_MAIL_FROM`, `CIVIC_MAIL_FORMAT`, `CIVIC_MAIL_REQUEST_FIELDS`, `CIVIC_MAIL_STATIC_FIELDS`, `CIVIC_MAIL_TIMEOUT_MS`. **Simulator-verified only: it has not been run against any real vendor** (tests use the invented `mock/genericMailServer.ts`). `productionProblems()` flags a missing auth value and a non-https URL. Human steps that remain: choose a vendor; confirm its field names, auth header and body format against its documentation and set the mapping; set up the sender domain (SPF, DKIM, DMARC) and `CIVIC_MAIL_FROM`; run a real sandbox send and confirm delivery of an officer confirmation e-mail before S-141 can be called live. A vendor whose flow does not fit this shape needs its own `MailProvider`. **Brevo adapter (`BrevoMailProvider`, `server/civic/providers/mailbrevo.ts`, S-179)**: the launch mailer on Brevo's free plan (300 a day). Nested JSON body (`sender`, `to[]`, `subject`, `textContent`) to `https://api.brevo.com/v3/smtp/email` with the `api-key` header, so it is its own adapter. Installed when `CIVIC_BREVO_API_KEY` is set (it takes priority over `CIVIC_MAIL_URL`); needs `CIVIC_BREVO_SENDER_EMAIL`. Keeps a daily counter (`CIVIC_BREVO_DAILY_LIMIT`, default 300, UTC day), per process by default and shared between servers with `CIVIC_RATE_STORE=mysql` (S-264), exposes `capacityRemaining()` so the e-mail sign-up route answers 429 degraded before storing a code, plus the same rules as the generic adapter (one attempt, idempotency-key dedupe, no recipient or body in logs or errors). Stubbed-fetch tests only; not yet run against real Brevo.
+
+### Pilot setting for the daily mail cap (S-304)
+
+The 300-a-day cap must hold across a restart and across servers. The shared counter already exists (S-264, `server/shared/rateStore.ts`); the Brevo adapter asks it in addition to its own count. For the pilot set:
+
+```
+CIVIC_RATE_STORE=mysql
+CIVIC_SHARED_DB=<path of the shared operations SQLite file, the same on every server>
+```
+
+The value `mysql` names the shared table store; for the pilot the shared operations store is the SQLite file (decision L12), so no MySQL server is needed for this. Nothing changes by default: unset still means memory (per process).
+
+What the tests show (`tests/civic/providers/mailcap.shared.test.ts`, ids E2E-552 to 554, and the browser test E2E-555 in `e2e/notify-email.spec.ts`): after a restart a new adapter on the same file starts with the day's count; two servers on one file share one day's count and a send Brevo refuses gives its slot back; when the shared store is down or too slow, this server's own count decides (and the fall-back is counted and logged without any address); and a refused send reaches the resident as 429 "email capacity reached; try again later" with the degraded notice, before any code is stored. No hole was found, so the adapter was not changed. Without the shared store a restart forgets the count (a test shows it): that is why the pilot setting is needed. Not covered: Brevo's own count (the 300 is also shared with notifications and any send from outside this app) and a shared store that answers but wrongly.
 
 ## 3. KMS/HSM (S-64)
 
@@ -140,6 +163,12 @@ Neutral shape (`CIVIC_NUMINTEL_URL`, secret `CIVIC_NUMINTEL_SECRET`, signed as a
 -> { "line_type": "...", "recycled": bool, "ported_recently": bool, "carrier_circle": "AP"|null,
      "activation_age_days": number|null, "activation_confidence": 0..1|null }
 ```
+
+### Number-intelligence trial runner and checked mapping file (S-173, wave 9)
+
+The vendor field mapping is a checked configuration file (`CIVIC_NUMINTEL_MAPPING_FILE`): `server/civic/providers/intelMappingFile.ts` rejects unknown fields, bad dot paths, line-type values outside the contract, constants that look like personal data, and a missing line-type map, and a wrong file now stops the start. The only file in the repository is `server/civic/providers/config/numberintel-mapping.SIMULATOR.json` (the invented simulator vendor). A mapping for a real vendor must be checked against that vendor's own documents by a person, who then sets `confirmedAgainstVendorDocs` to true; nothing here confirms it.
+
+`npx tsx server/civic/providers/tools/intelTrial.ts --url <endpoint> --mapping-file <file> --numbers-file <file outside the repository> [--consent-record <file outside the repository>] [--report <file>]` looks up consented test numbers and writes a report of counts only. It refuses a real endpoint unless a consent record is named, exists, is not empty and is outside the repository, and unless the mapping is confirmed; it refuses a numbers file inside the repository; the key comes from the environment, never an argument. A report from the local simulator is headed SIMULATED and its file name must say so. It has not been run against any real vendor and no real number is in the repository. Two drafts for the owner, both headed "DRAFT, not reviewed by counsel, not approved": `docs/providers/NUMBER_INTEL_CONSENT_FORM.DRAFT.md` and `docs/providers/NUMBER_INTEL_DPA_POINTS.DRAFT.md`.
 
 ## 4a. AWS KMS adapter (S-64) and generic HTTP number-intelligence adapter (S-62)
 
@@ -234,3 +263,19 @@ The transport mapping (auth scheme, endpoints, field names, error taxonomy, rate
 - **Availability vs safety:** the key provider chooses safety (fail closed); SMS and number intelligence choose availability (quiet failure, reduced trust). That asymmetry is intentional.
 - **Clear number to the intelligence vendor** is unavoidable; the contract minimizes what accompanies it and requires TLS.
 - **Dev stand-ins:** production refuses the dev key, SMS, number-intelligence and attestation providers, an HTTP witness without `CIVIC_ANCHOR_SECRET`, half-configured provider URLs, non-https provider URLs, and SMS templates without DLT ids (tests in `tests/civic/providers/guards.providers.test.ts`).
+
+## 9. Owner commands and drills built in wave 9 (S-179, S-174): none has been run against a real service
+
+All commands live in `server/civic/providers/tools/`. Agents never run them against a real domain, mail vendor or key service.
+
+| Command | What it does | Refuses when |
+|---|---|---|
+| `npx tsx server/civic/providers/tools/mailDnsCheck.ts <domain> --selector <name> [--spf-include <host>] [--json]` | Reads the SPF, DKIM and DMARC records of the sending domain and says ok, warning, missing or malformed for each (one SPF record, a closing `all`, at most 10 lookups, a DMARC policy, a usable DKIM key). Reads public DNS only. Exit 0 only when everything is ok. | no domain given; a DNS fault is an error, never "missing". DKIM is not checked unless a selector is given (the mail vendor's dashboard names its selectors; check them against the vendor's own documents). |
+| `npx tsx server/civic/providers/tools/mailDeliverability.ts --yes-send-real-mail --to <address> ... (or --to-file <file>)` | Sends one plain test message (no code in it) through the Brevo adapter to the addresses the OWNER lists, then prints a report of counts only. The owner then opens each inbox and checks the headers show SPF, DKIM and DMARC as pass. | the flag is missing; `CIVIC_BREVO_API_KEY` or `CIVIC_BREVO_SENDER_EMAIL` is not set; no address list; more than 10 addresses; an entry that is not a plain address. The daily cap still applies. |
+| `npx tsx server/civic/providers/tools/keyDrill.ts rotation|breakglass [--out <file>]` | Drill of key rotation (dual read, migrate, outage during rotation, retire, restart) or of break-glass (reason, two other admins, single use, expiry, zeroizing, audit) against the LOCAL FAKE key service. Its record is headed SIMULATED. | `CIVIC_KMS_URL` or `CIVIC_AWS_KMS_KEY_ID` is set (it would not be the fake service); an `--out` name without SIMULATED. |
+
+The first records are in `docs/decisions/S-64-SIMULATED-rotation-drill-record.md` and `S-64-SIMULATED-breakglass-drill-record.md`. They prove the code paths on SYNTHETIC data; they are not the real drill S-174 needs.
+
+**Key contract against a real key service.** `tests/civic/providers/awskms.real.contract.test.ts` runs the whole key contract suite against a real key service only when `CIVIC_KMS_CONTRACT_REAL=1` and `CIVIC_AWS_KMS_KEY_ID`, `CIVIC_AWS_KMS_REGION`, `CIVIC_AWS_ROLE_ARN` and `CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE` are set and no static AWS keys are present. Otherwise it reports the run as skipped, with the reason in its title. It is the owner's step after the role exists.
+
+**Policy templates (nothing applied).** `docs/decisions/S-64-iam-role-policy.TEMPLATE.json` is a role limited to `kms:Encrypt` and `kms:Decrypt` on one key; `docs/decisions/S-64-iam-trust-policy.TEMPLATE.json` is the trust policy that lets only the app workload assume it by web identity. Placeholders in angle brackets are for the owner to fill from their own account; the key's own key policy must also allow the role (not templated here). Check both against the cloud provider's current documents and counsel's advice on provider location before use.

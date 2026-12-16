@@ -6,7 +6,6 @@ import crypto from "node:crypto";
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import { hasRoleAsync, requireAuth, requireRole } from "../civic/core";
 import { requireMfa } from "../civic/admin/routes";
-import { parseRange } from "../civic/consultations/staff";
 import { Bad } from "../civic/videocast";
 import { isProductionEnv } from "../civic/guards";
 import { MediaError, setMediaScanner } from "../civic/issues/media";
@@ -24,16 +23,23 @@ import "./purge"; // registers the hourly purge job
 import "./erasure"; // registers the account-erasure hook and its purge job
 import "./transcode/queue"; // registers the transcode job (does nothing unless MEDIA_TRANSCODER is set)
 import { transcodeProblems } from "./transcode/transcoder";
-import { MediaRepo } from "./repo";
+import { MediaRepo, type MediaObjectRow } from "./repo";
+import { RULES, type Purpose } from "./purposes";
+import { bufferObject, sendObject, storedObject } from "./range";
 import { usageReport } from "./usage"; // also registers the daily budget check
 import { videoRouter } from "./videoServe";
-import { completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
+import { kickScanQueue } from "./scanQueue"; // also registers the scan queue job (does nothing unless MEDIA_SCAN_QUEUE=1)
+import "./multipart"; // registers the sweep of unfinished uploads in parts
+import { abortOwnUpload, completeUpload, createUpload, deleteMedia, describeMedia, isMediaId, isPublicRow, mayReadPrivate, objectStore, readableRow, readBytes, receiveUpload, storeKind, uploadsEnabled, type Actor } from "./service";
 
 /** The reasons this process must not start; empty when uploads are off. */
 export function mediaProductionProblems(): string[] {
-  if (!uploadsEnabled()) return [];
   const production = isProductionEnv();
+  // The scanner applies to every upload path, whether or not the media routes are on.
+  const simulated = production && (process.env.MEDIA_SCANNER ?? "").trim() === "simulated" ? ["MEDIA_SCANNER=simulated is a test stand-in: it finds a file infected only when it carries a marker string"] : [];
+  if (!uploadsEnabled()) return simulated;
   return [
+    ...simulated,
     ...transcodeProblems(process.env, production),
     ...storeConfigProblems(production),
     ...(production && storeKind() === "local" ? ["MEDIA_UPLOADS_ENABLED=1 with the local-folder object store (it is for development; an S3-compatible store is needed, S-257)"] : []),
@@ -62,24 +68,16 @@ async function actorOf(req: Request): Promise<Actor> {
   return { id, isAdmin, isReviewer: isAdmin || (await hasRoleAsync(id, "moderator")) };
 }
 
-/** `sha` (a public object's stored digest) becomes the ETag, so a copy that is still current is answered 304 without the bytes (S-268). */
-function sendBytes(res: Response, data: Buffer, mime: string, cache: string, range?: string, sha?: string | null, ifNoneMatch?: string): void {
-  if (sha) {
-    const etag = `"${sha}"`;
-    res.setHeader("ETag", etag);
-    if (matches(ifNoneMatch, etag)) { res.setHeader("Cache-Control", cache); return void res.status(304).end(); }
-  }
-  res.setHeader("Content-Type", mime);
-  res.setHeader("Content-Disposition", "inline");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-  res.setHeader("Cache-Control", cache);
-  res.setHeader("Accept-Ranges", "bytes"); // a video player seeks with ranges
-  const r = parseRange(range, data.length);
-  if (r === "bad") { res.setHeader("Content-Range", `bytes */${data.length}`); return void res.status(416).end(); }
-  if (r === null) return void res.status(200).end(data);
-  res.setHeader("Content-Range", `bytes ${r[0]}-${r[1]}/${data.length}`);
-  res.status(206).end(data.subarray(r[0], r[1] + 1));
+/** Bytes already in memory (an unencrypted public file is not: see sendRow). `sha` (a public object's stored digest) becomes the ETag, so a copy that is still current is answered 304 without the bytes (S-268). */
+const sendBytes = (res: Response, data: Buffer, mime: string, cache: string, range?: string, sha?: string | null, ifNoneMatch?: string): Promise<void> => sendObject(res, bufferObject(data), mime, cache, { range, sha, ifNoneMatch });
+
+/** A ready file: streamed from the store, only the bytes a Range asks for (S-303). A sealed (app-encrypted) file is opened whole first: it is a small photo or recording, and cannot be read in pieces. */
+async function sendRow(res: Response, row: MediaObjectRow, cache: string, range?: string, ifNoneMatch?: string): Promise<void> {
+  const sha = isPublicRow(row) ? row.stored_sha256 : undefined;
+  if (RULES[row.purpose as Purpose].appEncrypt) return sendBytes(res, await readBytes(row), row.content_type, cache, range, sha, ifNoneMatch);
+  const obj = await storedObject(objectStore(), row.object_key!);
+  if (!obj) throw new MediaError(404, "no such media", { code: "not_found" });
+  return sendObject(res, obj, row.content_type, cache, { range, sha, ifNoneMatch });
 }
 
 export function createMediaStoreRouter(): Router {
@@ -89,7 +87,7 @@ export function createMediaStoreRouter(): Router {
   const scanner = scannerFromEnv();
   if (scanner) setMediaScanner(scanner);
   const mediaStoreRouter = Router();
-  mediaStoreRouter.use(videoRouter(handle, sendBytes)); // S-260: off unless MEDIA_VIDEO_SERVING=1
+  mediaStoreRouter.use(videoRouter(handle, sendObject)); // S-260: off unless MEDIA_VIDEO_SERVING=1
   mediaStoreRouter.use((_req, _res, next) => (uploadsEnabled() ? next() : next("router")));
 
   mediaStoreRouter.post("/uploads", requireAuth, express.json({ limit: "4kb" }), handle(async (req, res) => {
@@ -126,7 +124,7 @@ export function createMediaStoreRouter(): Router {
       const found = check.req.key.startsWith("public/") ? await new MediaRepo(await contentDb()).readyByKey(check.req.key) : undefined;
       const data = found ? await store.get(check.req.key) : null;
       if (!found || !data) throw new MediaError(404, "no such media", { code: "not_found" });
-      sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000), undefined, found.row.object_key === check.req.key ? found.row.stored_sha256 : crypto.createHash("sha256").update(check.req.key).digest("hex"), req.get("If-None-Match")); // a variant: the key names its bytes
+      await sendBytes(res, data, found.content_type, immutableCache((check.req.exp - Date.now()) / 1000), undefined, found.row.object_key === check.req.key ? found.row.stored_sha256 : crypto.createHash("sha256").update(check.req.key).digest("hex"), req.get("If-None-Match")); // a variant: the key names its bytes
     })().catch((e) => sendError(res, e));
   });
 
@@ -164,10 +162,18 @@ export function createMediaStoreRouter(): Router {
   }));
 
   // Idempotency-Key (S-265): a client that did not see the answer repeats the call with the same key and gets the same answer, instead of 409 already_completed.
-  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, idempotent(), handle(async (req, res) => {
-    const out = await completeUpload(req.person!.id, req.params.uploadId);
+  mediaStoreRouter.post("/uploads/:uploadId/complete", idParam("uploadId"), requireAuth, express.json({ limit: "64kb" }), idempotent(), handle(async (req, res) => {
+    const out = await completeUpload(req.person!.id, req.params.uploadId, new Date(), (req.body ?? {}) as { parts?: unknown });
     res.setHeader("Cache-Control", "no-store");
+    if (out.state === "scanning") { kickScanQueue(); return void res.status(202).json(out); } // queued: poll GET /:mediaId until it is ready or rejected (S-306)
     res.json(out);
+  }));
+
+  // The owner throws away an upload that is not finished (S-306): the parts at the bucket and the quarantine copy go, and the id can never become ready.
+  mediaStoreRouter.post("/uploads/:uploadId/abort", idParam("uploadId"), requireAuth, handle(async (req, res) => {
+    await abortOwnUpload(req.person!.id, req.params.uploadId);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(204).end();
   }));
 
   mediaStoreRouter.get("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {
@@ -179,14 +185,14 @@ export function createMediaStoreRouter(): Router {
   // Public material needs no session; private material needs one and the right to read it. Anything not `ready` does not exist here.
   mediaStoreRouter.get("/:mediaId/content", idParam("mediaId"), (req: Request, res: Response, next: NextFunction) => {
     readableRow(req.params.mediaId).then(async (row) => {
-      if (isPublicRow(row)) return sendBytes(res, await readBytes(row), row.content_type, "public, max-age=300", req.headers.range, row.stored_sha256, req.get("If-None-Match"));
+      if (isPublicRow(row)) return sendRow(res, row, "public, max-age=300", req.headers.range, req.get("If-None-Match"));
       res.locals.mediaRow = row;
       next();
     }).catch((e) => sendError(res, e));
   }, requireAuth, handle(async (req, res) => {
     const row = res.locals.mediaRow as Awaited<ReturnType<typeof readableRow>>;
     if (!mayReadPrivate(row, await actorOf(req)) && !(await memberMayPlay(row))) throw new MediaError(403, "you may not read this file", { code: "forbidden" });
-    sendBytes(res, await readBytes(row), row.content_type, "private, no-store", req.headers.range);
+    await sendRow(res, row, "private, no-store", req.headers.range);
   }));
 
   mediaStoreRouter.delete("/:mediaId", idParam("mediaId"), requireAuth, handle(async (req, res) => {

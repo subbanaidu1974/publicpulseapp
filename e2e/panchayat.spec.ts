@@ -16,6 +16,9 @@ async function seriousViolations(page: Page, testId: string) {
   return r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary})`).join(' | ')}`);
 }
 
+/** Only when a video is being recorded (E2E_VIDEO=1): stay on what was just checked, scrolled into view, so the recording shows it. */
+const dwell = async (page: Page, what?: Locator, ms = 2500) => { if (process.env.E2E_VIDEO !== '1') return; await what?.scrollIntoViewIfNeeded(); await page.waitForTimeout(ms); };
+
 const group = (page: Page, key: string) => page.locator(`[data-testid=panchayat-group][data-key="${key}"]`);
 const openGroup = (page: Page, key: string) => group(page, key).getByTestId('panchayat-open').click();
 
@@ -78,12 +81,14 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(cycles).toHaveCount(2);
     for (const c of await cycles.all()) await expect(c.getByTestId('panchayat-row-source')).toContainText(/SAMPLE DATA FOR TESTS/);
     await expect(cycles.nth(1).getByTestId('panchayat-changes')).toContainText(/2 unit\(s\) not found in the earlier cycle/);
+    await dwell(page, trend);
     const counts = page.getByTestId('panchayat-party-counts');
     await expect(counts).toHaveAttribute('data-basis', 'backed');
     await expect(counts).toContainText(/officially non-party/);
     const names = await counts.getByTestId('panchayat-party-row').locator('th').allInnerTexts();
     expect(names).toEqual(['Sample Party A', 'Sample Party B']);
     await expect(counts.getByTestId('panchayat-party-notstated')).toHaveText('No party stated for 2 of 14 units.');
+    await dwell(page, counts);
   });
 
   test('@E2E-391 the pager moves through a long list and keeps the page in the address', async ({ page }) => {
@@ -187,5 +192,39 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(section.getByTestId('profile-panchayat-status')).toContainText(/not loaded yet/);
     await expect(section.getByTestId('profile-panchayat-fixture')).toHaveCount(0);
     await expect(section.locator('[data-testid=profile-panchayat][data-loaded=true]')).toHaveCount(0);
+  });
+
+  test('@E2E-586 the whole section by keyboard only, then in Telugu at phone width, then the "not loaded" state (sample data)', async ({ page }) => {
+    // 1. Keyboard only, in English: no mouse click after the page has loaded.
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-fixture')).toBeVisible();
+    await expect(group(page, 'Adilabad')).toBeVisible();
+    await page.getByTestId('panchayat-election').focus();
+    await tabTo(page, group(page, 'Adilabad').getByTestId('panchayat-open'));
+    await page.keyboard.press('Enter');
+    await expect(group(page, 'Tamsi')).toBeVisible();
+    await page.getByTestId('panchayat-search').focus();
+    await tabTo(page, group(page, 'Tamsi').getByTestId('panchayat-open'));
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    await page.getByTestId('panchayat-search').focus();
+    await page.keyboard.type('Sample New');
+    await expect(page.getByTestId('panchayat-unit')).toHaveCount(1);
+    // 2. Telugu at phone width: the page says it is sample data, does not scroll sideways, and is still reachable by keyboard.
+    await page.addInitScript(() => { try { localStorage.setItem('pp-lang', 'te'); } catch { /* ignore */ } });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(PAGE);
+    await page.reload();
+    await expect(page.getByTestId('panchayat-fixture')).toBeVisible();
+    await expect(page.getByTestId('panchayat-party-counts')).toContainText(/[\u0C00-\u0C7F]/);
+    await tabTo(page, group(page, 'Adilabad').getByTestId('panchayat-open'));
+    await page.keyboard.press('Enter');
+    await expect(group(page, 'Tamsi')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    // 3. The not-loaded state: Andhra Pradesh has no unit file on this server.
+    await page.goto('/?state=AP#/analytics/panchayat');
+    await expect(page.getByTestId('panchayat-browse-empty')).toBeVisible();
+    await expect(page.getByTestId('panchayat-fixture')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });

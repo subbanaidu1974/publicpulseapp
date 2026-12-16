@@ -12,6 +12,15 @@ const BUILT = process.env.E2E_BUILT === "1";
 const MYSQL = !!process.env.E2E_MYSQL_URL;
 if (MYSQL && BUILT) throw new Error("E2E_MYSQL_URL runs the dev server only: do not set it together with E2E_BUILT=1");
 
+// E2E_VIDEO=1 records a video of every test into E2E_VIDEO_DIR (default: a folder under the system temp directory). The folder must be OUTSIDE the repository: videos are evidence, not source.
+// Playwright empties its output folder at the start of a run, so record each spec into its own folder (docs/roadmap/assignments/qa*.md).
+const VIDEO = process.env.E2E_VIDEO === "1";
+const VIDEO_DIR = path.resolve(process.env.E2E_VIDEO_DIR || path.join(os.tmpdir(), "publicpulse-e2e-video"));
+if (VIDEO) {
+  const rel = path.relative(path.resolve("."), VIDEO_DIR);
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) throw new Error(`E2E_VIDEO_DIR must be outside the repository (got ${VIDEO_DIR})`);
+}
+
 // The moderation specs approve lexicon changes, which rewrite the lexicon file: point the web server at a throwaway copy, never data/civic/.
 const LEXICON = process.env.CIVIC_LEXICON_FILE || path.join(os.tmpdir(), `civic-e2e-lexicon-${process.pid}-${Date.now()}.json`);
 if (!process.env.CIVIC_LEXICON_FILE && !process.env.TEST_WORKER_INDEX) fs.copyFileSync(path.resolve("data/civic/moderation-lexicon.json"), LEXICON);
@@ -19,6 +28,7 @@ if (!process.env.CIVIC_LEXICON_FILE && !process.env.TEST_WORKER_INDEX) fs.copyFi
 export default defineConfig({
   testDir: './e2e',
   testMatch: /.*\.spec\.ts/,
+  ...(VIDEO ? { outputDir: VIDEO_DIR } : {}),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -28,10 +38,10 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...(VIDEO ? { video: { mode: 'on' as const, size: { width: 1280, height: 720 } } } : {}) } },
     {
       name: 'mobile',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, ...(VIDEO ? { video: 'on' as const } : {}) },
     },
   ],
   webServer: {

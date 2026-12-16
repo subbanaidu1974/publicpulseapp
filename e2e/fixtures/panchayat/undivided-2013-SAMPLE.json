@@ -1,0 +1,18 @@
+{
+  "label": "SAMPLE (invented) units of the undivided-state 2013 round, for tests only. Place names are real directory names; the pairing of district, mandal and code is made up to exercise each rule. No result is real.",
+  "fixture": true,
+  "units": [
+    { "name": "Bandal Nagpur", "district": "Adilabad", "mandal": "Tamsi", "lgdCode": "195677", "note": "code known: placed by directory code (TG)" },
+    { "name": "Sample Village A", "district": "Adilabad", "mandal": "Tamsi", "note": "no code: placed by mandal (TG)" },
+    { "name": "Kunavaram", "district": "Khammam", "mandal": "Kunavaram", "lgdCode": "199758", "note": "district was in the Telangana half; the directory puts the mandal in AP" },
+    { "name": "Sample Village B", "district": "Khammam", "mandal": "Kunavaram", "note": "mandal listed in AP only" },
+    { "name": "Sample Village C", "district": "Nellore", "mandal": "Atmakur", "note": "name in both directories; Nellore leads to an AP district holding it" },
+    { "name": "Sample Village D", "district": "Mahbubnagar", "mandal": "Atmakur", "note": "name in both directories; Mahbubnagar leads to a TG district holding it" },
+    { "name": "Sample Village E", "district": "Nalgonda", "mandal": "Atmakur", "note": "name in both directories; neither holds it for Nalgonda: unresolved" },
+    { "name": "Sample Village F", "district": "Unknown District", "mandal": "Gudur", "note": "name in both directories, district unknown: unresolved" },
+    { "name": "Sample Village G", "district": "Adilabad", "mandal": "Sample Unlisted Mandal", "note": "mandal not in the directory: unresolved" },
+    { "name": "Sample Village H", "district": "Adilabad", "note": "no mandal given: unresolved" },
+    { "name": "Wrong Name", "district": "Adilabad", "mandal": "Tamsi", "lgdCode": "195677", "note": "code belongs to a differently named panchayat: unresolved" },
+    { "name": "Bandal Nagpur", "district": "Adilabad", "mandal": "Kunavaram", "lgdCode": "195677", "note": "code says TG, mandal says AP: unresolved" }
+  ]
+}

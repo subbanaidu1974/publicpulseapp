@@ -15,6 +15,7 @@ export default function VideosAdmin() {
   const [neutral, setNeutral] = useState(false), [rights, setRights] = useState(false), [library, setLibrary] = useState(false), [transcript, setTranscript] = useState("");
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
   const [read, setRead] = useState<{ id: string; text: string; hash: string } | null>(null);
+  const [totp, setTotp] = useState(""); // saving captions needs a current authenticator code: the server checks it, it is used once and never kept
   const set = (k: keyof typeof f, v: string) => setF((c) => ({ ...c, [k]: v }));
 
   const propose = async () => {
@@ -51,6 +52,7 @@ export default function VideosAdmin() {
         <ErrorNote msg={err} />
         {msg && <p role="status" data-testid="va-msg" className="text-sm font-bold">{msg}</p>}
       </div>
+      <Field id="va-totp" label="Authenticator code (6 digits, needed to save captions)"><TextInput id="va-totp" data-testid="va-totp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} /></Field>
       <Gate state={state} onRetry={reload}>
         <h5 className="font-bold text-sm">Videos</h5>
         <ul className="space-y-1 text-sm" data-testid="va-list">
@@ -66,7 +68,7 @@ export default function VideosAdmin() {
                   {v.mine && <span className="text-xs">You proposed this; another admin must approve it.</span>}
                   {v.mine && data?.video_serving && v.kind === "video" && ([["en", "English"], ["te", "Telugu"]] as const).map(([lang, name]) => (
                     <label key={lang} className="text-xs">Captions, {name} (.vtt){" "}
-                      <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => videocastApi.adminCaptions(v.id, lang, await file.text()), `${name} captions saved.`); }} />
+                      <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => { try { return await videocastApi.adminCaptions(v.id, lang, await file.text(), totp.trim()); } finally { setTotp(""); } }, `${name} captions saved.`); }} />
                     </label>
                   ))}
                   {data?.video_serving && (

@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openElections } from './helpers';
+import { freePort, startServer, type Instance } from './degraded-helpers';
+import { API, findVillage, freshText, openCivicAs, seedPerson } from './civic-seed';
 
 const OPEN_FORECAST = {
   state: 'TG', basedOn: { assembly: 2023, assemblyPrev: 2018, ls: 2024 }, method: 'uniform-swing-damped-v1', blackout: false, window: 'open',
@@ -139,5 +144,56 @@ test.describe('share cards (S-122)', () => {
     await page.getByTestId('forecast-share-button').click();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('forecast-share-png').click()]);
     expect(dl.suggestedFilename()).toMatch(/\.png$/);
+  });
+});
+
+// The read-only window of the cutover (S-256, E2E-507). The window is a flag file the server looks at about once a second, so it needs a server of
+// its own whose flag file is a throw-away one (never data/read-only.flag). Nothing is faked: the 503 is the server's own.
+test.describe('read-only window of the cutover (S-256)', () => {
+  test('@E2E-507 during the window a resident can read but a new report is refused with a plain notice; after the window the report goes through', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'civic-e2e-window-'));
+    const flag = path.join(dir, 'read-only.flag');
+    const port = await freePort();
+    let server: Instance | undefined;
+    try {
+      server = await startServer(port, { PORT: String(port), PP_READ_ONLY_FILE: flag, CIVIC_DB: path.join(dir, 'civic.db'), CIVIC_E2E_SEED: '1', CIVIC_DEMO_PERSONAS: '1', CIVIC_PREVIEW_SOURCES: '0', CIVIC_DEMO_NEWS: '0' });
+      const ctx = await browser.newContext({ baseURL: server.url, ...(process.env.E2E_VIDEO === '1' ? { recordVideo: { dir: test.info().outputPath('video'), size: { width: 1280, height: 720 } } } : {}) });
+      const page = await ctx.newPage();
+      const request = ctx.request;
+      const me = await seedPerson(request);
+      const village = await findVillage(request, 'Kolluru', 'Amaravathi', 'Vijayawada', 'Guntur');
+
+      // window ON: the flag file is the switch (npm run cutover -- window on creates it)
+      fs.writeFileSync(flag, JSON.stringify({ since: new Date().toISOString(), note: 'e2e' }) + '\n');
+      await expect.poll(async () => (await request.post(`${API}/issues`, { headers: { authorization: `Bearer ${me.token}` }, data: {} })).status(), { timeout: 10_000 }).toBe(503);
+
+      // a resident can still read
+      expect((await request.get(`${API}/issues`)).status()).toBe(200);
+      await openCivicAs(page, me.token);
+      await page.getByTestId('civic-tab-mine').click(); // the public list is on the My reports tab; the form is on Report an issue (the page opens there)
+      await expect(page.getByTestId('issue-feed')).toBeVisible();
+      await page.getByTestId('civic-tab-report').click();
+
+      // a new report is refused, with a notice in plain words, and nothing is saved
+      const text = freshText('windowtest');
+      await page.getByTestId('cat-agriculture').check();
+      await page.getByTestId('ir-text').fill(text);
+      await page.getByTestId('ir-village').fill(village.name);
+      await page.getByTestId('village-option').first().click();
+      await page.getByTestId('ir-submit').click();
+      await expect(page.getByTestId('banner-shed-text')).toContainText('read-only for a short maintenance window');
+      await expect(page.getByTestId('ir-sent')).toHaveCount(0);
+
+      // window OFF: the same report now goes through
+      fs.rmSync(flag);
+      await expect.poll(async () => (await request.post(`${API}/issues`, { headers: { authorization: `Bearer ${me.token}` }, data: {} })).status(), { timeout: 10_000 }).not.toBe(503);
+      await page.getByTestId('ir-submit').click();
+      await expect(page.getByTestId('ir-sent')).toBeVisible({ timeout: 15_000 });
+      await ctx.close();
+    } finally {
+      await server?.stop();
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 });

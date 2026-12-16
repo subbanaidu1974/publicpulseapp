@@ -6,6 +6,7 @@
  */
 import net from "node:net";
 import { HeuristicScanner, type MediaKind, type MediaScanner, type ScanVerdict } from "../civic/issues/media";
+import { SimulatedScanner } from "../civic/media/scannerSim";
 import { heuristicWindows } from "./scan";
 
 const CHUNK = 64 * 1024;
@@ -77,7 +78,9 @@ export class ClamdScanner implements MediaScanner {
 export function scannerFromEnv(env: NodeJS.ProcessEnv = process.env): MediaScanner | null {
   const name = (env.MEDIA_SCANNER ?? "").trim();
   if (!name) return null;
-  if (name !== "clamd") throw new Error("MEDIA_SCANNER must be clamd or empty");
+  // The simulator is for tests and screen recordings: its only "virus" is a marker string. Production refuses it (router.ts, mediaProductionProblems).
+  if (name === "simulated") return new SimulatedScanner(Math.min(60_000, Math.max(0, Number(env.MEDIA_SCANNER_SIM_DELAY_MS) || 0)));
+  if (name !== "clamd") throw new Error("MEDIA_SCANNER must be clamd, simulated or empty");
   const timeout = Number(env.MEDIA_CLAMD_TIMEOUT_MS || 30_000);
   return new ClamdScanner(parseClamdAddress(env.MEDIA_CLAMD_ADDR ?? ""), Number.isFinite(timeout) && timeout > 0 ? timeout : 30_000);
 }

@@ -4,6 +4,10 @@
  */
 import type { Db } from "../data";
 
+export type ScanState = "pending" | "clean" | "infected" | "failed";
+export interface ScanRow { media_id: string; state: ScanState; attempts: number; next_at: string; claimed_at: string | null; last_error: string | null; created_at: string; updated_at: string }
+export interface MultipartRow { media_id: string; upload_id: string; part_size: number; part_count: number; created_at: string }
+
 export type MediaState = "pending" | "scanning" | "ready" | "rejected" | "deleted";
 
 export interface MediaObjectRow {
@@ -149,6 +153,10 @@ export class MediaRepo {
   async reject(id: string, reason: string, now: string): Promise<void> {
     await this.db.run("UPDATE media_object SET state = 'rejected', reject_reason = ?, completed_at = ? WHERE id = ? AND state = 'scanning'", [reason, now, id]);
   }
+  /** The owner (or the sweeper) gave up on an upload that was still waiting for its file. */
+  async abort(id: string, reason: string, now: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_object SET state = 'rejected', reject_reason = ?, completed_at = ? WHERE id = ? AND state = 'pending'", [reason, now, id])).changes === 1;
+  }
   /** False when the row left 'scanning' meanwhile (deleted by a takedown): the caller then removes the file it just wrote. */
   async ready(id: string, r: { object_key: string; stored_bytes: number; stored_sha256: string; completed_at: string; retention_until: string | null }): Promise<boolean> {
     return (await this.db.run("UPDATE media_object SET state = 'ready', object_key = ?, stored_bytes = ?, stored_sha256 = ?, completed_at = ?, retention_until = ? WHERE id = ? AND state = 'scanning'",
@@ -196,6 +204,8 @@ export class MediaRepo {
     await this.db.tx(async (tx) => {
       await tx.run("DELETE FROM media_variant WHERE media_id = ?", [id]);
       await tx.run("DELETE FROM media_library_video WHERE media_id = ?", [id]);
+      await tx.run("DELETE FROM media_scan WHERE media_id = ?", [id]);
+      await tx.run("DELETE FROM media_multipart WHERE media_id = ?", [id]);
       await tx.run("DELETE FROM media_object WHERE id = ?", [id]);
     });
   }
@@ -210,5 +220,53 @@ export class MediaRepo {
   async variants(mediaId: string): Promise<MediaVariantRow[]> {
     return (await this.db.all<MediaVariantRow>("SELECT * FROM media_variant WHERE media_id = ? ORDER BY variant", [mediaId]))
       .map((v) => ({ ...v, width: num(v.width), height: num(v.height), size_bytes: Number(v.size_bytes) }));
+  }
+}
+
+/** The scan queue (S-306): one row per upload that is waiting for, or has had, its scan. A row's state is the scan's, not the file's: only `clean` ever leads to `ready`. */
+export class ScanQueueRepo {
+  constructor(private db: Db) {}
+  private norm(r: ScanRow): ScanRow { return { ...r, attempts: Number(r.attempts) }; }
+  async enqueue(mediaId: string, now: string): Promise<void> {
+    await this.db.upsert("media_scan", { media_id: mediaId, state: "pending", attempts: 0, next_at: now, claimed_at: null, last_error: null, created_at: now, updated_at: now }, ["media_id"]);
+  }
+  async get(mediaId: string): Promise<ScanRow | undefined> {
+    const r = await this.db.get<ScanRow>("SELECT * FROM media_scan WHERE media_id = ?", [mediaId]);
+    return r && this.norm(r);
+  }
+  /** Pending rows whose time has come, oldest first. A row claimed less than `staleBefore` ago is being worked on and is left alone. */
+  async due(now: string, staleBefore: string, limit: number): Promise<ScanRow[]> {
+    return (await this.db.all<ScanRow>(`SELECT * FROM media_scan WHERE state = 'pending' AND next_at <= ? AND (claimed_at IS NULL OR claimed_at < ?) ORDER BY next_at, media_id LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`, [now, staleBefore])).map((r) => this.norm(r));
+  }
+  /** One conditional UPDATE, so two runs can never scan the same file. */
+  async claim(mediaId: string, now: string, staleBefore: string): Promise<boolean> {
+    return (await this.db.run("UPDATE media_scan SET claimed_at = ?, attempts = attempts + 1, updated_at = ? WHERE media_id = ? AND state = 'pending' AND (claimed_at IS NULL OR claimed_at < ?)", [now, now, mediaId, staleBefore])).changes === 1;
+  }
+  async finish(mediaId: string, state: "clean" | "infected" | "failed", now: string, error: string | null = null): Promise<void> {
+    await this.db.run("UPDATE media_scan SET state = ?, claimed_at = NULL, last_error = ?, updated_at = ? WHERE media_id = ? AND state = 'pending'", [state, error, now, mediaId]);
+  }
+  /** Try again later: the scan could not be done (scanner down), which is not a verdict on the file. */
+  async retryAt(mediaId: string, at: string, now: string, error: string): Promise<void> {
+    await this.db.run("UPDATE media_scan SET claimed_at = NULL, next_at = ?, last_error = ?, updated_at = ? WHERE media_id = ? AND state = 'pending'", [at, error.slice(0, 60), now, mediaId]);
+  }
+  async counts(): Promise<Record<ScanState, number>> {
+    const out: Record<ScanState, number> = { pending: 0, clean: 0, infected: 0, failed: 0 };
+    for (const r of await this.db.all<{ state: ScanState; n: number }>("SELECT state, COUNT(*) AS n FROM media_scan GROUP BY state")) out[r.state] = Number(r.n);
+    return out;
+  }
+}
+
+/** The open multipart uploads (S-306): which S3 upload id belongs to which media row. The id is never given to anyone but the owner's own upload tickets. */
+export class MultipartRepo {
+  constructor(private db: Db) {}
+  async add(r: MultipartRow): Promise<void> { await this.db.upsert("media_multipart", { ...r }, ["media_id"]); }
+  async get(mediaId: string): Promise<MultipartRow | undefined> {
+    const r = await this.db.get<MultipartRow>("SELECT * FROM media_multipart WHERE media_id = ?", [mediaId]);
+    return r && { ...r, part_size: Number(r.part_size), part_count: Number(r.part_count) };
+  }
+  async remove(mediaId: string): Promise<void> { await this.db.run("DELETE FROM media_multipart WHERE media_id = ?", [mediaId]); }
+  /** Open uploads whose media row is older than the cutoff and still not complete (any state but a finished scan). */
+  async stale(cutoff: string, limit: number): Promise<MultipartRow[]> {
+    return (await this.db.all<MultipartRow>(`SELECT * FROM media_multipart WHERE created_at < ? ORDER BY created_at LIMIT ${Math.max(1, Math.min(500, Math.floor(limit)))}`, [cutoff])).map((r) => ({ ...r, part_size: Number(r.part_size), part_count: Number(r.part_count) }));
   }
 }

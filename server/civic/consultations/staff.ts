@@ -23,6 +23,7 @@ import { consultations, currentContent, getConsultation, isOwner, logEvent, staf
 import { consultActor, fail, isRefusal, iso, lim, refusal, str, trim, wrap } from "./types";
 import type { ClauseContent, ConsultationContent } from "./types";
 import { readStored, withdrawCopy } from "../../media/serve";
+import { matches } from "../../http/etag";
 
 export const staffRouter = Router();
 
@@ -212,7 +213,8 @@ staffRouter.get("/:id/clauses/:n/audio/:group", wrap(async (req, res) => {
   res.setHeader("Accept-Ranges", "bytes");
   res.setHeader("ETag", `"${f.sha256}"`);
   res.setHeader("Content-Disposition", 'inline; filename="audio"');
-  if (req.headers["if-none-match"] === `"${f.sha256}"`) { res.status(304).end(); return; }
+  // S-268 (L5): If-None-Match is a list of tags, or *, as HTTP says
+  if (matches(req.headers["if-none-match"], `"${f.sha256}"`)) { res.status(304).end(); return; }
   const size = f.bytes;
   const rg = parseRange(req.headers.range, size);
   if (rg === "bad") { res.setHeader("Content-Range", `bytes */${size}`); res.status(416).end(); return; }

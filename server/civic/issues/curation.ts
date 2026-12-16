@@ -24,7 +24,8 @@ import { DbError } from "../../data/types";
 /** Moderator ids appear in the issues store only as actor pseudonyms (S-74). */
 const changes = () => new LexiconChanges(issuesDb());
 import { loadLexicon, lexiconPath, resetLexiconCache, type Lexicon } from "./moderation";
-import { HttpError, clock, isModeratorAsync } from "./service";
+import { HttpError, clock, isModeratorAsync, pageQuery } from "./service";
+import { pageOf } from "../../http/paging";
 import { sanitizeDescription } from "./public";
 
 const iso = (d: Date) => d.toISOString();
@@ -99,9 +100,13 @@ const shape = (r: ChangeRow) => ({
   approvals_needed: r.op === "add" ? addApprovalsNeeded() : retireApprovalsNeeded(), note: r.note, created_at: r.created_at, decided_at: r.decided_at, applied_version: r.applied_version,
 });
 
-export async function listChanges(actor: string, status?: string) {
+export async function listChanges(actor: string, status?: string, query: Record<string, unknown> = {}) {
   await needModerator(actor);
-  return { items: (await changes().list(status)).map(shape) };
+  // S-277: with `limit` or `cursor` the list is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 200).
+  const page = pageQuery(query, "lexicon-changes", ["string", "string"]);
+  if (!page) return { items: (await changes().list(status)).map(shape) };
+  const cut = pageOf(await changes().listAfter(status, page.after as [string, string] | null, page.limit + 1), page, "lexicon-changes", (r) => [r.created_at, r.id]);
+  return { items: cut.rows.map(shape), next_cursor: cut.next_cursor };
 }
 
 export async function proposeChange(actor: string, b: { op?: string; list?: string; term?: string; note?: string }, now = clock.now()) {

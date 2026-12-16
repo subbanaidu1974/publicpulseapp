@@ -4,11 +4,16 @@
  *
  *   npx tsx scripts/media-bucket.ts           report, exit 1 when a rule is missing
  *   npx tsx scripts/media-bucket.ts --apply   set what is missing (never replaces lifecycle rules it did not make)
+ *   npx tsx scripts/media-bucket.ts --gcs-rules       print the Google Cloud Storage lifecycle file (JSON) and the quarantine rules; touches nothing
+ *   npx tsx scripts/media-bucket.ts --gcs-checklist   print the provisioning checklist: every command in order and what each changes; runs none
+ * The two --gcs options only print text (no account, no network). That text was written from general knowledge and is not proven until run on a real bucket.
  */
-import { bucketRules } from "../server/media/bucketRules";
+import { bucketRules, gcsLifecycle, gcsProvisioningDocument, quarantineRules, UNPROVEN } from "../server/media/bucketRules";
 import { S3ObjectStore, s3ConfigFromEnv } from "../server/media/s3Store";
 
 async function main(): Promise<number> {
+  if (process.argv.includes("--gcs-rules")) { console.log(`// ${UNPROVEN}\n${JSON.stringify(gcsLifecycle(), null, 2)}\n${JSON.stringify(quarantineRules(), null, 2)}`); return 0; }
+  if (process.argv.includes("--gcs-checklist")) { console.log(gcsProvisioningDocument()); return 0; }
   const { config, problems } = s3ConfigFromEnv();
   if (!config) { console.error("refused: " + problems.join("; ")); return 2; }
   const r = await bucketRules(new S3ObjectStore(config), process.argv.includes("--apply"));

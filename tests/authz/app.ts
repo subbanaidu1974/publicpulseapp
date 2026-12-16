@@ -1,6 +1,7 @@
 /** Builds the application the way server.ts does (outer app: operations and map routes; inner app: the API), without listening or Vite. */
 import express from "express";
 import { createApiRouter, loadDatasets } from "../../server/api";
+import { apiDocsRouter } from "../../server/api-docs";
 import { basemapRouter } from "../../server/basemap";
 import { createCivicRouter } from "../../server/civic";
 import { obsRouter } from "../../server/obs";
@@ -12,6 +13,7 @@ export function buildWholeApp(): { outer: express.Express; api: express.Express 
   outer.disable("x-powered-by");
   outer.use(obsRouter({ dbPing: () => {}, migrations: () => ({ applied: 0, pending: [], drift: [] }) as never, jobs: () => ({ jobs: [] }) as never, demoProvenance: () => [] }));
   outer.use(basemapRouter());
+  outer.use("/api-docs", apiDocsRouter()); // S-309: mounted always, answers 404 unless API_DOCS_ENABLED=1
   outer.use(api);
   return { outer, api };
 }

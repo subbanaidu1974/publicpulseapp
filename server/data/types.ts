@@ -18,11 +18,20 @@ export interface RunResult {
   lastId: number | null;
 }
 
-export type DbErrorKind = "unique" | "foreign_key" | "not_null" | "check" | "deadlock" | "lock_timeout" | "other";
+export type DbErrorKind = "unique" | "foreign_key" | "not_null" | "check" | "deadlock" | "lock_timeout" | "busy" | "other";
 
 /** Every engine error is rethrown as this, with a portable `kind`, so callers never match engine error text. */
 export class DbError extends Error {
   constructor(public kind: DbErrorKind, message: string, public code?: string | number, public cause_?: unknown) { super(message); this.name = "DbError"; }
+}
+
+/**
+ * No database connection became free within the wait deadline (S-302, decision L4). Only a store on MySQL can raise it. The HTTP layer
+ * answers it 503 with Retry-After and the notice "service busy, try again" (server/http/busy.ts); the statement was never sent, so the caller
+ * may repeat the whole request.
+ */
+export class DbBusyError extends DbError {
+  constructor(public waitedMs: number, public retryAfterSeconds = 5) { super("busy", `no database connection became free within ${waitedMs} ms`, "BUSY"); this.name = "DbBusyError"; }
 }
 
 export interface Db {

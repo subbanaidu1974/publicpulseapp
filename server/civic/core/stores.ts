@@ -36,6 +36,8 @@ export const STORE_TABLES: Record<StoreName, string[]> = {
     // government notifications (server/civic/notify)
     "notify_orgs", "notify_senders", "notify_credentials", "notify_challenges", "notify_messages", "notify_approvals", "notify_inbox", "notify_person",
     "notify_prefs", "notify_devices", "notify_block_log", "notify_kill",
+    // media hub (server/civic/mediahub) and video broadcasts (server/civic/videocast), placed here in S-277 so the placement checks see them
+    "mhub_sources", "mhub_news", "mhub_counts", "mhub_reports", "vcast_videos", "vcast_windows",
   ],
   issues: [
     "migrations", "issue", "issue_me_too", "issue_event", "issue_sample", "officer_rebuttal", "issue_appeal", "moderation_action", "lexicon_change",

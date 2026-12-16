@@ -428,3 +428,103 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-480 | E2E | A live channel YouTube refuses shows unavailable and offers the next one. `e2e/media-feeds.spec.ts`. | As described | S-297 |
 | E2E-481 | E2E | #/media/watch and #/media/live open their tab, survive a reload and start no player. `e2e/media-feeds.spec.ts`. | As described | S-296 |
 | E2E-482 | E2E | On a phone the first headline is on the first screen, with the preview banner. `e2e/media-feeds.spec.ts`. | As described | S-294 |
+| E2E-502 | Unit | Every connection held: the request is answered 503 with Retry-After and the notice, about at the deadline. `tests/backend/dbDeadline.test.ts`. | As described | S-302 |
+| E2E-503 | Unit | When the connections are freed the same request succeeds. `tests/backend/dbDeadline.test.ts`. | As described | S-302 |
+| E2E-504 | E2E | Every database connection held: the issues list shows "service busy, try again" within about 10 seconds, then loads once the connections are freed. `e2e/db-deadline.spec.ts`. | As described | S-302 |
+| E2E-505 | Unit | With the deadline at 0 a waiting call is not refused: it waits and then succeeds. `tests/backend/dbDeadline.test.ts`. | As described | S-302 |
+| E2E-506 | Unit | The rehearsal kit runs the whole cutover on a copy and writes a report with row counts, per-table checksums, timings and an empty signature line (SYNTHETIC when run on invented data). `tests/backend/rehearsalKit.test.ts`. | As described | S-256 |
+| E2E-507 | E2E | During the window a resident can read but a new report is refused with a plain notice; after the window the report goes through. `e2e/window.spec.ts`. | As described | S-256 |
+| E2E-510 | Unit | The journalist's export is Cache-Control private, while the public export of the same bytes stays public. `tests/backend/cacheHeaders.test.ts`. | As described | S-268 |
+| E2E-511 | Unit | An issue photo is private, whether the owner or someone else reads it. `tests/backend/cacheHeaders.test.ts`. | As described | S-268 |
+| E2E-512 | Unit | If-None-Match with one tag, a list holding it (strong or weak), or * is answered 304; another tag is answered 200. `tests/backend/consultAudioTags.test.ts`. | As described | S-268 |
+| E2E-513 | E2E | After a takedown the public list no longer shows the report, and reopening the unchanged list is answered 304. `e2e/civic-moderation.spec.ts`. | As described | S-268 |
+| E2E-514 | Unit | The restore rehearsal record is headed SIMULATED, holds the timings against the recovery targets, and is not a drill on a real server. `tests/backend/restoreRecord.test.ts`. | As described | S-273 |
+| E2E-515 | Unit | Backup and logs are shipped to a local MinIO stand-in and restored from it; skipped when MinIO is absent. It proves the scripts, not an off-server copy. `tests/backend/restoreRecord.test.ts`. | As described | S-273 |
+| E2E-516 | Unit | ", { timeout: 60_000 }, () => {. `tests/backend/backupTimers.test.ts`. | As described | S-273 |
+| E2E-517 | Unit | ", { timeout: 120_000 }, () => {. `tests/backend/backupTimers.test.ts`. | As described | S-273 |
+| E2E-520 | Unit | The officer queue, people admin requests, videocast admin, my issues and lexicon changes page by cursor (opt-in); the first page is unchanged. `tests/backend/pagedLists.test.ts`. | As described | S-277 |
+| E2E-521 | Unit | The media hub and video tables are in the identity store list. `tests/backend/pagedLists.test.ts`. | As described | S-277 |
+| E2E-552 | Unit | The cap holds across a restart: a new adapter instance on the same shared file starts with the day's count, not zero. `tests/civic/providers/mailcap.shared.test.ts`. | As described | S-304 |
+| E2E-553 | Unit | Two servers share one daily cap: together they never send more than the limit, and the other one's slots are seen. `tests/civic/providers/mailcap.shared.test.ts`. | As described | S-304 |
+| E2E-554 | Unit | When the shared store cannot answer, this server's own counter decides (and the fall-back is counted and logged without the address). `tests/civic/providers/mailcap.shared.test.ts`. | As described | S-304 |
+| E2E-555 | Unit | With the shared day count spent by another server, sign-up by email answers 429 with the degraded notice, stores no code and sends nothing. `tests/civic/providers/mailcap.shared.test.ts`. | As described | S-304 |
+| E2E-556 | Unit | Good records are all ok. `tests/civic/providers/maildns.test.ts`. | As described | S-179 |
+| E2E-557 | Unit | Refuses without the flag, without the key or sender, or without an address list, and sends nothing. `tests/civic/providers/maildns.test.ts`. | As described | S-179 |
+| E2E-558 | Unit | Is off unless CIVIC_KMS_CONTRACT_REAL=1 and names every role setting, and never accepts static keys. `tests/civic/providers/awskms.real.contract.test.ts`. | As described | S-174 |
+| E2E-559 | Unit | The rotation drill passes every step and its record is headed SIMULATED, says it is not a real drill, and holds no key-like text. `tests/civic/providers/keydrill.test.ts`. | As described | S-174 |
+| E2E-560 | Unit | The break-glass drill passes every step (dual control, single use, expiry, zeroizing, audit) and its record is headed SIMULATED. `tests/civic/providers/keydrill.test.ts`. | As described | S-174 |
+| E2E-561 | Unit | The role policy parses, allows only Encrypt and Decrypt, names exactly one key (no wildcard), and is marked a template with placeholders unfilled. `tests/civic/providers/keydrill.test.ts`. | As described | S-174 |
+| E2E-562 | Unit | The register is complete and well formed: unique ids, a category, a language, variables with a maximum, the default templates are exactly the register, and no entry has a DLT id. `tests/civic/providers/smsRegister.test.ts`. | As described | S-172 |
+| E2E-563 | Unit | Every send path in the code uses a registered text: no unlisted file sends SMS, every text literal in a listed file matches a registered template, every template id used exists. `tests/civic/providers/smsRegister.test.ts`. | As described | S-172 |
+| E2E-564 | Unit | Accepts a registered text from a registered sender with its DLT id. `tests/civic/providers/smsRegister.test.ts`. | As described | S-172 |
+| E2E-565 | Unit | Has four carriers by every code flow, names a registered template per row, and every result column is empty. `tests/civic/providers/smsRegister.test.ts`. | As described | S-172 |
+| E2E-566 | E2E | A resident signs up with a phone number; the code arrives in the strict simulator inbox as a registered text; entering it reaches the app (SIMULATED gateway, no real SMS). `e2e/civic-signup.spec.ts`. | As described | S-172 |
+| E2E-567 | Unit | The simulator mapping file is valid, equals the in-code simulator mapping, and drives the adapter against the vendor simulator. `tests/civic/providers/intelTrial.test.ts`. | As described | S-173 |
+| E2E-568 | Unit | The report has counts only: no number, no per-number row; and it is headed SIMULATED for the local simulator. `tests/civic/providers/intelTrial.test.ts`. | As described | S-173 |
+| E2E-569 | Unit | Refuses a real endpoint unless a consent record is named, exists outside the repository and is not empty; and unless the mapping was confirmed by a person. `tests/civic/providers/intelTrial.test.ts`. | As described | S-173 |
+| E2E-570 | Unit | Both drafts carry the heading 'DRAFT, not reviewed by counsel, not approved' first, and leave the vendor and signatures blank. `tests/civic/providers/intelTrial.test.ts`. | As described | S-173 |
+| E2E-572 | E2E | News: "load more" asks for the next page by cursor and no story is listed twice. `e2e/media-v2-tabs.spec.ts`. | As described | S-307 |
+| E2E-573 | E2E | A revisit sends the validator and is answered 304; the lists show again from the kept copy. `e2e/media-v2-tabs.spec.ts`. | As described | S-307 |
+| E2E-574 | E2E | A missing poster or rendition is left out without an error; one that is present is shown. `e2e/media-v2-tabs.spec.ts`. | As described | S-307 |
+| E2E-575 | E2E | A resident opens Watch and loads more, does the same on News, and going back shows the lists again with no second download. `e2e/media-v2-tabs.spec.ts`. | As described | S-307 |
+| E2E-576 | Unit | The undivided-state table is derived only from repository data. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-209 |
+| E2E-577 | Unit | Unresolved units are listed and counted. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-209 |
+| E2E-578 | Unit | The comparability note is present in both languages. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-209 |
+| E2E-579 | Unit | No unit is placed without a derivation. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-209 |
+| E2E-580 | Unit | The 2014 MPTC and ZPTC round reuses the undivided-state table. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-211 |
+| E2E-581 | Unit | The 2014 round lists unresolved units and carries its comparability note in both languages. `tests/pipeline/panchayat-undivided.test.ts`. | As described | S-211 |
+| E2E-582 | Unit | The apply command applies filled rows. `tests/tracker/panchayat-apply.test.ts`. | As described | S-218 |
+| E2E-583 | Unit | The apply command refuses empty rows without the partial flag. `tests/tracker/panchayat-apply.test.ts`. | As described | S-218 |
+| E2E-584 | Unit | The review pack includes the S-209 strings. `tests/tracker/panchayat-apply.test.ts`. | As described | S-218 |
+| E2E-585 | Unit | The screen-reader check sheet has empty result columns. `tests/tracker/panchayat-apply.test.ts`. | As described | S-218 |
+| E2E-586 | E2E | The whole section by keyboard only, then in Telugu at phone width, then the "not loaded" state (sample data). `e2e/panchayat.spec.ts`. | As described | S-218 |
+| E2E-587 | Unit | A file with the owner's approval is imported with one command. `tests/pipeline/panchayat-intake.test.ts`. | As described | S-204 |
+| E2E-588 | Unit | A file with no approval is refused. `tests/pipeline/panchayat-intake.test.ts`. | As described | S-204 |
+| E2E-589 | Unit | An approval that names a different file hash is refused. `tests/pipeline/panchayat-intake.test.ts`. | As described | S-204 |
+| E2E-592 | Unit | One setting reaches the contact and every notice that is served. `tests/compliance/grievance-contact.test.ts`. | As described | S-305 |
+| E2E-593 | Unit | With no contact the notices and contact say 'not yet appointed' in English and Telugu and show no address. `tests/compliance/grievance-contact.test.ts`. | As described | S-305 |
+| E2E-594 | Unit | The strict switch refuses a production start with the placeholder, and is off by default. `tests/compliance/grievance-contact.test.ts`. | As described | S-305 |
+| E2E-595 | Unit | Every copy of the placeholder address is on the allowed list, and each allowed entry has a reason and is still needed. `tests/compliance/grievance-contact.test.ts`. | As described | S-305 |
+| E2E-596 | E2E | Grievance contact: placeholder says not yet appointed, a set contact shows on the privacy page and the sign-up notice (...). `e2e/privacy.spec.ts`. | As described | S-305 |
+| E2E-597 | Unit | With the switch off nothing changes: anyone signs up, no settings are needed. `tests/pilot/pilot-limits.test.ts`. | As described | S-308 |
+| E2E-598 | Unit | An invited resident in a named mandal signs up, by phone and by e-mail. `tests/pilot/pilot-limits.test.ts`. | As described | S-308 |
+| E2E-599 | Unit | A setting naming more than 3 mandals, or no invitation file, is refused at start (also through the production guard). `tests/pilot/pilot-limits.test.ts`. | As described | S-308 |
+| E2E-600 | Unit | A resident in another mandal, and one with no invitation, are refused with a plain notice in English and Telugu; no code is sent. `tests/pilot/pilot-limits.test.ts`. | As described | S-308 |
+| E2E-601 | E2E | An invited resident in a pilot mandal signs up. `e2e/pilot-limits.spec.ts`. | As described | S-308 |
+| E2E-602 | Unit | With the setting on the page, the specification and the assets are served read-only and the page lists the routes. `tests/docs/api-docs.test.ts`. | As described | S-309 |
+| E2E-603 | Unit | The page, the specification and the route inventory agree. `tests/docs/api-docs.test.ts`. | As described | S-309 |
+| E2E-604 | E2E | A visitor opens the reference, searches for a route and reads its description; with the setting off the address is not served. `e2e/api-docs.spec.ts`. | As described | S-309 |
+| E2E-605 | Unit | The reference is off by default: no setting means the address is not served. `tests/docs/api-docs.test.ts`. | As described | S-309 |
+| E2E-606 | Unit | Every attachment equals its source file. `tests/compliance/counsel-package.test.ts`. | As described | S-170 |
+| E2E-607 | Unit | The questions opened in waves 5 to 8 are present. `tests/compliance/counsel-package.test.ts`. | As described | S-170 |
+| E2E-608 | Unit | The package still says DRAFT and not sent, and nothing in it claims approval. `tests/compliance/counsel-package.test.ts`. | As described | S-170 |
+| E2E-610 | Unit | The review pack and the red-team scope list their files, each with a commit that really changed that file. `tests/docs/review-pack.test.ts`. | As described | S-181 |
+| E2E-611 | Unit | The self-assessment is headed INTERNAL, NOT INDEPENDENT and is not filed as gate row 2 evidence. `tests/docs/review-pack.test.ts`. | As described | S-181 |
+| E2E-612 | Unit | Invented participants sign up under the pilot limits, answer one survey, and the skew analysis runs. `tests/pilot/dry-run.test.ts`. | As described | S-182 |
+| E2E-613 | Unit | The saved report is headed SIMULATED, has SIMULATED in its file name, is current, and is not filed as gate row 3 evidence. `tests/pilot/dry-run.test.ts`. | As described | S-182 |
+| E2E-614 | Unit | Every section and every command block of the runbooks carries a rehearsal status: not rehearsed, or run locally on a date at a real commit. `tests/docs/runbooks.test.ts`. | As described | S-276 |
+| E2E-615 | Unit | The on-call name comes from one place and is still a placeholder. `tests/docs/runbooks.test.ts`. | As described | S-276 |
+| E2E-522 | Unit | A range request on the local store reads only the bytes asked for. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-523 | Unit | A range request on the S3 store reads only the bytes asked for (skipped without MinIO). `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-524 | Unit | A large invented file is served in ranges and memory stays flat. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-525 | Unit | A bad or unsatisfiable range answers 416; a request without Range is unchanged. `tests/civic/media.range.test.ts`. | As described | S-303 |
+| E2E-526 | Unit | A large file goes up in parts, each of the signed size, is joined at the bucket, scanned and read back byte for byte. `tests/media/multipart.minio.test.ts`. | As described | S-306 |
+| E2E-527 | Unit | An aborted upload leaves nothing at the bucket; an abandoned one and a stray one are swept. `tests/media/multipart.minio.test.ts`. | As described | S-306 |
+| E2E-528 | Unit | The scan queue holds the states pending, clean, infected and failed. `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-529 | Unit | A scan that cannot run is retried up to the limit and then fails closed: the file stays hidden. `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-530 | Unit | With the queue on, the request that completes an upload returns before the scan finishes (202, scanning). `tests/civic/media.scanqueue.test.ts`. | As described | S-306 |
+| E2E-531 | E2E | The photo is hidden while the check is pending and shown when it passes; an infected-marker file and a too-big file are refused plainly. `e2e/media-upload.spec.ts`. | As described | S-306 |
+| E2E-532 | Unit | Lifecycle rules are generated in the Google Cloud Storage form (versioning, 7-day expiry of old versions); unproven until run on a real bucket. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-533 | Unit | Quarantine-area rules are generated: bucket-side encryption and a short lifetime. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-534 | Unit | The provisioning checklist lists every command in order and what each changes; no cloud command is run. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-535 | Unit | The generated documents parse and agree with the S3 form. `tests/media/bucket.gcs.test.ts`. | As described | S-257 |
+| E2E-540 | Unit | An interrupted move of existing files resumes. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-541 | Unit | After a resumed move the counts and checksums are right. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-542 | Unit | A timed rehearsal on invented files against the local MinIO writes a SYNTHETIC report. `tests/civic/media.migrate.resume.test.ts`. | As described | S-259 |
+| E2E-543 | E2E | A profile photo and an issue photo show; the files are moved to the stand-in store; the same pages show the same photos. `e2e/media-migrate.spec.ts`. | As described | S-259 |
+| E2E-544 | Unit | The ffmpeg arguments run against a real ffmpeg when FFMPEG_PATH is set; skipped otherwise. `tests/media/ffmpeg.real.test.ts`. | As described | S-260 |
+| E2E-545 | E2E | An admin uploads a clip with captions, cannot approve it, a second admin reads the captions and approves, and residents see it. `e2e/video-pipeline.spec.ts`. | As described | S-260 |
+| E2E-546 | Unit | Video serving and upload are off by default. `tests/media/video.default.test.ts`. | As described | S-260 |
+| E2E-548 | Unit | With no prices set the cost report says prices not set and raises no price-based alert. `tests/media/cost.report.test.ts`. | As described | S-261 |
+| E2E-549 | Unit | With test prices the cost report shows the month's cost and a budget warning. `tests/media/cost.report.test.ts`. | As described | S-261 |
+| E2E-550 | Unit | Signed-link expiry and cache headers through a local nginx stand-in CDN (skipped without docker). `tests/media/cdn.nginx.test.ts`. | As described | S-261 |

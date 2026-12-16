@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import mysql, { type Pool, type PoolConnection, type PoolOptions } from "mysql2/promise";
-import { DbError, ident, type Db, type Param, type RunResult } from "./types";
+import { DbBusyError, DbError, ident, type Db, type Param, type RunResult } from "./types";
 
 export interface MysqlConfig {
   host: string; port?: number; user: string; password: string; database: string;
@@ -8,10 +8,22 @@ export interface MysqlConfig {
   poolSize?: number;
   /** Calls that may wait for a connection before the next one is refused (default 5000). */
   queueLimit?: number;
+  /**
+   * How long a call may wait for a free connection before it is refused with DbBusyError (S-302, decision L4). Milliseconds; 0 turns the
+   * deadline off. Without it the setting PP_DB_CONNECT_WAIT_SECONDS decides (default 10 seconds).
+   */
+  waitMs?: number;
   /** TLS. Always on for another machine (it cannot be switched off); optional, and off by default, for a database on this machine. */
   ssl?: boolean;
   /** PEM text of the certificate authority that signed the server certificate; without it the system authorities are used. */
   ca?: string;
+}
+
+/** The connection wait deadline in milliseconds from PP_DB_CONNECT_WAIT_SECONDS: unset or invalid is 10 s, 0 is off (S-302). */
+export function connectWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.PP_DB_CONNECT_WAIT_SECONDS ?? "").trim();
+  const n = Number(raw);
+  return raw === "" || !Number.isFinite(n) || n < 0 ? 10_000 : Math.round(n * 1000);
 }
 
 export const isLoopbackHost = (host: string): boolean => host === "localhost" || host === "127.0.0.1" || host === "::1";
@@ -82,11 +94,12 @@ function upsertSql(table: string, row: Record<string, Param>, keys: string[], up
   return { sql: `INSERT INTO ${ident(table)} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")}) AS new_row ON DUPLICATE KEY UPDATE ${tail}`, params: cols.map((c) => row[c]) };
 }
 
-type Exec = Pool | PoolConnection;
+/** Anything a statement can be sent on: a pooled connection, or the pool seen through the wait deadline. */
+interface Exec { query(sql: string, params?: unknown[]): Promise<unknown> }
 
 async function run1(x: Exec, sql: string, p?: Param[]): Promise<RunResult> {
   try {
-    const [r] = await retryConnect(() => x.query(sql, bind(p)));
+    const [r] = (await retryConnect(() => x.query(sql, bind(p)))) as [unknown];
     const h = r as { affectedRows?: number; insertId?: number };
     return { changes: Number(h.affectedRows ?? 0), lastId: /^\s*insert/i.test(sql) && h.insertId ? Number(h.insertId) : null };
   } catch (e) { throw toDbError(e); }
@@ -132,10 +145,31 @@ export class MysqlDb implements Db {
     };
     this.opts = opts;
     this.pool = mysql.createPool(opts);
+    this.waitMs = cfg.waitMs ?? connectWaitMs();
+    // The pool seen through the wait deadline: every statement that is not inside a transaction goes through it.
+    this.viaPool = { query: async (sql, params) => { const c = await this.acquire(); try { return await c.query(sql, params); } finally { c.release(); } } };
+  }
+  private waitMs: number;
+  private viaPool: Exec;
+  /**
+   * A connection from the pool, or DbBusyError when none is free within the deadline (S-302). The pool itself would queue up to 5000 calls with no
+   * time limit. A call that gave up stays in the pool's queue (mysql2 cannot withdraw it): when its turn comes the connection is handed straight back.
+   */
+  private acquire(): Promise<PoolConnection> {
+    const ms = this.waitMs;
+    if (!(ms > 0)) return retryConnect(() => this.pool.getConnection());
+    return new Promise<PoolConnection>((resolve, reject) => {
+      let over = false;
+      const timer = setTimeout(() => { over = true; reject(new DbBusyError(ms)); }, ms);
+      retryConnect(() => this.pool.getConnection()).then(
+        (c) => { clearTimeout(timer); if (over) c.release(); else resolve(c); },
+        (e) => { clearTimeout(timer); if (!over) reject(e); },
+      );
+    });
   }
   async get<T>(sql: string, p?: Param[]) { const rows = await this.all<T>(sql, p); return rows[0]; }
-  async all<T>(sql: string, p?: Param[]) { try { const [r] = await retryConnect(() => this.pool.query(sql, bind(p))); return r as T[]; } catch (e) { throw toDbError(e); } }
-  run(sql: string, p?: Param[]) { return run1(this.pool, sql, p); }
+  async all<T>(sql: string, p?: Param[]) { try { const [r] = await retryConnect(() => this.viaPool.query(sql, bind(p))) as [unknown]; return r as T[]; } catch (e) { throw toDbError(e); } }
+  run(sql: string, p?: Param[]) { return run1(this.viaPool, sql, p); }
   async exec(sql: string) {
     // Multi-statement text needs its own connection with multipleStatements on.
     let c: mysql.Connection;
@@ -143,13 +177,13 @@ export class MysqlDb implements Db {
     catch (e) { throw toDbError(e); }
     try { await c.query(sql); } catch (e) { throw toDbError(e); } finally { await c.end(); }
   }
-  async upsert(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none") { const u = upsertSql(table, row, keys, update); return run1(this.pool, u.sql, u.params); }
+  async upsert(table: string, row: Record<string, Param>, keys: string[], update?: string[] | "none") { const u = upsertSql(table, row, keys, update); return run1(this.viaPool, u.sql, u.params); }
   forUpdate(sql: string) { return sql + " FOR UPDATE"; }
   async tx<T>(fn: (tx: Db) => Promise<T>, opts: { retries?: number } = {}): Promise<T> {
     const attempts = Math.max(1, opts.retries ?? 3);
     for (let n = 1; ; n++) {
       let c: PoolConnection;
-      try { c = await retryConnect(() => this.pool.getConnection()); } catch (e) { throw toDbError(e); }
+      try { c = await this.acquire(); } catch (e) { throw toDbError(e); }
       try {
         await c.query("START TRANSACTION");
         const r = await fn(new MysqlTx(c));
@@ -166,7 +200,7 @@ export class MysqlDb implements Db {
   }
   /** Advisory lock for jobs that must run on one server at a time (migrations). Returns a release function, or null when not obtained in time. */
   async lock(name: string, seconds = 60): Promise<(() => Promise<void>) | null> {
-    const c = await retryConnect(() => this.pool.getConnection());
+    const c = await this.acquire();
     const [r] = await c.query("SELECT GET_LOCK(?, ?) AS got", [name, seconds]);
     if (!(r as { got: number }[])[0]?.got) { c.release(); return null; }
     return async () => { try { await c.query("SELECT RELEASE_LOCK(?)", [name]); } finally { c.release(); } };

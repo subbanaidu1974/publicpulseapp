@@ -1,8 +1,8 @@
-# Internal red-team self-assessment (not independent)
+# INTERNAL, NOT INDEPENDENT: red-team self-assessment
 
 This is the builders testing their own controls with automated tests. It is not the independent red-team and penetration test that gate row 2 requires, it is not a review of the threat model (row 1), and it approves nothing. No owner, reviewer or date is recorded here; those are human decisions.
 
-Date run: 2026-11-24. New suite: `tests/civic/hardening/redteam.test.ts` (26 tests, tag `@E2E-RT`). It runs the real civic router inside `buildApiApp` (the production edge assembly) with a development and a production-mode app, and drives it over HTTP.
+Date first run: 2026-11-24. Re-run 2026-12-15 (wave 9, S-181) against commit `e2d33a2`: `tests/civic/hardening/redteam.test.ts` 26 passed, and no new attack class was added in that re-run. The components added since then (short-lived credentials, mail adapters, media encryption, database TLS, secret files, pilot limits) are listed in `docs/RED_TEAM_SCOPE.md` section 4B and have NOT been attacked by this suite. This file is not evidence for release gate row 2 and must not be filed under `docs/gate/02/`. New suite: `tests/civic/hardening/redteam.test.ts` (26 tests, tag `@E2E-RT`). It runs the real civic router inside `buildApiApp` (the production edge assembly) with a development and a production-mode app, and drives it over HTTP.
 
 ## 1. Attacks attempted, by class
 

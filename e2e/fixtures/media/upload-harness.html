@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Media upload test harness (SIMULATED scanner)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 24px; max-width: 760px; }
+  .banner { background: #fff3b0; border: 3px solid #000; padding: 12px 16px; font-weight: 700; margin-bottom: 20px; }
+  button, input { font: inherit; }
+  button { padding: 8px 14px; border: 2px solid #000; background: #fff; cursor: pointer; }
+  #status { margin-top: 16px; padding: 12px; border: 2px solid #000; min-height: 24px; font-weight: 700; }
+  #photo-box { margin-top: 16px; border: 2px dashed #000; min-height: 120px; display: flex; align-items: center; justify-content: center; }
+  #photo-box img { max-width: 240px; max-height: 240px; image-rendering: pixelated; }
+  ol { padding-left: 20px; } li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="banner" data-testid="harness-banner" role="note">
+  TEST HARNESS. SIMULATED SCANNER: a file counts as infected only if it carries a marker string, no real virus scanner is involved.
+  The app has no screen that sends photos through the media service yet; this page calls the real upload routes of the real server.
+</div>
+<h1>Send a photo</h1>
+<p><label for="file">Choose a photo (PNG or JPEG)</label><br><input id="file" data-testid="file" type="file" accept="image/png,image/jpeg"></p>
+<p><button id="send" data-testid="send" type="button">Send photo</button></p>
+<div id="status" data-testid="status" role="status" aria-live="polite" data-state="idle">Nothing sent yet.</div>
+<div id="photo-box" data-testid="photo-box"><span>No photo shown</span></div>
+<h2>What the server said</h2>
+<ol id="log" data-testid="log"></ol>
+<script>
+const API = '/api/v1/civic/media';
+const token = () => sessionStorage.getItem('civic-token') || '';
+const $ = (id) => document.getElementById(id);
+const say = (text, state) => { $('status').textContent = text; $('status').dataset.state = state; };
+const note = (text) => { const li = document.createElement('li'); li.textContent = text; $('log').appendChild(li); };
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const auth = () => ({ authorization: 'Bearer ' + token() });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function show(id) {
+  const r = await fetch(API + '/' + id + '/content', { headers: auth() });
+  if (!r.ok) return note('content ' + r.status);
+  const img = document.createElement('img');
+  img.alt = 'The photo you sent';
+  img.dataset.testid = 'photo';
+  img.src = URL.createObjectURL(await r.blob());
+  $('photo-box').replaceChildren(img);
+}
+
+$('send').addEventListener('click', async () => {
+  const f = $('file').files[0];
+  if (!f) return say('Choose a photo first.', 'idle');
+  $('photo-box').replaceChildren(Object.assign(document.createElement('span'), { textContent: 'No photo shown' }));
+  const bytes = await f.arrayBuffer();
+  const sha = hex(await crypto.subtle.digest('SHA-256', bytes));
+  say('Sending your photo...', 'sending');
+  const t = await fetch(API + '/uploads', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ purpose: 'issue_photo', filename: f.name, content_type: f.type, size_bytes: f.size, sha256: sha }) });
+  const ticket = await t.json();
+  note('start upload: ' + t.status + (ticket.code ? ' ' + ticket.code : ''));
+  if (!t.ok) {
+    if (t.status === 413 && ticket.max_bytes) return say('This photo is too big. The most we can take is ' + Math.round(ticket.max_bytes / 1024) + ' KB.', 'refused');
+    return say('This photo could not be sent: ' + (ticket.message || ticket.error || 'please try another one') + '.', 'refused');
+  }
+  const put = await fetch(ticket.url, { method: 'PUT', headers: ticket.headers, body: bytes });
+  note('send file: ' + put.status);
+  const c = await fetch(API + '/uploads/' + ticket.upload_id + '/complete', { method: 'POST', headers: auth() });
+  const done = await c.json();
+  note('complete: ' + c.status + ' ' + (done.state || done.code || ''));
+  if (c.status === 202) say('Checking your photo. It will show here when the check is done.', 'checking');
+  else if (!c.ok) return say('This photo could not be saved: ' + (done.message || done.error || 'please try again') + '.', 'refused');
+  for (let i = 0; i < 120; i++) {
+    const v = await (await fetch(API + '/' + ticket.upload_id, { headers: auth() })).json();
+    if (v.state === 'ready') { note('state: ready'); say('Your photo is saved.', 'ready'); return show(ticket.upload_id); }
+    if (v.state === 'rejected') { note('state: rejected (' + v.reason + ')'); return say(v.message || 'This photo was not kept.', 'refused'); }
+    await sleep(500);
+  }
+  say('Still checking. Please come back in a minute.', 'checking');
+});
+</script>
+</body>
+</html>

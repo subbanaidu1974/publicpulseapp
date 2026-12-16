@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openHome } from './helpers';
+import { openHome, revealNav } from './helpers';
+import { startServer, type Instance } from './degraded-helpers';
+import { openCivic } from './civic-helpers';
 
 /** Record every request the page makes to a host that is not this origin; all of them are blocked. */
 async function trackExternal(page: Page) {
@@ -93,4 +95,81 @@ test.describe('privacy, terms and who-sees-what', () => {
     expect((await r.body()).length).toBeLessThan(200 * 1024);
     expect((await r.body()).subarray(0, 4).toString('latin1')).toBe('wOF2');
   });
+  // S-305: the grievance contact comes from one setting. The server under test runs without GRIEVANCE_OFFICER_* (the placeholder case).
+  // The "contact set" half answers the two requests in the browser the way a server with the setting would (plainly fake name, example.org mailbox);
+  // the server-side half of that is covered by tests/compliance/grievance-contact.test.ts.
+  for (const lang of ['en', 'te'] as const) {
+    test(`@E2E-596 grievance contact: placeholder says not yet appointed, a set contact shows on the privacy page and the sign-up notice (${lang})`, async ({ page }) => {
+      const NOT_YET = lang === 'en' ? /not yet appointed/i : /ఇంకా నియమించలేదు/;
+      const openNotice = async () => {
+        await openCivic(page, lang);
+        await page.getByTestId('civic-signup-btn').click();
+        await page.getByTestId('su-type-citizen').click();
+        await expect(page.getByTestId('consent-notice')).toBeVisible();
+      };
+      const openPrivacy = async () => {
+        await page.addInitScript((l) => { try { localStorage.setItem('pp-lang', l); } catch { /* ignore */ } }, lang);
+        await openHome(page, 'AP');
+        await footer(page, 'privacy');
+        await expect(page.getByTestId('privacy-page')).toBeVisible();
+      };
+      // 1. no contact set (the real server)
+      await openPrivacy();
+      await expect(page.getByTestId('grievance-contact-text')).toHaveText(NOT_YET);
+      await expect(page.getByTestId('privacy-page')).not.toContainText(/example\.invalid|@/);
+      await openNotice();
+      await expect(page.getByTestId('consent-notice-text')).toContainText(NOT_YET);
+      await expect(page.getByTestId('grievance-contact-text')).toHaveText(NOT_YET);
+      await expect(page.getByTestId('consent-notice')).not.toContainText(/example\.invalid|@/);
+      // 2. a test contact set (answers stand in for a server with the setting)
+      const officer = { appointed: true, status: 'DRAFT - test contact', name: 'Test Person Only', email: 'test-contact@example.org', postalAddress: null };
+      await page.route('**/api/v1/civic/households/grievance-officer', (r) => r.fulfill({ json: officer }));
+      await page.route('**/api/v1/civic/households/notices/signup*', async (r) => {
+        const res = await r.fetch(); const n = await res.json();
+        n.text.en = n.text.en.replace(/ Grievance officer: [^.]*\.$/, '') + ' Grievance officer: Test Person Only, test-contact@example.org.';
+        n.text.te = n.text.te.replace(/ ఫిర్యాదుల అధికారి: [^.]*\.$/, '') + ' ఫిర్యాదుల అధికారి: Test Person Only, test-contact@example.org.';
+        await r.fulfill({ json: n });
+      });
+      await openPrivacy();
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('Test Person Only');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+      await openNotice();
+      await expect(page.getByTestId('consent-notice-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+    });
+  }
+});
+
+// S-305 (QA3 addition): the same check against a REAL server started with the setting, so nothing here is faked in the browser:
+// the privacy page and the sign-up notice both come from GRIEVANCE_OFFICER_* (plainly fake name, example.org mailbox).
+test.describe('grievance contact from a server that has the setting', () => {
+  test.describe.configure({ mode: 'serial' });
+  let server: Instance;
+  test.beforeAll(async () => {
+    server = await startServer(undefined, { GRIEVANCE_OFFICER_NAME: 'Test Person Only', GRIEVANCE_OFFICER_EMAIL: 'test-contact@example.org' });
+  });
+  test.afterAll(async () => { await server?.stop(); });
+
+  for (const lang of ['en', 'te'] as const) {
+    test(`@E2E-596 a test contact set on the server shows the same name and mailbox on the privacy page and the sign-up notice (${lang})`, async ({ page }) => {
+      await page.addInitScript((l) => { try { localStorage.setItem('pp-lang', l); } catch { /* ignore */ } }, lang);
+      await page.goto(`${server.url}/?state=AP&home=1`);
+      await expect(page.getByTestId('state-switcher')).toBeVisible();
+      await footer(page, 'privacy');
+      await expect(page.getByTestId('privacy-page')).toBeVisible();
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('Test Person Only');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).not.toContainText(/not yet appointed|ఇంకా నియమించలేదు/i);
+      await page.goto(`${server.url}/?state=AP&home=1`);
+      await expect(page.getByTestId('state-switcher')).toBeVisible();
+      if (!(await page.getByTestId('nav-civic').isVisible())) await revealNav(page);
+      await page.getByTestId('nav-civic').click();
+      await page.getByTestId('civic-signup-btn').click();
+      await page.getByTestId('su-type-citizen').click();
+      await expect(page.getByTestId('consent-notice')).toBeVisible();
+      await expect(page.getByTestId('consent-notice-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('test-contact@example.org');
+      await expect(page.getByTestId('grievance-contact-text')).toContainText('Test Person Only');
+    });
+  }
 });

@@ -2182,11 +2182,15 @@
       "title": "Engage counsel; written memo and counsel-approved notice text (English and Telugu)",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-606",
+        "E2E-607",
+        "E2E-608"
+      ],
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs counsel. Send-ready package: docs/compliance/counsel-package/. Nothing sent. Gate rows 13 to 16."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: counsel package refreshed to the current build with questions H1 to H8 and a 'when the memo arrives' procedure; a test fails when an attachment differs from its source. Everything stays DRAFT and not sent. Still missing: the owner chooses counsel and sends the package; counsel returns a memo and approved notice text. || Needs counsel. Send-ready package: docs/compliance/counsel-package/. Nothing sent. Gate rows 13 to 16."
     },
     {
       "id": "S-171",
@@ -2198,7 +2202,7 @@
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs a named person and a monitored mailbox. Steps: docs/compliance/COUNSEL_ENGAGEMENT_BRIEF.md section 4. Tell the engineers the real contact and the placeholder is replaced and tested."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built (child S-305): one setting for the grievance contact, 'not yet appointed' screens, strict switch, leftover scan. Still missing: the owner names a real officer and a mailbox someone watches. grievance@example.invalid still appears only in the allowed list of the leftover scan. || Needs a named person and a monitored mailbox. Steps: docs/compliance/COUNSEL_ENGAGEMENT_BRIEF.md section 4. Tell the engineers the real contact and the placeholder is replaced and tested."
     },
     {
       "id": "S-172",
@@ -2206,11 +2210,17 @@
       "title": "SMS gateway and DLT registration: real run on real handsets",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-562",
+        "E2E-563",
+        "E2E-564",
+        "E2E-565",
+        "E2E-566"
+      ],
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs the entity (S-169), a gateway contract and DLT registration. Plan: docs/decisions/S-63-sms-gateway.md. Also decides whether S-167 and sign-up codes work on Airtel, Jio, Vi and BSNL."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: register of every SMS text, every send path tested against it, strict DLT-like simulator, blank handset run sheet; browser spec through the strict simulator (E2E-566) passed in QA 1's run (qa1/civic-signup, SIMULATED gateway). DLT rules are written from general knowledge and not proven. Still missing: the entity, a gateway contract, DLT registration, real codes on four carriers. || Needs the entity (S-169), a gateway contract and DLT registration. Plan: docs/decisions/S-63-sms-gateway.md. Also decides whether S-167 and sign-up codes work on Airtel, Jio, Vi and BSNL."
     },
     {
       "id": "S-173",
@@ -2218,11 +2228,16 @@
       "title": "Number-intelligence vendor trial with consented test numbers and real field mapping",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-567",
+        "E2E-568",
+        "E2E-569",
+        "E2E-570"
+      ],
       "priority": "P1",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs a vendor and a data-processing agreement. Plan: docs/decisions/S-62-number-intelligence.md."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: checked field-mapping file, counts-only trial runner that refuses a real endpoint without a consent record, two DRAFT owner documents (not reviewed by counsel). Still missing: a vendor, a signed data-processing agreement, consent from test-number owners, the vendor's real field names. || Needs a vendor and a data-processing agreement. Plan: docs/decisions/S-62-number-intelligence.md."
     },
     {
       "id": "S-174",
@@ -2230,11 +2245,16 @@
       "title": "Real key service: contract tests, short-lived credentials and a rotation and break-glass drill",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-558",
+        "E2E-559",
+        "E2E-560",
+        "E2E-561"
+      ],
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "WAVE 5 2026-12-11 (developer 4): environment switch built: CIVIC_AWS_ROLE_ARN with CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE (optional CIVIC_AWS_ROLE_SESSION_NAME, CIVIC_AWS_STS_ENDPOINT) turns on AssumeRoleWithWebIdentity; refuses to start if mixed with static AWS keys or half-configured; token never logged; production guard and docs updated. Plain AssumeRole stays a code option. Fake STS only. Still needs: the entity and cloud account, the IAM role and trust policy, contract tests against real KMS, rotation and break-glass drill. || WAVE 2026-12-11 (developer 2, lead reviewed): short-lived role credentials built in server/civic/providers/stsCredentials.ts (AssumeRole or web-identity, cached until 5 minutes before expiry, one refresh under concurrency, fails closed, no secrets in logs), opt-in through AwsKmsOpts.assumeRole; 13 tests against a fake STS, nothing run against real AWS. Still needs: an env switch in install.ts (for example CIVIC_AWS_ROLE_ARN), the entity and a cloud account, the IAM role limited to Encrypt and Decrypt on one key, contract tests against real KMS, and the rotation and break-glass drill. || Needs the entity, a cloud account and counsel on provider location. Plan: docs/decisions/S-64-key-management.md. Short-lived-role credentials still have to be built."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: contract switch CIVIC_KMS_CONTRACT_REAL (E2E-558 checks the switch only; the real contract run under it is SKIPPED, not passed), rotation and break-glass drills against the fake key service with records headed SIMULATED (E2E-559, 560), policy templates (E2E-561). Still missing: the entity, a cloud account, the IAM role and trust policy, the role settings on the server, the real contract run and the real drills. || WAVE 5 2026-12-11 (developer 4): environment switch built: CIVIC_AWS_ROLE_ARN with CIVIC_AWS_WEB_IDENTITY_TOKEN_FILE (optional CIVIC_AWS_ROLE_SESSION_NAME, CIVIC_AWS_STS_ENDPOINT) turns on AssumeRoleWithWebIdentity; refuses to start if mixed with static AWS keys or half-configured; token never logged; production guard and docs updated. Plain AssumeRole stays a code option. Fake STS only. Still needs: the entity and cloud account, the IAM role and trust policy, contract tests against real KMS, rotation and break-glass drill. || WAVE 2026-12-11 (developer 2, lead reviewed): short-lived role credentials built in server/civic/providers/stsCredentials.ts (AssumeRole or web-identity, cached until 5 minutes before expiry, one refresh under concurrency, fails closed, no secrets in logs), opt-in through AwsKmsOpts.assumeRole; 13 tests against a fake STS, nothing run against real AWS. Still needs: an env switch in install.ts (for example CIVIC_AWS_ROLE_ARN), the entity and a cloud account, the IAM role limited to Encrypt and Decrypt on one key, contract tests against real KMS, and the rotation and break-glass drill. || Needs the entity, a cloud account and counsel on provider location. Plan: docs/decisions/S-64-key-management.md. Short-lived-role credentials still have to be built."
     },
     {
       "id": "S-175",
@@ -2290,11 +2310,14 @@
       "title": "Real mail vendor with SPF, DKIM and DMARC and a deliverability test (officer and email-account codes)",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-556",
+        "E2E-557"
+      ],
       "priority": "P0",
       "wave": "W7",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs a vendor and a sending domain under the entity. Adapter exists (server/civic/providers/mailgeneric.ts, simulator-verified). Email sign-up (S-165) cannot go live without it. 2026-12-11: vendor chosen for launch = Brevo FREE plan (300 e-mails a day). BUILT: server/civic/providers/mailbrevo.ts (Brevo send-transactional-email shape, api-key header, daily cap CIVIC_BREVO_DAILY_LIMIT default 300 per UTC day, sign-up answers 429 degraded when the cap is spent), installed by CIVIC_BREVO_API_KEY; tests with a stubbed fetch. NOT DONE: no real Brevo send yet; the sender must be verified in Brevo and SPF, DKIM and DMARC set in DNS on a domain the entity controls; the cap counter is per process (one server only); the 300 a day is shared by codes and notifications. Upgrade later by raising CIVIC_BREVO_DAILY_LIMIT."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: SPF/DKIM/DMARC check command tested on a stand-in resolver (E2E-556) and a deliverability command that refuses without its flag, key and address list (E2E-557); never run. The daily cap already used the shared rate store (S-264); child S-304 adds the proof. Still missing: a domain the entity controls, DNS records, the key on the server, a real send. || Needs a vendor and a sending domain under the entity. Adapter exists (server/civic/providers/mailgeneric.ts, simulator-verified). Email sign-up (S-165) cannot go live without it. 2026-12-11: vendor chosen for launch = Brevo FREE plan (300 e-mails a day). BUILT: server/civic/providers/mailbrevo.ts (Brevo send-transactional-email shape, api-key header, daily cap CIVIC_BREVO_DAILY_LIMIT default 300 per UTC day, sign-up answers 429 degraded when the cap is spent), installed by CIVIC_BREVO_API_KEY; tests with a stubbed fetch. NOT DONE: no real Brevo send yet; the sender must be verified in Brevo and SPF, DKIM and DMARC set in DNS on a domain the entity controls; the cap counter was per process (wave 9: it already asks the shared rate store when CIVIC_RATE_STORE is not memory, and S-304 proves it holds across a restart and across servers); the 300 a day is shared by codes and notifications. Upgrade later by raising CIVIC_BREVO_DAILY_LIMIT."
     },
     {
       "id": "S-180",
@@ -2314,11 +2337,14 @@
       "title": "Independent cryptography review and red-team of the pilot build",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-610",
+        "E2E-611"
+      ],
       "priority": "P0",
       "wave": "W8",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs independent reviewers. Pack: docs/gate/evidence/crypto-review-pack.md."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: crypto review pack and red-team scope refreshed with commit ids; the internal self-assessment is headed INTERNAL, NOT INDEPENDENT and is not gate row 2 evidence. Still missing: independent reviewers chosen by the owner and their report. || Needs independent reviewers. Pack: docs/gate/evidence/crypto-review-pack.md."
     },
     {
       "id": "S-182",
@@ -2326,11 +2352,14 @@
       "title": "Pilot run in at most 3 mandals with the skew report",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-612",
+        "E2E-613"
+      ],
       "priority": "P1",
       "wave": "W9",
       "source": "roadmap 2026-11-25",
-      "notes": "Needs S-169 to S-181 done or deferred under the pilot profile (docs/gate/pilot-profile.json, off by default)."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: pilot dry run with invented participants, report headed SIMULATED, not gate row 3 evidence (E2E-612, 613); child S-308 holds the limits switch. Still missing: the owner's choice of at most 3 mandals and of what is deferred, and a real pilot with its skew report. || Needs S-169 to S-181 done or deferred under the pilot profile (docs/gate/pilot-profile.json, off by default)."
     },
     {
       "id": "S-183",
@@ -2643,11 +2672,15 @@
       "title": "Panchayat source clearance: read the AP and Telangana State Election Commission terms; ask for written reuse permission if needed",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-587",
+        "E2E-588",
+        "E2E-589"
+      ],
       "priority": "P0",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Needs the owner: the two commission sites could not be opened by our tools, so terms, file formats and counts are unverified. Owner opens sec.ap.gov.in and tsec.gov.in, reads the disclaimer or terms, and either supplies result files (CSV, Excel or PDF) or approves a written request (draft to be prepared; we send nothing). Outcome is recorded in docs/PANCHAYAT_DATA.md with the licence line that goes into data/reference/licences.json. Unblocks S-205 to S-211. Any other open source (data.gov.in, a state open-data portal) is checked here too."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: intake folder, blank approval template, one-command import that refuses a file with no approval or a changed file. No source has been read or cleared by an agent in this wave. Still missing: the owner reads the two commission sites and saves the files or sends the request letters. || Needs the owner: the two commission sites could not be opened by our tools, so terms, file formats and counts are unverified. Owner opens sec.ap.gov.in and tsec.gov.in, reads the disclaimer or terms, and either supplies result files (CSV, Excel or PDF) or approves a written request (draft to be prepared; we send nothing). Outcome is recorded in docs/PANCHAYAT_DATA.md with the licence line that goes into data/reference/licences.json. Unblocks S-205 to S-211. Any other open source (data.gov.in, a state open-data portal) is checked here too."
     },
     {
       "id": "S-205",
@@ -2703,11 +2736,16 @@
       "title": "Panchayat data: Andhra Pradesh gram panchayat, 2013",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-576",
+        "E2E-577",
+        "E2E-578",
+        "E2E-579"
+      ],
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Earlier AP cycle, held before the 2014 split, so it covers undivided AP and must be mapped to today's AP and Telangana units with the same pre-bifurcation caveat used for assembly history. Blocked on S-204."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: table placing 2013 undivided-state units in AP or TG from repository directory data only, unresolved units listed and counted, comparability note (Telugu machine draft). Tests on the invented sample. Still missing: S-204 and the 2013 result files or written permission. || Earlier AP cycle, held before the 2014 split, so it covers undivided AP and must be mapped to today's AP and Telangana units with the same pre-bifurcation caveat used for assembly history. Blocked on S-204."
     },
     {
       "id": "S-210",
@@ -2727,11 +2765,14 @@
       "title": "Panchayat data: MPTC and ZPTC for 2014 (undivided AP)",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-580",
+        "E2E-581"
+      ],
       "priority": "P3",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "Earlier parishad round for both states, pre-bifurcation; mapped to current units with a comparability note. Blocked on S-204. PARTY TOTALS ONLY loaded under S-219 for AP and Telangana-region ZPTC and MPTC 2014 (Wikipedia); unit-level rows still need S-204."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: reuses the S-209 table for the 2014 MPTC and ZPTC round, tests on the invented sample (also S-307 tabs shipped by the same developer). Still missing: S-204 and the 2014 result files or written permission. || Earlier parishad round for both states, pre-bifurcation; mapped to current units with a comparability note. Blocked on S-204. PARTY TOTALS ONLY loaded under S-219 for AP and Telangana-region ZPTC and MPTC 2014 (Wikipedia); unit-level rows still need S-204."
     },
     {
       "id": "S-212",
@@ -2835,12 +2876,17 @@
         "E2E-391",
         "E2E-392",
         "E2E-393",
-        "E2E-394"
+        "E2E-394",
+        "E2E-582",
+        "E2E-583",
+        "E2E-584",
+        "E2E-585",
+        "E2E-586"
       ],
       "priority": "P2",
       "wave": "W9",
       "source": "user request 2026-11-25 (panchayat roadmap)",
-      "notes": "2026-12-14 WAVE 8: A native Telugu speaker fills docs/data/panchayat-telugu-review.csv and does the screen-reader pass. || OWNER ACTION PREP 2026-12-11 (developer 5, lead reviewed): native-Telugu review pack generated by npx tsx scripts/panchayat-telugu-review.ts into docs/data/panchayat-telugu-review.csv (UTF-8 with BOM for Excel) and .md: 103 strings, all with a machine draft, a test keeps the committed CSV current. Steps are in the Native review section of docs/PANCHAYAT_DATA.md. Still open: the owner (a native speaker) fills in Reviewer's Telugu and returns the CSV; developers then apply it to analyticsText.ts. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): e2e/panchayat.spec.ts: drill-down, comparison, pager, keyboard-only pass, axe with no serious or critical violations, 375 px (chromium and mobile). Open: native Telugu review of all machine-drafted strings (owner). || EARLIER: Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: review-apply command (refuses empty rows without --partial), regenerated review pack including the S-209 strings, blank screen-reader check sheet, browser spec by keyboard, in Telugu at phone width and not loaded (E2E-586) passed in QA 2's run (qa2/panchayat-E2E-586, SAMPLE data). Still missing: a native Telugu speaker fills docs/data/panchayat-telugu-review.csv, and a person does the screen-reader pass. || 2026-12-14 WAVE 8: A native Telugu speaker fills docs/data/panchayat-telugu-review.csv and does the screen-reader pass. || OWNER ACTION PREP 2026-12-11 (developer 5, lead reviewed): native-Telugu review pack generated by npx tsx scripts/panchayat-telugu-review.ts into docs/data/panchayat-telugu-review.csv (UTF-8 with BOM for Excel) and .md: 103 strings, all with a machine draft, a test keeps the committed CSV current. Steps are in the Native review section of docs/PANCHAYAT_DATA.md. Still open: the owner (a native speaker) fills in Reviewer's Telugu and returns the CSV; developers then apply it to analyticsText.ts. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): e2e/panchayat.spec.ts: drill-down, comparison, pager, keyboard-only pass, axe with no serious or critical violations, 375 px (chromium and mobile). Open: native Telugu review of all machine-drafted strings (owner). || EARLIER: Native Telugu review of every string, keyboard and screen-reader pass, phone-width check, and e2e scenarios for load, drill-down, trends and the not-loaded state. Closes the section."
     },
     {
       "id": "S-219",
@@ -3449,12 +3495,14 @@
         "E2E-430",
         "E2E-431",
         "E2E-432",
-        "E2E-433"
+        "E2E-433",
+        "E2E-506",
+        "E2E-507"
       ],
       "priority": "P0",
       "wave": "B1",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Two rehearsals on a copy of real server data, signed by the data owner. Before any switch: a 10 s database connection deadline answering 503 (WAVE8_DECISIONS D7 note), not built. || 2026-12-14 WAVE 7: upgrades, rollback and the deploy database step built (stubs only). Needs two real-data rehearsals. || 2026-12-13 (wave): releases now carry schema and row changes to switched stores (numbered MySQL migrations; a start that is behind is refused without changing SQLite), and `cutover back` returns a store to SQLite. Synthetic data only. Open: real-data rehearsals on the server, a deploy with an upgrade needs db-migrate run by hand, content/history/shared stores stay on SQLite. || 2026-12-13: The app can now run audit, identity, issues and survey on MySQL (PP_<STORE>_STORE=data, default off, one-way), checked locally: standard tests, MySQL suite, browser tests with identity, issues and survey on MySQL, and a rehearsal of the staging switch. Open: no upgrade path for a switched store when a release changes the schema or rows, real-data rehearsals on the server, rollback, content/history/shared/idempotency stores stay on SQLite. || WAVE 3 2026-12-08 (branch review/open-stories): Copy tool pages by primary key; prepare adds ivr_call.dialect. Open: rehearsals on real data and the app switch. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Cutover tool (npm run cutover: prepare, plan, window, run, verify, rollback, wipe) and the read-only window done and rehearsed twice on SYNTHETIC rows into throw-away MySQL databases. The application is NOT pointed at MySQL (38 files still read the SQLite stores). Open: keyset-paged copy (copyTables pages with OFFSET, quadratic on large tables), a legacy issues file needs one app start first (ivr_call.dialect), the real rehearsals on a copy of real data with the owner, the real database users and TLS. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: cutover tool over all four stores; needs this integration. Real data and two real rehearsals stay with the owner. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: 10 s connection wait deadline answered 503 with Retry-After (child S-302); rehearsal kit that runs the whole cutover on a COPY and writes a report with counts, checksums, timings and an empty signature line (E2E-506); browser spec of the read-only window (E2E-507) passed in QA 1's run; a 1M-row SYNTHETIC cutover rehearsal measured a window of 69.9 s (report headed SYNTHETIC, not a rehearsal on real data). Rehearsals so far are SYNTHETIC. Still missing: an off-server backup (S-273), two rehearsals on a copy of real server data, the owner's signature, the window choice and the cutover. Content, history and shared stores stay on SQLite (L12). || 2026-12-14 WAVE 8: Two rehearsals on a copy of real server data, signed by the data owner. Before any switch: a 10 s database connection deadline answering 503 (WAVE8_DECISIONS D7 note), not built. || 2026-12-14 WAVE 7: upgrades, rollback and the deploy database step built (stubs only). Needs two real-data rehearsals. || 2026-12-13 (wave): releases now carry schema and row changes to switched stores (numbered MySQL migrations; a start that is behind is refused without changing SQLite), and `cutover back` returns a store to SQLite. Synthetic data only. Open: real-data rehearsals on the server, a deploy with an upgrade needs db-migrate run by hand, content/history/shared stores stay on SQLite. || 2026-12-13: The app can now run audit, identity, issues and survey on MySQL (PP_<STORE>_STORE=data, default off, one-way), checked locally: standard tests, MySQL suite, browser tests with identity, issues and survey on MySQL, and a rehearsal of the staging switch. Open: no upgrade path for a switched store when a release changes the schema or rows, real-data rehearsals on the server, rollback, content/history/shared/idempotency stores stay on SQLite. || WAVE 3 2026-12-08 (branch review/open-stories): Copy tool pages by primary key; prepare adds ivr_call.dialect. Open: rehearsals on real data and the app switch. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Cutover tool (npm run cutover: prepare, plan, window, run, verify, rollback, wipe) and the read-only window done and rehearsed twice on SYNTHETIC rows into throw-away MySQL databases. The application is NOT pointed at MySQL (38 files still read the SQLite stores). Open: keyset-paged copy (copyTables pages with OFFSET, quadratic on large tables), a legacy issues file needs one app start first (ivr_call.dialect), the real rehearsals on a copy of real data with the owner, the real database users and TLS. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2: cutover tool over all four stores; needs this integration. Real data and two real rehearsals stay with the owner. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Needs S-250 to S-255 and S-271. Only story that touches real data. NOT in scope: schema changes beyond the port. See docs/backend/."
     },
     {
       "id": "S-257",
@@ -3462,11 +3510,16 @@
       "title": "Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning",
       "agent": "-",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-532",
+        "E2E-533",
+        "E2E-534",
+        "E2E-535"
+      ],
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: lifecycle rules also written in the Google Cloud Storage form, quarantine-area rules, provisioning checklist; tested on the generated documents only. The GCS rules are written from general knowledge and are UNPROVEN until run on a real bucket. No account, no cloud command was run. Still missing: the owner creates the cloud account and billing, approves the cost, takes counsel's view on where personal files are held, keys on the server, the CDN choice. || 2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
     },
     {
       "id": "S-258",
@@ -3482,7 +3535,7 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: A real bucket; approval to add a ClamAV image and an image library. || 2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built (child S-306): uploads in parts and a scan queue with states, retries and fail-closed, behind switches that are off by default; media tests against the local MinIO. The scanner is the simulator only. Browser spec E2E-531 passed (qa2/media-upload). Still missing: a real bucket, the owner's approval of a ClamAV image and an image library (JPEG and WebP thumbnails), tests with the real scanner. || 2026-12-14 WAVE 8: A real bucket; approval to add a ClamAV image and an image library. || 2026-12-14 WAVE 7: S3 and clamd adapters built, tested with local stand-ins. Needs a real bucket, a real scanner and an image library. || 2026-12-13 (wave): owning rows of migrated files now carry media ids. Open items otherwise unchanged. || WAVE 6 2026-12-11: Added an S3-compatible store simulator (signed, time-limited direct upload; completion finds the file in quarantine), a scanner simulator (marker string, fails closed), and a thumbnail interface with a real PNG downscaler (MEDIA_THUMBNAILS=1, off by default). 15 new tests. WATCH: with an S3-type store, private files sit unencrypted in quarantine until the scan passes; a real bucket needs bucket-side encryption and a short lifecycle on the quarantine prefix before use. Open: real S3 adapter and multipart (S-257), real scanner, JPEG/WebP thumbnails, worker queue, owning rows pointing at media ids. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Upload completion accepts Idempotency-Key; the content store (database and objects) has backup, verify, drill and restore. Still: no S3 adapter, thumbnails, real virus scanner or multipart; production refuses uploads with the local adapter. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Content database (own migrations, not the identity store), object store interface with a local-folder adapter, two-step upload with single-use signed URL, caps, hash and size check, heuristic scan (NOT a virus scanner), metadata removal, encryption for private member purposes. Behind MEDIA_UPLOADS_ENABLED (off by default); production refuses to start with uploads on and the local store. Open: S3 adapter and provider (S-257), thumbnails, multipart, real scanner, owning rows pointing at media ids, erasure wiring (wave 2). Media routes are not in the recorded response shapes. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Tables in DATA_MODEL_MYSQL.md section 5; endpoints in openapi.yaml. Nothing readable until scanned. NOT in scope: video transcoding (S-260). See docs/backend/."
     },
     {
       "id": "S-259",
@@ -3491,12 +3544,16 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-397"
+        "E2E-397",
+        "E2E-540",
+        "E2E-541",
+        "E2E-542",
+        "E2E-543"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: an interrupted move resumes with the right counts and checksums (E2E-540, 541), a timed rehearsal on invented files against the local MinIO, an operator run sheet with the rollback window left blank. Browser spec E2E-543 (e2e/media-migrate.spec.ts) passed in QA 2's run (qa2/media-migrate, SYNTHETIC files, local stand-in store). Still missing: a real bucket and the owner's approval of the production run and the rollback window. || 2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
     },
     {
       "id": "S-260",
@@ -3505,12 +3562,15 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-316"
+        "E2E-316",
+        "E2E-544",
+        "E2E-545",
+        "E2E-546"
       ],
       "priority": "P2",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Serving, captions and limits built behind MEDIA_VIDEO_SERVING (off). Needs approval to download ffmpeg for a real encode. Before switching on: range requests load the whole file into memory. || PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built (child S-303): range requests read only the bytes asked for. E2E-544 (real ffmpeg arguments) is SKIPPED: no ffmpeg is installed and none was downloaded. Browser spec E2E-545 (e2e/video-pipeline.spec.ts, two-person approval with the stand-in transcoder; no real encode or playback) passed in QA 2's run (qa2/video-pipeline); QA 2 also found and fixed a real gap, the admin video screen had no authenticator-code field (L24). Range requests now read only the bytes asked for (S-303), so the old warning below that they load the whole file is out of date. E2E-546: video serving off by default. Still missing: the owner's yes to an ffmpeg download, a real encode, the decision to release video upload at all. || 2026-12-14 WAVE 8: Serving, captions and limits built behind MEDIA_VIDEO_SERVING (off). Needs approval to download ffmpeg for a real encode. Before switching on: (done in wave 9, S-303: range requests now read only the bytes asked for). || PARKED 2026-12-08 by the owner (docs/backend/DECISIONS.md): video upload was deferred (S-246) and storage is for users photos only (S-257). Nothing more is built or run until the owner wants video upload. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Transcoder interface, FakeTranscoder (marked files that are not video, refused in production), ffmpeg argument builder (360p and 720p HLS, poster), queue with states, claims, retries and a second-admin gate, job mediaTranscode. NEVER run against a real ffmpeg (none installed, none downloaded); renditions are not served to members; no player change. Owner: S-246 (is video upload wanted) and approval of an ffmpeg download. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2 (needs this integration). No ffmpeg on the machine; the owner has not asked for video upload. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size L. Optional for the first release. Cost caps first (S-233, S-261). NOT in scope: a new player (the Watch tab stays). See docs/backend/. PLAYER NOTE 2026-11-26: keep the YouTube click-to-load no-cookie embed for news links; keep native video for own and demo clips until HLS exists; when HLS ships add hls.js wrapped in Vidstack (or Plyr for the smallest bundle), self-hosted so no new CSP hosts beyond our CDN. Hosted players (Vimeo, Cloudflare Stream, Mux) only if the owner chooses a paid video host in S-233. Check current versions and licences before adopting."
     },
     {
       "id": "S-261",
@@ -3519,12 +3579,15 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-398"
+        "E2E-398",
+        "E2E-548",
+        "E2E-549",
+        "E2E-550"
       ],
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: example price file with every price and budget blank (server/media/media-prices.example.env), cost report and budget alert tested with prices named TEST VALUES, signed-link expiry and cache headers through the local nginx image (skipped without docker). No admin screen exists, so there is no browser spec or video. Still missing: a CDN account, a monthly budget and the provider's real prices. || 2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
     },
     {
       "id": "S-262",
@@ -3641,12 +3704,16 @@
         "E2E-359",
         "E2E-378",
         "E2E-379",
-        "E2E-436"
+        "E2E-436",
+        "E2E-510",
+        "E2E-511",
+        "E2E-512",
+        "E2E-513"
       ],
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Lag check (5 s), indexes and local rehearsal done. No replica is provisioned: needs a server, and that server's slow query log. || 2026-12-14 WAVE 7: index, replica deadline and a local replica rehearsal. No replica provisioned; a takedown can stay listed while a replica lags or stops (owner decision). || WAVE 3 2026-12-08 (branch review/open-stories): MySQL query plans and the read-only branch checked on a laptop. Open: replica and load test. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Five read indexes on the issues store (public list 318 to 1.6 ms, timeline 32 to 0.03, moderation queue 92 to 0.38 on 200k invented rows, SQLite), read-only database switch CIVIC_ISSUES_READ_DB_URL (default off), ETag on public media. No replica exists, no MySQL plans. Owner decision: may public issue lists read a replica that can lag a takedown (the detail page reads the primary)? Default stays off. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Civic GETs default to Cache-Control: no-store; readCache serves HEAD and lists and weak tags; data-freshness ETag over the data; checked over the route table. Open (wave 2): indexes from the slow-query log, optional read-only Db URL; no replica exists. Decisions left to owners: GET /civic/scope/export is role-gated but public max-age=300; GET /civic/issues/media/:id is private max-age=3600; consultation clause audio compares If-None-Match as one exact string. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: scope export is private, issue media stays private, consultation audio answers If-None-Match with a list and * (L5; tests/contract expectations updated); takedown browser spec with the 304 (E2E-513) passed in QA 1's run; the local replica run exited 0. Still missing: a second database server, a day of its slow query log, indexes from that log, replica reads switched on. || 2026-12-14 WAVE 8: Lag check (5 s), indexes and local rehearsal done. No replica is provisioned: needs a server, and that server's slow query log. || 2026-12-14 WAVE 7: index, replica deadline and a local replica rehearsal. No replica provisioned; a takedown can stay listed while a replica lags or stops (owner decision). || WAVE 3 2026-12-08 (branch review/open-stories): MySQL query plans and the read-only branch checked on a laptop. Open: replica and load test. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): Five read indexes on the issues store (public list 318 to 1.6 ms, timeline 32 to 0.03, moderation queue 92 to 0.38 on 200k invented rows, SQLite), read-only database switch CIVIC_ISSUES_READ_DB_URL (default off), ETag on public media. No replica exists, no MySQL plans. Owner decision: may public issue lists read a replica that can lag a takedown (the detail page reads the primary)? Default stays off. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Civic GETs default to Cache-Control: no-store; readCache serves HEAD and lists and weak tags; data-freshness ETag over the data; checked over the route table. Open (wave 2): indexes from the slow-query log, optional read-only Db URL; no replica exists. Decisions left to owners: GET /civic/scope/export is role-gated but public max-age=300; GET /civic/issues/media/:id is private max-age=3600; consultation clause audio compares If-None-Match as one exact string. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Measured, not guessed. NOT in scope: a rewrite of queries without evidence. See docs/backend/."
     },
     {
       "id": "S-269",
@@ -3677,7 +3744,7 @@
       "priority": "P1",
       "wave": "B3",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: API side built with S-260. A real encode needs the ffmpeg approval. || 2026-12-14 WAVE 7: renditions and posters parked with S-260. || WAVE 3 2026-12-08 (branch review/open-stories): Tested that the list hands out no unserved links. Open: renditions and posters stay empty until video serving is wanted (S-260). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): GET /civic/media/videos (library videos, paged, ETag), paged news, 304 on If-None-Match. Renditions, posters and manifests empty until S-258 and S-260; no front-end use. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built (child S-307): Watch and News tabs read the v2 lists. Still missing: a real encode to check renditions and posters (the ffmpeg approval of S-260); the proof stays here (L3). || 2026-12-14 WAVE 8: API side built with S-260. A real encode needs the ffmpeg approval. || 2026-12-14 WAVE 7: renditions and posters parked with S-260. || WAVE 3 2026-12-08 (branch review/open-stories): Tested that the list hands out no unserved links. Open: renditions and posters stay empty until video serving is wanted (S-260). || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): GET /civic/media/videos (library videos, paged, ETag), paged news, 304 on If-None-Match. Renditions, posters and manifests empty until S-258 and S-260; no front-end use. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. v1 stays. Needs S-265. NOT in scope: front-end redesign. See docs/backend/."
     },
     {
       "id": "S-271",
@@ -3717,12 +3784,16 @@
       "tests": [
         "E2E-336",
         "E2E-337",
-        "E2E-501"
+        "E2E-501",
+        "E2E-514",
+        "E2E-515",
+        "E2E-516",
+        "E2E-517"
       ],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Point-in-time restore rehearsed locally (229 s lost, 121 s to recover, before the last log-reader rewrite). No off-server destination is chosen and nothing is installed: losing the server today loses the data since the last copy held elsewhere. Needs a destination, the timers installed and a drill from it. || 2026-12-14 WAVE 7: failure alert, off-server copy example, timed restore. Point-in-time restore blocked (no mysqlbinlog); needs recovery targets and a destination. || 2026-12-13 (wave): daily MySQL dump with rotation and a failure marker (deploy/mysql/backup-run.sh, systemd units), not installed on the server. Open: off-server copy, alerting, recovery targets, point-in-time restore. || 2026-12-13: daily scheduled dump for the VPS (deploy/mysql/backup-run.sh and systemd timer, rotation, read-back, FAILED marker; E2E-501). Not installed on any server. Open: off-server destination (hook BACKUP_COPY_HOOK), alerting a person. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Encrypted MySQL backup, verify, restore (new database only) and drill run on pp-mysql with synthetic data (laptop: 100,000 + 100,000 rows backup 0.46 s, restore 2.9 s, contents identical). Point-in-time restore is scripted but never run: mysqlbinlog is absent in pp-mysql (needs owner approval for a download or real infrastructure). Targets (loss < 5 min, recovery < 1 h) are proposed, unconfirmed. No off-host log shipping, scheduling or real infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: restore rehearsal record headed SIMULATED, ship and restore through a local MinIO stand-in (E2E-515, skipped without MinIO; it proves the scripts, NOT an off-server copy), timer installer with dry run, backup-age check, blank drill report. A SIMULATED point-in-time drill lost 231 s of changes and recovered in 92 s on this laptop (inside the proposed D6 targets; a rehearsal on one machine, not a drill from an off-server place). Losing the server still loses the data since the last copy held elsewhere. Still missing: an off-server place chosen and created by the owner, timers installed on the server, a timed drill from that place, the owner's confirmation of the D6 targets. || 2026-12-14 WAVE 8: Point-in-time restore rehearsed locally (229 s lost, 121 s to recover, before the last log-reader rewrite). No off-server destination is chosen and nothing is installed: losing the server today loses the data since the last copy held elsewhere. Needs a destination, the timers installed and a drill from it. || 2026-12-14 WAVE 7: failure alert, off-server copy example, timed restore. Point-in-time restore blocked (no mysqlbinlog); needs recovery targets and a destination. || 2026-12-13 (wave): daily MySQL dump with rotation and a failure marker (deploy/mysql/backup-run.sh, systemd units), not installed on the server. Open: off-server copy, alerting, recovery targets, point-in-time restore. || 2026-12-13: daily scheduled dump for the VPS (deploy/mysql/backup-run.sh and systemd timer, rotation, read-back, FAILED marker; E2E-501). Not installed on any server. Open: off-server destination (hook BACKUP_COPY_HOOK), alerting a person. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Encrypted MySQL backup, verify, restore (new database only) and drill run on pp-mysql with synthetic data (laptop: 100,000 + 100,000 rows backup 0.46 s, restore 2.9 s, contents identical). Point-in-time restore is scripted but never run: mysqlbinlog is absent in pp-mysql (needs owner approval for a download or real infrastructure). Targets (loss < 5 min, recovery < 1 h) are proposed, unconfirmed. No off-host log shipping, scheduling or real infrastructure. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Proposal: data loss under 5 minutes, recovery under 1 hour; owner to confirm. NOT in scope: a second region unless residency allows. See docs/backend/."
     },
     {
       "id": "S-274",
@@ -3759,12 +3830,14 @@
       "agent": "claude",
       "status": "blocked",
       "tests": [
-        "E2E-317"
+        "E2E-317",
+        "E2E-614",
+        "E2E-615"
       ],
       "priority": "P1",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Runbooks current. Needs a named on-call person and a rehearsal on a real server. || 2026-12-14 WAVE 7: runbooks rewritten for MySQL. Needs rehearsal on real infrastructure and a named on-call. || WAVE 6 2026-12-11: RUNBOOK sections 10 to 12 rewritten to match the code (failover, key rotation incl. database passwords and CA, incident order). New npm run backend:openapi validates the merged contract (393 operations) and writes docs/backend/api.html, a self-contained page, with a freshness test. Open: failover and restore not rehearsed on real infrastructure, no on-call named, hosting of the page undecided. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT: RUNBOOK.md sections 9 to 12 (backup and restore drill really run locally on throwaway stores; failover explicitly unrehearsed; key rotation points at PROVIDERS.md; incident) and a generated API_REFERENCE.md with a freshness test. Not published, not rehearsed. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): Built: every runbook step marked 'run locally' with date and commit or 'not rehearsed'; on-call name in one place, still a placeholder; child S-309 serves the API reference. Still missing: a named on-call person and a rehearsal on a real server. || 2026-12-14 WAVE 8: Runbooks current. Needs a named on-call person and a rehearsal on a real server. || 2026-12-14 WAVE 7: runbooks rewritten for MySQL. Needs rehearsal on real infrastructure and a named on-call. || WAVE 6 2026-12-11: RUNBOOK sections 10 to 12 rewritten to match the code (failover, key rotation incl. database passwords and CA, incident order). New npm run backend:openapi validates the merged contract (393 operations) and writes docs/backend/api.html, a self-contained page, with a freshness test. Open: failover and restore not rehearsed on real infrastructure, no on-call named, hosting of the page undecided. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT: RUNBOOK.md sections 9 to 12 (backup and restore drill really run locally on throwaway stores; failover explicitly unrehearsed; key rotation points at PROVIDERS.md; incident) and a generated API_REFERENCE.md with a freshness test. Not published, not rehearsed. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: customer support process. See docs/backend/."
     },
     {
       "id": "S-277",
@@ -3772,11 +3845,14 @@
       "title": "Backend readiness review: every exit criterion in BACKEND_ROADMAP.md checked and signed; ties to the go-live review S-180",
       "agent": "claude",
       "status": "blocked",
-      "tests": [],
+      "tests": [
+        "E2E-520",
+        "E2E-521"
+      ],
       "priority": "P0",
       "wave": "B4",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-14 WAVE 8: Checklist and review pack refreshed, unsigned. Exit criteria unmet; the owner says who signs. || WAVE 5 2026-12-11 (developer 3): the issue confirmation vote POST /issues/:id/confirm now takes an optional Idempotency-Key (same key replays, different body under the same key gets 422, one-vote rule unchanged); the idempotency row of the exit checklist is met. A key reused by another person or on another issue is a separate request, as for report and me-too. Not run on MySQL. || UPDATE 2026-12-11 (developer 3, lead reviewed): checklist rows closed with evidence. No cross-store SQL in server/data/repos or the MySQL baselines (tests/backend/storeJoins.test.ts, static scan with stated limits). List paging inventoried (tests/backend/listPaging.test.ts): the six shared-helper lists plus issue list, feed, export, moderation queue and library videos page; not paged: officer queue, people admin requests, videocast admin, issues mine, lexicon changes, and role requests and admin sources when no limit is sent. Idempotency key: NOT MET for the vote-like routes (confirm has none; broadcast answer and survey respond are anonymous by design). The schema baselines are current. Checklist still unsigned and blocked on the owner. || UPDATED 2026-12-08 (docs/backend/EXIT_CHECKLIST.md, DECISIONS.md): three rows refreshed (S-246 partly, CI MySQL job met, object storage not met); owner: replica lag on takedowns acceptable, recovery targets and load numbers decide later. Still unsigned; not met rows remain. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
+      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; lead-decided items in docs/decisions/WAVE9_DECISIONS.md): The five lists the wave 5 note calls not paged (officer queue, people admin requests, videocast admin, my issues, lexicon changes) now page by cursor, opt-in so the first page is unchanged (E2E-520); media hub and video tables are in the store list (E2E-521; they live in the identity store). Checklist still unsigned; its other not-met rows (object storage, restore meeting the loss target, load test, runbook rehearsal) are open. || 2026-12-14 WAVE 8: Checklist and review pack refreshed, unsigned. Exit criteria unmet; the owner says who signs. || WAVE 5 2026-12-11 (developer 3): the issue confirmation vote POST /issues/:id/confirm now takes an optional Idempotency-Key (same key replays, different body under the same key gets 422, one-vote rule unchanged); the idempotency row of the exit checklist is met. A key reused by another person or on another issue is a separate request, as for report and me-too. Not run on MySQL. || UPDATE 2026-12-11 (developer 3, lead reviewed): checklist rows closed with evidence. No cross-store SQL in server/data/repos or the MySQL baselines (tests/backend/storeJoins.test.ts, static scan with stated limits). List paging inventoried (tests/backend/listPaging.test.ts): the six shared-helper lists plus issue list, feed, export, moderation queue and library videos page; not paged: officer queue, people admin requests, videocast admin, issues mine, lexicon changes, and role requests and admin sources when no limit is sent. Idempotency key: NOT MET for the vote-like routes (confirm has none; broadcast answer and survey respond are anonymous by design). The schema baselines are current. Checklist still unsigned and blocked on the owner. || UPDATED 2026-12-08 (docs/backend/EXIT_CHECKLIST.md, DECISIONS.md): three rows refreshed (S-246 partly, CI MySQL job met, object storage not met); owner: replica lag on takedowns acceptable, recovery targets and load numbers decide later. Still unsigned; not met rows remain. || WAVE 2 INTEGRATED 2026-12-06 (stories/integration2, local only, nothing pushed, CI has never run): DRAFT, UNSIGNED: docs/backend/EXIT_CHECKLIST.md (met, partly, not met, unknown per criterion B0 to B4). Blocked on the owner: exit criteria are unmet and the review needs a human signature. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Wave 2; will end blocked: exit criteria unmet, needs a human signature. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size S. Last story. Lists what is not done. NOT in scope: launch decision (owner's). See docs/backend/."
     },
     {
       "id": "S-278",
@@ -4132,6 +4208,146 @@
       "wave": "W10",
       "source": "user request 2026-12-09",
       "notes": "DONE 2026-12-09: src/App.tsx startsOnSignIn(): a screen up to 767px wide with nobody signed in opens the civic tab (sign-in); deep links, ?home=1 and wide screens are unchanged; every other screen is one tap away. Test helpers open the home page with home=1."
+    },
+    {
+      "id": "S-302",
+      "epic": "Backend",
+      "title": "Database connection wait deadline: a request waiting more than 10 s for a MySQL connection is answered 503 with Retry-After",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-502",
+        "E2E-503",
+        "E2E-504",
+        "E2E-505"
+      ],
+      "source": "S-256 (wave 9 plan, child story; lead-decided L2, L4)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): connection wait deadline PP_DB_CONNECT_WAIT_SECONDS (default 10, 0 off, MySQL stores only); 503 with Retry-After and 'service busy, try again'; recovery after the connections are freed; SQLite untouched (E2E-502, 503, 505). Browser spec E2E-504 passed (qa1/db-deadline). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). The application-suite pool turns the deadline off because its 25-hour fake clock fired it (test-only). Does not close S-256. || 2026-12-15 WAVE 9: built and unit-tested: deadline setting PP_DB_CONNECT_WAIT_SECONDS (default 10, 0 off, MySQL stores only), 503 with Retry-After and 'service busy, try again' (E2E-502, 503, 505 pass). Open: browser spec E2E-504 (e2e/db-deadline.spec.ts, MySQL server) has not been run yet; the story closes when it passes."
+    },
+    {
+      "id": "S-303",
+      "epic": "Backend",
+      "title": "Media and video range requests read only the bytes asked for (local store and S3 store), memory stays flat",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-522",
+        "E2E-523",
+        "E2E-524",
+        "E2E-525"
+      ],
+      "source": "S-260 (wave 9 plan, child story; wave 8 D3)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): range requests read only the bytes asked for from the local and the S3 store, 416 on a bad range, memory flat on a large invented file (E2E-522 to 525); the S3 test E2E-523 passed against a local MinIO started by QA 2. Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). Video serving stays off by default. Does not close S-260. || 2026-12-15 WAVE 9: range requests read only the bytes asked for from the local and the S3 store, 416 on a bad range (E2E-522 to 525). Open: confirmation by QA 2, including the MinIO test (E2E-523 is skipped without MinIO). The story closes only when QA 2 has re-run them."
+    },
+    {
+      "id": "S-304",
+      "epic": "Providers",
+      "title": "Daily mail cap holds across a restart and across servers through the shared rate store, with a fallback when the store cannot answer",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-552",
+        "E2E-553",
+        "E2E-554",
+        "E2E-555"
+      ],
+      "source": "S-179 (wave 9 plan, child story; lead-decided L6)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): the daily mail cap holds across a restart and across two servers through the shared rate store, and this server's own count decides when the store cannot answer (E2E-552 to 554); browser spec E2E-555 passed, including a server restart (qa1/notify-email). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). The shared store existed from S-264; pilot setting CIVIC_RATE_STORE=mysql with CIVIC_SHARED_DB in docs/PROVIDERS.md. Does not close S-179. || 2026-12-15 WAVE 9: restart, two-server and shared-store-down tests pass (E2E-552 to 554). Open: browser spec E2E-555 (e2e/notify-email.spec.ts) not yet run. No hole found in mailbrevo.ts; pilot setting CIVIC_RATE_STORE=mysql with CIVIC_SHARED_DB recorded in docs/PROVIDERS.md."
+    },
+    {
+      "id": "S-305",
+      "epic": "Compliance",
+      "title": "Grievance contact comes from one setting; no placeholder address is shown; a strict switch refuses a production start with the placeholder",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-592",
+        "E2E-593",
+        "E2E-594",
+        "E2E-595",
+        "E2E-596"
+      ],
+      "source": "S-171 (wave 9 plan, child story; lead-decided L8)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): one grievance contact setting (GRIEVANCE_OFFICER_NAME/EMAIL/ADDRESS), 'not yet appointed' screens in English and Telugu, strict switch GRIEVANCE_CONTACT_STRICT (off by default), leftover scan (E2E-592 to 595); browser spec E2E-596 passed, also against a real server started with the setting (qa3/privacy). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). The Telugu is machine-written and needs a native reviewer. Does not close S-171: no real officer is named and grievance@example.invalid still sits only on the scan's allowed list. || 2026-12-15 WAVE 9: grievance contact setting, 'not yet appointed' screens, strict switch and leftover scan pass (E2E-592 to 595). Open: browser spec E2E-596 (e2e/privacy.spec.ts) not yet run. Telugu is machine-written and needs native review."
+    },
+    {
+      "id": "S-306",
+      "epic": "Backend",
+      "title": "Media uploads in parts for large files, and a scan queue with states, retries and fail-closed",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-526",
+        "E2E-527",
+        "E2E-528",
+        "E2E-529",
+        "E2E-530",
+        "E2E-531"
+      ],
+      "source": "S-258 (wave 9 plan, child story)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): uploads in parts with abort cleanup and a scan queue with pending, clean, infected and failed states, retries and fail-closed, behind MEDIA_MULTIPART_UPLOADS and MEDIA_SCAN_QUEUE (off by default) (E2E-526 to 530); MinIO tests E2E-526 and 527 passed; browser spec E2E-531 passed (qa2/media-upload). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). The scanner is the simulator only (no ClamAV). Does not close S-258. || 2026-12-15 WAVE 9: multipart uploads with abort cleanup and a scan queue with states, retries and fail-closed, behind MEDIA_MULTIPART_UPLOADS and MEDIA_SCAN_QUEUE (off by default) (E2E-526 to 530). Open: browser spec E2E-531 (e2e/media-upload.spec.ts) and the MinIO tests have not been confirmed green by QA 2; the story closes when they are."
+    },
+    {
+      "id": "S-307",
+      "epic": "Backend",
+      "title": "The Watch and News tabs read the v2 media lists: load more by cursor, revisit answered with 304, posters and renditions only when present",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-572",
+        "E2E-573",
+        "E2E-574",
+        "E2E-575"
+      ],
+      "source": "S-270 (wave 9 plan, child story; lead-decided L3)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): Watch and News tabs read the v2 lists: load more by cursor with no repeats, revisit answered 304, missing poster or rendition left out (E2E-572 to 574); browser spec E2E-575 passed against a production bundle (qa2/media-v2-tabs). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). The spec skips on the dev server; CI runs it against the production build (new step in ci.yml), and that CI run has not happened yet. Does not close S-270: no real encode. || 2026-12-15 WAVE 9: v2 list paging, 304 revisit and missing-poster handling pass in unit tests (E2E-572 to 574). Open: browser spec E2E-575 (e2e/media-v2-tabs.spec.ts) not yet run."
+    },
+    {
+      "id": "S-308",
+      "epic": "Release",
+      "title": "Pilot limits switch: sign-up by invitation only, in named mandals, at most 3 mandals",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-597",
+        "E2E-598",
+        "E2E-599",
+        "E2E-600",
+        "E2E-601"
+      ],
+      "source": "S-182 (wave 9 plan, child story; lead-decided L9)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): pilot limits switch (PILOT_LIMITS_ENABLED, PILOT_MANDALS at most 3, PILOT_INVITES_FILE) off by default, 403 pilot_closed with English and Telugu notices (E2E-597 to 600); browser spec E2E-601 passed (qa3/pilot-limits). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). Telugu notice is machine-written. Does not close S-182: no real pilot has run. || 2026-12-15 WAVE 9: pilot limits switch (PILOT_LIMITS_ENABLED, PILOT_MANDALS at most 3, PILOT_INVITES_FILE keyed hashes outside git) passes its unit tests (E2E-597 to 600). Open: browser spec E2E-601 (e2e/pilot-limits.spec.ts) not yet run. Telugu refusal notice is machine-written."
+    },
+    {
+      "id": "S-309",
+      "epic": "Backend",
+      "title": "API reference served by the app at /api-docs, public and read-only, off by default",
+      "agent": "claude",
+      "status": "done",
+      "priority": "P1",
+      "wave": "W9",
+      "tests": [
+        "E2E-602",
+        "E2E-603",
+        "E2E-604",
+        "E2E-605"
+      ],
+      "source": "S-276 (wave 9 plan, child story; lead-decided L10)",
+      "notes": "DONE 2026-12-15 (WAVE 9, integration branch claude/wave9-integration, not merged to main, nothing pushed): /api-docs served behind API_DOCS_ENABLED (off by default; address answers 404 when off), page and route inventory agree (E2E-602, 603, 605); browser spec E2E-604 passed (qa3/api-docs). Verified by QA on the integration branch, video under C:\\Users\\subba\\Videos\\publicpulse-wave9 (outside git). Does not close S-276. || 2026-12-15 WAVE 9: /api-docs served behind API_DOCS_ENABLED (off by default), page and inventory agree (E2E-602, 603, 605 pass). Open: browser spec E2E-604 (e2e/api-docs.spec.ts) not yet run."
     }
   ]
 }

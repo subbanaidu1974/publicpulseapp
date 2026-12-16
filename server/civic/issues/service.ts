@@ -20,6 +20,7 @@ import { CATEGORY_MAP } from "./categories";
 import { callStore } from "../channels/callstore";
 import { HEARTBEAT_TABLE, READ_INDEXES, REBUTTAL_INDEX, SWEEP_INDEXES } from "./readIndexes";
 import { runExclusive } from "../../shared/lease";
+import { PageError, pageOf, parsePage, type CursorPart, type Page } from "../../http/paging";
 
 export { assessText, needsReview };
 
@@ -105,6 +106,11 @@ const addHours = (d: Date, h: number) => new Date(d.getTime() + h * 3600_000);
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) { super(message); }
+}
+
+/** The page asked for by `limit` / `cursor` (S-277), or null when the request did not ask for pages. A bad one is a 400 with the page error's code. */
+export function pageQuery(query: Record<string, unknown>, list: string, shape: CursorPart[]): Page | null {
+  try { return parsePage(query, list, shape); } catch (e) { if (e instanceof PageError) throw new HttpError(400, e.message, { code: e.code }); throw e; }
 }
 
 // ---------- roles ----------
@@ -585,17 +591,19 @@ registerStoreErasureHookAsync("issues", "issues.moderation", (subjects, db) => n
 
 // ---------- officer queue ----------
 /** Open, visible issues an officer may act on: inside their jurisdiction and (when the role has one) their department. */
-export async function officerQueue(actor: string, limit = 100) {
+export async function officerQueue(actor: string, limit = 100, page: Page | null = null) {
   const r = await roleOfAsync(actor, "officer");
   if (!r) throw new HttpError(403, "officer role required");
   // Scan the open queue in SLA order in chunks until enough rows in THIS role's scope are found. (A fixed LIMIT before the scope filter hid a scoped
   // officer's whole queue as soon as 1000 earlier-due issues existed elsewhere.)
-  const want = Math.min(Math.max(limit, 1), 200);
+  // With `limit` or `cursor` the queue is paged (S-277): one more row is read to know whether there is a next page, and `next_cursor` is added.
+  const want = page ? page.limit + 1 : Math.min(Math.max(limit, 1), 200);
+  const after = page?.after as [string, string] | null | undefined;
   const reads = new IssueReads(issuesDb());
   const reach = new Map<string, boolean>();
   const mine: IssueRow[] = [];
   for (let off = 0; mine.length < want; off += 500) {
-    const rows = await reads.openQueue(off, 500);
+    const rows = await reads.openQueue(off, 500, after);
     for (const i of rows) {
       if (r.department && r.department !== i.department) continue;
       if (!reach.has(i.village_lgd)) reach.set(i.village_lgd, await coversAsync(r, i.village_lgd));
@@ -603,8 +611,10 @@ export async function officerQueue(actor: string, limit = 100) {
     }
     if (rows.length < 500) break;
   }
-  const support = await reads.supportOf(mine.map(i => i.id));
-  const items = mine
+  const cut = page ? pageOf(mine, page, "officer-queue", (i) => [i.sla_due ?? "", i.id]) : null;
+  const shown = cut ? cut.rows : mine;
+  const support = await reads.supportOf(shown.map(i => i.id));
+  const items = shown
     .map(i => ({ id: i.id, channel: i.channel === "assisted" ? "assisted" : "app", category: i.category, department: i.department, status: i.status, village_lgd: i.village_lgd, created_at: i.created_at, sla_due: i.sla_due, esc_level: i.esc_level, overdue: i.sla_due! < iso(clock.now()), description_en: i.desc_en, description_te: i.desc_te, support: support.get(i.id) ?? 0 }));
-  return { role: { department: r.department, jurisdiction_lgd: r.jurisdiction_lgd }, items };
+  return { role: { department: r.department, jurisdiction_lgd: r.jurisdiction_lgd }, items, ...(cut ? { next_cursor: cut.next_cursor } : {}) };
 }

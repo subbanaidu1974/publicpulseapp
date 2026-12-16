@@ -6,6 +6,8 @@ Owners, dates and ticks in the go-live checklist (section 9) are human decisions
 
 ## 1. Facts to know
 
+Rehearsal status: not rehearsed
+
 - The feature is **off by default**. Every route under `/api/v1/civic/assisted` answers `404 {"code":"assisted_disabled"}` unless all three hold: `ASSISTED_ENABLED=1`, a valid future-or-today `ASSISTED_SUNSET_DATE`, and the kill switch is not engaged. (The kill-switch routes `/switch...` stay reachable while the switch is engaged, so it can be lifted.)
 - The record is an issue with `channel = assisted`, in the **issues store**. It carries a pair id, a village and the HMAC of the paper receipt code. It holds **no name, phone or other identifier of the assisted person**; the API refuses such fields.
 - Roles: `volunteer` (the pair), `assist_coordinator` (forms pairs), `assist_reviewer` (re-checks, suspends), `admin` (suspends, runs the kill switch under dual control with TOTP). Coordinator and reviewer grants can be scoped to an area.
@@ -13,6 +15,8 @@ Owners, dates and ticks in the go-live checklist (section 9) are human decisions
 - Assisted records are kept out of survey tooling and rankings by design (see the design note, sections 5 and 7). Verify with the tests before each release (section 10).
 
 ## 2. Enable
+
+Rehearsal status: not rehearsed
 
 Prerequisites: every go-live checklist item (section 9) is done and signed. Do not skip to the env change.
 
@@ -44,6 +48,8 @@ Notes:
 
 ## 3. Kill switch (dual control)
 
+Rehearsal status: not rehearsed
+
 Use it to stop all assisted participation immediately: no new records, and the public segment disappears (the segment is hidden whenever the feature is not on). Existing data is **not** deleted.
 
 1. **Admin A** (signed in, TOTP) files `POST /switch/requests` with `{"action":"disable","reason":"..."}`. A reason of 5 to 300 characters is required. State why, in a sentence, and no personal data.
@@ -57,6 +63,8 @@ When to use it: a confirmed fabrication pattern across pairs, coercion by a part
 Drill it before go-live and once each quarter: file, approve, confirm 404, lift, confirm 200, record the audit entries.
 
 ## 4. Monitoring and thresholds
+
+Rehearsal status: not rehearsed
 
 What the system does for you:
 
@@ -84,6 +92,8 @@ Review the table weekly during the first month, then monthly. Publish in aggrega
 
 ## 5. Handling an unconfirmed-rate alert
 
+Rehearsal status: not rehearsed
+
 Whether it came from an auto-suspension or from your own watching:
 
 1. **Do not tell the pair or the village who was checked.** Note the time and the pair id.
@@ -97,6 +107,8 @@ Whether it came from an auto-suspension or from your own watching:
 
 ## 6. Suspending a pair or a district
 
+Rehearsal status: not rehearsed
+
 **A pair** (immediate, by a coordinator or reviewer whose grant reaches the village, or an admin): `POST /pairs/:id/suspend` with `{"reason": "..."}` (5 to 300 characters). The pair's members can no longer record (`pair_suspended`). Their earlier records stay, and their queued re-checks remain. Tell the members that suspension is a protection step, not a finding.
 
 **A district or mandal** has no single switch. Do one of:
@@ -107,12 +119,16 @@ Stop forming new pairs in the area (a coordinator decision; instruct them) until
 
 ## 7. Deletion requests
 
+Rehearsal status: not rehearsed
+
 - **By receipt:** the person (or someone they trust, with the paper, in their presence) can delete directly on the public receipt page. It erases the words, GPS and media references, writes a stub row (so counts and the audit trail add up) and leaves the audit entry `assisted.delete` with the pair id. It is idempotent. Nothing for the operator to do beyond confirming that the page works.
 - **By someone without a code:** a coordinator or reviewer in scope, with the person present, picks the record from the pair's record list (`GET /pairs/:id/records`, an audited read) and files a deletion request with a reason (`POST /delete-requests`). Nothing is deleted until a different coordinator, reviewer or admin in scope approves it (`POST /delete-requests/:id/approve`); a pair member can neither file nor decide, and requests lapse after 72 hours. Do not try to find a record by village, category or time without the person. **[VERIFY with counsel.]**
 - **Erasure and retention:** the stub keeps the village, category, pair id and times. Content, media references and location are removed. Backups keep earlier copies until they rotate out (`docs/RETENTION.md`). Confirm the erasure run on production-like data (gate row 14).
 - **Wrong deletion by an assistant:** a deletion made without the person is misuse. Report it (section 8).
 
 ## 8. Incident steps
+
+Rehearsal status: not rehearsed
 
 Use these for fabrication, coercion, capture, data exposure, or an attack:
 
@@ -128,6 +144,8 @@ Use these for fabrication, coercion, capture, data exposure, or an attack:
 6. **Review:** write a short post-incident note, update the handbook and this runbook, and add or adjust a red-team case in `docs/RED_TEAM_SCOPE.md`.
 
 ## 9. Go-live checklist (mirrors section 9 of `docs/ASSISTED_PARTICIPATION.md`)
+
+Rehearsal status: not rehearsed
 
 **All blank on purpose.** A box is ticked by the named person who attached the evidence. Owners and dates are never filled in by tooling or by the builders. The mirror row in the release gate is in `docs/RELEASE_GATE.md` (conditional gate) and `docs/gate/assisted/README.md`.
 
@@ -156,15 +174,21 @@ Also required by the same design note (sections 3, 7, 10, 11), to be confirmed b
 
 ## 10. Verification before every release
 
+Rehearsal status: not rehearsed
+
 ```
 npx vitest run tests/civic/assisted.test.ts
 npm run check:docs
 npm run gate:status
 ```
 
+Rehearsal status: not rehearsed in this walk (needs the test suites; not run)
+
 Confirm in the test results: two assistants required; no personal fields stored; caps; consent ticks; exclusion from surveys and rankings; receipt look-up, deletion and flag; auto-suspension; kill switch dual control; feature off by default and after the sunset date.
 
 ## 11. Open points a person must decide
+
+Rehearsal status: not rehearsed
 
 - Alert thresholds (section 4): the defaults above are guesses to be set from the pilot.
 - Un-suspending: built (above). Open question: whether the owner wants a manual reinstatement to need a second person as well.

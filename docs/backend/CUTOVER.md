@@ -35,6 +35,12 @@ The database user in `PP_DB_<STORE>_URL` needs CREATE and DROP TRIGGER on its da
 
 After the application has been switched (`PP_<STORE>_STORE=data`), the way back is `npm run cutover -- back`, which builds new SQLite files from the MySQL rows: [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md), "Going back" (tests/backend/rollback.test.ts, E2E-350).
 
+## The rehearsal kit (wave 9)
+
+`npm run cutover -- rehearse --synthetic <rows> --mysql-url mysql://user:password@127.0.0.1:3307 [--out <folder>]` (or `--from <data folder>` instead of `--synthetic`) runs prepare, plan, window on, run, verify and back (the rollback before the switch) in one go. It works on a COPY of the folder (made in a temporary folder; the folder you name is hashed before and after and must not change), against four throw-away databases it creates and drops itself, and refuses a MySQL server that is not on this machine. It writes a Markdown report and a JSON file: rows and a checksum per table on both sides, the time of every step, the length of the read-only window, whether the SQLite files stayed unchanged, and an empty signature block. A report made from invented data is headed SYNTHETIC in its first heading and in its file name (`CUTOVER-REHEARSAL-SYNTHETIC-...`); a copy of a folder is not labelled by the kit, because only the person who chose the folder knows whether it is real data. The kit never signs anything. Tests: tests/backend/rehearsalKit.test.ts (E2E-506).
+
+A report from this kit is NOT one of the two rehearsals the data owner must sign: those need a copy of the real data of the server and the owner present. What it gives before then is a way to repeat the same steps and to time the window on a large invented data set (see the numbers of the last run in this section when one is recorded).
+
 ## Things the tool refuses on purpose
 
 - A legacy file that does not yet have a lazily created column (ivr_call.dialect). `plan` and `run` refuse and say so; `prepare` adds the column (E2E-432 and E2E-433).

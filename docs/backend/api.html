@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:#1a1a1a}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left;vertical-align:top}th{background:#f2f2f2}code{font-size:13px}</style></head>
 <body><h1>People Pulse API</h1>
-<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 398 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
+<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 399 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
 <table><thead><tr><th>Method</th><th>Path</th><th>Operation</th><th>Summary</th><th>Parameters</th><th>Answers</th></tr></thead><tbody>
 <tr><td>GET</td><td><code>/analytics/candidates/{state}</code></td><td>get_api_v1_analytics_candidates_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/analytics/compare/{state}</code></td><td>get_api_v1_analytics_compare_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
@@ -240,7 +240,8 @@
 <tr><td>GET</td><td><code>/civic/media/preview</code></td><td>get_api_v1_civic_media_preview</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/report</code></td><td>post_api_v1_civic_media_report</td><td></td><td>#/components/parameters/IdempotencyKey</td><td>201, 409, 422, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/media/uploads</code></td><td>createUpload</td><td>Start an upload (step 1 of 2)</td><td>#/components/parameters/IdempotencyKey</td><td>201, 400, 401, 403, 413, 429, 4XX</td></tr>
-<tr><td>POST</td><td><code>/civic/media/uploads/{uploadId}/complete</code></td><td>completeUpload</td><td>Finish an upload (step 2 of 2)</td><td>uploadId, #/components/parameters/IdempotencyKey</td><td>200, 404, 409, 422, 4XX, 503</td></tr>
+<tr><td>POST</td><td><code>/civic/media/uploads/{uploadId}/abort</code></td><td>abortUpload</td><td>Cancel an upload that has not been completed and clean up its parts</td><td>uploadId</td><td>200, 404, 409, 4XX</td></tr>
+<tr><td>POST</td><td><code>/civic/media/uploads/{uploadId}/complete</code></td><td>completeUpload</td><td>Finish an upload (step 2 of 2)</td><td>uploadId, #/components/parameters/IdempotencyKey</td><td>200, 202, 400, 404, 409, 422, 4XX, 503</td></tr>
 <tr><td>GET</td><td><code>/civic/media/videos</code></td><td>listVideos</td><td>Library videos for the Watch tab (v2)</td><td>#/components/parameters/Limit, #/components/parameters/Cursor, lang</td><td>200, 304, 400, 401, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/media/watch</code></td><td>get_api_v1_civic_media_watch</td><td></td><td>state, limit</td><td>200, 400, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/notify/admin/credentials</code></td><td>get_api_v1_civic_notify_admin_credentials</td><td></td><td></td><td>200, 4XX</td></tr>
