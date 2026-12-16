@@ -92,7 +92,7 @@ The Commissions' file layouts are unknown, so none is built in. Each layout is d
 
 ### What a run does
 
-It checks the approval (before anything is sent, for a URL), reads the file, applies the mapping, validates the result with `validatePanchayatFile`, and writes `data/reference/panchayat/units-<ST>.json`, adding the election and keeping each election's own source. For a real (not sample) file written there it also rewrites the dataset manifest and `docs/ATTRIBUTION.md`.
+For gram panchayat rows the command also prints how many units match the Local Government Directory, in a dry run too: a low rate usually means a wrong column mapping. It checks the approval (before anything is sent, for a URL), reads the file, applies the mapping, validates the result with `validatePanchayatFile`, and writes `data/reference/panchayat/units-<ST>.json`, adding the election and keeping each election's own source. For a real (not sample) file written there it also rewrites the dataset manifest and `docs/ATTRIBUTION.md`.
 
 A fetch makes two requests (`robots.txt`, then the file) with a generic User-Agent and a pause between them, follows no redirect, stops at 20 MB, and fetches nothing when `robots.txt` refuses the path or cannot be read. The terms of the site are not read by the tool: that is part of the owner's approval. The pipeline has only been run on invented test files and a local stub server.
 
@@ -115,7 +115,7 @@ Whether AP has held a newer round, and whether Telangana has held its parishad r
 ## Roadmap
 
 1. **Foundation (done, S-203, S-219).** Section, data format, checks, API, tests, and party totals from a secondary source.
-2. **Source clearance (S-204, needs the owner; permission requests drafted in docs/PANCHAYAT_PERMISSION_REQUESTS.md, unsent).** The commission sites could not be opened by our tools. The owner reads each site's terms and either supplies result files or approves a written request for reuse. We send nothing ourselves. Any open-licence alternative (data.gov.in, a state open-data portal) is checked here.
+2. **Source clearance (S-204, needs the owner; send-ready letters and reply log in docs/decisions/panchayat-request-package/, unsent; background in docs/PANCHAYAT_PERMISSION_REQUESTS.md).** The commission sites could not be opened by our tools. The owner reads each site's terms and either supplies result files or approves a written request for reuse. We send nothing ourselves. Any open-licence alternative (data.gov.in, a state open-data portal) is checked here.
 3. **Pipeline (S-212, built).** See "Importing an approved file". Tested on invented files, never live sites.
 4. **Load the cycles (S-205 to S-211).** Newest first: TG gram panchayat 2025, AP gram panchayat 2021, then parishad rounds, then earlier cycles.
 5. **Join to places (S-213).** Match units to LGD codes and Telugu names; report unmatched units, never guess.
