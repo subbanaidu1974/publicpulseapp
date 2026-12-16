@@ -1,0 +1,80 @@
+# Backup of the preview (SQLite) stack, the copy to a second computer, and rebuilding a server (S-273)
+
+For the stack of `deploy/docker-compose.staging.yml` with its stores on SQLite. Stores on MySQL: `docs/RUNBOOK.md` section 13.
+
+The scripts here are the documented, tested version. A server or computer that already runs its own cron line or pull script keeps running them until a person replaces them; nothing in the repository installs anything.
+
+## 1. What a backup holds
+
+| Part | Where it comes from | In a set when |
+| --- | --- | --- |
+| Four stores (identity, issues, survey, audit) | `backup.cjs` | always |
+| Issue photos and voice notes, consultation recordings, submitted photos | `backup.cjs --with-files` | `BACKUP_WITH_FILES=1` |
+| Media content store (database and objects) | `media-backup.cjs` | `BACKUP_MEDIA=1` |
+| `CIVIC_BACKUP_KEY`, `CIVIC_DEV_MASTER_KEY`, the rest of `deploy/staging.env` | **never** | keep them yourself, see below |
+| Audit anchor file (`/var/lib/pulse/anchors/`) | not copied | |
+
+**Both keys must be kept somewhere else than the server.** Without `CIVIC_BACKUP_KEY` no set opens. Without `CIVIC_DEV_MASTER_KEY` the restored data opens but encrypted fields and photos cannot be read. Copy both from `deploy/staging.env` into a password manager.
+
+A file erased on request stays in the older sets until rotation drops them (14 sets by default), the same as an erased row.
+
+## 2. On the server: daily
+
+Needs an image built from this version (`restore.cjs`, `media-backup.cjs`, and the photo and media folders inside the volume are new in it). Then, as a user who may run docker:
+
+```bash
+BACKUP_WITH_FILES=1 bash /opt/apps/people-pulse/deploy/backup/server-backup.sh
+```
+
+It runs the backup inside the app container and mirrors the container's backup folder to `deploy/backup/out/sets` on the host (mode 700). It refuses to record success for a set made with the public development key. The cron lines are in `deploy/backup/crontab.example`. Settings are listed at the head of the script.
+
+Submitted photos and media objects that an older image wrote are in the container's own layer, not the volume, and are lost when that container is replaced. Before the first deploy of this version, look: `docker compose -f docker-compose.staging.yml exec app ls data/photo-submissions data/media-store`, and `docker compose cp` anything there into the matching folder under `/var/lib/pulse` of the new container.
+
+## 3. On the second computer: pull
+
+Node is all it needs. It uses the `ssh` and `scp` already on the computer, never asks for a password (use a key that can only read that folder), never decrypts and never deletes a set.
+
+```bash
+node pull-backup.mjs pull --from <user>@<server>:/opt/apps/people-pulse/deploy/backup/out/sets --to <folder> --key <private key file> --alert-file <a file you will see>
+node pull-backup.mjs check --to <folder>
+```
+
+The server address and key path are arguments: do not write them into the repository. On Windows, one scheduled task a day running `pull`, with "run as soon as possible after a missed start" switched on, is enough. The sets here grow without limit: remove old ones by hand.
+
+## 4. How a failure is noticed (no third party)
+
+| What goes wrong | Where it shows |
+| --- | --- |
+| The backup on the server fails | `out/FAILED`, the log, and `BACKUP_ALERT_HOOK` if you set one |
+| No good backup for 36 hours | `server-backup.sh check` (second cron line), and every pull fails with "stopped making backups" |
+| The pull fails or a checksum differs | `FAILED` in the folder, the `--alert-file`, the `--alert-cmd` program if set |
+| The pull never runs (computer off, task removed) | **only** when someone runs `check` or looks. Nothing on either machine can tell a person about that by itself |
+
+## 5. Rebuild on a new machine
+
+Not rehearsed on a real server.
+
+1. Set up the server as in `docs/DEPLOY_IONOS.md`, with the **old** `CIVIC_BACKUP_KEY` and `CIVIC_DEV_MASTER_KEY` in `deploy/staging.env` before anything starts. Do not start the app.
+2. Copy the pulled folder to the server, then in `deploy/`:
+   ```bash
+   docker compose -f docker-compose.staging.yml run -d --no-deps --name pp-restore app sleep 600
+   docker cp <pulled folder>/. pp-restore:/tmp/pulled
+   docker exec pp-restore node dist/scripts/restore-drill.cjs --dir /tmp/pulled
+   docker exec pp-restore node dist/scripts/restore.cjs --dir /tmp/pulled
+   ```
+3. Only with a media set: `docker exec pp-restore node dist/scripts/media-backup.cjs restore --file /tmp/pulled/media/<manifest> --into /var/lib/pulse/media-restore`, then move `store/*` to `/var/lib/pulse/media-store` and `content.db` to `/var/lib/pulse/civic.content.db`.
+4. `docker rm -f pp-restore`, start the app, check `/readyz`, sign in, open a report with a photo.
+5. Erasures made after the set was taken have to be made again.
+
+`restore.cjs` refuses where a store already exists, and writes nothing unless the whole drill passes.
+
+The restore check reports a row whose photo or recording is not in the set. After `media:migrate finalize` has removed local copies (never run so far) such files live only in the media store, and the check will name them: use the media set for those.
+
+## 6. Rehearsal
+
+```bash
+npm run build
+PP_IMAGE=people-pulse:<a tag on this computer> bash deploy/backup/rebuild-rehearsal.sh
+```
+
+Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" in between. The media set it copies holds an empty store, so it shows the commands work, not that objects survive. Run on 2026-12-16 on a developer computer: rows and file checksums matched; the new container was ready within 15 seconds after the restore began, on a few kilobytes of data. This says nothing about a real server, a real network or real volumes.

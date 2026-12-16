@@ -22,6 +22,8 @@ Rehearsal status: run locally on 2026-12-15 at 56079bf: `npm run backup` against
 - Generate a key with `openssl rand -hex 32` (64 hex characters; base64 of 32 bytes also works).
 - Media files under `CIVIC_MEDIA_DIR` and the anchor file are not inside the database; back those volumes up separately.
 
+- The preview stack: the cron script, the copy to a second computer, photos and recordings in the set (`--with-files`), and rebuilding a server with `restore.cjs` are in `docs/BACKUP_SQLITE.md`.
+
 ## 2. Key escrow
 
 Rehearsal status: not rehearsed (no key ceremony or escrow envelope exists; this is a people process)
