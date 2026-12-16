@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(async () => { (await contentDb()).close(); setContentDb(null); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const mp4 = (n: number): Buffer => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2", "latin1"), Buffer.alloc(3000, n)]);
+const mp4 = (n: number): Buffer => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2\0\0\x0b\xc0mdat", "latin1"), Buffer.alloc(3000, n)]);
 async function call(method: string, p: string, who?: { token: string; code?: () => string }, body?: unknown, extra: Record<string, string> = {}, mfa = false) {
   const r = await fetch(origin + p, { method, headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(who ? { authorization: "Bearer " + who.token } : {}), ...(mfa && who?.code ? { "x-totp-code": who.code() } : {}), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
   const buf = Buffer.from(await r.arrayBuffer());
