@@ -14,12 +14,14 @@ export interface NewsPageV2 {
   /** Null on the last page (also undefined where a server predating v2 answered without paging). */
   next_cursor?: string | null;
 }
-/** A processed copy of a video. The server lists none yet (S-260); the shape is read defensively and anything without a usable address is left out. */
+/** A processed copy of a video. The server lists none here (the manifest names them); the shape is read defensively and anything without a usable address is left out. */
 export interface RenditionV2 { url: string; label?: string | null; height?: number | null; type?: string | null }
 export interface VideoV2 {
   id: string; kind: "link"; title_en: string; title_te: string | null; source: string; live_at: string; media_url: string; media_type: "video" | "audio";
   note_en: string | null; note_te: string | null; transcript: string | null;
   poster_url: string | null; manifest_url: string | null; renditions: RenditionV2[]; duration_ms: number | null;
+  /** Only while video serving is on and the item has captions. */
+  captions?: { lang: "en" | "te"; url: string }[];
 }
 export interface VideoPageV2 { items: VideoV2[]; next_cursor: string | null }
 export interface Fetched<T> { body: T; /** True when the server answered 304 and the kept copy was used. */ revalidated: boolean }

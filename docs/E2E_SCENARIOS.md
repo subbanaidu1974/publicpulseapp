@@ -370,7 +370,7 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-392 | UI | Panchayat keyboard-only pass. `e2e/panchayat.spec.ts`. | No keyboard trap | - |
 | E2E-393 | UI | Panchayat accessibility (axe, no serious or critical violations) and 375 px width. `e2e/panchayat.spec.ts`. | Usable on a phone | - |
 | E2E-394 | UI | Constituency page shows its panchayats or says not loaded. `e2e/panchayat.spec.ts`. | Honest empty state | - |
-| E2E-395 | Unit | Media upload: two-step, single-use size and type bound URL, scan, nothing readable until ready, owner-only reads; content database on SQLite and MySQL. `tests/civic/media.store.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Uploads off unless MEDIA_UPLOADS_ENABLED=1 | - |
+| E2E-395 | Unit | Media upload: two-step, single-use size and type bound URL, scan, nothing readable until ready, owner-only reads; location and camera boxes zeroed in MP4 and QuickTime files; content database on SQLite and MySQL. `tests/civic/media.store.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Uploads off unless MEDIA_UPLOADS_ENABLED=1 | - |
 | E2E-396 | Unit | Media retention: soft then hard delete, takedown purge, orphan sweeper, audit of purges without content. `tests/civic/media.purge.test.ts`, `tests/backend/mediaObjects.repo.test.ts`. | Existing retention periods only | - |
 | E2E-397 | Unit | Media migration tool: dry run, decrypt check, copy with read-back, counts and checksums, rollback; synthetic files only. `tests/civic/media.migrate.test.ts`. | Local copies kept | - |
 | E2E-398 | Unit | Signed cacheable links, immutable keys, CSP hosts from environment, usage report and budget alert. `tests/civic/media.delivery.test.ts`. | Prices are inputs, shown as not set | - |
@@ -401,7 +401,7 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-435 | Unit | Two servers share one export limit and store no address. `tests/backend/sharedLimits.test.ts`. | As described | S-264 |
 | E2E-436 | Unit | Read-only MySQL branch for public reads. `tests/backend/readonlyMysql.test.ts`. | As described | S-268 |
 | E2E-437 | Unit | Phone-call audit entries go to the log in use; a failing log does not break a call. `tests/civic/channels.audit.test.ts`. | As described | S-253 |
-| E2E-440 | Unit | The v2 video list hands out no unserved links; a takedown changes body and ETag. `tests/civic/media.transcode.test.ts`. | As described | S-270 |
+| E2E-440 | Unit | The v2 video list hands out no unserved links; a takedown changes body and ETag. With video serving on it carries signed poster, manifest, original and caption addresses (stand-in transcoder). `tests/media/mediaV2.test.ts`. `tests/civic/media.transcode.test.ts`. | As described | S-270 |
 | E2E-441 | Unit | The media flow with the audit writer switched. `tests/civic/media.transcode.test.ts`. | As described | S-253 |
 | E2E-450 | Unit | A feed is never read from a private, loopback or link-local address. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
 | E2E-451 | Unit | Redirects are limited and every hop is checked again. `tests/civic/mediahub.fetch.test.ts`. | As described | S-289 |
