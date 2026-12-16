@@ -47,13 +47,23 @@ export class OfficerApplications {
   async setStatus(id: string, status: ApplicationStatus, at: string): Promise<void> {
     await this.db.run("UPDATE officer_application SET status = ?, updated_at = ? WHERE id = ?", [status, at, id]);
   }
-  /** Stores a new confirmation code (hash and expiry only), resets the wrong-try count and counts the send. */
-  async saveEmailCode(id: string, hash: string, expires: string, at: string): Promise<void> {
-    await this.db.run("UPDATE officer_application SET email_code_hash = ?, email_code_expires = ?, email_code_tries = 0, email_sends = email_sends + 1, email_sent_at = ?, updated_at = ? WHERE id = ?", [hash, expires, at, at, id]);
+  /**
+   * Stores a new confirmation code (hash and expiry only), resets the wrong-try count and counts the send. With `sendsSeen` it is a claim:
+   * nothing is written (false) when another request counted a send since the caller read the row, so the stored code is always the mailed one.
+   */
+  async saveEmailCode(id: string, hash: string, expires: string, at: string, sendsSeen?: number): Promise<boolean> {
+    const claim = sendsSeen === undefined ? "" : " AND email_sends = ?";
+    const res = await this.db.run("UPDATE officer_application SET email_code_hash = ?, email_code_expires = ?, email_code_tries = 0, email_sends = email_sends + 1, email_sent_at = ?, updated_at = ? WHERE id = ?" + claim,
+      [hash, expires, at, at, id, ...(sendsSeen === undefined ? [] : [sendsSeen])]);
+    return res.changes === 1;
   }
   /** The mail could not be sent: the code is void and the resend wait does not apply. */
   async voidEmailCode(id: string): Promise<void> {
     await this.db.run("UPDATE officer_application SET email_code_hash = NULL, email_code_expires = NULL, email_sent_at = NULL WHERE id = ?", [id]);
+  }
+  /** The provider refused the mail for its sending limit: the code is void and the send is not counted. The resend wait stays. */
+  async voidRefusedEmailCode(id: string): Promise<void> {
+    await this.db.run("UPDATE officer_application SET email_code_hash = NULL, email_code_expires = NULL, email_sends = email_sends - 1 WHERE id = ? AND email_sends > 0", [id]);
   }
   async wrongCode(id: string, tries: number, burn: boolean): Promise<void> {
     if (burn) await this.db.run("UPDATE officer_application SET email_code_hash = NULL, email_code_expires = NULL, email_code_tries = ? WHERE id = ?", [tries, id]);

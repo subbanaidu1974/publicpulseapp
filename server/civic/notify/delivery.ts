@@ -209,6 +209,12 @@ async function sendEmail(personId: string, m: DeliverableMessage, lang: "te" | "
   try {
     const enc = await st().emailEnc(personId);
     if (!enc) return "no_email";
+    // S-179: a plan's daily limit is shared with sign-up, recovery and officer codes. Optionally keep the last N sends for those; emergencies still go.
+    const reserve = Number(process.env.CIVIC_MAIL_CODE_RESERVE || 0);
+    if (reserve > 0 && m.category !== "emergency") {
+      const left = await getMail().capacityRemaining?.();
+      if (left !== undefined && left <= reserve) return "failed:reserved_for_codes";
+    }
     const to = getKeys().decrypt("phone", enc).replace(/^email:/, ""); // stored as "email:<canonical address>" (identity/email.ts emailKey)
     const te = lang === "te";
     const title = te ? m.title_te : m.title_en, text = te ? m.text_te : m.text_en;
