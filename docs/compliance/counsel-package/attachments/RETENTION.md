@@ -19,6 +19,8 @@ Status: **DRAFT.** Periods below are engineering proposals, not legal advice. Ev
 | Issue reports | issues store | Civic issue tracking | Public record; reporter link removed on account deletion | Reporter pseudonymised |
 | Audit log | core | Integrity and accountability | 7 years [VERIFY] | Entries redacted (not removed) to keep the hash chain; no phone, PIN or answers are ever logged |
 | Security/OTP logs | infra | Fraud and incident response | 180 days [VERIFY CERT-In log rule] | Rolling deletion |
+| Encrypted backup sets of the civic stores (hold every row above as it was that day) | server; for the preview server also the owner's own computer (stopgap) | Recovery after loss | Newest 14 sets in each place [VERIFY] | Rotation by the backup job; erased data stays in a set until the set is rotated out |
+| E-mail address (e-mail sign-up): keyed hash and encrypted copy | identity store; the address is also sent to the mail provider to deliver codes | Account binding, send codes | Life of account [VERIFY]; the provider's own log retention is unknown [VERIFY] | Account deletion clears both columns |
 | Grievance tickets | ops | Handle complaints | 3 years after closure [VERIFY] | Scheduled purge |
 
 Rules: no Aadhaar is stored; consent withdrawal triggers the same deletion path as account deletion; processors (SMS/WhatsApp vendors) must delete on the same schedule under contract [VERIFY].

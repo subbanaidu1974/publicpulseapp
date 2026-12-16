@@ -7,7 +7,7 @@ Fill the three `____` fields, then send from the entity's own mailbox (or the ho
 
 Dear ADR team,
 
-We are ____ (entity name, or "an independent non-profit now being formed, hosted by ____"). We are building a non-partisan civic information platform for voters in Andhra Pradesh and Telangana, available in English and Telugu. It shows election results from public sources and follows the Model Code of Conduct: every candidate gets the same page layout, and we do not rank or score candidates. The pilot is small and not yet public. ____ (one sentence naming the funder, as the owner has chosen to disclose it, or "The pilot is self-funded.")
+We are ____ (entity name, or "an independent non-profit now being formed, hosted by ____"). We are building a non-partisan civic information platform for voters in Andhra Pradesh and Telangana, available in English and Telugu. It shows election results from public sources and follows the Model Code of Conduct: every candidate gets the same page layout, and we do not rank or score candidates. The pilot is small and has not started; a preview of the software, with demo data, is online at teluguvoter.com. ____ (one sentence naming the funder, as the owner has chosen to disclose it, or "The pilot is self-funded.")
 
 At present our candidate pages only link out to MyNeta and the ECI affidavit portal. We copy and store nothing from MyNeta.
 

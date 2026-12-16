@@ -98,3 +98,14 @@ It is published before any pilot result is shown. Attach it, and the counts file
 - Strata are single-dimension. There is no cross-tabulation (for example women over 50 on shared SIMs), because cross-tabs create the very small cells this plan avoids.
 - Non-response bias inside a stratum (the women who responded may differ from those who did not) is invisible to any of these numbers.
 - Weighting and model-based adjustment are out of scope.
+
+## Making the invitation file (closed-pilot limits, S-308)
+
+The server admits only people in `PILOT_INVITES_FILE` while `PILOT_LIMITS_ENABLED=1`. The file holds keyed hashes, so it is made with the server's own key, normally on the server:
+
+1. Write the invited people to a file outside any git folder, one per line: `mobile number or e-mail,mandal`.
+2. Run `node dist/scripts/pilot-invites.cjs --in <list.csv> --out <invites.txt> --mandals "A,B,C"` with the server's settings (from a checkout: `npx tsx scripts/pilot-invites.ts` with the same arguments).
+3. It prints counts only. If a line is wrong it names the line number and writes nothing. It refuses the public development key, files inside git, and overwriting without `--force`.
+4. Point `PILOT_INVITES_FILE` at the output, then remove the list or keep it where your notice to the invited people says it is kept.
+
+If the server's key is rotated and the old key version retired, make the file again.

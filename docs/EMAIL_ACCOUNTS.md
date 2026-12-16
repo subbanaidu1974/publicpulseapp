@@ -43,7 +43,7 @@ What to know on the free plan: by default the counter lives in one server proces
 
 ## Not done
 
-* Real Brevo so far (2026-12-16, preview server): one test message sent straight to the Brevo API and one sign-up code through the site were shown as delivered. Officer confirmation and notification e-mails have only run against the adapter with a stubbed fetch. Still to do by the owner (S-179): the deliverability command and an inbox and header check (SPF, DKIM, DMARC pass).
+* Real Brevo so far (2026-12-16, preview server): one test message sent straight to the Brevo API and one sign-up code through the site were shown as delivered; the domain's SPF and DKIM records pass the DNS check (DMARC is p=none). Officer confirmation and notification e-mails have only run against the adapter with a stubbed fetch. Still open (S-179): the deliverability command run by the owner with the mail headers read, one officer and one notification e-mail against Brevo, and a domain held by the entity.
 * No counsel review of the email text or of holding an address as a contact identifier (add to `COUNSEL_PACK.md` questions on contact data).
 * Telugu text unreviewed.
 * Email-based notifications and issue-update emails for email-only accounts are a later story.

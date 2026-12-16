@@ -9,7 +9,7 @@ Phone-menu (IVR) audio is only used by the IVR and missed-call channels. In the 
 ## 2. Size of the job (from `data/civic/audio-manifest.json`)
 
 * 17 prompts per dialect: welcome, category, record, who, pin, pinWrong, locked, confirm, status, survey, thanks, invalid, goodbye, survey_notice, survey_q, survey_none, survey_already.
-* 3 dialects (coastal, Rayalaseema, Telangana) plus the standard fallback, so at least 51 files to record, review and place.
+* One of them, `survey_q`, is built at call time and cannot be recorded as one file. That leaves 16 recordable prompts, each in the standard fallback and 3 dialects (coastal, Rayalaseema, Telangana): 64 files to record, review and place (`npx tsx scripts/audio-missing.ts` lists the ones still missing).
 * About 1,190 Telugu characters of script per dialect. As a rough guess this is a few minutes of finished speech per dialect, but the studio should measure it.
 * Every script is a machine draft. A linguist must approve or edit the text first, and the stored text must equal what is spoken (edit `data/civic/audio-scripts/prompts.json` and the manifest `textTe` together).
 
@@ -27,7 +27,7 @@ Phone-menu (IVR) audio is only used by the IVR and missed-call channels. In the 
 
 Subject: Telugu voice prompts for a civic phone menu, three dialects
 
-> We are building a non-partisan civic information service for Andhra Pradesh and Telangana. Callers use a phone menu in Telugu. We need human-recorded prompts, not synthetic speech, in coastal, Rayalaseema and Telangana Telugu: 17 short prompts per dialect, about 1,200 characters of script each. Please quote for: linguist review of the scripts and wording, speaker casting (one natural speaker per dialect, preferably one female and one male), recording and editing to the specification in the attached guide, a listener test on basic phones, and delivery of master and phone-quality files with checksums. We need written speaker consent for use of the voice in the service and a statement of how long and where it may be used. The voices must not be recognisable as a politician, party figure or celebrity. Please tell us your price, timeline and the dialect expertise of your team.
+> We are building a non-partisan civic information service for Andhra Pradesh and Telangana. Callers use a phone menu in Telugu. We need human-recorded prompts, not synthetic speech, in coastal, Rayalaseema and Telangana Telugu: 16 short prompts per dialect plus a standard version of each, about 1,200 characters of script each. Please quote for: linguist review of the scripts and wording, speaker casting (one natural speaker per dialect, preferably one female and one male), recording and editing to the specification in the attached guide, a listener test on basic phones, and delivery of master and phone-quality files with checksums. We need written speaker consent for use of the voice in the service and a statement of how long and where it may be used. The voices must not be recognisable as a politician, party figure or celebrity. Please tell us your price, timeline and the dialect expertise of your team.
 
 Attach: `docs/AUDIO_RECORDING_GUIDE.md`, `data/civic/audio-scripts/prompts.json`, `data/civic/audio-manifest.json`.
 
