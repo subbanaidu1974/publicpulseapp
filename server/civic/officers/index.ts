@@ -34,6 +34,7 @@ import { IssueMedia } from "../../data/repos/issueMedia";
 import { CATEGORY_LIST } from "../issues/categories";
 import { getUnitAsync } from "../geo/service";
 import { getMail } from "../providers/mail";
+import { ProviderError } from "../providers/util";
 import { isLocalHost, isProductionEnv } from "../guards";
 import { checkOfficialEmail, officerDomains } from "./domains";
 
@@ -127,6 +128,8 @@ const adminView = (r: Row) => {
 
 const codeHash = (appId: string, code: string): string => getKeys().hmac("otp", `officer-email:${appId}:${code}`);
 
+const mailCapacity = () => new OfficerError(429, "no more e-mails can be sent for now; try again later", { code: "email_capacity", can_retry: true });
+
 /**
  * Send (or re-send) the one-time confirmation code to the application's official e-mail through the MailProvider. Returns the code only so the
  * route can echo it when CIVIC_EXPOSE_DEV_MAIL=1 outside production; callers never log it.
@@ -138,18 +141,24 @@ export async function sendEmailConfirmation(personId: string, appId: string, now
   if (r.email_confirmed_at) throw new OfficerError(409, "this e-mail address is already confirmed", { code: "email_already_confirmed" });
   if (r.email_sent_at && now.getTime() - new Date(r.email_sent_at).getTime() < EMAIL_RESEND_GAP_MS) throw new OfficerError(429, "a code was just sent; wait a minute before asking again", { code: "email_resend_wait" });
   if (r.email_sends >= emailSendsMax()) throw new OfficerError(429, "too many confirmation e-mails for this application", { code: "email_send_limit" });
+  // a provider with a daily limit (Brevo free plan): do not use up one of the applicant's few sends on a mail that cannot go out
+  if ((await getMail().capacityRemaining?.()) === 0) throw mailCapacity();
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
   const t = now.toISOString();
-  await repo().saveEmailCode(r.id, codeHash(r.id, code), new Date(now.getTime() + EMAIL_CODE_TTL_MS).toISOString(), t);
+  // two resends at once (a double click) share one idempotency key: only the request that claims the send may store its code and mail it
+  if (!(await repo().saveEmailCode(r.id, codeHash(r.id, code), new Date(now.getTime() + EMAIL_CODE_TTL_MS).toISOString(), t, r.email_sends))) throw new OfficerError(429, "a code was just sent; wait a minute before asking again", { code: "email_resend_wait" });
   try {
     await getMail().send({
       to: details(r).email, subject: "People Pulse: confirm your official e-mail address",
       text: `Your People Pulse confirmation code is ${code}. It is valid for 15 minutes. Enter it in the officer application screen. If you did not apply, ignore this message.`,
       idempotencyKey: `officer-email:${r.id}:${r.email_sends + 1}`,
     });
-  } catch {
-    await repo().voidEmailCode(r.id);
+  } catch (e) {
+    const atLimit = e instanceof ProviderError && e.status === 429;
+    if (atLimit) await repo().voidRefusedEmailCode(r.id);
+    else await repo().voidEmailCode(r.id);
     await auditAsync(personId, "officer.application.email_failed", "application:" + r.id, {});
+    if (atLimit) throw mailCapacity();
     throw new OfficerError(502, "we could not send the e-mail; try again in a moment", { code: "email_delivery_failed", can_retry: true });
   }
   await auditAsync(personId, "officer.application.email_sent", "application:" + r.id, { n: r.email_sends + 1 });
