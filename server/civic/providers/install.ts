@@ -89,7 +89,7 @@ export function installProvidersFromEnv(env: NodeJS.ProcessEnv = process.env): I
     });
     setSmsProvider(p); setSmsGateway(p); startSmsRetryLoop(); out.sms = true;
   }
-  if (env.CIVIC_BREVO_API_KEY && isDevMailProvider()) { // Brevo free-plan adapter (S-179); not yet run against real Brevo, see mailbrevo.ts
+  if (env.CIVIC_BREVO_API_KEY && isDevMailProvider()) { // Brevo free-plan adapter (S-179); what has been run against real Brevo: docs/PROVIDERS.md
     setMailProvider(new BrevoMailProvider(brevoMailConfigFromEnv(env)));
   } else if (env.CIVIC_MAIL_URL && isDevMailProvider()) { // generic configurable HTTP mail adapter (S-141); never run against a real vendor, see mailgeneric.ts
     setMailProvider(new GenericHttpMailProvider(genericMailConfigFromEnv(env)));

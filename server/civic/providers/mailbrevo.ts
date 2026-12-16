@@ -5,7 +5,7 @@
  * the `api-key` header, body { sender, to: [{ email }], subject, textContent }). Brevo's body is nested JSON, which the generic adapter
  * (mailgeneric.ts) cannot express, so this is its own MailProvider.
  *
- * NOT YET RUN AGAINST REAL BREVO. Tested only against a stubbed fetch. The sender address must be verified in the Brevo dashboard
+ * Automated tests use a stubbed fetch; first real use 2026-12-16 (one sign-up code, preview server). The sender address must be verified in the Brevo dashboard
  * (Senders, domains and dedicated IPs); SPF, DKIM and DMARC for the sending domain are a human step in DNS. Nothing here can verify them.
  *
  * Daily cap: the adapter counts the messages it accepts per UTC day and refuses new ones past CIVIC_BREVO_DAILY_LIMIT (default 300) with a
