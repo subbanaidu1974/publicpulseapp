@@ -98,12 +98,12 @@ export default function PanchayatTrends({ trends }: { trends: PanchayatTrendsRes
                 <strong>{p.year}</strong>
                 <span className="block">{k("women").replace("{y}", String(p.women.reserved)).replace("{n}", String(p.women.notReserved)).replace("{u}", String(p.women.notStated))}</span>
                 {p.changes.length > 0 && <span className="block" data-testid="panchayat-changes">{k("changed")}: {p.changes.map((c) => k(`ch.${c.code}`).replace("{n}", String(c.n ?? ""))).join("; ")}</span>}
-                {p.caveats.map((c) => <span key={c} className="block">{c}</span>)}
+                {p.caveats.map((c) => <span key={c} lang="en" className="block">{c}</span>)}
                 {p.source && <span className="block"><SourceLine source={p.source} /></span>}
               </li>
             ))}
           </ul>
-          <ul className="text-[11px] list-disc pl-5" data-testid="panchayat-trend-notes">{tr.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          <ul lang="en" className="text-[11px] list-disc pl-5" data-testid="panchayat-trend-notes">{tr.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </div>
       ))}
     </div>

@@ -37,7 +37,7 @@ export default function PanchayatPage() {
                 {s.data.problems.length > 0 && (
                   <div data-testid="panchayat-problems" className="text-xs border border-black p-2">
                     <p className="font-bold">{a("an2.pn.problems")}</p>
-                    <ul className="list-disc pl-5">{s.data.problems.slice(0, 10).map((x) => <li key={x}>{x}</li>)}</ul>
+                    <ul lang="en" className="list-disc pl-5">{s.data.problems.slice(0, 10).map((x) => <li key={x}>{x}</li>)}</ul>
                   </div>
                 )}
               </div>
@@ -113,7 +113,7 @@ export default function PanchayatPage() {
                     {e.caveats.length > 0 && (
                       <details open data-testid="panchayat-caveats" className="text-[11px]">
                         <summary className="cursor-pointer font-bold">{a("an2.pn.caveats")}</summary>
-                        <ul className="list-disc pl-5 space-y-1 mt-1">{e.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
+                        <ul lang="en" className="list-disc pl-5 space-y-1 mt-1">{e.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
                       </details>
                     )}
                     {e.evidence && (
@@ -136,7 +136,7 @@ export default function PanchayatPage() {
               })}
             </div>
             <PanchayatBrowse />
-            <ul className="text-[11px] list-disc pl-5 space-y-1" data-testid="panchayat-notes">{s.data.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            <ul lang="en" className="text-[11px] list-disc pl-5 space-y-1" data-testid="panchayat-notes">{s.data.notes.map((n) => <li key={n}>{n}</li>)}</ul>
           </>
         )}
       </Wait>

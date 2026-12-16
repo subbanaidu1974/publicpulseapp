@@ -227,4 +227,32 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(page.getByTestId('panchayat-fixture')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
+
+  test('@E2E-586 focus follows a drill-down, and the number of matches is announced without moving focus (sample data)', async ({ page }) => {
+    await page.goto(PAGE);
+    const results = page.getByTestId('panchayat-results');
+    const announce = page.getByTestId('panchayat-announce');
+    await openGroup(page, 'Adilabad');
+    await expect(results).toBeFocused();
+    await expect(results).toHaveAttribute('aria-label', 'Adilabad');
+    await expect(announce).toContainText('Adilabad: Mandal');
+    await openGroup(page, 'Tamsi');
+    await expect(results).toBeFocused();
+    await expect(announce).toContainText(/Adilabad, Tamsi: Showing \d+ of \d+/);
+    await page.getByTestId('panchayat-crumbs').getByRole('button').first().click();
+    await expect(results).toBeFocused();
+    const search = page.getByTestId('panchayat-search');
+    await search.focus();
+    await page.keyboard.type('Sample New');
+    await expect(announce).toContainText('Showing 1 of 1');
+    await expect(search).toBeFocused();
+  });
+
+  test('@E2E-586 in Telugu the page is marked Telugu and the English server notes are marked English', async ({ page }) => {
+    await page.addInitScript(() => { try { localStorage.setItem('pp-lang', 'te'); } catch { /* ignore */ } });
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-party-counts')).toContainText(/[\u0C00-\u0C7F]/);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'te');
+    await expect(page.getByTestId('panchayat-notes')).toHaveAttribute('lang', 'en');
+  });
 });

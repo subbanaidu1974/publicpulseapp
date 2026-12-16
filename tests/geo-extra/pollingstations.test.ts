@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createGeoApiRouter } from "../../server/geo-api";
 import { LegalGuardError, parseStationCsv, toReference, validateStation, validateStations, voterLevelKeys } from "../../pipeline/geo/pollingstations";
-import { importPollingStations } from "../../scripts/import-pollingstations";
+import { checkPollingStations, formatCheck, importPollingStations } from "../../scripts/import-pollingstations";
 
 const good = { stationNo: "12A", name: "Mandal Parishad Primary School", acNo: 5, partNo: 12, location: "Main road, near bus stand", lat: 16.5, lon: 80.6, source: "test list", asOf: "2026-01-01" };
 const CSV = [
@@ -95,6 +95,33 @@ describe("@E2E-106 CSV importer", () => {
     expect(fs.existsSync(path.join(out, "polling-stations-TG.json"))).toBe(false);
     fs.writeFileSync(path.join(raw, "TG-roll.csv"), "station_no,name,ac_no,location\n1,S,200,R");
     expect(() => importPollingStations(raw, out, { source: "s", asOf: "2026-01-01" })).toThrow(/above 119/);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+});
+
+describe("@E2E-106 polling-station dry run (SYNTHETIC rows)", () => {
+  it("reports every problem at once, the constituencies with no station, and writes nothing", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ps-dry-"));
+    fs.writeFileSync(path.join(tmp, "AP-a.csv"), "\uFEFFstation_no,name,ac_no,location\n1,School,5,Road\nxx,School,5,Road\n2,,5,Road\n3,Hall,200,Road\n");
+    fs.writeFileSync(path.join(tmp, "AP-b.csv"), "station_no,name,ac_no,location\n1,School,5,Road\n");
+    fs.writeFileSync(path.join(tmp, "TG-roll.csv"), "elector_name,station_no,name,ac_no,location\nA,1,S,5,R\n");
+    const before = fs.readdirSync(tmp);
+    const c = checkPollingStations(tmp, { source: "s", asOf: "2026-01-01" });
+    expect(c.ok).toBe(false);
+    expect(c.files.map(f => [f.name, f.accepted, f.rejected.length, !!f.refused])).toEqual([["AP-a.csv", 1, 3, false], ["AP-b.csv", 1, 0, false], ["TG-roll.csv", 0, 0, true]]);
+    expect(c.duplicates).toEqual(["AP: duplicate station 1 in AC 5"]);
+    expect(c.coverage).toHaveLength(1);
+    expect(c.coverage[0]).toMatchObject({ state: "AP", acs: 1, seats: 175 });
+    expect(c.coverage[0].missingAcs).toHaveLength(174);
+    expect(formatCheck(c)).toMatch(/row 3: .*stationNo[\s\S]*AC number 200 is above 175[\s\S]*Nothing was written/);
+    expect(fs.readdirSync(tmp)).toEqual(before);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  it("passes a clean file, and an empty folder is not a pass", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ps-dry-"));
+    expect(checkPollingStations(tmp, { source: "s", asOf: "2026-01-01" }).ok).toBe(false);
+    fs.writeFileSync(path.join(tmp, "AP-list.csv"), CSV);
+    expect(checkPollingStations(tmp, { source: "s", asOf: "2026-01-01" }).ok).toBe(true);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

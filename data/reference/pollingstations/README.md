@@ -30,7 +30,8 @@ an EPIC-, phone- or Aadhaar-shaped value in any field rejects the row. Electoral
 
 1. Obtain the polling-station list published by the CEO / ECI with the right to reuse it, as a CSV with the columns above.
 2. Save it as `data/raw/pollingstations/AP-<anything>.csv` or `TG-<anything>.csv` (this folder is gitignored).
-3. `npx tsx scripts/import-pollingstations.ts --source "<list name and URL>" --as-of YYYY-MM-DD`
+3. Check first: `npx tsx scripts/import-pollingstations.ts --dry-run`. It lists every refused column, every bad row, duplicates and the constituencies with no station, and writes nothing. A list saved from Excel needs "Save as CSV UTF-8" and the column names of `template.csv`; delete any column that is not in it.
+   Then import: `npx tsx scripts/import-pollingstations.ts --source "<list name and URL>" --as-of YYYY-MM-DD` (both are required).
 4. `npm run pipeline:manifest && npm run pipeline:attribution`
 
 The API then serves `GET /api/v1/geo/:state/polling-stations?ac=<acNo>`. No station data ships with the repository; the CEO / ECI
