@@ -350,6 +350,8 @@ const TE: Record<CivicKey, string> = {
   "c.hh.already": "ఈ నంబర్‌ను ఇప్పటికే ఆహ్వానించారు.",
 };
 
+export const CIVIC_TEXT = { en: EN, te: TE } as const;
+
 export function useCivicT(): (k: CivicKey) => string {
   const { lang } = useT();
   return (k) => (lang === "te" ? TE[k] : EN[k]);
