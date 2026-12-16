@@ -115,7 +115,7 @@ beforeEach(() => {
 });
 afterEach(async () => { setTranscoder(undefined); (await contentDb()).close(); setContentDb(null); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const mp4 = (n: number): Buffer => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2", "latin1"), Buffer.alloc(3000, n)]);
+const mp4 = (n: number): Buffer => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomiso2\0\0\x0b\xc0mdat", "latin1"), Buffer.alloc(3000, n)]);
 async function call(method: string, p: string, who?: { token: string; code?: () => string }, body?: unknown, mfa = false) {
   const r = await fetch(origin + p, { method, headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(who ? { authorization: "Bearer " + who.token } : {}), ...(mfa && who?.code ? { "x-totp-code": who.code() } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   let json: Record<string, any> = {};
@@ -331,3 +331,37 @@ describe("the v2 video list and processed files (S-270) @E2E-440", () => {
   });
 });
 
+describe("the v2 video list with video serving on (S-270, stand-in transcoder) @E2E-440", () => {
+  afterEach(() => { delete process.env.MEDIA_VIDEO_SERVING; });
+  const list = async (token: string, tag?: string) => {
+    const r = await fetch(origin + M + "/videos", { headers: { authorization: "Bearer " + token, ...(tag ? { "if-none-match": tag } : {}) } });
+    const text = await r.text();
+    return { status: r.status, etag: r.headers.get("etag")!, items: text ? (JSON.parse(text).items as Record<string, unknown>[]) : [] };
+  };
+
+  it("gives signed poster, manifest, original and caption addresses that play without a session, and none after a takedown", async () => {
+    const a = await mkAdmin(), b = await mkAdmin();
+    const { v } = await video(a, 1);
+    process.env.MEDIA_VIDEO_SERVING = "1";
+    expect((await call("PUT", `${M}/admin/videos/${v}/captions/en`, a, { vtt: "WEBVTT\n\n00:00.000 --> 00:02.000\nWelcome.\n" }, true)).status).toBe(200);
+    const read = (await call("GET", `${M}/admin/videos/${v}/captions`, a)).json.captions_hash;
+    expect((await call("POST", `${V}/admin/${v}/approve`, b, { captions_hash: read })).status).toBe(200);
+    const before = await list(b.token);
+    expect(before.items[0]).toMatchObject({ id: v, poster_url: null, manifest_url: null });
+
+    expect(await runTranscodeQueue(NOW(), { transcoder: new FakeTranscoder() })).toMatchObject({ done: 1 });
+    const after = await list(b.token, before.etag);
+    expect(after.status).toBe(200);
+    const item = after.items[0] as { media_url: string; poster_url: string; manifest_url: string; captions: { lang: string; url: string }[] };
+    expect(item.media_url).toMatch(/\/civic\/media\/play\/.+\/original$/);
+    expect(item.poster_url).toMatch(/\/poster\.jpg$/);
+    expect(item.manifest_url).toMatch(/\/master\.m3u8$/);
+    expect(item.captions.map((c) => c.lang)).toEqual(["en"]);
+    for (const url of [item.media_url, item.poster_url, item.manifest_url, item.captions[0].url]) expect((await fetch(origin + url)).status, url).toBe(200);
+    expect((await list(b.token, after.etag)).status).toBe(304);
+
+    expect((await call("POST", `${M}/admin/library-videos/${v}/takedown`, a, {}, true)).status).toBe(200);
+    expect((await list(b.token, after.etag)).items).toEqual([]);
+    for (const url of [item.media_url, item.poster_url, item.manifest_url]) expect((await fetch(origin + url)).status, url).toBe(404);
+  });
+});

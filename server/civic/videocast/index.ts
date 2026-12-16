@@ -92,6 +92,8 @@ export type MemberItem = ReturnType<typeof member> & { captions?: { lang: "en" |
 /** server/media registers this; it depends on this module, not the other way round. */
 let decorate: (items: MemberItem[]) => Promise<MemberItem[]> = async (items) => items;
 export function setMemberItemDecorator(f: typeof decorate): void { decorate = f; }
+/** For other member lists of the same items (the v2 video library, S-270). */
+export const decorateMemberItems = (items: MemberItem[]): Promise<MemberItem[]> => decorate(items);
 
 /** `trusted` is a file this server holds itself (server/media, S-269): its address is not checked against the outside host list. */
 export async function createVideo(adminId: string, body: Record<string, unknown>, now: Date = new Date(), trusted?: { url: string; kind: "video" | "audio"; replacement?: boolean }): Promise<Row> {

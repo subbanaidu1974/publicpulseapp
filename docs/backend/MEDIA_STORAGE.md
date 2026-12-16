@@ -99,7 +99,7 @@ Provider and region, whether video upload is in the first release, size caps, CD
 `server/media/` implements sections 5 and 6 behind `MEDIA_UPLOADS_ENABLED=1` (off by default):
 - `ObjectStore` (put, get, head, delete, list, presigned put and get) with two adapters chosen by `MEDIA_OBJECT_STORE`: `local` (a folder, the default) and `s3` (any S3-compatible bucket, section 20). Production refuses to start with uploads on and the local store.
 - Two-step upload: `POST /civic/media/uploads`, `PUT` to the returned URL (single use, 10 minutes, bound to size and type), `POST /civic/media/uploads/{id}/complete`, then `GET` / `DELETE /civic/media/{id}` and `GET /civic/media/{id}/content`.
-- At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
+- At completion: size and sha256 against the declaration, type from the content, scan, metadata removal (JPEG, PNG, WebP, MP3 ID3, MP4 and QuickTime `udta`/`meta`/`uuid` boxes), application AES-GCM for `issue_photo` and `consultation_audio`. Nothing is readable before `ready`.
 - `media_object` and `media_variant` live in a separate content database (`civic.content.db`, or MySQL via `MEDIA_DB_URL`), never in the identity store.
 
 Also in `server/civic/media/`: a **simulator of an S3-compatible bucket** (`s3Simulator.ts`), a **scanner simulator** (`scannerSim.ts`) and **thumbnails** (`thumbnails.ts`, off unless `MEDIA_THUMBNAILS=1`). With an S3-type store the client sends the file straight to the bucket, so quarantine holds the **plain** file until completion; the adapter then removes every version of it. Give the bucket server-side encryption (`MEDIA_S3_SSE`) and a short lifecycle rule on `quarantine/`.
@@ -107,7 +107,7 @@ Also in `server/civic/media/`: a **simulator of an S3-compatible bucket** (`s3Si
 Not built, or weaker than the table above:
 - The default scanner is the built-in heuristic one, **which is not a virus scanner**. `MEDIA_SCANNER=clamd` adds a clamd adapter (section 21); no daemon is installed or has been run.
 - No image re-encoding; thumbnails only for PNG and only when switched on; WebP and HEIC issue photos must be converted on the device. SVG logos are refused (no sanitiser).
-- Audio duration is not checked. Metadata inside WebM and MP4 containers is not rewritten. Video is not probed.
+- Audio duration is not checked. Tags inside WebM containers are not rewritten, nor are timed metadata tracks inside MP4 media data. Video is not probed.
 - The local store takes at most `MEDIA_LOCAL_MAX_BYTES` (64 MB). An S3 store takes one presigned PUT (the S3 limit of a single PUT is 5 GB), or, with `MEDIA_MULTIPART_UPLOADS=1`, a file larger than one part goes up in parts (section 23). The server writes large objects in parts. Completion holds the whole file in memory.
 - With an S3 store a browser must be allowed to reach the bucket: the page policy (`connect-src`) does not include it yet and the bucket needs a CORS rule. No front-end uses these uploads today.
 - Owning records (issues, consultations) do not point at media objects yet, so `owner_item` is refused for member uploads and a private citizen file is readable by its uploader only.
@@ -168,7 +168,7 @@ Code: `server/media/transcode/` (`args.ts` argument builder, `transcoder.ts` int
 - **Not built:** serving renditions or the poster to members (no player change, no route), captions, a real encode, duration and size limits beyond the existing upload cap (the argument builder accepts `maxSeconds`, nothing sets it), the S-246 decision whether video upload is wanted at all. Serving routes are deliberately left out until that decision is made.
 
 **What members are served today** (checked with the fake transcoder only):
-- `GET /civic/media/videos` (S-270) lists approved library videos with `renditions: []` and `poster_url`, `manifest_url`, `duration_ms` null, also after processing. The processed files are private and no route serves them, so no link to them is given; no duration is stored. The answer and its ETag are the same before and after processing, and a takedown changes both.
+- `GET /civic/media/videos` (S-270) lists approved library videos with `renditions: []` and `duration_ms` null (no duration is stored). With `MEDIA_VIDEO_SERVING` off (the default) `poster_url` and `manifest_url` are null too, also after processing, and the answer and its ETag are the same before and after. With it on, an uploaded video carries the signed `media_url`, `poster_url`, `manifest_url` and captions of section 16; the address changes once an hour, and so does the ETag. A takedown changes body and ETag either way. Only the stand-in transcoder has ever run.
 - For an uploaded video the only link is `media_url`, the original file at `GET /civic/media/{id}/content` (signed-in members, only while the item is live). It is not a signed, expiring link.
 - `DELETE /civic/media/{id}` refuses (409 `library_video_in_use`) while the file belongs to an item that is waiting or live, so no listed item points at a missing file. Use the takedown; after a recall or refusal the file may be deleted directly.
 - **Untested:** a real encode (no ffmpeg), playback in a player, a CDN (none is chosen).

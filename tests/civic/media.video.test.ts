@@ -218,7 +218,7 @@ describe("the length limit (S-233, S-260) @E2E-316", () => {
     const a = await mkAdmin();
     const long = await register(a, await upload(a, mp4(181)));
     expect([long.status, long.json.code]).toEqual([422, "video_too_long"]);
-    const silent = await register(a, await upload(a, Buffer.concat([box("ftyp", Buffer.from("isom\0\0\x02\0isom", "latin1")), Buffer.from("no-moov-here")])));
+    const silent = await register(a, await upload(a, Buffer.concat([box("ftyp", Buffer.from("isom\0\0\x02\0isom", "latin1")), box("mdat", Buffer.from("no-moov-here"))])));
     expect([silent.status, silent.json.code]).toEqual([422, "length_unknown"]);
     process.env.MEDIA_VIDEO_MAX_SECONDS = "600";
     expect((await register(a, await upload(a, mp4(181)))).status).toBe(201);
