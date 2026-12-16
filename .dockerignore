@@ -19,7 +19,9 @@ data/backups
 # tests and docs are not needed at runtime
 tests
 e2e
-docs
+docs/*
+# the /api-docs page reads the contract files at run time (S-309); the Dockerfile copies this folder
+!docs/backend
 data/raw
 deploy/mysql/secrets*
 deploy/mysql/dumps
