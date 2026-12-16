@@ -128,6 +128,7 @@ Read this before relying on any claim of anonymity.
 8. **Audit logs prove order, not truth.** A hash chain without an anchor the operator cannot rewrite can be rebuilt by whoever holds the database and the audit key. The anchor sinks exist, but a sink only helps if it is configured and independent (T-27).
 9. **Legal compulsion.** Law-enforcement and court-order access is a policy question **[VERIFY]**; technical controls do not override it.
 10. **The pilot is a signal, not a representative sample.** Phone ownership, gender and age skew who participates; results must carry that caveat. Electoral-roll marginals are not available to check the skew against; Census 2011 provides sex (and SC/ST) marginals only (`docs/PILOT_SKEW_PLAN.md`).
+11. **Copies outside the server (recorded 2026-12-16).** The preview server's encrypted backup sets are also copied to the owner's own computer, and e-mail codes pass through a mail provider (Brevo) that sees the address and the message text, code included. Neither has been reviewed: the computer's access controls, key custody and the provider's log retention are open items.
 
 ## 5A. Database threats (S-272)
 

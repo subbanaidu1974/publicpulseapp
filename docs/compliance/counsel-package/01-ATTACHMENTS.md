@@ -1,6 +1,6 @@
 # Attachment list and honest status of each (read before sending)
 
-**Status: DRAFT. NOT SENT.** Nothing in this folder has been sent to counsel or to anyone else. Refreshed 2026-12-15 against repository commit `7acc59b` (wave 9, S-170). No counsel has seen, reviewed or approved any of it.
+**Status: DRAFT. NOT SENT.** Nothing in this folder has been sent to counsel or to anyone else. Refreshed 2026-12-16 against repository commit `a497fe5` (wave 10, S-170). No counsel has seen, reviewed or approved any of it.
 
 Everything is copied unchanged from the repository at the commit above. A test (`tests/compliance/counsel-package.test.ts`) fails when an attachment differs from its source file; to refresh, copy the source over the attachment and update the commit id. Remove any file you do not want counsel to see.
 
