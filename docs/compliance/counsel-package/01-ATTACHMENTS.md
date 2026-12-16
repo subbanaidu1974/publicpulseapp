@@ -7,7 +7,7 @@ Everything is copied unchanged from the repository at the commit above. A test (
 | File | What it is | Status as written in the file |
 |---|---|---|
 | `../COUNSEL_ENGAGEMENT_BRIEF.md` (fill the blanks first) | Facts, ordered questions, selection criteria, grievance officer steps | Draft; fields marked `____` still empty: entity name and type, funder, timeline |
-| `attachments/COUNSEL_PACK.md` | The actual numbered questions, each legal statement marked [VERIFY WITH COUNSEL]. Section (g) holds the questions opened in waves 5 to 8 (H1 to H8: media and audio retention, where personal files are held, the news-report facts licence, backups that still hold erased files, email accounts, the mail vendor as a processor, the video switch, the grievance wording) | Draft by engineering, not a lawyer |
+| `attachments/COUNSEL_PACK.md` | The actual numbered questions, each legal statement marked [VERIFY WITH COUNSEL]. Section (g) holds the questions opened in waves 5 to 8 (H1 to H8: media and audio retention, where personal files are held, the news-report facts licence, backups that still hold erased files, email accounts, the mail vendor as a processor, the video switch, the grievance wording). Section (h) says what is actually running today and asks H9 to H11: the public preview server, what the notices leave out, and backup copies on the owner's computer | Draft by engineering, not a lawyer |
 | `attachments/ARTEFACT_TEXT.md` | Exact English and Telugu text of every user-facing notice and consent | Draft; Telugu is machine-assisted, not reviewed by a linguist |
 | `attachments/artefacts.json` | Index of the artefacts and their versions | Machine index |
 | `attachments/RETENTION.md` | Proposed retention periods and deletion triggers | Draft; rows marked [VERIFY] |
@@ -19,9 +19,10 @@ Everything is copied unchanged from the repository at the commit above. A test (
 
 ## Known weaknesses to tell counsel, so the package does not overstate
 
-* No real vendor is contracted (SMS, number intelligence, key management); everything is verified against simulators.
-* No grievance officer or DPO exists; `grievance@example.invalid` is a placeholder. Screens now say "not yet appointed" and show no address (S-305).
-* Email sign-up, media uploads, the video switch and a mail vendor exist in the build; the mail vendor adapter has never run against the real service and no vendor is contracted.
+* No SMS, number intelligence or key management vendor is contracted; those are verified against simulators only.
+* The files here carry the placeholder `grievance@example.invalid`. On the preview server the owner has set a named grievance officer and a personal mailbox; counsel has not confirmed the appointment, no test complaint has been answered, and no DPO exists.
+* Email sign-up is live on the preview server and sends real mail through a free Brevo account (first sends 2026-12-16). Media uploads and the video switch exist in the build.
+* The sign-up notice and privacy page do not mention e-mail addresses, the mail provider, the server's location or backup copies (H10).
 * No notice text, English or Telugu, has been reviewed by anyone qualified.
 * Legal statements in the drafts are from memory or public pages and are unverified, except the CERT-In directions of 28 April 2022.
 

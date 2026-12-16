@@ -35,6 +35,8 @@ Test whether the controls claimed in `docs/THREAT_MODEL.md` (section 4A, control
 
 ## 4. In scope
 
+The public preview server (teluguvoter.com) is **not** the test target and must not be tested unless the commissioning organisation authorises it in writing: it shares a host with another site and sends real e-mail.
+
 Test target: a staging deployment built from the tagged commit, with development stand-ins for external providers (section 6). The builders provide the environment; the tester does not attack production or any real person's data.
 
 | Area | Endpoints and components |
@@ -87,21 +89,21 @@ These cases are **not yet mapped** to rows of the traceability table in `docs/TH
 Report any finding on this section in the same format as section 9, with the case number.
 
 
-## 4B. Components added or changed since this scope was first written (refreshed against commit `e2d33a2`, wave 9)
+## 4B. Components added or changed since this scope was first written (refreshed against commit `3d8e84a`, 2026-12-16)
 
-The areas below are in scope in addition to section 4. Each file shows the last commit that changed it. All run against fakes or local services only; none has met a real vendor, bucket, key service or database server.
+The areas below are in scope in addition to section 4. Each file shows the last commit that changed it. Their tests run against fakes or local services only. None has met a real bucket or key service; the Brevo mail adapter has made a few real sends from the preview server (2026-12-16), which were not security tests.
 
 | Area | File | Last commit |
 |---|---|---|
 | Short-lived credentials | `server/civic/providers/stsCredentials.ts` | `ddf7ab9` |
 | Mail adapter | `server/civic/providers/mail.ts` | `9d2fd85` |
-| Mail adapter (Brevo) | `server/civic/providers/mailbrevo.ts` | `9d2fd85` |
+| Mail adapter (Brevo) | `server/civic/providers/mailbrevo.ts` | `e27391d` |
 | Mail adapter (generic) | `server/civic/providers/mailgeneric.ts` | `96e2642` |
 | Media encryption | `server/civic/issues/media.ts` | `31f87b5` |
 | Media uploads (two-step, scan, strip, encrypt) | `server/media/finalize.ts` | `057dce8` |
-| Media object store | `server/media/objectStore.ts` | `d73edd1` |
+| Media object store | `server/media/objectStore.ts` | `5dd680e` |
 | Database TLS | `server/data/tlsPolicy.ts` | `bbcaf7e` |
-| Secret files | `server/data/secrets.ts` | `bbcaf7e` |
+| Secret files | `server/data/secrets.ts` | `411269b` |
 | Pilot limits (invitation file of keyed hashes) | `server/civic/identity/pilot.ts` | `d3bc0e7` |
 | Grievance contact setting | `server/civic/households/notices/grievanceContact.ts` | `264d838` |
 
@@ -125,7 +127,7 @@ Findings about these are expected; the useful test is whether the surrounding co
 - Per-network cap is an address-prefix proxy (/24, /48), not an ASN database (T-05).
 - No sender or notification feature, no surveys, no count-day snapshots (T-46, T-47, T-49).
 - Missed-call counters and IVR call state are in process memory (T-10).
-- Notices are drafts; the grievance officer address is a placeholder (T-38).
+- Notices are drafts; in the repository the grievance officer address is a placeholder, and a real one is set only by server setting (T-38).
 
 ## 7. Rules of engagement
 

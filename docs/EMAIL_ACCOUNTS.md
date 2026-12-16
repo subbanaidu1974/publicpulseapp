@@ -43,7 +43,7 @@ What to know on the free plan: by default the counter lives in one server proces
 
 ## Not done
 
-* The Brevo adapter has not sent a real message yet: verify the sender in Brevo, set SPF, DKIM and DMARC for its domain, and run one real send and an inbox check (S-179).
+* First real sends were made on 2026-12-16 from the preview server (one direct API message, one sign-up code; both shown delivered by Brevo). Still open (S-179): a passing SPF check, the deliverability run by the owner with the mail headers read, officer and notification e-mails against Brevo, and a domain held by the entity.
 * No counsel review of the email text or of holding an address as a contact identifier (add to `COUNSEL_PACK.md` questions on contact data).
 * Telugu text unreviewed.
 * Email-based notifications and issue-update emails for email-only accounts are a later story.

@@ -22,6 +22,8 @@ Rehearsal status: not rehearsed
 - Preserve evidence: snapshot logs and the audit-log head hash before changes. Do not delete anything.
 - A leaked MySQL password (stores on MySQL): in the `deploy` folder, `bash mysql/rotate-password.sh leaked <identity|issues|survey|audit|audit_redact|audit_verify|migrate>` changes it, ends that user's sessions and restarts the app (rehearsed locally: `docs/RUNBOOK.md` section 11; never on a server). Keep the MySQL container's log first (`docker compose ... logs mysql > mysql.log`). The root password, and a leaked `backup.key` or `staging.env`, are in `docs/RUNBOOK.md` section 12.
 - If the audit log chain is suspect, compare against the externally anchored head.
+- A leaked mail provider key: delete it in the provider's account, make a new one, put it in the server settings and restart; read the provider's sending log for messages the app did not send.
+- A lost, stolen or compromised computer holding backup copies (the owner's computer is one today): open an incident. The sets are encrypted, so record whether the backup key or the server's master key was on the same computer.
 
 ## 3. Assess
 
