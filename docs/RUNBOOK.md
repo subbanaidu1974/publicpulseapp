@@ -52,11 +52,11 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 4. Restore for real
 
-Rehearsal status: not rehearsed (the drill of section 3 was run; stopping the app and moving real store files was not)
+Rehearsal status: not rehearsed on a real host (`restore.cjs` was run only in the SYNTHETIC rehearsal of `docs/BACKUP_SQLITE.md` section 6, on local containers)
 
 1. Stop the app. Keep the damaged store files (`civic.identity.db`, `civic.issues.db`, `civic.survey.db`, `civic.audit.db`, and their `-wal`, `-shm`) aside for forensics.
 2. Run the drill (`node dist/scripts/restore-drill.cjs`) first, to prove the chosen backup is good.
-3. Decrypt the set with `restoreBackupSet({ file, key, destDir })` from `server/civic/backup.ts` (it writes `identity.db`, `issues.db`, `survey.db`, `audit.db` and refuses to overwrite, so use an empty directory), then move each file to its live path (`CIVIC_IDENTITY_DB` etc., or the names derived from `CIVIC_DB`). One store can be restored alone: `restoreBackup({ file, key, dest })` decrypts a single `.enc`. Or restore the pre-migrate copies (section 5). A backup taken BEFORE the store split is a single `civic-<ts>.db.enc`: decrypt it with `restoreBackup` to the `CIVIC_DB` path and start the app; it is imported into the four stores once.
+3. Run `node dist/scripts/restore.cjs` (`--dir` or `--file` to choose the set). It runs the drill again, then writes the four store files to their live paths and, for a set taken with `--with-files`, the photos and recordings; it refuses where a store file already exists. It needs the same `CIVIC_BACKUP_KEY` and `CIVIC_DEV_MASTER_KEY` (or key provider) as the source. A whole new server: `docs/BACKUP_SQLITE.md` section 5. One store can be restored alone: `restoreBackup({ file, key, dest })` from `server/civic/backup.ts` decrypts a single `.enc`. Or restore the pre-migrate copies (section 5). A backup taken BEFORE the store split is a single `civic-<ts>.db.enc`: decrypt it with `restoreBackup` to the `CIVIC_DB` path and start the app; it is imported into the four stores once.
 4. Start the app and check `/readyz` is 200. Check the audit anchors still match (the verify job alarms otherwise). Record the incident and the data-loss window.
 
 ## 5. Migrations: drift and rollback
