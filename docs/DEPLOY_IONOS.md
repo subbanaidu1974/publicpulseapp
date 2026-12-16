@@ -143,7 +143,7 @@ Reserved ports: 3190 and 4195 (deals4americans.us, deployed from its own reposit
 
 ## Backups
 
-All People Pulse state lives in the `people-pulse_pulse-data` Docker volume (database, media, audit anchors, backups). Run the backup and a restore drill as in `docs/RUNBOOK.md` and copy the encrypted backups off the server.
+All People Pulse state lives in the `people-pulse_pulse-data` Docker volume (database, media, audit anchors, backups). Run the backup and a restore drill as in `docs/RUNBOOK.md` and copy the encrypted backups off the server. The scripts for both, and the rebuild of a lost server, are in `docs/BACKUP_SQLITE.md`.
 
 ## Moving to production later
 

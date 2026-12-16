@@ -43,7 +43,7 @@ Meaning: **met** = a test or command shows it, within the limits above; **partly
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Backup restore timed in a drill and meeting the targets (lose 5 min, recover 1 h, D6) | not met | Point-in-time restore rehearsed on one machine (229 s lost, 121 s to recover). No off-server destination and nothing installed, so no server meets the loss target. |
+| Backup restore timed in a drill and meeting the targets (lose 5 min, recover 1 h, D6) | not met | Point-in-time restore rehearsed on one machine (229 s lost, 121 s to recover). No off-server destination and nothing installed, so no server meets the loss target. The preview stack (SQLite) has scripts for a daily set, a pull to a second computer and a rebuild (`docs/BACKUP_SQLITE.md`, rehearsed with SYNTHETIC data on one machine): a daily set can lose a day of changes, far over the target. |
 | Load test hit the agreed numbers (D7) | met (one laptop) | 2026-12-15, two full runs on a quiet laptop with the change in PR 18: burst reads p95 461 and 467 ms against 500, all other targets passed, no 5xx. Never run on a server. |
 | Least-privilege database user per store | met (local) | Ran today on MySQL 8.4: `tests/backend/dbSecurity.test.ts`, `tests/backend/grantsFromSchema.test.ts`. |
 | Rolling deploy and rollback rehearsed | met (one machine) | Ran today: `bash scripts/deploy-rehearsal.sh` with `REHEARSAL_BASE_IMAGE` (the `Dockerfile` build path was not run): three servers on MySQL; 212 and 97 probes during the update and 163 and 74 during the rollback, none failed. Probes are reads. Never on a server. |

@@ -22,7 +22,10 @@ ENV NODE_ENV=production \
     CIVIC_DB=/var/lib/pulse/civic.db \
     CIVIC_MEDIA_DIR=/var/lib/pulse/media \
     CIVIC_AUDIT_ANCHOR_FILE=/var/lib/pulse/anchors/audit-anchors.jsonl \
-    CIVIC_BACKUP_DIR=/var/lib/pulse/backups
+    CIVIC_BACKUP_DIR=/var/lib/pulse/backups \
+    PHOTO_SUBMISSIONS_DIR=/var/lib/pulse/photo-submissions \
+    MEDIA_STORE_DIR=/var/lib/pulse/media-store \
+    MEDIA_BACKUP_DIR=/var/lib/pulse/backups/media
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
@@ -37,7 +40,7 @@ COPY package.json ./
 ARG RELEASE=dev
 LABEL org.opencontainers.image.version=$RELEASE
 # State lives only under /var/lib/pulse (civic DB, media, audit anchors, backups): mount ONE volume there.
-RUN mkdir -p /var/lib/pulse/media /var/lib/pulse/anchors /var/lib/pulse/backups && chown -R node:node /var/lib/pulse /app
+RUN mkdir -p /var/lib/pulse/media /var/lib/pulse/anchors /var/lib/pulse/backups /var/lib/pulse/photo-submissions /var/lib/pulse/media-store && chown -R node:node /var/lib/pulse /app
 VOLUME ["/var/lib/pulse"]
 USER node
 EXPOSE 3000

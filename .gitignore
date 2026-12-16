@@ -56,4 +56,5 @@ deploy/staging.env
 # MySQL on the server: certificate, passwords and dumps, made there (deploy/mysql/setup.sh)
 deploy/mysql/secrets*/
 deploy/mysql/dumps/
+deploy/backup/out/
 .rehearsal-v2/

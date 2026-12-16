@@ -5,6 +5,7 @@
  * one manifest, taken one store after the other (each store's file is internally consistent; the set is not a single point in time, which is
  * by design: no cross-store joins exist to be inconsistent):
  *   civic-<stamp>.<store>.db.enc   "PPBK1" (5 bytes) | iv (12) | AES-256-GCM ciphertext | tag (16).  AAD = "PPBK1".
+ *   files-pool/<hash>.enc          the photos and recordings the rows point to, only with `files` (backupFiles.ts; listed in the manifest)
  *   civic-<stamp>.manifest.json    { version: 2, createdAt, auditHead, stores: { <store>: { file, bytes, sha256 (of the .enc), plainBytes, tables{name:rows} } } }
  * Pre-split single-file backups (civic-<stamp>.db.enc, manifest version 1) can still be decrypted with restoreBackup(); starting the app on a
  * restored single file imports it into the four stores (server/civic/core/legacy.ts).
@@ -15,10 +16,28 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { STORE_NAMES, backupStoreTo, misplacedTables, resetDbForTests, verifyAuditChain, type AuditVerification, type StoreName } from "./core";
+import { STORE_NAMES, backupStoreTo, misplacedTables, resetDbForTests, storeFile, verifyAuditChain, type AuditVerification, type StoreName } from "./core";
+import { backupFiles, checkFiles, fileDirs, openFile, prunePool, targetPath, type FileRef, type FileRoot, type FileSet } from "./backupFiles";
 
 const MAGIC = Buffer.from("PPBK1");
 const IV_LEN = 12, TAG_LEN = 16;
+
+const REFS: { store: "issues" | "identity" | "survey"; table: string; root: FileRoot; sql: string }[] = [
+  { store: "issues", table: "issue_media", root: "civic-media", sql: "SELECT file AS path, NULL AS sha256 FROM issue_media" },
+  { store: "survey", table: "consultation_audio_files", root: "consultation-audio", sql: "SELECT path, sha256 FROM consultation_audio_files" },
+  // the file of a finalized photo lives in the content store, which scripts/media-backup.ts covers
+  { store: "identity", table: "photo_submissions", root: "photo-submissions", sql: "SELECT file AS path, sha256 FROM photo_submissions" },
+];
+/** The files the rows of restored store files point to. */
+function referencedFiles(stores: Record<"issues" | "identity" | "survey", string>): FileRef[] {
+  return REFS.flatMap(({ store, table, root, sql }) => {
+    const db = new DatabaseSync(stores[store], { readOnly: true });
+    try {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) return [];
+      return (db.prepare(sql).all() as unknown as { path: string; sha256: string | null }[]).map((r) => ({ table, root, path: r.path.replace(/\\/g, "/"), sha256: r.sha256 }));
+    } finally { db.close(); }
+  });
+}
 
 export interface StoreBackup {
   file: string;
@@ -34,6 +53,8 @@ export interface Manifest {
   auditHead: { seq: number; hash: string } | null;
   /** "moved": the audit log lives in the data layer (S-253), so the audit file in this set is FROZEN and its head is stale; the live log is dumped beside it with the MySQL tools. Absent: the audit file is the live log. */
   auditStore?: "moved";
+  /** The files the rows point to. Absent: the set holds the four stores only. */
+  files?: FileSet;
 }
 
 const isProd = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production" || env.CIVIC_ENV === "production";
@@ -95,7 +116,7 @@ const ENC_RE = /^civic-(\d{8}T\d{6}Z)\.(?:(identity|issues|survey|audit)\.)?db\.
 const manifestName = (stamp: string) => `civic-${stamp}.manifest.json`;
 
 /** Snapshot every store (via getStore) into encrypted files + one manifest in `dir`, then rotate to the `keep` newest sets. */
-export function createBackup(opts: { dir: string; key: Buffer; keep?: number; now?: Date; auditMoved?: boolean }): {
+export function createBackup(opts: { dir: string; key: Buffer; keep?: number; now?: Date; auditMoved?: boolean; files?: boolean }): {
   file: string; files: Record<StoreName, string>; manifestFile: string; manifest: Manifest; rotated: string[];
 } {
   const now = opts.now ?? new Date();
@@ -118,7 +139,9 @@ export function createBackup(opts: { dir: string; key: Buffer; keep?: number; no
       files[store] = path.join(opts.dir, name);
       stores[store] = { file: name, bytes: blob.length, sha256: sha256(blob), plainBytes: plain.length, tables };
     }
-    const manifest: Manifest = { version: 2, createdAt: now.toISOString(), stores, auditHead, ...(opts.auditMoved ? { auditStore: "moved" as const } : {}) };
+    // after the stores, so a file a row names was on disk before the row was copied
+    const fileSet = opts.files ? backupFiles(opts.dir, (b) => encryptBuffer(b, opts.key), (b) => decryptBuffer(b, opts.key)) : null;
+    const manifest: Manifest = { version: 2, createdAt: now.toISOString(), stores, auditHead, ...(opts.auditMoved ? { auditStore: "moved" as const } : {}), ...(fileSet ? { files: fileSet } : {}) };
     const manifestFile = path.join(opts.dir, manifestName(stamp));
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
     const rotated = rotateBackups(opts.dir, opts.keep ?? 14);
@@ -147,6 +170,7 @@ export function rotateBackups(dir: string, keep: number): string[] {
     for (const f of d.encs) { fs.rmSync(path.join(dir, f), { force: true }); gone.push(f); }
     fs.rmSync(path.join(dir, manifestName(d.stamp)), { force: true });
   }
+  if (gone.length) gone.push(...prunePool(dir));
   return gone;
 }
 
@@ -241,6 +265,9 @@ export function restoreDrill(opts: { file: string; key: Buffer }): DrillReport {
       const db = new DatabaseSync(restored.files[store], { readOnly: true });
       try { for (const m of misplacedTables(db, store)) problems.push("store separation: " + m); } finally { db.close(); }
     }
+    const refs = referencedFiles(restored.files);
+    if (manifest.files) problems.push(...checkFiles(path.dirname(manifestPathFor(opts.file)), manifest.files, refs, (b) => decryptBuffer(b, opts.key)));
+    else if (refs.length) notes.push(`${refs.length} database row(s) name a photo or recording, and this set holds no files: take it with --with-files`);
     resetDbForTests(); // closes the shared handles; the next getStore() opens the restored copies
     for (const store of STORE_NAMES) process.env[STORE_ENV[store]] = restored.files[store];
     audit = verifyAuditChain();
@@ -253,4 +280,31 @@ export function restoreDrill(opts: { file: string; key: Buffer }): DrillReport {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
   return { ok: problems.length === 0, problems, audit, tables, manifest, notes };
+}
+
+/**
+ * Puts a whole set back where the server reads it: the four store files and, when the set holds them, the photos and recordings. For a new
+ * machine: every check of the drill runs first, and nothing is written if a store file already exists or a file there differs.
+ */
+export function restoreToLive(opts: { file: string; key: Buffer }): { stores: Record<StoreName, string>; files: number; notes: string[] } {
+  const stores = {} as Record<StoreName, string>;
+  for (const s of STORE_NAMES) {
+    stores[s] = storeFile(s);
+    if (stores[s] === ":memory:") throw new Error("no store path is set (CIVIC_DB)");
+    if (fs.existsSync(stores[s])) throw new Error(`the ${s} store already exists at ${stores[s]}: restore only where there is none`);
+  }
+  const drill = restoreDrill(opts);
+  if (!drill.ok || !drill.manifest) throw new Error("the backup does not pass its restore check: " + drill.problems.slice(0, 3).join("; "));
+  const manifest = drill.manifest, dir = path.dirname(manifestPathFor(opts.file)), dirs = fileDirs();
+  const files = (manifest.files?.entries ?? []).map((e) => ({ e, to: targetPath(e, dirs) }));
+  const open = (b: Buffer) => decryptBuffer(b, opts.key);
+  for (const { e, to } of files) {
+    if (fs.existsSync(to) && sha256(fs.readFileSync(to)) !== e.sha256) throw new Error(`a different file is already at ${to}: nothing was restored`);
+  }
+  for (const { e, to } of files) {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    if (!fs.existsSync(to)) fs.writeFileSync(to, openFile(dir, e, open), { mode: 0o600, flag: "wx" });
+  }
+  for (const s of STORE_NAMES) restoreBackup({ file: path.join(dir, manifest.stores[s].file), key: opts.key, dest: stores[s] });
+  return { stores, files: files.length, notes: drill.notes };
 }
