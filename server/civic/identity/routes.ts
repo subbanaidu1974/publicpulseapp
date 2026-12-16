@@ -57,7 +57,7 @@ const weakPin = (res: Response, pin: string): boolean => {
   return true;
 };
 /** +91XXXXXXXXXX from "+91…", "91…" or a bare 10-digit number; null when invalid. */
-const normPhone = (raw: unknown): string | null => {
+export const normPhone = (raw: unknown): string | null => {
   const m = /^(?:\+?91)?([6-9]\d{9})$/.exec(str(raw).replace(/[\s-]/g, ""));
   return m ? "+91" + m[1] : null;
 };

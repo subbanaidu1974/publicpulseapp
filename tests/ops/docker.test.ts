@@ -59,6 +59,12 @@ describe("UT-docker Dockerfile and compose basics (Docker itself is not required
     expect(read("deploy/nginx.replicas.conf")).toMatch(/proxy_pass http:\/\/\$upstream:3000/);
   });
 
+  it("@E2E-712 every folder the app writes files to is in the volume, and the restore scripts are built (S-273)", () => {
+    for (const v of ["PHOTO_SUBMISSIONS_DIR", "MEDIA_STORE_DIR", "MEDIA_BACKUP_DIR", "CIVIC_MEDIA_DIR"]) expect(df, v).toMatch(new RegExp(v + "=/var/lib/pulse/"));
+    const build = JSON.parse(read("package.json")).scripts.build as string;
+    for (const s of ["scripts/backup.ts", "scripts/restore-drill.ts", "scripts/restore.ts", "scripts/media-backup.ts"]) expect(build).toContain(s);
+  });
+
   it("@E2E-84 the documented deployment guide exists and names the production guards and TRUST_PROXY", () => {
     const d = read("docs/DEPLOYMENT.md");
     for (const w of ["TRUST_PROXY", "CIVIC_BACKUP_KEY", "assertProductionSafe", "India", "TLS", "/readyz"]) expect(d, w).toContain(w);

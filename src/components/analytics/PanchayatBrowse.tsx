@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { analytics } from "../../api/analytics";
 import { useApi } from "../../api/useApi";
 import { browseHash, parseBrowseHash, type BrowseView } from "../../lib/panchayatUrl";
@@ -39,6 +39,13 @@ export default function PanchayatBrowse() {
   const na = a("an2.na");
   const k = (key: string) => a(`an2.pn.${key}` as AKey);
   const d = u.data;
+  // S-218: after a drill-down, breadcrumb or page button, the focus goes to the new results (the button that was pressed is usually gone or disabled).
+  const results = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  const goAndFocus = (next: BrowseView, push = false) => { moveFocus.current = true; go(next, push); };
+  useEffect(() => {
+    if (moveFocus.current && results.current) { results.current.focus(); moveFocus.current = false; }
+  }, [d]);
   const narrowed = !!(election || district || mandal || q || page);
   const chip = "px-3 py-2 text-xs border border-black min-h-[44px] bg-white underline disabled:opacity-50 disabled:no-underline";
   if (!d) {
@@ -55,15 +62,22 @@ export default function PanchayatBrowse() {
     <section data-testid="panchayat-browse" className="space-y-2">
       <h3 className="text-xs font-bold">{k("b.title")}</h3>
       <p data-testid="panchayat-browse-empty" role="status" className="text-sm border border-dashed border-black/40 p-3">{k("b.none")}</p>
-      {d.problems.length > 0 && <ul data-testid="panchayat-browse-problems" className="text-xs list-disc pl-5">{d.problems.map((x) => <li key={x}>{x}</li>)}</ul>}
+      {d.problems.length > 0 && <ul lang="en" data-testid="panchayat-browse-problems" className="text-xs list-disc pl-5">{d.problems.map((x) => <li key={x}>{x}</li>)}</ul>}
     </section>
   );
   const matchLabel = (m: string) => k(`b.m.${m}`);
   const pages = d.pages ?? 1;
   const at = d.page ?? 1;
+  const groupLabel = d.view === "district" ? k("b.district") : k("b.mandal");
+  const place = [district, mandal].filter(Boolean).join(", ") || k("b.all");
+  // Read out without moving the focus: what the list now holds (typing in the search box changes it).
+  const listed = d.units?.length ?? 0;
+  const groups = d.groups?.length ?? 0;
+  const announce = listed ? `${place}: ${k("b.showing").replace("{n}", String(listed)).replace("{m}", String(d.unitTotal ?? listed))}` : groups ? `${place}: ${groupLabel} ${groups}` : k("b.empty");
   return (
     <section data-testid="panchayat-browse" className="space-y-3 border-t border-black/20 pt-3" aria-busy={u.loading}>
       <h3 className="text-xs font-bold">{k("b.title")}</h3>
+      <p role="status" className="sr-only" data-testid="panchayat-announce">{u.loading ? "" : announce}</p>
       {d.fixture && <p data-testid="panchayat-fixture" role="alert" className="border-2 border-red-700 bg-red-50 text-red-900 font-bold p-2 text-sm">{k("b.fixture")}</p>}
 
       <div className="flex flex-wrap items-end gap-3 border border-black/30 p-2 bg-slate-50">
@@ -81,11 +95,12 @@ export default function PanchayatBrowse() {
       {d.source && <p className="text-[11px]"><SourceLine source={d.source} /></p>}
 
       <nav aria-label={k("b.crumbs")} data-testid="panchayat-crumbs" className="text-xs flex flex-wrap gap-2 items-center">
-        <button type="button" className={chip} onClick={() => go({ election }, true)}>{k("b.all")}</button>
-        {district && <><span aria-hidden="true">/</span><button type="button" className={chip} onClick={() => go({ election, district }, true)}>{district}</button></>}
+        <button type="button" className={chip} onClick={() => goAndFocus({ election }, true)}>{k("b.all")}</button>
+        {district && <><span aria-hidden="true">/</span><button type="button" className={chip} onClick={() => goAndFocus({ election, district }, true)}>{district}</button></>}
         {mandal && <><span aria-hidden="true">/</span><span className="font-bold">{mandal}</span></>}
       </nav>
 
+      <div ref={results} tabIndex={-1} role="group" aria-label={place} data-testid="panchayat-results">
       {d.groups && d.groups.length > 0 && (
         <div>
           <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={d.view === "district" ? k("b.district") : k("b.mandal")}>
@@ -96,7 +111,7 @@ export default function PanchayatBrowse() {
                 {d.groups.map((g) => (
                   <tr key={g.key} data-testid="panchayat-group" data-key={g.key}>
                     <th scope="row" className="border-b border-black/10 py-1 pr-3 font-bold">
-                      <button type="button" className={`${chip} text-left font-bold`} data-testid="panchayat-open" aria-label={`${k("b.open")} ${g.name}`} onClick={() => go(d.view === "district" ? { election, district: g.key } : { election, district, mandal: g.key }, true)}>{g.name}</button>
+                      <button type="button" className={`${chip} text-left font-bold`} data-testid="panchayat-open" aria-label={`${k("b.open")} ${g.name}`} onClick={() => goAndFocus(d.view === "district" ? { election, district: g.key } : { election, district, mandal: g.key }, true)}>{g.name}</button>
                     </th>
                     <td className="border-b border-black/10 py-1 pr-3 font-mono">{fnum(g.units, na)}</td>
                     <td className="border-b border-black/10 py-1 pr-3 font-mono">{fnum(g.posts, na)}</td>
@@ -132,17 +147,18 @@ export default function PanchayatBrowse() {
               </tbody>
             </table>
           </div>
-          <p className="text-[11px] mt-1" role="status" data-testid="panchayat-unit-count">{k("b.showing").replace("{n}", String(d.units.length)).replace("{m}", String(d.unitTotal ?? d.units.length))}</p>
+          <p className="text-[11px] mt-1" data-testid="panchayat-unit-count">{k("b.showing").replace("{n}", String(d.units.length)).replace("{m}", String(d.unitTotal ?? d.units.length))}</p>
           {pages > 1 && (
             <nav aria-label={k("b.pages")} data-testid="panchayat-pager" className="flex flex-wrap items-center gap-2 mt-1">
-              <button type="button" data-testid="panchayat-prev" className={chip} disabled={at <= 1} onClick={() => go({ ...view, page: at - 1 })}>{k("b.prev")}</button>
+              <button type="button" data-testid="panchayat-prev" className={chip} disabled={at <= 1} onClick={() => goAndFocus({ ...view, page: at - 1 })}>{k("b.prev")}</button>
               <span className="text-xs" data-testid="panchayat-page-of">{k("b.pageOf").replace("{n}", String(at)).replace("{m}", String(pages))}</span>
-              <button type="button" data-testid="panchayat-next" className={chip} disabled={at >= pages} onClick={() => go({ ...view, page: at + 1 })}>{k("b.next")}</button>
+              <button type="button" data-testid="panchayat-next" className={chip} disabled={at >= pages} onClick={() => goAndFocus({ ...view, page: at + 1 })}>{k("b.next")}</button>
             </nav>
           )}
         </div>
       )}
-      {d.view === "search" && (d.units?.length ?? 0) === 0 && <p data-testid="panchayat-browse-nomatch" role="status" className="text-sm border border-dashed border-black/40 p-3">{k("b.empty")}</p>}
+      </div>
+      {d.view === "search" && (d.units?.length ?? 0) === 0 && <p data-testid="panchayat-browse-nomatch" className="text-sm border border-dashed border-black/40 p-3">{k("b.empty")}</p>}
 
       {d.tally && d.tally.units > 0 && <PartyCounts tally={d.tally} />}
 
@@ -154,7 +170,7 @@ export default function PanchayatBrowse() {
       )}
 
       {t.data?.loaded && t.data.trends.length > 0 && <PanchayatTrends trends={t.data.trends} />}
-      <ul className="text-[11px] list-disc pl-5 space-y-1">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+      <ul lang="en" className="text-[11px] list-disc pl-5 space-y-1">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </section>
   );
 }

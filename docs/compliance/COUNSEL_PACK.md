@@ -1,6 +1,6 @@
 # Counsel review pack (S-150) - DRAFT
 
-Status: **DRAFT. Prepared by engineering, not by a lawyer. Nothing here is legal advice and no legal conclusion has been reached.** Every legal statement is marked **[VERIFY WITH COUNSEL]**. No counsel has reviewed anything yet; no officer is appointed; no contact is real.
+Status: **DRAFT. Prepared by engineering, not by a lawyer. Nothing here is legal advice and no legal conclusion has been reached.** Every legal statement is marked **[VERIFY WITH COUNSEL]**. No counsel has reviewed anything yet. The contact details written in these files are placeholders; what is actually running is in section (h).
 
 How to use: give counsel this file, `ARTEFACT_TEXT.md` (exact EN/TE text, generated), `artefacts.json` (index), `docs/RETENTION.md`, `docs/BREACH_RUNBOOK.md`, `docs/THREAT_MODEL.md`, and `docs/DESIGN_2028.md` sections 3.1, 3.8-3.10. Ask counsel to answer each numbered question in writing. Only after written sign-off may a human change an artefact status from DRAFT (that edit is a human act, never automated).
 
@@ -28,7 +28,7 @@ All are DRAFT. Exact EN and TE text is in `ARTEFACT_TEXT.md` (regenerate with `n
 
 ### Gaps found while indexing (for counsel and the product owner)
 - **G1** There is no standalone "takedown process" page. Only a request form on people pages (`POST /people/requests`, kinds correction/takedown/other, with a "hide photo now" option). A public page describing who handles requests, timelines and appeals is missing. Counsel to say what it must contain.
-- **G2** The grievance officer contact is a placeholder on a reserved-invalid domain. It is shown to users through `GrievanceContact.tsx`. It must not be presented as real.
+- **G2** In the repository the grievance officer contact is a placeholder on a reserved-invalid domain, shown as "not yet appointed" through `GrievanceContact.tsx` until the server setting is filled. It must not be presented as real. The preview server has the setting filled (section (h), H8).
 - **G3** The signup notice does not name the Data Fiduciary (operator not chosen; see `docs/decisions/01-operator-options.md`). A notice normally has to say who is asking. [VERIFY WITH COUNSEL]
 - **G4** Notices say "the retention table" but the table is not user-facing. Decide whether to publish it.
 - **G5** Telugu on all notices is machine-assisted. DPDP-style requirements on language of notice [VERIFY WITH COUNSEL] (see question B8 below).
@@ -113,15 +113,32 @@ These are engineering's questions, not legal statements. Facts are as of the com
 | H1 | Media and audio retention (decision D4): is 180 days for photos and other media acceptable, and what period applies to consultation audio? | Media is kept 180 days (`data/civic/retention-policy.json`). Consultation audio retention is a setting that is unset by default, so nothing is deleted on a period nobody has reviewed. The 180-day figure is engineering's, not counsel's. |
 | H2 | Where personal files are held (decision D5): may photos, photo submissions and consultation audio sit in one private bucket in Mumbai, with versioning on and old versions kept 7 days? | No bucket exists yet. Media uploads are behind a switch that is off by default. Files are encrypted by the app before storage. |
 | H3 | Licence for the news-report facts: the panchayat results for 2025 and 2026 are numbers read from news reports and checked against each other, with no article text or images. Is reusing facts this way safe, and what credit must be shown? | Recorded as `news-reports-facts` in `docs/ATTRIBUTION.md`. No text or images are copied. |
-| H4 | Backups that still hold erased files: when a person is erased, copies in database backups, binary logs and old bucket versions may keep the data for a while. What is the longest acceptable time, and what must the notice say? | Erasure removes live rows and objects. Old object versions expire after 7 days (D5). Backup copies age out on the backup schedule; no off-server backup destination exists yet. |
+| H4 | Backups that still hold erased files: when a person is erased, copies in database backups, binary logs and old bucket versions may keep the data for a while. What is the longest acceptable time, and what must the notice say? | Erasure removes live rows and objects. Old object versions expire after 7 days (D5). Backup copies age out on the backup schedule. For the preview server, encrypted database backups are kept in two places, the newest 14 sets in each: on the server and, as a stopgap, on the owner's own computer (section (h)). |
 | H5 | Email accounts: people can sign up with an email address as well as a phone number. Is the notice enough, and what must it say about the email being kept as a keyed hash plus an encrypted copy? | Email sign-up exists (`docs/EMAIL_ACCOUNTS.md`); throwaway domains are refused. |
-| H6 | Mail vendor as a processor: sending notices by a mail provider (Brevo is the adapter written, never run against the real service) makes it a processor. What contract terms, location and sub-processor disclosure are needed? | The adapter exists and is off until a key is set. No vendor is contracted. |
+| H6 | Mail vendor as a processor: sending codes and notices through a mail provider makes it a processor. What contract terms, location and sub-processor disclosure are needed, and are the terms of a free plan enough? | A free Brevo account is in real use on the preview server since 2026-12-16 (section (h)). No separate processor agreement has been reviewed or signed by anyone for this project as far as this repository records. |
 | H7 | Videos broadcast to members (the video switch): admins may publish a video from an allowed host to signed-in members, with two-person approval. Any duty about the content, hosting or the host's own tracking? | Off unless `MEDIA_VIDEO_HOSTS` names a host; documented in `docs/VIDEO_BROADCASTS.md`. |
-| H8 | The grievance contact is now one setting, shown as "not yet appointed" until a real officer is named (S-305). Is that wording acceptable while no officer exists, and may the pilot start in that state? | Screens say "not yet appointed"; a strict switch can refuse a production start. No officer exists. |
+| H8 | The grievance contact is one setting (S-305); where it is not set, screens show "not yet appointed". On the preview server the owner has set a named officer and a mailbox. Is that appointment and its published wording acceptable, given that the mailbox is a personal address and not on an entity's domain? | Set in the server's settings only, not in this repository. No test complaint has been answered yet. A strict switch can refuse a production start while the contact is the placeholder. |
+
+## (h) What is actually running (facts recorded 2026-12-16) and the questions it raises [VERIFY WITH COUNSEL]
+
+These are engineering's notes of what is recorded in this project, not legal statements.
+
+* **A public preview server is online** (teluguvoter.com). It runs development stand-ins and demo data (no real SMS provider or key service), and it is not the Indian-region hosting planned for launch. It is meant to hold no real resident data.
+* **It shows news, video and live sources whose publishers have not given permission**, with a banner saying so (owner decision 2026-12-08, `docs/DEPLOY_IONOS.md`).
+* **E-mail is really sent.** Since 2026-12-16 the preview server sends through a free Brevo account: a sign-up code asked for on the site's e-mail sign-up was delivered. The sending domain is held by the owner; no entity is formed or confirmed. Officer and notification e-mails have not been tried against Brevo.
+* **A grievance officer is named on the preview server** (see H8).
+* **Backups are copied off the server to the owner's own computer** as a stopgap: encrypted database backup sets, newest 14 kept. This was set up and run by hand once; the daily timers had not yet fired when it was recorded.
+* **What the notices say:** the sign-up notice and the privacy page name the mobile number. They do not mention the e-mail address that e-mail sign-up collects, the mail provider, where the server is, or the backup copies.
+
+| # | Question |
+|---|---|
+| H9 | May a publicly reachable preview, on which a person can create an account with an e-mail address, stay up before the notices are approved and an entity exists? Or must e-mail sign-up be switched off or limited until then? What is the exposure from showing publishers' content without permission? |
+| H10 | What must the sign-up notice and privacy page add for e-mail sign-up: the address itself, the mail provider, the server's location, the backup copies? Is a new consent needed from anyone who has already signed up? |
+| H11 | May backup copies be held on an individual's own computer? On what conditions (access, encryption, key custody, the country the computer is in: ____), and does it count as a transfer outside India? |
 
 ## What counsel should return
 
-1. Written answers B1-B20, C1-C7, D1-D6, E1-E9 and H1-H8.
+1. Written answers B1-B20, C1-C7, D1-D6, E1-E9 and H1-H11.
 2. Redlined EN text for A1-A3, A5-A8 and A10, and approval or edits for the TE text via a named Telugu legal-language reviewer.
 3. A decision on which role to appoint (grievance officer, DPO, both) and its required qualities.
 4. A signed review note per artefact (name, date, version, hash of the reviewed text) to be stored under `docs/compliance/signoffs/` by a human. Statuses change only after that.

@@ -1,5 +1,6 @@
 /**
- * Encrypted online backup of the four civic stores (S-68, S-74): one encrypted file per store plus one manifest. Usage: tsx scripts/backup.ts [--dir data/backups] [--keep 14]
+ * Encrypted online backup of the four civic stores (S-68, S-74): one encrypted file per store plus one manifest. Usage: tsx scripts/backup.ts [--dir data/backups] [--keep 14] [--with-files]
+ * --with-files also puts the photos and recordings the rows point to into the set (files-pool/; server/civic/backupFiles.ts). Off by default.
  * After the audit cutover (PP_AUDIT_STORE=data) the SQLite audit file is frozen and the live audit log is a MySQL database: this script then also dumps that
  * database with the MySQL tools (needs MYSQL_BACKUP_URL, optional MYSQL_BACKUP_CONTAINER, MYSQL_BACKUP_DIR) and exits 3 if it cannot, so a backup that leaves the live
  * audit log out never looks successful. --civic-only skips the MySQL dump on purpose (say so in the drill log).
@@ -29,10 +30,11 @@ async function main(): Promise<number> {
     const keep = Number(arg("keep") || process.env.CIVIC_BACKUP_KEEP) || 14;
     migrate();
     const plan = planAuditBackup(process.env, { civicOnly });
-    const r = createBackup({ dir, key, keep, auditMoved: plan.moved });
+    const r = createBackup({ dir, key, keep, auditMoved: plan.moved, files: process.argv.includes("--with-files") });
     for (const [store, e] of Object.entries(r.manifest.stores)) {
       console.log(`backup: ${store.padEnd(8)} ${e.file} (${e.bytes} bytes, sha256 ${e.sha256.slice(0, 16)}...) rows=${Object.values(e.tables).reduce((a, b) => a + b, 0)}`);
     }
+    console.log(r.manifest.files ? `backup: ${r.manifest.files.entries.length} file(s) (photos, recordings)` : "backup: no photos or recordings in this set (--with-files adds them)");
     console.log(`backup: manifest ${path.basename(r.manifestFile)} rotated=${r.rotated.length}`);
     // S-256: a store running on MySQL has a frozen SQLite file, and this script does not dump it (deploy/mysql/dump.sh does). Never a success.
     const moved = requestedStores();

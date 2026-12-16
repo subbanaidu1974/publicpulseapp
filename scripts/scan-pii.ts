@@ -35,7 +35,7 @@ const SECRET_RULES: { id: string; re: RegExp; sev: Severity }[] = [
 ];
 
 const PII_RULES: { id: string; re: RegExp; sev: Severity }[] = [
-  { id: "indian-mobile", re: /(?<![\w.])(?:\+91[\s-]?)?[6-9]\d{9}(?![\w.])/, sev: "medium" },
+  { id: "indian-mobile", re: /(?<![\w.]|node\/|way\/)(?:\+91[\s-]?)?[6-9]\d{9}(?![\w.])/, sev: "medium" },
   { id: "aadhaar-shaped", re: /(?<![\d.])[2-9]\d{3}\s\d{4}\s\d{4}(?![\d.])/, sev: "medium" },
   { id: "pan-shaped", re: /\b[A-Z]{5}\d{4}[A-Z]\b/, sev: "medium" },
   { id: "email", re: /\b[A-Za-z0-9._%+-]+@(?!example\.|.*\.invalid\b|.*\.test\b|.*\.example\b|localhost)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/, sev: "info" },
@@ -56,8 +56,17 @@ export function trackedFiles(root: string): string[] {
   return out.split("\0").filter(Boolean).filter((f) => !f.startsWith(".claude/"));
 }
 
-function sevFor(base: Severity, rule: string, file: string): Severity {
-  if (base === "info") return base;
+/**
+ * True when every credentialed URL on the line is a development one: the password is filled in from a variable, or the host is this
+ * machine, a single-label container name or the word "host". A password for a dotted host stays a high finding.
+ */
+export function localUrlsOnly(line: string): boolean {
+  const urls = [...line.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/'"`]+:([^\s@/'"`]{3,})@([^\s:/'"`?),;]+)/gi)];
+  return urls.length > 0 && urls.every(([, password, host]) => password.startsWith("$") || host === "127.0.0.1" || !host.includes("."));
+}
+
+function sevFor(base: Severity, rule: string, file: string, line: string): Severity {
+  if (base === "info" || (rule === "basic-auth-url" && localUrlsOnly(line))) return "info";
   // fixtures, tests and documentation use realistic-looking values on purpose; a human still reads them, but they do not fail the run
   if (file === "tests/tooling/secrets.test.ts") return "info"; // the scanner's own fixture: writes a fake key header on purpose
   if (isTest(file) || isDoc(file)) return rule === "private-key-block" || rule === "aws-access-key" || rule === "github-token" ? base : "info";
@@ -67,7 +76,7 @@ function sevFor(base: Severity, rule: string, file: string): Severity {
 
 export function scanTracked(root: string, files = trackedFiles(root)): PiiFinding[] {
   const found: PiiFinding[] = [];
-  const add = (file: string, line: number, rule: string, sev: Severity, text: string) => found.push({ file, line, rule, severity: sevFor(sev, rule, file), excerpt: text.trim().slice(0, 140).replace(/[A-Za-z0-9+/=_-]{20,}/g, (m) => m.slice(0, 6) + "...") });
+  const add = (file: string, line: number, rule: string, sev: Severity, text: string) => found.push({ file, line, rule, severity: sevFor(sev, rule, file, text), excerpt: text.trim().slice(0, 140).replace(/[A-Za-z0-9+/=_-]{20,}/g, (m) => m.slice(0, 6) + "...") });
   for (const f of files) {
     for (const r of FORBIDDEN_TRACKED) if (r.re.test(f)) add(f, 0, "tracked-" + r.id, "high", f);
     if (!TEXT.test(f) || /package-lock\.json$|bun\.lock$/.test(f)) continue;

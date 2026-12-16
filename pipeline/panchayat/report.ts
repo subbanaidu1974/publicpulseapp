@@ -52,6 +52,11 @@ export function matchReport(raw: unknown, state: StateCode, lgd: LgdFile): Match
   };
 }
 
+/** One line per gram panchayat election: what an import or dry run shows before anyone reads the full report. */
+export function matchSummary(r: MatchReport): string[] {
+  return r.elections.map((e) => `${e.id}: ${e.matched} of ${e.total} gram panchayats matched to the directory (${e.ratePct}%), ${e.unmatched.length} unmatched, ${e.conflicts.length} in conflict${r.fixture ? " (SAMPLE DATA)" : ""}`);
+}
+
 export function formatReport(r: MatchReport): string {
   const L = [`Panchayat place matching, ${r.state}${r.fixture ? " (SAMPLE DATA: this says nothing about real files)" : ""}`,
     `Directory: ${r.directory.gramPanchayats} gram panchayats, ${r.directory.withoutMandal} of them with no mandal (matchable by code and name only).`];

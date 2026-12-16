@@ -1,0 +1,4 @@
+# Daily backup of the preview stack and a later check that it happened (S-273, docs/BACKUP_SQLITE.md). Times are the server's (UTC here).
+# Add with `crontab -e` as the user who may run docker. Put your own BACKUP_ALERT_HOOK on both lines, or a failure is only a file and a log line.
+30 20 * * * BACKUP_WITH_FILES=1 /bin/bash /opt/apps/people-pulse/deploy/backup/server-backup.sh >>"$HOME/people-pulse-backup.log" 2>&1
+30 3 * * * /bin/bash /opt/apps/people-pulse/deploy/backup/server-backup.sh check >>"$HOME/people-pulse-backup.log" 2>&1

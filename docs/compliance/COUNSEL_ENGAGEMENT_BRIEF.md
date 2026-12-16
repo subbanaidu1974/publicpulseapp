@@ -10,8 +10,8 @@ Status: DRAFT, ready for the owner to fill in and send. It is not legal advice, 
 | Operator (owner decision 2026-11-24) | An independent non-profit, section 8 company or registered trust (counsel and a chartered accountant to advise which), with a university or civil-society partner hosting the pilot. Entity name and type: ____ |
 | Pilot funding (owner decision 2026-11-24) | Owner or one named grant, disclosed; no say over survey topics, wording or publication. Funder: ____ |
 | Pilot scope | At most 3 mandals, invited users, SMS and web only; no IVR or missed-call, no resident notifications, assisted participation off (see `docs/gate/pilot-profile.json`, a draft) |
-| Personal data held | Phone number as a keyed hash plus an encrypted copy, residence, household membership, issue reports with optional voice, photo and location, officer applications (name, work email, letter) |
-| Build status | Software built and tested on simulators; no real vendor yet; no production deployment |
+| Personal data held | Phone number and, for e-mail sign-up, e-mail address, each as a keyed hash plus an encrypted copy, residence, household membership, issue reports with optional voice, photo and location, officer applications (name, work email, letter) |
+| Build status | Software built and tested on simulators; no production deployment and no real resident pilot. A public preview server is online with development stand-ins and demo data; its e-mail is really sent through a free Brevo account (facts: `COUNSEL_PACK.md` section (h), recorded 2026-12-16) |
 
 ## 2. What to ask counsel for (written answers, in this order)
 

@@ -5,6 +5,7 @@
 - [ ] A real person signs, with a monitored mailbox on the entity's own domain (not personal)
 - [ ] Funder sentence decided (S-152 decision: disclosed)
 - [ ] Recipient address taken from ADR / MyNeta's official contact page
+- [ ] Look at the preview site as ADR would (it is public and shows some publishers' content without permission, with a banner); decide whether to switch that preview off before asking ADR for permission (`docs/DEPLOY_IONOS.md`, "Switch the preview off")
 - [ ] No data attached; the email asks permission "to consider" and does not describe plans as decided
 - [ ] Counsel has had a chance to look at it, if engaged (optional but sensible, since the reply governs defamation-sensitive wording; gate row 15)
 

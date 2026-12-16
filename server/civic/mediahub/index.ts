@@ -46,7 +46,7 @@ import { safeFetch, type Fetcher } from "./safeFetch";
 import { isProductionEnv } from "../guards";
 import { mediaVideoHosts } from "../../security";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
-import { recallVideo } from "../videocast";
+import { decorateMemberItems, recallVideo, type MemberItem } from "../videocast";
 import { sendError } from "../../http/errors";
 import { idempotent } from "../../http/idempotency";
 import { PAGE_DEFAULT, PageError, pageOf, parsePage, type Page } from "../../http/paging";
@@ -542,16 +542,20 @@ export async function newsPage(state: string | undefined, page: Page, now: Date 
 
 /**
  * The video library as the v2 list gives it (S-270). Every item is `kind` "link": a file on an approved host, or (uploads on) the authorised content
- * route of an uploaded original. The renditions and poster a transcoder makes are deliberately not listed: nothing serves them yet, and this list
- * hands out no link that cannot be fetched.
+ * route of an uploaded original. With video serving on (MEDIA_VIDEO_SERVING), an uploaded video gets the signed addresses the v1 list gives:
+ * media_url, poster_url, manifest_url (the HLS master playlist, which names the renditions) and its captions. With it off, the poster and manifest
+ * stay null: this list hands out no link that cannot be fetched.
  */
 export async function libraryVideos(page: Page, now: Date = new Date()) {
   const cut = pageOf(await st().libraryAfter(now.toISOString(), page.after as [string, string] | null, page.limit + 1), page, "mhub-videos", (r) => [r.live_at!, r.id]);
+  // the decorator reads only the id and the address; it changes nothing while video serving is off
+  const served = await decorateMemberItems(cut.rows.map((r) => ({ id: r.id, media_url: r.media_url }) as MemberItem));
   return {
-    items: cut.rows.map((r) => ({
+    items: cut.rows.map((r, i) => ({
       id: r.id, kind: "link" as const, title_en: r.title_en, title_te: r.title_te, source: r.credit, live_at: r.live_at,
-      media_url: r.media_url, media_type: r.kind, note_en: r.note_en, note_te: r.note_te, transcript: r.transcript,
-      poster_url: null, manifest_url: null, renditions: [] as never[], duration_ms: null,
+      media_url: served[i].media_url, media_type: r.kind, note_en: r.note_en, note_te: r.note_te, transcript: r.transcript,
+      poster_url: served[i].poster_url ?? null, manifest_url: served[i].hls_url ?? null, renditions: [] as never[], duration_ms: null,
+      ...(served[i].captions ? { captions: served[i].captions } : {}),
     })),
     next_cursor: cut.next_cursor,
   };

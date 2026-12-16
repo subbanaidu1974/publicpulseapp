@@ -5,7 +5,7 @@ import { Btn, ErrorNote, Field, TextInput, inputCls } from "./ui";
 
 const errKey = (code: string): CivicKey => ({
   domain_not_allowed: "c.off.errDomain", bad_email: "c.off.errEmail", letter_required: "c.off.errLetter", application_open: "c.off.errOpen", rate_limited: "c.off.errRate",
-  already_officer: "c.off.errAlready", email_code_wrong: "c.off.errMailWrong", email_code_expired: "c.off.errMailExpired", email_resend_wait: "c.off.errMailWait", email_send_limit: "c.off.errMailLimit", email_delivery_failed: "c.off.errMailFail", name_required: "c.off.errName", unknown_department: "c.off.errDept", jurisdiction_format: "c.off.errArea", unknown_jurisdiction: "c.off.errArea",
+  already_officer: "c.off.errAlready", email_code_wrong: "c.off.errMailWrong", email_code_expired: "c.off.errMailExpired", email_resend_wait: "c.off.errMailWait", email_send_limit: "c.off.errMailLimit", email_delivery_failed: "c.off.errMailFail", email_capacity: "c.off.errMailFail", name_required: "c.off.errName", unknown_department: "c.off.errDept", jurisdiction_format: "c.off.errArea", unknown_jurisdiction: "c.off.errArea",
 } as Record<string, CivicKey>)[code] ?? "c.error";
 
 /**

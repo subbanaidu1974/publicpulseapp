@@ -3,6 +3,7 @@
  * Numbers marked "proposal" in that table are for the owner (S-246, S-257); each cap can be changed with MEDIA_MAX_BYTES_<PURPOSE>.
  */
 import { mediaRetentionDays, photoMaxDim, photoMaxPixels, imageDimensions, stripId3, stripJpeg, stripPng, unsupportedImage, MediaError } from "../civic/issues/media";
+import { stripMp4 } from "./mp4Strip";
 
 export const PURPOSES = ["issue_photo", "consultation_audio", "video", "video_poster", "source_logo", "public_photo"] as const;
 export type Purpose = (typeof PURPOSES)[number];
@@ -89,8 +90,8 @@ export function stripWebp(b: Buffer): Buffer {
 }
 
 /**
- * The bytes that are kept: metadata removed from JPEG, PNG, WebP and MP3 (ID3). WebM and MP4 containers are kept as received (their tags are
- * not rewritten here; the same limit as the existing issue media). Throws MediaError for a corrupt or oversized image.
+ * The bytes that are kept: metadata removed from JPEG, PNG, WebP, MP3 (ID3) and MP4/QuickTime (mp4Strip.ts). WebM is kept as received (its tags
+ * are not rewritten here). Throws MediaError for a corrupt file or an oversized image.
  */
 export function cleanContent(data: Buffer, mime: string): Buffer {
   if (mime === "image/jpeg" || mime === "image/png") {
@@ -100,5 +101,6 @@ export function cleanContent(data: Buffer, mime: string): Buffer {
   }
   if (mime === "image/webp") return stripWebp(data);
   if (mime === "audio/mpeg") return stripId3(data);
+  if (mime === "video/mp4" || mime === "audio/mp4" || mime === "video/quicktime") return stripMp4(data);
   return data;
 }

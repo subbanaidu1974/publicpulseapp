@@ -17,6 +17,6 @@
 ## When a list arrives
 1. File the reply and terms with the date. Check that reuse is allowed and what attribution is required.
 2. Confirm the file has no voter-level columns (the importer refuses it if it does).
-3. Save as `data/raw/pollingstations/AP-<name>.csv` or `TG-<name>.csv` (columns as in `data/reference/pollingstations/template.csv`). Run `npx tsx scripts/import-pollingstations.ts --source "<list name and URL>" --as-of YYYY-MM-DD`, then `npm run pipeline:manifest` and `npm run pipeline:attribution`.
+3. Save as `data/raw/pollingstations/AP-<name>.csv` or `TG-<name>.csv` (columns as in `data/reference/pollingstations/template.csv`). Check it with `npx tsx scripts/import-pollingstations.ts --dry-run` (writes nothing), then run `npx tsx scripts/import-pollingstations.ts --source "<list name and URL>" --as-of YYYY-MM-DD`, then `npm run pipeline:manifest` and `npm run pipeline:attribution`.
 4. Record the licence in the data register. Have counsel look at anything derived from electoral rolls.
 5. If the reply is a refusal, silence, or a roll PDF: nothing is loaded; roll PDFs are never ingested.

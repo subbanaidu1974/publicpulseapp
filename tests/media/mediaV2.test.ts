@@ -97,3 +97,12 @@ describe("@E2E-574 a missing poster or rendition is left out without an error", 
     expect(libraryEntry(video("t2", { title_te: null }), "te", (s) => s).title).toBe("Video t2");
   });
 });
+
+describe("captions on a library video (S-270) @E2E-440", () => {
+  const item = { id: "v1", kind: "link" as const, title_en: "T", title_te: null, source: "S", live_at: "2026-01-01T00:00:00Z", media_url: "/a", media_type: "video" as const, note_en: null, note_te: null, transcript: null, poster_url: null, manifest_url: null, renditions: [], duration_ms: null };
+  it("are passed to the player, and only those with a usable address", () => {
+    expect(libraryEntry(item, "en", String)).not.toHaveProperty("captions");
+    const captions = [{ lang: "en" as const, url: "/api/v1/civic/media/play/t/v1/captions-en.vtt" }, { lang: "te" as const, url: "javascript:x" }];
+    expect(libraryEntry({ ...item, captions }, "en", String).captions).toEqual([captions[0]]);
+  });
+});

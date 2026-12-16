@@ -12,7 +12,7 @@ import { HeuristicScanner, setMediaScanner } from "../../server/civic/issues/med
 import { mediaRouter } from "../../server/civic/mediahub";
 import { contentDb, setContentDb } from "../../server/media/db";
 import { LocalObjectStore } from "../../server/media/objectStore";
-import { contentMatches, stripWebp } from "../../server/media/purposes";
+import { cleanContent, contentMatches, stripWebp } from "../../server/media/purposes";
 import { MediaRepo } from "../../server/media/repo";
 import { createMediaStoreRouter, mediaProductionProblems } from "../../server/media/router";
 import { scanContent } from "../../server/media/scan";
@@ -335,5 +335,43 @@ describe("upload completion on the shared API helpers (S-265) @E2E-358", () => {
     // a later attempt with a new key succeeds once the file has arrived
     expect((await put(t.url, file)).status).toBe(200);
     expect((await completeKeyed(me.token, t.upload_id, crypto.randomUUID())).status).toBe(200);
+  });
+});
+
+describe("metadata in MP4 and QuickTime files (S-258) @E2E-395", () => {
+  const box = (type: string, ...body: Buffer[]) => { const b = Buffer.concat(body); const h = Buffer.alloc(8); h.writeUInt32BE(b.length + 8); h.write(type, 4, "latin1"); return Buffer.concat([h, b]); };
+  const PLACE = "+17.3850+078.4867/";
+  const clip = () => Buffer.concat([
+    box("ftyp", Buffer.from("isom\0\0\x02\0isommp41", "latin1")),
+    box("moov", box("mvhd", Buffer.alloc(100)), box("udta", box("\xa9xyz", Buffer.from(PLACE))), box("meta", Buffer.from("com.apple.quicktime.location.ISO6709 " + PLACE)),
+      box("trak", box("mdia", box("mdhd", Buffer.alloc(24))), box("udta", Buffer.from("owner words")))),
+    box("uuid", Buffer.from("<x:xmpmeta>" + PLACE)),
+    box("mdat", Buffer.from("sound-and-picture")),
+  ]);
+
+  it("zeroes the location, XMP and owner boxes without moving a byte, for every MP4 type", () => {
+    for (const mime of ["video/mp4", "audio/mp4", "video/quicktime"]) {
+      const file = clip(), out = cleanContent(file, mime);
+      expect(out.length).toBe(file.length);
+      expect(out.toString("latin1")).not.toMatch(/17\.3850|owner words|xmpmeta/);
+      expect(out.indexOf("mdat")).toBe(file.indexOf("mdat"));
+      expect(out.subarray(out.indexOf("mdat"))).toEqual(file.subarray(file.indexOf("mdat")));
+      expect(out.indexOf("mdhd")).toBeGreaterThan(0);
+      expect(file.toString("latin1")).toContain(PLACE); // the input is not changed
+    }
+  });
+
+  it("handles a 64-bit size, a box that runs to the end and a closing run of zeros, and leaves a file with nothing to remove as it is", () => {
+    const wide = Buffer.alloc(16); wide.writeUInt32BE(1); wide.write("udta", 4, "latin1"); wide.writeBigUInt64BE(BigInt(16 + PLACE.length), 8);
+    const open = Buffer.concat([Buffer.from("\0\0\0\0meta", "latin1"), Buffer.from(PLACE)]);
+    for (const file of [Buffer.concat([wide, Buffer.from(PLACE)]), open, box("moov", box("udta", Buffer.from(PLACE)), Buffer.alloc(4))]) expect(cleanContent(file, "video/mp4").toString("latin1")).not.toContain(PLACE);
+    const plain = box("moov", box("mvhd", Buffer.alloc(100)));
+    expect(cleanContent(plain, "video/mp4")).toBe(plain);
+  });
+
+  it("refuses a file whose box sizes do not add up, rather than keeping what it could not read", () => {
+    const short = Buffer.alloc(8); short.writeUInt32BE(4); short.write("free", 4, "latin1");
+    const long = Buffer.alloc(8); long.writeUInt32BE(999); long.write("udta", 4, "latin1");
+    for (const bad of [short, long, Buffer.concat([box("ftyp"), Buffer.from("junk")])]) expect(() => cleanContent(bad, "video/mp4")).toThrow(/corrupt MP4/);
   });
 });

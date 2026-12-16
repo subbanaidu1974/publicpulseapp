@@ -15,7 +15,7 @@ Done and tested (tests/backend/cutover.test.ts, tags E2E-349 and E2E-350, agains
 
 Not done, and not claimed:
 
-- The running application is NOT switched to MySQL. Most modules still read the legacy SQLite stores; `PP_DB_<STORE>_URL` is read only by this tool and by the repositories that already exist. After `run` the MySQL databases are a verified copy, not the live data.
+- No server has been switched to MySQL. The application can run identity, issues, survey and audit on MySQL (`PP_<STORE>_STORE=data`, default off; [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md)); until then the MySQL databases `run` fills are a verified copy, not the live data.
 - No real data has been copied. Every number below comes from SYNTHETIC rows on one laptop and says nothing about production volumes or time.
 - The two rehearsals on a copy of real data, signed by the data owner, are still to be done.
 - The copy and the digests page on the primary key (keyset paging, server/data/copy.ts; tests/backend/copyKeyset.test.ts, E2E-430 and E2E-431), so their time grows with the rows. A table without a primary key, or with a NULL in one, is still paged with OFFSET and takes quadratic time. No large copy has been timed: measure on a real copy before booking a window.
@@ -27,7 +27,7 @@ Not done, and not claimed:
 3. `npm run cutover -- window on`. Writes answer 503 from now on, reads carry on. `run` refuses without it.
 4. `npm run cutover -- run --yes --report cutover.json` plans all four stores first and copies only if all four are clean. Order: identity, issues, survey, audit.
 5. `npm run cutover -- verify` compares again (counts and digests); run it also later, by someone else.
-6. Switching the application is a separate step that does not exist yet (see above). The window stays on until you switch it off.
+6. Switching the application is a separate step: [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md). The window stays on until you switch it off.
 
 Before the application is switched, rollback is `npm run cutover -- rollback`: it switches the window off. The copy only reads the SQLite files, so there is nothing to restore (the column `prepare` may have added is one the application adds itself). Before another attempt empty the targets with `wipe --confirm <the four database names, comma separated>`; the names must match the databases the URLs point to.
 
