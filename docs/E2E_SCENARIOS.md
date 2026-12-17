@@ -528,3 +528,4 @@ Layers: **API** = HTTP-level test (no browser), **UI** = Playwright browser.
 | E2E-548 | Unit | With no prices set the cost report says prices not set and raises no price-based alert. `tests/media/cost.report.test.ts`. | As described | S-261 |
 | E2E-549 | Unit | With test prices the cost report shows the month's cost and a budget warning. `tests/media/cost.report.test.ts`. | As described | S-261 |
 | E2E-550 | Unit | Signed-link expiry and cache headers through a local nginx stand-in CDN (skipped without docker). `tests/media/cdn.nginx.test.ts`. | As described | S-261 |
+| E2E-714 | Unit | The cutover plan names a value that does not fit its MySQL column (a news link over 500 characters) with a plain message, and `prune-news` removes those rows from the source (needs MYSQL_TEST_URL). `tests/backend/cutover.test.ts`. | As described | S-256 |
