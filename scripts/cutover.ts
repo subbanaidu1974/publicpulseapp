@@ -32,7 +32,7 @@ import { MysqlDb, SqliteDb, checksumOf, migrate, mysqlConfigFromEnv, type Db } f
 import { buildSqliteCopy, installSqliteCopy, RollbackRefused, type BackPlan } from "../server/data/rollback";
 import { expectedMigrations } from "../server/data/schema/upgrades";
 import { AuditStore } from "../server/data/repos/audit";
-import { CUTOVER_STORES, CutoverRefused, addLazyColumns, copyStore, planStore, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
+import { CUTOVER_STORES, CutoverRefused, NEWS_LINK_MAX, addLazyColumns, copyStore, planStore, pruneOverlongNews, verifyStore, wipeTarget, type CopyReport, type CutoverStore, type StorePlan, type StoreReport } from "../server/data/cutover";
 import { auditMigrations } from "../server/data/schema/audit";
 import { identityMysqlMigrations } from "../server/data/schema/identity";
 import { issuesMysqlMigrations } from "../server/data/schema/issues";
@@ -175,8 +175,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     if (cmd === "rehearse") {
       const url = value("--mysql-url") ?? env.MYSQL_REHEARSAL_URL ?? env.MYSQL_TEST_URL;
       const from = value("--from"), synth = value("--synthetic") === undefined ? undefined : Number(value("--synthetic"));
-      if (!url || (synth !== undefined && !(synth > 0))) { log("usage: rehearse (--from <data folder> | --synthetic <rows>) --mysql-url <mysql://user:pass@127.0.0.1:port> [--out <folder>] [--keep]"); return 2; }
-      const r = await rehearse({ mysqlUrl: url, from, synthetic: synth, keep: flag("--keep"), run: main, open: (e) => openStores(e), seed: seedSynthetic, log });
+      if (!url || (synth !== undefined && !(synth > 0))) { log("usage: rehearse (--from <data folder> | --synthetic <rows>) --mysql-url <mysql://user:pass@127.0.0.1:port> [--out <folder>] [--keep] [--prune-news]"); return 2; }
+      const r = await rehearse({ mysqlUrl: url, from, synthetic: synth, keep: flag("--keep"), pruneNews: flag("--prune-news"), run: main, open: (e) => openStores(e), seed: seedSynthetic, log });
       const out = path.resolve(value("--out") ?? os.tmpdir());
       fs.mkdirSync(out, { recursive: true });
       const file = path.join(out, reportFileName(r));
@@ -185,7 +185,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       log(`rehearsal ${r.ok ? "clean" : "NOT CLEAN"}: ${r.totalRows} rows, window ${(r.windowMs / 1000).toFixed(2)} s, report ${file}`);
       return r.ok ? 0 : 1;
     }
-    if (!cmd || !["prepare", "plan", "run", "verify", "wipe"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|back|wipe|rehearse (see the header of this file)"); return 2; }
+    if (!cmd || !["prepare", "plan", "run", "verify", "wipe", "prune-news"].includes(cmd)) { log("usage: tsx scripts/cutover.ts prepare|plan|run|verify|window|rollback|back|wipe|prune-news|rehearse (see the header of this file)"); return 2; }
     const { plans, close } = openStores(env);
     try {
       if (cmd === "prepare") {
@@ -195,6 +195,13 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
           const writable = SqliteDb.open(storeFile(p.store)); // the only writable handle on a source, for this one step
           try { for (const c of await addLazyColumns(p.store, writable)) log(`[${p.store}] added column ${c} to the SQLite source`); } finally { await writable.close(); }
         }
+        return 0;
+      }
+      if (cmd === "prune-news") {
+        if (Object.keys(readStoreMarker(env)).length || readCutoverMarker(env) || requestedStores(env).length) { log("prune-news: refused, the application already runs on MySQL"); return 1; }
+        if (!flag("--yes")) { log("prune-news removes cached news rows whose link is over 500 characters from the identity SQLite file; add --yes to do it"); return 2; }
+        const writable = SqliteDb.open(storeFile("identity")); // a writable handle on a source, for this one step
+        try { log(`[identity] removed ${await pruneOverlongNews(writable)} cached news rows with a link over ${NEWS_LINK_MAX} characters`); } finally { await writable.close(); }
         return 0;
       }
       if ((cmd === "wipe" || cmd === "run") && (Object.keys(readStoreMarker(env)).length || readCutoverMarker(env) || requestedStores(env).length)) {

@@ -47,6 +47,28 @@ async function columns(db: Db, table: string): Promise<string[]> {
 }
 const count = async (db: Db, table: string): Promise<number> => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${db.engine === "mysql" ? "`" + ident(table) + "`" : ident(table)}`))!.n);
 
+/** The longest news link the MySQL table holds (mhub_news.link is VARCHAR(500); the feed reader drops longer ones, but older rows exist). */
+export const NEWS_LINK_MAX = 500;
+const NEWS_HINT = "; these are cached news links the feed reader would not accept today: `npm run cutover -- prune-news --yes` removes them from the SQLite source";
+
+/** Values the target column cannot hold: a VARCHAR column that is narrower than the longest value in the source. Found by the plan, not by a failed copy. */
+async function overWidth(p: StorePlan, table: string): Promise<string[]> {
+  const cols = await p.target.all<{ n: string; w: number }>("SELECT column_name AS n, character_maximum_length AS w FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND data_type = 'varchar'", [table]);
+  const out: string[] = [];
+  for (const c of cols) {
+    const w = Number(c.w);
+    const r = await p.source.get<{ c: number; m: number }>(`SELECT COUNT(*) AS c, MAX(LENGTH(${ident(c.n)})) AS m FROM ${ident(table)} WHERE LENGTH(${ident(c.n)}) > ?`, [w]);
+    if (r && Number(r.c) > 0) out.push(`table ${table} column ${c.n}: ${Number(r.c)} rows are longer than the target allows (${w} characters; the longest is ${Number(r.m)})${table === "mhub_news" && c.n === "link" ? NEWS_HINT : ""}`);
+  }
+  return out;
+}
+
+/** Remove cached news rows whose link is longer than the MySQL table allows. Writes to the SQLite source: run only with the owner's yes. Returns how many rows went. */
+export async function pruneOverlongNews(source: Db): Promise<number> {
+  const r = await source.run("DELETE FROM mhub_news WHERE LENGTH(link) > ?", [NEWS_LINK_MAX]);
+  return Number((r as { changes?: number } | undefined)?.changes ?? 0);
+}
+
 /** Tables in an order that fills parents before children (target foreign keys). Tables with no relation keep their alphabetical order. */
 export async function foreignKeyOrder(target: Db, tables: string[]): Promise<string[]> {
   const fks = await target.all<{ t: string; r: string }>("SELECT table_name AS t, referenced_table_name AS r FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL");
@@ -102,7 +124,10 @@ export async function planStore(p: StorePlan, opts: { digests?: boolean } = {}):
         refusals.push(`table ${t} has different columns in the target (target: ${b.join()}; source: ${a.join()})${lazy}`); line.note = "columns differ";
       }
       else if (line.target_rows > 0) { refusals.push(`target table ${t} already has ${line.target_rows} rows; it is not overwritten`); line.note = "target not empty"; }
-      else line.copy = true;
+      else {
+        const wide = await overWidth(p, t);
+        if (wide.length) { refusals.push(...wide); line.note = "a value is too long for the target column"; } else line.copy = true;
+      }
     }
     tables.push(line);
   }

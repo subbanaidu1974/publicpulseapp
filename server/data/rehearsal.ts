@@ -40,6 +40,8 @@ export interface RehearsalOptions {
   /** Where the working copy is made (default: a new folder under the system temp directory). Removed at the end unless `keep`. */
   workDir?: string;
   keep?: boolean;
+  /** Remove cached news rows with a link over 500 characters from the COPY before the plan (the same step as `cutover prune-news --yes`). Said in the report. */
+  pruneNews?: boolean;
   /** The cutover command (scripts/cutover.ts main); passed in so this module does not import a script. */
   run: (argv: string[], env: NodeJS.ProcessEnv, log: (s: string) => void) => Promise<number>;
   /** Opens the source and target of every store from the environment (scripts/cutover.ts openStores). */
@@ -121,6 +123,7 @@ export async function rehearse(o: RehearsalOptions): Promise<RehearsalResult> {
       return exit;
     };
     let good = (await step("prepare", ["prepare"])) === 0;
+    if (good && o.pruneNews) good = (await step("prune news", ["prune-news", "--yes"], "removed from the working COPY only: cached news rows with a link over 500 characters")) === 0;
     copyHash = folderHash(dataDir, true); // the database files themselves: the -wal and -shm files of an open WAL database change without a row changing
     good = good && (await step("plan", ["plan"])) === 0;
     let windowStart = 0;

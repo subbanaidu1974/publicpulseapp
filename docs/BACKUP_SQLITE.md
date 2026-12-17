@@ -78,3 +78,12 @@ PP_IMAGE=people-pulse:<a tag on this computer> bash deploy/backup/rebuild-rehear
 ```
 
 Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" in between. The media set it copies holds an empty store, so it shows the commands work, not that objects survive. Run on 2026-12-16 on a developer computer: rows and file checksums matched; the new container was ready within 15 seconds after the restore began, on a few kilobytes of data. This says nothing about a real server, a real network or real volumes.
+
+## Copy to a bucket (S-273, 2026-12-17)
+
+`deploy/backup/copy-sets-to-bucket.sh` sends the newest encrypted set (the four `civic-<stamp>.*.db.enc` files, then the manifest) from the app container to an S3-compatible bucket, here Google Cloud Storage in Mumbai (`people-pulse-media-518003`, folder `backups/sqlite/<stamp>/`). Plain `pre-migrate-*.db` files are never sent. A set already sent is not sent again.
+
+* The key is a Google "HMAC key" of the service account `backup-copy`, which holds only Storage Object Creator and Storage Object Viewer on that bucket: a taken-over server cannot delete or overwrite the copies. It is written by `backup/set-bucket-key.sh` (typed hidden, file mode 600, `backup/bucket.env`).
+* `bash backup/copy-sets-to-bucket.sh check` fails when the last copy failed or is older than 36 hours; `BACKUP_ALERT_HOOK` is told on failure.
+* **Kept for 24 hours only, for now (owner's choice, 2026-12-17).** A bucket lifecycle rule deletes anything under `backups/sqlite/` once it is 1 day old (Google runs it about once a day, so up to two sets can be there). Because the bucket has versioning and soft delete, a deleted copy can still be recovered by the owner for up to 7 days; nothing on the server can do that. The risk: if the copy fails for a day, the bucket ends up with nothing. Watch `copy-sets-to-bucket.sh check`, and lengthen the rule (Cloud Storage, Lifecycle) before real resident data arrives.
+* The files stay unreadable without `CIVIC_BACKUP_KEY`, which is in the owner's password vault and not on the bucket path.

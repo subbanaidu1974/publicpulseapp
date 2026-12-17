@@ -15,7 +15,7 @@ import { registryRouter } from "../../server/civic/surveys/registry";
 import { setRegistryClock } from "../../server/civic/surveys/types";
 import { MysqlDb, SqliteDb, parseMysqlUrl } from "../../server/data";
 import { AuditStore } from "../../server/data/repos/audit";
-import { CUTOVER_STORES, addLazyColumns, copyStore, planStore, triggerNames, verifyStore } from "../../server/data/cutover";
+import { CUTOVER_STORES, addLazyColumns, copyStore, planStore, pruneOverlongNews, triggerNames, verifyStore } from "../../server/data/cutover";
 import { enterWindow, leaveWindow, readOnlyWindow, windowActive } from "../../server/data/readOnlyWindow";
 import { main, openStores } from "../../scripts/cutover";
 
@@ -267,5 +267,33 @@ describe.skipIf(!MYSQL_URL)("cutover of the four stores to MySQL 8.4 @E2E-350", 
     expect(sqliteSum()).toBe(fileBefore);
     await iss.close();
     await main(["rollback"], process.env, log);
+  });
+});
+
+describe.skipIf(!MYSQL_URL)("the plan names values that do not fit the target column, and prune-news removes the old long news links (S-256, found on a copy of real data) @E2E-714", () => {
+  it("refuses a news link over 500 characters with a plain message, and passes once those rows are removed from the source", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pp-width-"));
+    const name = "pp_width_" + randomUUID().slice(0, 8);
+    const admin = new MysqlDb({ ...parseMysqlUrl(MYSQL_URL!), database: "information_schema", poolSize: 1, waitMs: 0 });
+    try {
+      await admin.run(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
+      const target = new MysqlDb({ ...parseMysqlUrl(MYSQL_URL!), database: name, poolSize: 2, waitMs: 0 });
+      await target.run("CREATE TABLE mhub_news (id VARCHAR(190) NOT NULL, link VARCHAR(500) NOT NULL, PRIMARY KEY (id))");
+      const source = SqliteDb.open(path.join(dir, "identity.db"));
+      await source.run("CREATE TABLE mhub_news (id TEXT NOT NULL PRIMARY KEY, link TEXT NOT NULL)");
+      await source.run("INSERT INTO mhub_news (id, link) VALUES ('a', ?), ('b', ?), ('c', ?)", ["https://example.org/" + "x".repeat(480), "https://example.org/" + "y".repeat(520), "https://example.org/" + "z".repeat(900)]);
+      const plan = await planStore({ store: "identity", source, target });
+      expect(plan.refusals.join("\n")).toMatch(/table mhub_news column link: 2 rows are longer than the target allows \(500 characters; the longest is 920\)/);
+      expect(plan.refusals.join("\n")).toMatch(/prune-news --yes/);
+      expect(await pruneOverlongNews(source)).toBe(2);
+      const after = await planStore({ store: "identity", source, target });
+      expect(after.refusals.filter((r) => /longer than the target/.test(r))).toEqual([]);
+      expect((await source.get<{ n: number }>("SELECT COUNT(*) AS n FROM mhub_news"))!.n).toBe(1);
+      await source.close(); await target.close();
+    } finally {
+      await admin.run(`DROP DATABASE IF EXISTS ${name}`).catch(() => undefined);
+      await admin.close().catch(() => undefined);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
