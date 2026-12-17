@@ -195,7 +195,9 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
                 <button
                   key={item.id} data-testid={testId(item.id)} aria-label={"aria" in item ? item.aria : undefined}
                   onClick={() => handleNavClick(item.id)}
-                  className={`px-3 py-3 text-[10px] sm:text-[11px] tracking-[0.15em] uppercase transition-all relative no-underline ${
+                  data-label={item.label}
+                  // the hidden bold copy (::after) keeps the tab as wide as its bold form, so the heavier hover weight does not push the other tabs sideways
+                  className={`inline-flex flex-col items-center px-3 py-3 text-[10px] sm:text-[11px] tracking-[0.15em] uppercase transition-colors relative no-underline after:content-[attr(data-label)] after:block after:h-0 after:overflow-hidden after:invisible after:font-black after:pointer-events-none ${
                     currentTab === item.id ? "text-black font-black" : "text-[#121212]/60 font-semibold hover:text-black hover:font-black"
                   }`}
                 >
