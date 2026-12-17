@@ -78,3 +78,12 @@ PP_IMAGE=people-pulse:<a tag on this computer> bash deploy/backup/rebuild-rehear
 ```
 
 Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" in between. The media set it copies holds an empty store, so it shows the commands work, not that objects survive. Run on 2026-12-16 on a developer computer: rows and file checksums matched; the new container was ready within 15 seconds after the restore began, on a few kilobytes of data. This says nothing about a real server, a real network or real volumes.
+
+## Copy to a bucket (S-273, 2026-12-17)
+
+`deploy/backup/copy-sets-to-bucket.sh` sends the newest encrypted set (the four `civic-<stamp>.*.db.enc` files, then the manifest) from the app container to an S3-compatible bucket, here Google Cloud Storage in Mumbai (`people-pulse-media-518003`, folder `backups/sqlite/<stamp>/`). Plain `pre-migrate-*.db` files are never sent. A set already sent is not sent again.
+
+* The key is a Google "HMAC key" of the service account `backup-copy`, which holds only Storage Object Creator and Storage Object Viewer on that bucket: a taken-over server cannot delete or overwrite the copies. It is written by `backup/set-bucket-key.sh` (typed hidden, file mode 600, `backup/bucket.env`).
+* `bash backup/copy-sets-to-bucket.sh check` fails when the last copy failed or is older than 36 hours; `BACKUP_ALERT_HOOK` is told on failure.
+* The bucket keeps every copy (the server cannot delete): at about 60 MB a set that is roughly 2 GB a month, about 4 cents. Prune old sets by hand or with a lifecycle rule on `backups/sqlite/` once the owner has chosen how long to keep them.
+* The files stay unreadable without `CIVIC_BACKUP_KEY`, which is in the owner's password vault and not on the bucket path.
