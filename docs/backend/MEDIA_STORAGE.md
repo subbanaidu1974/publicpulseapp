@@ -203,6 +203,10 @@ Code: `server/media/erasure.ts`. A member's files (issue photos, consultation au
 - **Tested** against a local MinIO with versioning and SSE (`MEDIA_TEST_S3_*`; the suite is skipped without them). **Not tested** against any provider: the owner's choice (Google Cloud Storage, DECISIONS.md) has its own interoperability mode, whose version listing differs and must be checked before use.
 
 ## 21. Virus scanner adapter (S-258)
+**Run against a real ClamAV on 2026-12-17** (`clamav/clamav:stable`, started locally with its signature updates off, so the bundled signatures were used): a clean picture passes, the EICAR test string is reported as `virus_found`, an unreachable daemon refuses the upload (503, stays pending), and a real upload through the media service ends `ready` with a thumbnail (E2E-715, E2E-717; both skipped unless `MEDIA_TEST_CLAMD_ADDR` is set). Not done: a clamd of your own with current signatures and the `freshclam` update job on the server.
+
+**Thumbnails with a real image library (S-258):** `MEDIA_THUMBNAILS=1` with `MEDIA_THUMBNAILER=sharp` makes JPEG, PNG and WebP thumbnails with the sharp library (E2E-716; no metadata is kept). Off by default; without it only PNG gets a thumbnail. sharp adds about 63 MB to the image (924 MB to 987 MB) and loads its native code only when a thumbnail is made.
+
 `server/media/clamd.ts`: clamd `INSTREAM` over TCP or a unix socket, chosen by `MEDIA_SCANNER=clamd` and `MEDIA_CLAMD_ADDR`, installed for every upload path that uses the media scanner interface. The built-in checks run first. It fails closed: only `stream: OK` passes; no daemon, a timeout, the size limit or any other reply refuses the upload with 503 (a media upload stays pending and can be completed later). Set clamd's `StreamMaxLength` to at least the largest upload cap. **Tested only against a fake daemon**; no ClamAV is installed, and who runs one is for the owner (S-246, S-257).
 
 ## 22. Video for members (S-260, S-233), off by default
