@@ -8,7 +8,7 @@ import { FfmpegTranscoder } from "../../server/media/transcode/transcoder";
 
 /**
  * The ffmpeg argument lists of the video pipeline (S-260) against a REAL ffmpeg. No ffmpeg is installed or approved on this machine, so this file is
- * SKIPPED unless FFMPEG_PATH (an absolute path to an ffmpeg program the owner put there) is set. Skipped is not passed: the story stays blocked.
+ * SKIPPED unless FFMPEG_PATH (an absolute path to an ffmpeg program the owner approved) is set. Skipped is not passed. Run for real on 2026-12-16 with ffmpeg 9.0.2.
  * The input is made by that same ffmpeg from its built-in test pattern (2 seconds, 320x240, with a tone): an invented clip, no real person.
  */
 const bin = process.env.FFMPEG_PATH;
