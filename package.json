@@ -107,7 +107,8 @@
     "mysql2": "^3.24.6",
     "protomaps-leaflet": "^5.1.0",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "react-dom": "^19.0.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

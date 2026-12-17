@@ -4,8 +4,7 @@
  * the upload: the object is then simply served without a thumbnail.
  *
  * Built in: `PngThumbnailer`, a real, dependency-free downscaler for non-interlaced 8-bit grey, RGB and RGBA PNG (box averaging; the output carries
- * no ancillary chunks). JPEG and WebP need a decoder the project does not have (an image library is a dependency decision); until one is installed
- * with `setThumbnailer()` those get no thumbnail. `SimulatedThumbnailer` stands in for such a library in tests.
+ * no ancillary chunks). JPEG and WebP need an image library: with MEDIA_THUMBNAILER=sharp the `SharpThumbnailer` below does all three; without it those get no thumbnail. `SimulatedThumbnailer` stands in for such a library in tests.
  * Off unless MEDIA_THUMBNAILS=1.
  */
 import zlib from "node:zlib";
@@ -80,6 +79,26 @@ export class PngThumbnailer implements Thumbnailer {
   }
 }
 
+/**
+ * The real image library (sharp, S-258): JPEG, PNG and WebP, any size up to the pixel limit, output in the same type, longest side at most `maxEdge`, no
+ * metadata kept (sharp drops EXIF, XMP and ICC profiles unless asked to keep them). Chosen with MEDIA_THUMBNAILER=sharp together with MEDIA_THUMBNAILS=1.
+ * The library is loaded on first use, so a server that never makes thumbnails never loads its native code. A failure returns null: the upload is kept
+ * and served without a thumbnail.
+ */
+export class SharpThumbnailer implements Thumbnailer {
+  name = "sharp";
+  async make(data: Buffer, mime: string, maxEdge: number): Promise<Thumb | null> {
+    const fmt = mime === "image/jpeg" ? "jpeg" : mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : null;
+    if (!fmt) return null;
+    try {
+      const sharp = (await import("sharp")).default;
+      const pipe = sharp(data, { limitInputPixels: MAX_PIXELS, failOn: "error", sequentialRead: true }).resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true });
+      const { data: out, info } = await (fmt === "jpeg" ? pipe.jpeg({ quality: 80, mozjpeg: false }) : fmt === "webp" ? pipe.webp({ quality: 80 }) : pipe.png()).toBuffer({ resolveWithObject: true });
+      return { data: out, width: info.width, height: info.height, contentType: mime };
+    } catch { return null; }
+  }
+}
+
 /** A stand-in for an image library, for tests: does any image type, and marks its output so it cannot pass for a real picture. */
 export class SimulatedThumbnailer implements Thumbnailer {
   name = "simulated";
@@ -96,5 +115,6 @@ let installed: Thumbnailer | null | undefined;
 export function setThumbnailer(t: Thumbnailer | null | undefined): void { installed = t; }
 export function getThumbnailer(): Thumbnailer | null {
   if (installed !== undefined) return installed;
-  return thumbnailsEnabled() ? new PngThumbnailer() : null;
+  if (!thumbnailsEnabled()) return null;
+  return process.env.MEDIA_THUMBNAILER === "sharp" ? new SharpThumbnailer() : new PngThumbnailer();
 }
