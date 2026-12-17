@@ -152,6 +152,14 @@ jobs:
             echo MEDIA_TEST_S3_SECRET_ACCESS_KEY=$secret
             echo MEDIA_TEST_S3_SSE=AES256
           } >> "$GITHUB_ENV"
+      # The video tests that run a REAL ffmpeg (@E2E-544 in vitest, @E2E-713 in Playwright) are skipped without one, and the tracker gate refuses a done
+      # story (S-260, S-270) with a skipped test. The runner's own distribution package (ffmpeg and ffprobe, with libx264), installed on this
+      # throwaway runner only; nothing is installed on the owner's computer or the server.
+      - name: ffmpeg for the real-encoder video tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          ffmpeg -hide_banner -version | head -n 1; ffprobe -hide_banner -version | head -n 1
+          { echo FFMPEG_PATH=$(command -v ffmpeg); echo E2E_FFMPEG_PATH=$(command -v ffmpeg); } >> "$GITHUB_ENV"
       - name: "Unit and API tests with coverage (thresholds: server/civic, src/lib)"
         run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest.json
       - name: Both-engine suites on MySQL 8.4 (report for the story tracker gate)
