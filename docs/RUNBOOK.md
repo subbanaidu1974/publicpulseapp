@@ -44,7 +44,7 @@ Rehearsal status: run locally on 2026-12-15 at 56079bf (see the command below)
 npm run restore-drill          # tsx scripts/restore-drill.ts [--file data/backups/civic-<timestamp>.manifest.json]
 ```
 
-Rehearsal status: run locally on 2026-12-15 at 56079bf: `npm run restore-drill` against that backup printed `restore-drill: OK ... stores=4 tables=14 auditChecked=0`. Not run on the real host.
+Rehearsal status: run locally on 2026-12-15 at 56079bf: `npm run restore-drill` against that backup printed `restore-drill: OK ... stores=4 tables=14 auditChecked=0`. That run was local only. It was also run on the real server, from the bucket: the restore drill from the bucket on 2026-12-17 (newest set, throwaway container, OK, 4 stores, audit chain verified) and again as part of the rebuild drill on 2026-12-21; both are recorded in `docs/BACKUP_SQLITE.md` ("real server" entries). Not covered: a different machine, the media set.
 
 It decrypts the newest (or the given) backup set into temporary store files, checks every manifest sha256, compares per-table row counts of each store with the manifest, checks that no store holds another store's tables, then runs `verifyAuditChain` against the restored audit store. Exit code 0 means every check passed. Run it in its own process with the SAME `CIVIC_BACKUP_KEY` and the same key provider as the source system (audit digests are keyed, so a different key provider reports the chain as edited). Record date, backup file, result and who ran it in the drill log. A drill that has never passed means you do not have a backup.
 
@@ -52,7 +52,7 @@ Failure meanings: "manifest sha256" = file damaged or tampered with in storage; 
 
 ## 4. Restore for real
 
-Rehearsal status: not rehearsed on a real host (`restore.cjs` was run only in the SYNTHETIC rehearsal of `docs/BACKUP_SQLITE.md` section 6, on local containers)
+Rehearsal status: run on the real server on 2026-12-21 (recorded in docs/BACKUP_SQLITE.md): the rebuild drill restored the newest bucket set with `restore.cjs` into an empty throwaway container, then started the app on it in DEVELOPMENT mode with dummy providers and `/readyz` was OK. NOT covered: a different machine, the media set, a production-mode start, sign-in, a report with a photo. Earlier it was also run in the SYNTHETIC rehearsal of `docs/BACKUP_SQLITE.md` section 6, on local containers.
 
 1. Stop the app. Keep the damaged store files (`civic.identity.db`, `civic.issues.db`, `civic.survey.db`, `civic.audit.db`, and their `-wal`, `-shm`) aside for forensics.
 2. Run the drill (`node dist/scripts/restore-drill.cjs`) first, to prove the chosen backup is good.
