@@ -77,7 +77,17 @@ npm run build
 PP_IMAGE=people-pulse:<a tag on this computer> bash deploy/backup/rebuild-rehearsal.sh
 ```
 
-Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" in between. The media set it copies holds an empty store, so it shows the commands work, not that objects survive. Run on 2026-12-16 on a developer computer: rows and file checksums matched; the new container was ready within 15 seconds after the restore began, on a few kilobytes of data. This says nothing about a real server, a real network or real volumes.
+Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" (container and volume) in between. It covers:
+
+* the four stores, and the issue photos, submitted photos and consultation recordings that `--with-files` puts in the set: row counts and file checksums before and after;
+* the media content store: three small synthetic objects under `private/` and `public/` of the media store go into the media set, which is drilled and then restored as section 5 step 3 says; their checksums are compared after the rebuild;
+* a sign-in and a report with a photo: before the backup it signs in as the synthetic demo persona `resident_verified` (the app's own `/demo/login`, which exists only outside production and only on a local address), uploads a synthetic PNG and reports an issue with it (`deploy/backup/rehearsal-app.cjs`). After the rebuild it signs in again, opens that report and its photo through the app's routes, and the checksum of the bytes the app serves must equal the one from before.
+
+It uses SYNTHETIC data and demo sign-in only, no real person, photo, key or provider. It proves that the scripts and the restore order work, not a real server, a real network or real volumes, a production-mode start, real sign-in (phone or e-mail codes), or a recovery time. It needs an app image already on this computer and does not pull anything.
+
+Status of this version of the rehearsal: **run on 2026-12-21 on a developer computer, passed**, local containers, SYNTHETIC data. Rows and file checksums matched (photos, recordings, 3 media-store objects); a new session signed in as the synthetic persona `resident_verified` on the restored account and opened a report with its photo (268 bytes, same sha256 as before the rebuild); the new container was ready 5 s after the restore, whole run 16 s. This proves the scripts, not a real server. The earlier version (rows, files, an empty media store, no sign-in) was run on 2026-12-16.
+
+**Gap found while checking the live cron line (2026-12-21):** the nightly `backup.cjs` line on the server does not pass `--with-files`, so the nightly sets hold the four stores but no photos or recordings (the real rebuild drill restored 0 files). That is harmless while the site holds only demo data, but it must be changed before residents upload photos or recordings. The server cron is the owner's to change; this file only shows the line.
 
 ## Copy to a bucket (S-273, 2026-12-17)
 
