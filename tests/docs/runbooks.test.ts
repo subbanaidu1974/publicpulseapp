@@ -6,10 +6,10 @@ import { execFileSync } from "node:child_process";
 const root = process.cwd();
 const rd = (p: string) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const RUNBOOKS = ["docs/RUNBOOK.md", "docs/BREACH_RUNBOOK.md", "docs/ASSISTED_RUNBOOK.md"];
-const STATUS = /^Rehearsal status: (not rehearsed|run locally on (\d{4}-\d{2}-\d{2}) at ([0-9a-f]{7,12}))/;
+const STATUS = /^Rehearsal status: (not rehearsed|run locally on (\d{4}-\d{2}-\d{2}) at ([0-9a-f]{7,12})|run on the real server on (\d{4}-\d{2}-\d{2}) \(recorded in docs\/BACKUP_SQLITE\.md\))/;
 
 describe("runbooks walked (S-276)", () => {
-  it("@E2E-614 every section and every command block of the runbooks carries a rehearsal status: not rehearsed, or run locally on a date at a real commit", () => {
+  it("@E2E-614 every section and every command block of the runbooks carries a rehearsal status: not rehearsed, run locally on a date at a real commit, or run on the real server on a date recorded in BACKUP_SQLITE.md", () => {
     for (const f of RUNBOOKS) {
       const lines = rd(f).split("\n");
       let infence = false, sec = "", secHas = true, afterFence = false;
@@ -30,6 +30,11 @@ describe("runbooks walked (S-276)", () => {
         const m = STATUS.exec(l);
         if (m) {
           secHas = true;
+          if (m[4]) {
+            // a real-server claim must cite a dated record that really exists in BACKUP_SQLITE.md
+            const rec = rd("docs/BACKUP_SQLITE.md").split("\n").filter((x) => x.includes(m[4]) && /real server/i.test(x));
+            expect(rec.length, `${f}: cited real-server date ${m[4]} has no record in docs/BACKUP_SQLITE.md`).toBeGreaterThan(0);
+          }
           if (m[3]) {
             expect(m[2], f).toBe("2026-12-15");
             expect(() => execFileSync("git", ["cat-file", "-e", `${m[3]}^{commit}`], { cwd: root, stdio: "ignore" }), `${f}: ${m[3]} is not a commit`).not.toThrow();
