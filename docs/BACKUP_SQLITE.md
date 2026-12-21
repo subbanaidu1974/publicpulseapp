@@ -77,7 +77,15 @@ npm run build
 PP_IMAGE=people-pulse:<a tag on this computer> bash deploy/backup/rebuild-rehearsal.sh
 ```
 
-Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" in between. The media set it copies holds an empty store, so it shows the commands work, not that objects survive. Run on 2026-12-16 on a developer computer: rows and file checksums matched; the new container was ready within 15 seconds after the restore began, on a few kilobytes of data. This says nothing about a real server, a real network or real volumes.
+Runs sections 2, 3 and 5 on local containers with SYNTHETIC data and destroys the "old server" (container and volume) in between. It covers:
+
+* the four stores, and the issue photos, submitted photos and consultation recordings that `--with-files` puts in the set: row counts and file checksums before and after;
+* the media content store: three small synthetic objects under `private/` and `public/` of the media store go into the media set, which is drilled and then restored as section 5 step 3 says; their checksums are compared after the rebuild;
+* a sign-in and a report with a photo: before the backup it signs in as the synthetic demo persona `resident_verified` (the app's own `/demo/login`, which exists only outside production and only on a local address), uploads a synthetic PNG and reports an issue with it (`deploy/backup/rehearsal-app.cjs`). After the rebuild it signs in again, opens that report and its photo through the app's routes, and the checksum of the bytes the app serves must equal the one from before.
+
+It uses SYNTHETIC data and demo sign-in only, no real person, photo, key or provider. It proves that the scripts and the restore order work, not a real server, a real network or real volumes, a production-mode start, real sign-in (phone or e-mail codes), or a recovery time. It needs an app image already on this computer and does not pull anything.
+
+Status of this version of the rehearsal: written, shell syntax checked, **not yet run** (the computer it was written on had no installed dependencies or built `dist/`, and installing them needs a download). The first run, and its result, are to be recorded here. The earlier version (rows, files, an empty media store, no sign-in) was run on 2026-12-16 on a developer computer: rows and file checksums matched and the new container was ready within 15 seconds after the restore began, on a few kilobytes of data.
 
 ## Copy to a bucket (S-273, 2026-12-17)
 
