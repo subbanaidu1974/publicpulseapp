@@ -87,7 +87,7 @@ It uses SYNTHETIC data and demo sign-in only, no real person, photo, key or prov
 
 Status of this version of the rehearsal: **run on 2026-12-21 on a developer computer, passed**, local containers, SYNTHETIC data. Rows and file checksums matched (photos, recordings, 3 media-store objects); a new session signed in as the synthetic persona `resident_verified` on the restored account and opened a report with its photo (268 bytes, same sha256 as before the rebuild); the new container was ready 5 s after the restore, whole run 16 s. This proves the scripts, not a real server. The earlier version (rows, files, an empty media store, no sign-in) was run on 2026-12-16.
 
-**Gap found while checking the live cron line (2026-12-21):** the nightly `backup.cjs` line on the server does not pass `--with-files`, so the nightly sets hold the four stores but no photos or recordings (the real rebuild drill restored 0 files). That is harmless while the site holds only demo data, but it must be changed before residents upload photos or recordings. The server cron is the owner's to change; this file only shows the line.
+**Gap found and closed (2026-12-21):** the nightly `backup.cjs` line on the server did not pass `--with-files`, so the nightly sets held the four stores but no photos or recordings (the real rebuild drill restored 0 files). The owner approved the change and it was made on the server the same day: the 01:00 line now passes `--with-files` (a manual run worked and reported 0 files, because no photo or recording has been uploaded yet). The first nightly set that holds real uploads is the real test; restore one to confirm.
 
 ## Copy to a bucket (S-273, 2026-12-17)
 
