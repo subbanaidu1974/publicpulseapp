@@ -79,7 +79,7 @@ describe("households: adult invite (S-21)", () => {
     expect(await identityDb().get("SELECT COUNT(*) AS c FROM consents WHERE person_id=? AND purpose='household_invite'", [spouse.id])).toEqual({ c: 1 });
     expect((await identityDb().get("SELECT phone_hash FROM hh_invite WHERE id=?", [inviteId]) as { phone_hash: string | null }).phone_hash).toBeNull();
     const pin = await identityDb().get("SELECT pin_salt, pin_hash FROM persons WHERE id=?", [spouse.id]) as { pin_salt: string; pin_hash: string };
-    expect(pin.pin_hash).not.toContain("4821");
+    expect(pin.pin_hash).not.toBe("4821"); // not stored as typed (a random hex hash can contain "4821" by chance)
     expect(await verifyPinAsync("4821", pin.pin_salt, pin.pin_hash)).toBe(true); // stored once, in identity
     expect(await tableNames(identityDb())).not.toContain("hh_pin");
     expect((await call(spouse.token, "POST", "/invites/accept", { inviteId, pin: "4821" })).status).toBe(409); // single use

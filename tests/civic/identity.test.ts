@@ -59,7 +59,7 @@ describe("identity: sign-up (S-18)", () => {
     const row = await identityDb().get("SELECT phone_hash, phone_enc, pin_hash FROM persons WHERE id = ?", [v.json.person.id]) as { phone_hash: string; phone_enc: string; pin_hash: string };
     expect(row.phone_hash).toBe(getKeys().hmac("phone", PHONE));
     expect(getKeys().decrypt("phone", row.phone_enc)).toBe(PHONE);
-    expect(row.pin_hash).not.toContain("4821");
+    expect(row.pin_hash).not.toBe("4821"); // not stored as typed (a random hex hash can contain "4821" by chance)
     // clear number and OTP appear nowhere in any table or any log line
     const dump = JSON.stringify(await Promise.all(["persons", "otps", "sessions", "audit_log", "consents", "rate_events", "attestations"].map(async (t) => await (t === "audit_log" ? auditDb() : identityDb()).all(`SELECT * FROM ${t}`))));
     expect(dump).not.toContain(PHONE);
