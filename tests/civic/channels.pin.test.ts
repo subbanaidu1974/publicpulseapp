@@ -149,7 +149,7 @@ describe("IVR on a shared SIM: which adult, then personal PIN (S-45)", () => {
     for (const m of smsOutbox) for (const pin of [PIN_A, PIN_B, "1111", "2222", "3333", "4444", "5555"]) expect(m.text).not.toContain(pin);
     expect(JSON.stringify(refused.body)).not.toMatch(/4821|7345/);
     const audits = await auditDb().all("SELECT meta, object, action FROM audit_log WHERE action LIKE 'ivr_pin%' OR action='pin.lockout'") as any[];
-    expect(JSON.stringify(audits)).not.toMatch(/4821|7345|1111|2222|3333|4444|5555/);
+    expect(JSON.stringify(audits.map((a) => [a.meta, a.action]))).not.toMatch(/4821|7345|1111|2222|3333|4444|5555/); // meta and action only: the random object id can contain a PIN-like run of digits by chance
   });
 
   it("never sends or reads out an OTP: no code-bearing SMS, no OTP prompt, and the welcome says it never asks", async () => {
