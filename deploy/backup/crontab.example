@@ -4,10 +4,9 @@
 # e-mail through deploy/backup/alert-by-mail.sh. The plain docker exec backup line cannot use it: if that backup fails, the copy at 01:30 sends the older set
 # or fails, and the check at 01:45 tells you once the newest copy is older than 36 hours (BACKUP_BUCKET_MAX_AGE_HOURS).
 BACKUP_ALERT_HOOK=/opt/apps/people-pulse/deploy/backup/alert-by-mail.sh
-# 01:00 nightly backup, inside the app container. This is the live server line (checked 2026-12-21): it does NOT pass --with-files, so the set holds the four stores
-# but no photos or recordings. Once real residents upload photos or recordings, add --with-files (or the sets cannot restore them).
-0 1 * * * docker exec people-pulse-app-1 node dist/scripts/backup.cjs >>"$HOME/people-pulse-backup.log" 2>&1
-# 0 1 * * * docker exec people-pulse-app-1 node dist/scripts/backup.cjs --with-files >>"$HOME/people-pulse-backup.log" 2>&1
+# 01:00 nightly backup, inside the app container. This is the live server line (changed 2026-12-21): --with-files puts issue photos, submitted photos and
+# consultation recordings in the set along with the four stores.
+0 1 * * * docker exec people-pulse-app-1 node dist/scripts/backup.cjs --with-files >>"$HOME/people-pulse-backup.log" 2>&1
 # 01:30 copy the newest encrypted set to the bucket (settings in deploy/backup/bucket.env, mode 600)
 30 1 * * * /bin/bash /opt/apps/people-pulse/deploy/backup/copy-sets-to-bucket.sh >>"$HOME/people-pulse-backup.log" 2>&1
 # 01:45 check that the last copy worked and is under 36 hours old; exits 1 and e-mails otherwise
