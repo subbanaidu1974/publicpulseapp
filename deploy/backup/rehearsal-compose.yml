@@ -7,6 +7,7 @@ services:
     environment:
       NODE_ENV: staging
       CIVIC_ALLOW_DEMO: "1"
+      CIVIC_DEMO_PERSONAS: "1" # the synthetic sign-in of rehearsal-app.cjs; local host only, refused in production
       SERVE_BUILT: "1"
       CIVIC_DEV_MASTER_KEY: ${R_MASTER_KEY:?}
       CIVIC_BACKUP_KEY: ${R_BACKUP_KEY:?}
