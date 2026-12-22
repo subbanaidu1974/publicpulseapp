@@ -33,7 +33,7 @@ export default function OfficerApply() {
     if (!file) return setErr(c("c.off.errLetter"));
     setBusy(true);
     try {
-      const up = await issuesApi.uploadMedia(file);
+      const up = await issuesApi.uploadMedia(file, undefined, "officer_letter");
       const made = await officersApi.apply({ fullName: name.trim(), department: dept, designation: desig.trim(), email: email.trim(), jurisdiction: area.trim(), letterRef: up.ref });
       setMsg(made.email_confirmation === "failed" ? c("c.off.mailFailed") : c("c.off.sent")); setFile(null); setName(""); setEmail(""); setDesig(""); setArea(""); setOpen(false); reload();
     } catch (x) { setErr(c(x instanceof CivicApiError ? errKey(String((x.body as { code?: unknown }).code ?? "")) : "c.error")); } finally { setBusy(false); }

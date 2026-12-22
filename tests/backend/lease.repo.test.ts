@@ -58,9 +58,9 @@ function suite(label: string, make: () => Promise<{ a: Db; b: Db; done: () => Pr
     it("while the work runs the lease is renewed, so a second server cannot take a long job", () => on(async (a, b) => {
       let release!: () => void;
       const held = new Promise<void>((r) => { release = r; });
-      const first = runExclusive("long", { intervalMs: 0, ttlMs: 300, store: async () => a, owner: "a" }, () => held);
-      await new Promise((r) => setTimeout(r, 900)); // three lease times
-      expect((await runExclusive("long", { intervalMs: 0, ttlMs: 300, store: async () => b, owner: "b" }, () => 1)).ran).toBe(false);
+      const first = runExclusive("long", { intervalMs: 0, ttlMs: 1500, store: async () => a, owner: "a" }, () => held);
+      await new Promise((r) => setTimeout(r, 4500)); // three lease times; a lease this long survives a stall on a slow runner (300 ms did not on Windows CI)
+      expect((await runExclusive("long", { intervalMs: 0, ttlMs: 1500, store: async () => b, owner: "b" }, () => 1)).ran).toBe(false);
       release();
       expect((await first).ran).toBe(true);
     }));

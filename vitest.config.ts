@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
+    env: { RESIDENT_UPLOADS_ENABLED: "1" }, // the upload paths stay tested; tests/civic/uploads.off.test.ts covers the default (off)
     // The default 5 s is too short for the file-heavy store tests on the Windows runners (S-249: @E2E-89 timed out there).
     testTimeout: 20_000,
     // The MySQL suites create, migrate and drop a throw-away database in beforeEach/afterEach; on the Docker container that takes

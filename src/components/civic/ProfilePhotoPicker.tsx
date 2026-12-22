@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useResidentUploads } from "./useResidentUploads";
 import { CivicApiError } from "../../api/civic";
 import { profilePhotoApi } from "../../api/profilePhoto";
 import { ConvertError, reencodeToJpeg } from "../../lib/mediaConvert";
@@ -29,6 +30,7 @@ const AVATAR = { maxSide: 512, quality: 0.85, maxBytes: 300_000 };
  */
 export default function ProfilePhotoPicker({ mode, onDone }: { mode: "signup" | "manage"; onDone?: () => void }) {
   const { lang } = useT();
+  const uploads = useResidentUploads();
   const p = (k: string) => (lang === "te" ? TE[k] : EN[k]) ?? k;
   const [blob, setBlob] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -71,6 +73,19 @@ export default function ProfilePhotoPicker({ mode, onDone }: { mode: "signup" | 
   };
 
   const shown = preview ?? (mode === "manage" ? current : null);
+  // Uploads off: the sign-up step is only a way onward, and a photo saved earlier can still be seen and removed.
+  if (uploads === null) return null; // never show one set of buttons and then swap it: a keyboard user's focus would be lost
+  if (!uploads) {
+    if (mode === "signup") return <div data-testid="photo-signup"><Btn data-testid="photo-skip" onClick={() => onDone?.()}>{p("skip")}</Btn></div>;
+    if (!current) return <p className="text-sm" data-testid="photo-none" role={msg ? "status" : undefined}>{msg ?? p("none")}</p>;
+    return (
+      <div data-testid="photo-manage" className="space-y-3 border border-black p-3">
+        <img data-testid="photo-preview" src={current} alt={p("yours")} className="w-24 h-24 rounded-full border border-black object-cover" />
+        <Btn secondary data-testid="photo-remove" disabled={busy} onClick={remove}>{p("remove")}</Btn>
+        <ErrorNote msg={err} />
+      </div>
+    );
+  }
   return (
     <div data-testid={`photo-${mode}`} className="space-y-3 border border-black p-3">
       <h3 className="text-base font-bold">{mode === "signup" ? p("title") : p("yours")}</h3>

@@ -1,4 +1,5 @@
 import express, { Router } from "express";
+import { residentUploadsEnabled } from "./residentUploads";
 import type { NextFunction, Request, Response } from "express";
 import fs from "fs";
 import path from "path";
@@ -231,7 +232,7 @@ export function createApiRouter(data: Datasets, opts: { baseDir?: string } = {})
   });
 
   router.get("/data-status", (_req, res) => {
-    res.json({ demo, datasets: data.status });
+    res.json({ demo, datasets: data.status, residentUploads: residentUploadsEnabled() });
   });
 
   router.get("/states", (_req, res) => {

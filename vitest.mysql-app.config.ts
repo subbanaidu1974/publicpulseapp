@@ -13,6 +13,7 @@ export default defineConfig({
     include: ["tests/civic/**/*.test.ts", "tests/api/**/*.test.ts", "tests/server/**/*.test.ts"],
     exclude: Object.keys(EXCLUDED),
     environment: "node",
+    env: { RESIDENT_UPLOADS_ENABLED: "1" },
     globalSetup: ["tests/civic/mysqlapp/globalSetup.ts"],
     setupFiles: ["tests/civic/mysqlapp/setup.ts"],
     maxWorkers: MAX_WORKERS,

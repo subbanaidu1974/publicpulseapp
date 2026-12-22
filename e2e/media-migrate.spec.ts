@@ -25,7 +25,7 @@ test.beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-e2e-migrate-'));
   env = {
     CIVIC_DB: path.join(dir, 'civic.db'), CIVIC_MEDIA_DIR: path.join(dir, 'issues'), PHOTO_SUBMISSIONS_DIR: path.join(dir, 'photos'), CONSULT_AUDIO_DIR: path.join(dir, 'audio'),
-    MEDIA_STORE_DIR: path.join(dir, 'store'), MEDIA_DB: path.join(dir, 'content.db'), CIVIC_DEMO_PERSONAS: '1', CIVIC_DEMO_NEWS: '0', CIVIC_PREVIEW_SOURCES: '0', CIVIC_FEED_ALLOW_LOCAL: '1',
+    MEDIA_STORE_DIR: path.join(dir, 'store'), MEDIA_DB: path.join(dir, 'content.db'), CIVIC_DEMO_PERSONAS: '1', RESIDENT_UPLOADS_ENABLED: '1', CIVIC_DEMO_NEWS: '0', CIVIC_PREVIEW_SOURCES: '0', CIVIC_FEED_ALLOW_LOCAL: '1',
     PANCHAYAT_UNITS_DIR: path.resolve('e2e/fixtures/panchayat'), CIVIC_OFFICER_APPLY_PER_IP_HOUR: '100000',
   };
   server = await startServer(undefined, env);

@@ -3905,7 +3905,7 @@ paths:
       x-auth: "public"
       x-source: "server/api.ts"
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"datasets":{"type":"array","items":{"type":"object","properties":{"generatedAt":{"type":"string"},"name":{"type":"string"},"provenance":{"type":"string"},"rows":{"type":"integer"}},"required":["generatedAt","name","provenance","rows"],"additionalProperties":false}},"demo":{"type":"boolean"}},"required":["datasets","demo"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"datasets":{"type":"array","items":{"type":"object","properties":{"generatedAt":{"type":"string"},"name":{"type":"string"},"provenance":{"type":"string"},"rows":{"type":"integer"}},"required":["generatedAt","name","provenance","rows"],"additionalProperties":false}},"demo":{"type":"boolean"},"residentUploads":{"type":"boolean"}},"required":["datasets","demo","residentUploads"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/data-status/admin":
     get:

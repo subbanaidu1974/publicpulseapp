@@ -7,6 +7,7 @@ import { idempotent } from "../../http/idempotency";
 import { sendError } from "../../http/errors";
 import * as svc from "./service";
 import { MediaError, getMediaAsync, maxUploadBody, ownsMedia, parseMultipart, readMediaFile, storeMedia } from "./media";
+import { UPLOADS_OFF_MESSAGE, residentUploadsEnabled } from "../../residentUploads";
 import { storedOrLocal } from "../../media/serve";
 import * as pub from "./public";
 import * as cur from "./curation";
@@ -86,7 +87,11 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   // JSON {data_base64, mime}. Returns {ref: "media:<id>"} to pass as photo_ref / voice_ref when reporting.
   // NOTE: a global express.json() with a small limit mounted before this router rejects large JSON bodies first; raw and multipart are unaffected.
   const bodyLimit = () => maxUploadBody();
+  // With resident uploads off, the one thing still stored here is an officer applicant's letter (a photo; it cannot be attached to a report).
+  const officerLetter = (req: { query: Record<string, unknown> }) => req.query.purpose === "officer_letter";
+  const uploadsOff = () => new MediaError(403, UPLOADS_OFF_MESSAGE, { code: "uploads_disabled" });
   r.post("/media", auth,
+    (req, res, next) => { if (residentUploadsEnabled() || officerLetter(req)) return next(); wrap(() => { throw uploadsOff(); })(req, res, next); },
     (req, res, next) => express.json({ limit: bodyLimit() })(req, res, next),
     (req, res, next) => express.raw({ type: () => true, limit: bodyLimit() })(req, res, next),
     wrap((req, res) => {
@@ -103,7 +108,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
       }
       if (!data || !data.length) throw new MediaError(400, "no file in request");
       res.status(201);
-      return storeMedia(pid(req), data, mime, svc.clock.now());
+      return storeMedia(pid(req), data, mime, svc.clock.now(), residentUploadsEnabled() ? {} : { expectKind: "photo" });
     }),
     (err: any, _req: Request, res: Response, next: NextFunction) => {
       if (err?.type === "entity.too.large") return void res.status(413).json({ error: "upload too large" });
@@ -122,7 +127,7 @@ export function createIssuesRouter(auth: RequestHandler = requireAuth): Router {
   }));
 
   // S-265/S-277: report, me-too and confirm take an optional Idempotency-Key (a retry after a lost answer gets the saved answer, not a second report, me-too or vote).
-  r.post("/", auth, idempotent(), wrap(async (req, res) => { const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
+  r.post("/", auth, idempotent(), wrap(async (req, res) => { if (!residentUploadsEnabled() && (req.body?.photo_ref || req.body?.voice_ref)) throw uploadsOff(); const out = await svc.reportIssue(pid(req), req.body ?? {}); res.status(out.merged ? 200 : 201); return out; }));
   r.post("/:id/me-too", auth, idempotent(), wrap(req => svc.meToo(req.params.id, pid(req))));
   r.post("/:id/transition", auth, wrap(req => svc.transition(req.params.id, pid(req), req.body ?? {})));
   r.post("/:id/confirm", auth, idempotent(), wrap(req => svc.confirm(req.params.id, pid(req), String(req.body?.vote))));

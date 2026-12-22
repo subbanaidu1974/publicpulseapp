@@ -303,10 +303,10 @@ function toIssue(r: Raw): Issue {
 }
 
 /** Upload with progress (fetch has no upload progress, so XHR). Raw body with the real content type; resolves `media:<id>`. */
-function uploadMedia(blob: Blob, onProgress?: (frac: number) => void): Promise<{ ref: string }> {
+function uploadMedia(blob: Blob, onProgress?: (frac: number) => void, purpose?: "officer_letter"): Promise<{ ref: string }> {
   return new Promise((ok, bad) => {
     const x = new XMLHttpRequest();
-    x.open("POST", `${BASE}/issues/media`);
+    x.open("POST", `${BASE}/issues/media${purpose ? `?purpose=${purpose}` : ""}`);
     const tok = tokenStore.get();
     if (tok) x.setRequestHeader("authorization", `Bearer ${tok}`);
     x.setRequestHeader("content-type", blob.type || "application/octet-stream");
