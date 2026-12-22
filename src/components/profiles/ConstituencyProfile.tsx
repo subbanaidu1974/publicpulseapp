@@ -10,6 +10,7 @@ import type { Key } from "../../i18n";
 import { Bar, DemoBadge, ErrorBanner, Loading, partyColor } from "../ui";
 import BoundaryThumb from "./BoundaryThumb";
 import PhotoSubmitForm from "./PhotoSubmitForm";
+import { useResidentUploads } from "../civic/useResidentUploads";
 import { ByElectionsBlock } from "../analytics/blocks";
 import PanchayatSeat from "../analytics/PanchayatSeat";
 import { Section, Sources, Stat, num, pctText, useDisplayName } from "./common";
@@ -39,6 +40,7 @@ export default function ConstituencyProfile({ state, acNo, actions }: { state: S
   const prof = useApi<ConstituencyProfileData>(() => profiles.constituency(state, acNo), [state, acNo]);
   const member = useApi(() => profiles.member(state, acNo), [state, acNo]);
   const photos = useApi(() => fetchWinnerPhotos().catch(() => []), []);
+  const uploads = useResidentUploads();
   const paused = useApi(() => fetchPhotosPaused(state).catch(() => false), [state]);
   const na = t("cs.na");
 
@@ -116,7 +118,7 @@ export default function ConstituencyProfile({ state, acNo, actions }: { state: S
         </figure>
       )}
 
-      {latest && photos.data && !paused.data && <PhotoSubmitForm state={state} acNo={acNo} />}
+      {uploads && latest && photos.data && !paused.data && <PhotoSubmitForm state={state} acNo={acNo} />}
       {!photo && latest && photos.data && (
         <p data-testid="winner-photo-missing" className="text-[10px] text-slate-600 font-sans">{paused.data ? t("prof.photoPaused") : t("prof.photoMissing")}</p>
       )}

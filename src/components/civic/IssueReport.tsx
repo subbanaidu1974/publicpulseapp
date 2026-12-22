@@ -3,6 +3,7 @@ import { civicApi, type Village } from "../../api/civic";
 import { useCivicT } from "./civicText";
 import { glyphFor, useCategories } from "./categories";
 import { PhotoPicker, VoiceRecorder } from "./MediaPicker";
+import { useResidentUploads } from "./useResidentUploads";
 import { Btn, ErrorNote, Field, TextInput, inputCls, primaryBtnCls } from "./ui";
 import { useT } from "../../i18n";
 
@@ -13,6 +14,7 @@ export default function IssueReport({ onSent }: { onSent?: () => void }) {
   const c = useCivicT();
   const { lang } = useT();
   const { cats, label } = useCategories();
+  const uploads = useResidentUploads();
   const [category, setCategory] = useState<string>("water");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -69,8 +71,7 @@ export default function IssueReport({ onSent }: { onSent?: () => void }) {
       <Field id="ir-text" label={c("c.text")}>
         <textarea id="ir-text" data-testid="ir-text" className={inputCls} rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
-      <PhotoPicker onRef={setPhoto} />
-      <VoiceRecorder onRef={setVoice} />
+      {uploads && <><PhotoPicker onRef={setPhoto} /><VoiceRecorder onRef={setVoice} /></>}
       <div className="space-y-2" data-testid="gps-block">
         <p className="text-sm font-bold">{c("c.issue.gps")}</p>
         <p className="text-xs">{c("c.issue.gpsWhy")}</p>

@@ -12,6 +12,7 @@
  * file is stored; the file lives outside every served folder until approved. The page says plainly that no contact detail is shown.
  */
 import crypto from "node:crypto";
+import { UPLOADS_OFF_MESSAGE, residentUploadsEnabled } from "./residentUploads";
 import fs from "node:fs";
 import path from "node:path";
 import express, { Router } from "express";
@@ -142,7 +143,7 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
   const submitBurst = Number(process.env.PHOTO_SUBMIT_BURST) || (process.env.NODE_ENV === "production" ? 3 : 30);
   const limiter = rateLimiter({ burst: submitBurst, perSecond: 1 / 600, shared: sharedLimit("photo-submit", submitBurst, 1 / 600) }); // one limit across servers when a shared store is set (S-264)
 
-  router.post("/photos/submissions", limiter, express.raw({ type: ["image/jpeg", "image/png"], limit: MAX_BYTES + 1024 }), async (req: Request, res: Response) => {
+  router.post("/photos/submissions", (_req, res, next) => { if (residentUploadsEnabled()) return next(); err(res, 403, UPLOADS_OFF_MESSAGE, "uploads_disabled"); }, limiter, express.raw({ type: ["image/jpeg", "image/png"], limit: MAX_BYTES + 1024 }), async (req: Request, res: Response) => {
     let meta: Record<string, unknown>;
     try { meta = JSON.parse(Buffer.from(String(req.get("x-photo-meta") ?? ""), "base64").toString("utf8")); } catch { return err(res, 400, "The details were not readable", "bad_meta"); }
     if (str(meta.website, 100)) return void res.status(202).json({ ok: true }); // honeypot: pretend success so bots learn nothing

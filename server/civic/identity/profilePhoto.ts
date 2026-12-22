@@ -12,11 +12,12 @@
 import express, { Router } from "express";
 import { auditAsync, requireAuth } from "../core";
 import { MediaError, getMediaAsync, maxUploadBody, readMediaFile, profilePhotoIdAsync, removeProfilePhotoAsync, setProfilePhotoAsync, storeMedia } from "../issues/media";
+import { UPLOADS_OFF_MESSAGE, residentUploadsEnabled } from "../../residentUploads";
 import { storedOrLocal } from "../../media/serve";
 
 export function createProfilePhotoRouter(auth: express.RequestHandler = requireAuth): Router {
   const r = Router();
-  r.put("/photo", auth, (req, res, next) => express.raw({ type: () => true, limit: maxUploadBody() })(req, res, next), async (req, res, next) => {
+  r.put("/photo", auth, (req, res, next) => { if (residentUploadsEnabled()) return next(); res.status(403).json({ error: UPLOADS_OFF_MESSAGE, code: "uploads_disabled" }); }, (req, res, next) => express.raw({ type: () => true, limit: maxUploadBody() })(req, res, next), async (req, res, next) => {
     try {
       const data = Buffer.isBuffer(req.body) ? req.body : null;
       if (!data || !data.length) throw new MediaError(400, "no file in request");

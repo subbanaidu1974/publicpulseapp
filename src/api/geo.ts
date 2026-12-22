@@ -123,6 +123,11 @@ export function fetchPhotosPaused(state: StateCode): Promise<boolean> {
   return rawWinnerPhotos().then((r) => Boolean(r?.blackout?.[state]));
 }
 
+/** False unless the server keeps residents' files; the upload controls are shown only when it does. */
+export function fetchResidentUploads(): Promise<boolean> {
+  return cached("resident-uploads", async () => (await getJson<any>("/api/v1/data-status"))?.residentUploads === true);
+}
+
 /** S-199: free-licence photos of party heads (served from this site) with credit; only some parties have one. */
 export interface LeaderPhoto { party: string; name: string; role: string; file: string; author: string | null; licence: string; licenceUrl: string | null; source: string }
 export function fetchLeaderPhotos(): Promise<LeaderPhoto[]> {

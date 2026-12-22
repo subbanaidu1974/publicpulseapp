@@ -16,6 +16,7 @@ import { Router, json } from "express";
 import type { Request, Response } from "express";
 import { auditAsync, createSessionAsync, getSms } from "../core";
 import { MediaError, storeMedia, voiceMaxBytes } from "../issues/media";
+import { residentUploadsEnabled } from "../../residentUploads";
 import { IVR_CATEGORY_DIGITS, ivrCategoryPrompt } from "../issues/categories";
 import { defaultDialect, normalizeDialect, resolveAudio, ttsFallbackEnabled, type AudioFallback, type Dialect } from "./dialect";
 import { callStore, type Call, type CallStore, type IvrState } from "./callstore";
@@ -166,8 +167,9 @@ export function defaultDeps(): ChannelDeps {
       if (!who) throw new ChannelError(people.length === 0 || input.personId ? "not_registered" : "pin_required");
       const village = input.villageLgd ?? who.residence_unit;
       if (!village) throw new ChannelError("no_village");
-      let audioKey = input.audioKey;
-      if (input.recordingUrl) {
+      const keep = residentUploadsEnabled(); // off: the recording is neither fetched nor referred to
+      let audioKey = keep ? input.audioKey : undefined;
+      if (keep && input.recordingUrl) {
         // fetch the aggregator recording, then run it through the same intake as web uploads (size cap, content sniff, scan, encryption)
         const url = allowedRecordingUrl(input.recordingUrl);
         if (!url) throw new ChannelError("recording_rejected");
@@ -186,8 +188,8 @@ export function defaultDeps(): ChannelDeps {
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify({
           category: input.category, village_lgd: village,
-          description_en: input.text || `Voice note reported by phone (${input.category}). Audio: ${audioKey ?? "none"}`,
-          ...(audioKey?.startsWith("media:") ? { voice_ref: audioKey } : { photo_ref: audioKey }), // media refs are voice notes; legacy opaque keys keep the old field
+          description_en: input.text || (keep ? `Voice note reported by phone (${input.category}). Audio: ${audioKey ?? "none"}` : `Reported by phone (${input.category}). The recording is not kept.`),
+          ...(!audioKey ? {} : audioKey.startsWith("media:") ? { voice_ref: audioKey } : { photo_ref: audioKey }), // media refs are voice notes; legacy opaque keys keep the old field
         }),
       });
       if (!res.ok) throw new Error(`issues module responded ${res.status}`);
