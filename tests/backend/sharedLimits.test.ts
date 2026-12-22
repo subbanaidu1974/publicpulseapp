@@ -62,7 +62,7 @@ function suite(label: string, make: () => Promise<Store>): void {
         const stored = await rows();
         expect(stored.filter((r) => r.scope === "ivr-missed-phone")).toHaveLength(3);
         expect(stored.filter((r) => r.scope === "ivr-missed-budget")).toHaveLength(1);
-        expect(JSON.stringify(stored)).not.toMatch(/98765/);
+        expect(JSON.stringify(stored)).not.toMatch(/98765\d{5}/); // a whole phone number, not 5 digits: a random hex key_hash can hold "98765" by chance
       } finally { await a.close(); await b.close(); }
     });
 
