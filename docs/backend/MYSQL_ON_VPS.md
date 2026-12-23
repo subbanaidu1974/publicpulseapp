@@ -109,6 +109,8 @@ The dump and `mysql/secrets/backup.key` are on the same server. Copy both elsewh
 
 `mysql/backup-run.sh` runs `dump.sh`, reads the file back (decrypt, decompress, check that the dump reached its end), keeps the newest 14 and records the result. A systemd timer runs it daily at 20:30 UTC (02:00 in India). It is not installed by any deploy. After the switch, copy `deploy/mysql/` to the server again if it predates these files, then on the server as root (the units assume the app folder `/opt/apps/people-pulse`):
 
+**On the preview server (teluguvoter.com) since 2026-12-23, by the owner's choice:** the backup runs weekly, Sunday 23:00 US Eastern, so losing the server can lose up to 7 days of data (this replaces the earlier 24-hour target for this server). Set in `/etc/systemd/system/pp-mysql-backup.timer.d/weekly.conf`; `service.d/max-age.conf` deletes server copies older than 92 days; `/etc/people-pulse-backup.env` has `BACKUP_KEEP=30` and `BACKUP_MAX_AGE_HOURS=192`. In the bucket, `backups/mysql/` is deleted after 76 days, plus up to 14 days of version and soft-delete retention. `install-timers.sh` does not create these overrides.
+
 ```sh
 cd /opt/apps/people-pulse/deploy
 cp mysql/systemd/pp-mysql-backup.service mysql/systemd/pp-mysql-backup.timer mysql/systemd/pp-mysql-backup-failed.service /etc/systemd/system/
