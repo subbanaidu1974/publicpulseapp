@@ -11,8 +11,8 @@
 
 | Date | State | Route | Summary | File kept at |
 |---|---|---|---|---|
-| ____ | AP | Letter sent | | ____ |
-| ____ | TG | Letter sent | | ____ |
+| 2026-12-23 | AP | Letter sent by e-mail to ceo_andhrapradesh@eci.gov.in (owner approved) | Asked for the whole-state polling-station list and permission to reuse it. No reply yet; follow up 2027-01-05. | owner Gmail, Sent |
+| 2026-12-23 | TG | Letter sent by e-mail to ceo-telangana@eci.gov.in (owner approved) | Asked for the whole-state polling-station list and permission to reuse it. No reply yet; follow up 2027-01-05. | owner Gmail, Sent |
 
 ## When a list arrives
 1. File the reply and terms with the date. Check that reuse is allowed and what attribution is required.
