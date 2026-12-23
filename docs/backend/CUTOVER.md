@@ -15,9 +15,9 @@ Done and tested (tests/backend/cutover.test.ts, tags E2E-349 and E2E-350, agains
 
 Not done, and not claimed:
 
-- No server has been switched to MySQL. The application can run identity, issues, survey and audit on MySQL (`PP_<STORE>_STORE=data`, default off; [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md)); until then the MySQL databases `run` fills are a verified copy, not the live data.
-- No real data has been copied. Every number below comes from SYNTHETIC rows on one laptop and says nothing about production volumes or time.
-- Two rehearsals on a copy of the preview server's real backup were run on 2026-12-17 and came out clean (reports in `docs/decisions/s256-real-data-rehearsals/`). The first run found 580 cached news rows with a link over the 500 characters the MySQL column holds; the plan now names such values, and `npm run cutover -- prune-news --yes` removes them from the SQLite source (the rehearsal kit takes `--prune-news` for the copy). Still to be done: the data owner's signature on the reports, the window choice and the cutover.
+- The preview server (teluguvoter.com) was switched to MySQL on 2026-12-23 (about 27 s down; every table matched). No other server has been. The application can run identity, issues, survey and audit on MySQL (`PP_<STORE>_STORE=data`, default off; [MYSQL_ON_VPS.md](MYSQL_ON_VPS.md)); until then the MySQL databases `run` fills are a verified copy, not the live data.
+- The numbers at the end of this file come from SYNTHETIC rows on one laptop and say nothing about production volumes or time.
+- Two rehearsals on a copy of the preview server's real backup were run on 2026-12-17 and came out clean (reports in `docs/decisions/s256-real-data-rehearsals/`). The first run found 580 cached news rows with a link over the 500 characters the MySQL column holds; the plan now names such values, and `npm run cutover -- prune-news --yes` removes them from the SQLite source (the rehearsal kit takes `--prune-news` for the copy). The data owner signed two further rehearsals on 2026-12-23 and the preview server was switched the same day.
 - The copy and the digests page on the primary key (keyset paging, server/data/copy.ts; tests/backend/copyKeyset.test.ts, E2E-430 and E2E-431), so their time grows with the rows. A table without a primary key, or with a NULL in one, is still paged with OFFSET and takes quadratic time. No large copy has been timed: measure on a real copy before booking a window.
 
 ## Order of work
