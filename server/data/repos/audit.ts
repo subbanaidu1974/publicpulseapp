@@ -85,22 +85,20 @@ export class AuditStore {
   }
 
   /**
-   * The same check for a log without `audit_head`: the SQLite store the application writes today. The whole log is read in ONE statement and
-   * no transaction is opened, so the synchronous writer on the same handle is never caught inside one. Read-only.
+   * The same check for a log without `audit_head`: the SQLite store the application writes today. No transaction is opened, so the
+   * synchronous writer on the same handle is never caught inside one; the log only grows, so reading it page by page is safe. Read-only.
    */
   async verifyWithoutHead(anchors: AuditAnchor[] = []): Promise<AuditCheck> {
-    const all = await this.db.all<AuditLogRow>("SELECT * FROM audit_log ORDER BY seq ASC");
-    return (await this.verifyRows(this.db, anchors, all, true)).result;
+    return (await this.verifyRows(this.db, anchors, true)).result;
   }
 
   /**
-   * Checks the rows page by page, or exactly the `snapshot` rows when given. `frozen` is the SQLite copy left behind by the cutover: an erasure after
+   * Checks the rows page by page. `frozen` is the SQLite copy left behind by the cutover: an erasure after
    * the switch marks its rows `redacted = 2` (AUDIT_REDACTED_FROZEN), whose record is the `audit.redact` entry of the live log, not of this file.
    */
-  private async verifyRows(t: Db, anchors: AuditAnchor[], snapshot?: AuditLogRow[], frozen = false): Promise<{ result: AuditCheck; last: string }> {
+  private async verifyRows(t: Db, anchors: AuditAnchor[], frozen = false): Promise<{ result: AuditCheck; last: string }> {
     const redactedSeqs = new Set<number>();
-    const records = snapshot ? snapshot.filter((r) => r.action === "audit.redact" && !Number(r.redacted))
-      : await t.all<{ meta: string }>("SELECT meta FROM audit_log WHERE action = 'audit.redact' AND redacted = 0");
+    const records = await t.all<{ meta: string }>("SELECT meta FROM audit_log WHERE action = 'audit.redact' AND redacted = 0");
     for (const r of records) {
       try { for (const s of (JSON.parse(r.meta) as { seqs?: number[] }).seqs ?? []) redactedSeqs.add(s); } catch { /* the digest check below catches it */ }
     }
@@ -109,8 +107,8 @@ export class AuditStore {
     let prev = AUDIT_GENESIS;
     let n = 0;
     const bad = (result: AuditCheck) => ({ result, last: prev });
-    for (let page = 0; ; page++) {
-      const rows = snapshot ? (page ? [] : snapshot) : await t.all<AuditLogRow>(`SELECT * FROM audit_log WHERE seq > ? ORDER BY seq ASC LIMIT ${PAGE}`, [n]);
+    for (;;) {
+      const rows = await t.all<AuditLogRow>(`SELECT * FROM audit_log WHERE seq > ? ORDER BY seq ASC LIMIT ${PAGE}`, [n]);
       if (!rows.length) break;
       for (const raw of rows) {
         const r = { ...raw, seq: Number(raw.seq), redacted: Number(raw.redacted) };

@@ -720,35 +720,37 @@ export function verifyAuditChain(): AuditVerification {
   if (auditWriter) throw new Error("the audit log has moved to the data layer (useAuditWriter): use verifyAuditChainAsync");
   const d = getStore("audit");
   const k = getKeys();
-  const rows = d.prepare("SELECT * FROM audit_log ORDER BY seq ASC").all() as unknown as {
-    seq: number; ts: string; actor: string; action: string; object: string; meta: string; actor_d: string; object_d: string; meta_d: string;
-    redacted: number; prev_hash: string; hash: string;
-  }[];
+  // Read in pages: the log grows without limit, and loading it whole ran the server out of memory (live, 2026-12-23, ~159,000 rows).
+  type Row = { seq: number; ts: string; actor: string; action: string; object: string; meta: string; actor_d: string; object_d: string; meta_d: string; redacted: number; prev_hash: string; hash: string };
   const redactedSeqs = new Set<number>();
-  for (const r of rows) {
-    if (r.action === "audit.redact" && !r.redacted) {
-      try { for (const s of (JSON.parse(r.meta) as { seqs?: number[] }).seqs ?? []) redactedSeqs.add(s); } catch { /* digest check below catches it */ }
-    }
+  for (const r of d.prepare("SELECT meta FROM audit_log WHERE action = 'audit.redact' AND redacted = 0").all() as unknown as { meta: string }[]) {
+    try { for (const s of (JSON.parse(r.meta) as { seqs?: number[] }).seqs ?? []) redactedSeqs.add(s); } catch { /* digest check below catches it */ }
   }
+  const anchors = getAnchorSink().list();
+  const wanted = new Set(anchors.map((a) => a.seq));
+  const anchored = new Map<number, string>();
+  const page = d.prepare("SELECT * FROM audit_log WHERE seq > ? ORDER BY seq ASC LIMIT 2000");
   let prev = GENESIS;
   let n = 0;
-  for (const r of rows) {
-    n++;
-    if (r.seq !== n) return { ok: false, checked: n - 1, brokenAt: n, reason: "sequence gap (row deleted or inserted)" };
-    if (r.prev_hash !== prev) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "prev_hash mismatch" };
-    if (rowHash(prev, r) !== r.hash) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row hash mismatch" };
-    if (r.redacted === AUDIT_REDACTED_FROZEN) {
-      // blanked after the log moved to the data layer; its record is in the live log (redactFrozenAuditFor)
-    } else if (r.redacted) {
-      if (!redactedSeqs.has(r.seq)) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row marked redacted without an audit.redact record" };
-    } else if (k.hmac("audit", r.actor) !== r.actor_d || k.hmac("audit", r.object) !== r.object_d || k.hmac("audit", r.meta) !== r.meta_d) {
-      return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row content does not match its digest (edited)" };
+  for (let rows = page.all(Number.MIN_SAFE_INTEGER) as unknown as Row[]; rows.length; rows = page.all(rows[rows.length - 1].seq) as unknown as Row[]) {
+    for (const r of rows) {
+      n++;
+      if (r.seq !== n) return { ok: false, checked: n - 1, brokenAt: n, reason: "sequence gap (row deleted or inserted)" };
+      if (r.prev_hash !== prev) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "prev_hash mismatch" };
+      if (rowHash(prev, r) !== r.hash) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row hash mismatch" };
+      if (r.redacted === AUDIT_REDACTED_FROZEN) {
+        // blanked after the log moved to the data layer; its record is in the live log (redactFrozenAuditFor)
+      } else if (r.redacted) {
+        if (!redactedSeqs.has(r.seq)) return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row marked redacted without an audit.redact record" };
+      } else if (k.hmac("audit", r.actor) !== r.actor_d || k.hmac("audit", r.object) !== r.object_d || k.hmac("audit", r.meta) !== r.meta_d) {
+        return { ok: false, checked: n - 1, brokenAt: r.seq, reason: "row content does not match its digest (edited)" };
+      }
+      if (wanted.has(r.seq)) anchored.set(r.seq, r.hash);
+      prev = r.hash;
     }
-    prev = r.hash;
   }
-  const bySeq = new Map(rows.map((r) => [r.seq, r.hash]));
-  for (const a of getAnchorSink().list()) {
-    if (bySeq.get(a.seq) !== a.hash) return { ok: false, checked: n, anchorMismatch: a.seq, reason: "external anchor does not match chain" };
+  for (const a of anchors) {
+    if (anchored.get(a.seq) !== a.hash) return { ok: false, checked: n, anchorMismatch: a.seq, reason: "external anchor does not match chain" };
   }
   return { ok: true, checked: n };
 }
