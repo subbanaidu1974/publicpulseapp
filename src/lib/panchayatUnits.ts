@@ -39,7 +39,7 @@ export function buildDirectory(lgd: LgdFile, pairs: { district: string; mandal: 
   const push = (m: Map<string, string[]>, k: string, v: string) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
   for (const g of lgd.gps) {
     const code = String(g[0]); const m = mand.get(String(g[3]));
-    // No derived mandal (many panchayats): findable by code only, because there is no district to match a name within.
+    // No derived mandal: findable by code only, because there is no district to match a name within.
     if (!m) { byLgd.set(code, { name: String(g[1]), nameTe: String(g[2] ?? ""), mandal: "", district: "" }); continue; }
     byLgd.set(code, { name: String(g[1]), nameTe: String(g[2] ?? ""), mandal: m.name, district: m.district });
     push(byName, `${norm(m.district)}|${norm(m.name)}|${norm(String(g[1]))}`, code);

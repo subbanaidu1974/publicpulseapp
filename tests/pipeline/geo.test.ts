@@ -189,6 +189,11 @@ describe("@E2E-95 LGD mapper (S-80)", () => {
     expect(teluguOrEmpty("abc")).toBe("");
     expect(JSON.stringify(tg)).not.toMatch(/ward_/); // rural wards are not carried
   });
+  it("gives every panchayat of a village its mandal, not only the first one listed", () => {
+    const second = { local_body_code: "901", local_body_name: "Alpha Thanda", local_body_name_local: "", local_body_type_name: "Grama Panchayat", state_code: "36" };
+    const tg = buildLgdState(T({ priLocalBodies: [...T().priLocalBodies, second] }), "TG", SRC);
+    expect(tg.gps.map(g => [g[0], g[3]])).toEqual([["900", "4305"], ["901", "4305"]]);
+  });
   it("maps AC numbers: TG as is, AP minus 119", () => {
     expect([acNoFromEci("TG", 7), acNoFromEci("AP", 120), eciFromAcNo("AP", 1), eciFromAcNo("TG", 9)]).toEqual([7, 1, 120, 9]);
   });
