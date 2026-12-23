@@ -1,4 +1,33 @@
 {
   "schema": 1,
-  "approvals": []
+  "approvals": [
+    {
+      "id": "tg-gp-2019",
+      "state": "TG",
+      "sha256": "3db23744c465ea5e5c608bd54529c3780ae80edb1206506c5651f5483ac08eaa",
+      "url": "https://github.com/in-rolls/local_elections_telangana",
+      "publisher": "Telangana State Election Commission pages, compiled by in-rolls/local_elections_telangana",
+      "licenceKey": "tsec-website",
+      "licence": "Telangana SEC website copyright policy",
+      "terms": "Free reproduction, accurate, not misleading, source credited; third-party material excluded",
+      "quality": "secondary",
+      "approvedBy": "Subba Naidu Kesineni (owner; approved in chat)",
+      "approvedOn": "2026-12-23",
+      "retrieved": "2026-12-23"
+    },
+    {
+      "id": "tg-gp-2025",
+      "state": "TG",
+      "sha256": "890a24139322028c5be11be6a24a698a63f94b3b135be3a76750d2b1b4cba613",
+      "url": "https://github.com/in-rolls/local_elections_telangana",
+      "publisher": "Telangana State Election Commission pages, compiled by in-rolls/local_elections_telangana",
+      "licenceKey": "tsec-website",
+      "licence": "Telangana SEC website copyright policy",
+      "terms": "Free reproduction, accurate, not misleading, source credited; third-party material excluded",
+      "quality": "secondary",
+      "approvedBy": "Subba Naidu Kesineni (owner; approved in chat)",
+      "approvedOn": "2026-12-23",
+      "retrieved": "2026-12-23"
+    }
+  ]
 }

@@ -33,6 +33,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/data/schema/*.mysql.sql ./dist/scripts/
 COPY --from=build /app/data/generated ./data/generated
 COPY --from=build /app/data/civic ./data/civic
+# Party, alliance, by-election, office-holder and panchayat reference files: without them those pages answer "not loaded".
+COPY --from=build /app/data/reference ./data/reference
 # The /api-docs page (API_DOCS_ENABLED=1, S-309) reads the OpenAPI and route inventory files; without them it answers 503.
 COPY --from=build /app/docs/backend ./docs/backend
 COPY package.json ./

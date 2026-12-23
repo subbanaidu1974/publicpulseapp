@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validatePanchayatFile } from "../../src/lib/panchayat";
 import type { PanchayatFile } from "../../src/lib/panchayat";
-import { buildDirectory, joinUnits, norm, rollup, trends } from "../../src/lib/panchayatUnits";
+import { reservationRows, buildDirectory, joinUnits, norm, rollup, trends } from "../../src/lib/panchayatUnits";
 import type { LgdFile } from "../../src/lib/panchayatUnits";
 
 const rd = (p: string) => JSON.parse(readFileSync(resolve(__dirname, "../..", p), "utf8"));
@@ -82,7 +82,7 @@ describe("@E2E-214 panchayat unit matching, roll-ups and trends", () => {
 });
 
 describe("@E2E-215 sample data can never ship", () => {
-  it("no unit-level file exists in data/reference/panchayat yet, and none that exists is marked as a fixture", () => {
+  it("no file in data/reference/panchayat is a sample, and unit rows exist only for Telangana, which the owner approved", () => {
     const dir = resolve(__dirname, "../../data/reference/panchayat");
     expect(existsSync(dir)).toBe(true);
     for (const n of readdirSync(dir)) {
@@ -90,7 +90,6 @@ describe("@E2E-215 sample data can never ship", () => {
       expect(j.fixture, n).not.toBe(true);
       expect(String(j.source?.publisher ?? ""), n).not.toMatch(/SAMPLE/);
     }
-    expect(existsSync(resolve(dir, "units-TG.json"))).toBe(false);
     expect(existsSync(resolve(dir, "units-AP.json"))).toBe(false);
   });
   it("the server refuses a fixture file unless it was started with the test directory", () => {
@@ -101,5 +100,14 @@ describe("@E2E-215 sample data can never ship", () => {
   it("the sample files live only under e2e/fixtures and carry invented winners", () => {
     const f = fixture();
     for (const e of f.elections) for (const u of e.units ?? []) expect(u.winner?.name ?? "SAMPLE", u.name).toMatch(/^SAMPLE WINNER/);
+  });
+});
+
+describe("a figure the source does not state is unknown, never zero", () => {
+  const unit = (name: string, unopposed?: boolean) => ({ name, district: "D", mandal: "M", posts: 1, ...(unopposed === undefined ? {} : { unopposed }), id: name, match: "none" as const, nameTe: null, matchedLgd: null, lgdDistrict: null, lgdMandal: null });
+  it("leaves uncontested figures null when no unit says, and counts only the units that do", () => {
+    expect(rollup([unit("a"), unit("b")], "district")[0]).toMatchObject({ unopposed: null, unopposedPct: null });
+    expect(reservationRows([unit("a")])[0]).toMatchObject({ unopposed: null, unopposedPct: null });
+    expect(rollup([unit("a", true), unit("b", false), unit("c")], "district")[0]).toMatchObject({ units: 3, unopposed: 1, unopposedPct: 50 });
   });
 });

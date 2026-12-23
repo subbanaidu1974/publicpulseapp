@@ -41,7 +41,7 @@ describe("@E2E-383 reservation as stated, cycle by cycle, with each cycle's sour
   ];
 
   it("counts by category in a fixed order, keeps unstated apart and never assumes unreserved", () => {
-    expect(reservationRows(units).map((r) => [r.category, r.units, r.unopposed, r.meanTurnoutPct])).toEqual([["SC", 2, 1, 80], ["GEN", 1, 0, 70], ["none", 2, 0, null]]);
+    expect(reservationRows(units).map((r) => [r.category, r.units, r.unopposed, r.meanTurnoutPct])).toEqual([["SC", 2, 1, 80], ["GEN", 1, null, 70], ["none", 2, null, null]]);
     expect(womenCount(units)).toEqual({ reserved: 2, notReserved: 1, notStated: 2 });
   });
 
