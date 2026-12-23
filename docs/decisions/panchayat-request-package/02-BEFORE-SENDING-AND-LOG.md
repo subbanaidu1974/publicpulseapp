@@ -14,7 +14,7 @@
 
 | Date | State | Route (terms read, letter, RTI) | Summary | File kept at |
 |---|---|---|---|---|
-| ____ | AP | ____ | ____ | ____ |
+| 2026-12-23 | AP | letter, by e-mail to sec-ap@nic.in (owner approved; sent from the owner mailbox) | Asked permission to reuse 2013, 2014 and 2021 results, the files and a credit line. No reply yet; follow up 2027-01-05. | owner Gmail, Sent |
 | 2026-12-23 | TG | terms read (archived copy) | Reuse free with credit; approved by owner | link above |
 
 ## When permission or files arrive
