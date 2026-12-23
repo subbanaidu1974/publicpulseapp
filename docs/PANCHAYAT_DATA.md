@@ -159,7 +159,7 @@ $env:PANCHAYAT_UNITS_DIR = (Resolve-Path e2e/fixtures/panchayat).Path; npm run d
 
 ## Native review
 
-The Telugu text on the panchayat screens is machine-drafted and has not been read by a native speaker (story S-218). To make that review easy:
+The Telugu text on the panchayat screens was machine-drafted and reviewed on 2026-12-23 (story S-218; the reviewed sheet is `docs/data/panchayat-telugu-reviewed-2026-12-23.csv`). Wording added or changed later is unreviewed. To review it:
 
 1. `npx tsx scripts/panchayat-telugu-review.ts` lists every English and Telugu string pair used by the panchayat screens and writes `docs/data/panchayat-telugu-review.csv` (opens in Excel with Telugu intact) and `docs/data/panchayat-telugu-review.md` (the same table for reading). Run it again after any wording change; a test fails if the committed CSV is out of date.
 2. The reviewer opens the CSV and reads the columns key, where it appears, English and Telugu (machine-drafted). In every row they type the final Telugu in "Reviewer's Telugu": where the draft is right they copy it in, where it is wrong or unnatural they correct it, and they may add a reason in "Notes". Keep any `{n}` or similar placeholder exactly as written.
