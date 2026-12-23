@@ -3509,7 +3509,7 @@
       "epic": "Backend",
       "title": "Object storage decision and provisioning: provider, region, buckets (private and public), CDN, keys, lifecycle and versioning",
       "agent": "-",
-      "status": "blocked",
+      "status": "retired",
       "tests": [
         "E2E-532",
         "E2E-533",
@@ -3519,7 +3519,7 @@
       "priority": "P0",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: lifecycle rules also written in the Google Cloud Storage form, quarantine-area rules, provisioning checklist; tested on the generated documents only. The GCS rules are written from general knowledge and are UNPROVEN until run on a real bucket. No account, no cloud command was run. Still missing: the owner creates the cloud account and billing, approves the cost, takes counsel's view on where personal files are held, keys on the server, the CDN choice. || 2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
+      "notes": "RETIRED 2026-12-23 (owner's decision): resident uploads are not stored (2026-12-22), so no object storage for uploads is needed. NOT completed: no app storage key, no budget figure, no public bucket or CDN. One private bucket exists (Mumbai) and holds the server backups. Officer verification letters and staff consultation audio can still be stored on the server. STILL OPEN: counsel's view on where personal data is held, which also covers the backups. Reopen if uploads are allowed again. Kept for history; excluded from the completion percentage. || 2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: lifecycle rules also written in the Google Cloud Storage form, quarantine-area rules, provisioning checklist; tested on the generated documents only. The GCS rules are written from general knowledge and are UNPROVEN until run on a real bucket. No account, no cloud command was run. Still missing: the owner creates the cloud account and billing, approves the cost, takes counsel's view on where personal files are held, keys on the server, the CDN choice. || 2026-12-14 WAVE 8: Cloud account, billing, bucket, keys and CDN choice. The bucket script is proven on MinIO only and its lifecycle format is not expected to work on Google Cloud Storage. || RECORDED 2026-12-08 in docs/backend/DECISIONS.md: Google Cloud Storage (S3-compatible mode), private bucket only, users photos only and no media files; staging keeps the local folder on the VPS until launch; bucket rules accepted as proposed. Open: budget, counsel on where personal files are held, whether consultation audio and photo submissions go in the bucket, nothing provisioned. || DESIGN ONLY 2026-11-26, not started. Size M. Options in docs/backend/MEDIA_STORAGE.md; relates to S-233. Needs the owner's choice and a cost ceiling; verify current prices first. See docs/backend/."
     },
     {
       "id": "S-258",
@@ -3542,7 +3542,7 @@
       "epic": "Backend",
       "title": "Move existing local files (encrypted photos, photo submissions, consultation audio) to object storage with verification and a rollback window",
       "agent": "claude",
-      "status": "blocked",
+      "status": "retired",
       "tests": [
         "E2E-397",
         "E2E-540",
@@ -3553,7 +3553,7 @@
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: an interrupted move resumes with the right counts and checksums (E2E-540, 541), a timed rehearsal on invented files against the local MinIO, an operator run sheet with the rollback window left blank. Browser spec E2E-543 (e2e/media-migrate.spec.ts) passed in QA 2's run (qa2/media-migrate, SYNTHETIC files, local stand-in store). Still missing: a real bucket and the owner's approval of the production run and the rollback window. || 2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
+      "notes": "RETIRED 2026-12-23 (owner's decision, with S-257): resident uploads are not stored, and the server backup that day found no photo or recording files to move. NOT completed: never run on real files or the real bucket, no rollback window chosen. The move tool stays in the code. Reopen if uploads are allowed again. Kept for history; excluded from the completion percentage. || 2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: an interrupted move resumes with the right counts and checksums (E2E-540, 541), a timed rehearsal on invented files against the local MinIO, an operator run sheet with the rollback window left blank. Browser spec E2E-543 (e2e/media-migrate.spec.ts) passed in QA 2's run (qa2/media-migrate, SYNTHETIC files, local stand-in store). Still missing: a real bucket and the owner's approval of the production run and the rollback window. || 2026-12-14 WAVE 8: A run on the server's real files, then the rollback window. || 2026-12-14 WAVE 7: migrated files served from the store; finalize step built. Needs a run on real files and a rollback window. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): npm run media:migrate: dry run, decrypt check, copy with read-back, counts and checksums, rollback, local copies kept. Tested on synthetic files only; never run on real data or a real store. || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. Dry run, then real run; counts and checksums; local copy kept for the window. Needs S-258 and S-251. See docs/backend/."
     },
     {
       "id": "S-260",
@@ -3576,7 +3576,7 @@
       "epic": "Backend",
       "title": "CDN, signed URLs, cache rules, CSP hosts for media, per-purpose caps, budget alerts and a monthly cost report",
       "agent": "claude",
-      "status": "blocked",
+      "status": "retired",
       "tests": [
         "E2E-398",
         "E2E-548",
@@ -3586,7 +3586,7 @@
       "priority": "P1",
       "wave": "B2",
       "source": "user request 2026-11-26 (backend roadmap; design only, wait for the owner's call to start)",
-      "notes": "2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: example price file with every price and budget blank (server/media/media-prices.example.env), cost report and budget alert tested with prices named TEST VALUES, signed-link expiry and cache headers through the local nginx image (skipped without docker). No admin screen exists, so there is no browser spec or video. Still missing: a CDN account, a monthly budget and the provider's real prices. || 2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
+      "notes": "RETIRED 2026-12-23 (owner's decision, with S-257): no media files are stored in the cloud, so there is no CDN or media bucket. NOT completed: no CDN account, no budget, no provider prices. The code stays. Reopen if uploads or media storage are wanted. Kept for history; excluded from the completion percentage. || 2026-12-15 WAVE 9 (integration branch claude/wave9-integration, not merged to main, nothing pushed; decisions in docs/decisions/WAVE9_DECISIONS.md): Built: example price file with every price and budget blank (server/media/media-prices.example.env), cost report and budget alert tested with prices named TEST VALUES, signed-link expiry and cache headers through the local nginx image (skipped without docker). No admin screen exists, so there is no browser spec or video. Still missing: a CDN account, a monthly budget and the provider's real prices. || 2026-12-14 WAVE 8: CDN account, budget and provider prices. || WAVE 1 INTEGRATED 2026-12-05 (stories/integration, local only, nothing pushed, CI has never run): Signed cacheable links, immutable content-hash keys, CSP media host from MEDIA_PUBLIC_BASE_URL, usage report and budget alerts (prices and budgets are inputs, 'not set' by default). Open: a CDN and provider prices (S-257). || EARLIER: DESIGN ONLY 2026-11-26, not started. Size M. NOT in scope: a CDN contract beyond the owner's choice. See docs/backend/."
     },
     {
       "id": "S-262",
