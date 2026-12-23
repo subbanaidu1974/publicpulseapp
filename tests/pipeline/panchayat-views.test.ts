@@ -117,8 +117,10 @@ describe("@E2E-385 mandals and panchayats of a constituency", () => {
 });
 
 describe("@E2E-386 place matching report", () => {
-  const dir = buildDirectory(lgd);
-  const orphan = lgd.gps.find((g) => !g[3])!;
+  // The directory now gives every panchayat a mandal, so the case without one is made here by blanking one.
+  const orphan = [...lgd.gps[0].slice(0, 3), ""];
+  const withOrphan = { ...lgd, gps: [orphan, ...lgd.gps.slice(1)] };
+  const dir = buildDirectory(withOrphan);
   const code = String(orphan[0]), name = String(orphan[1]);
 
   it("a panchayat the directory lists without a mandal matches by code when the name agrees, and never by name alone", () => {
@@ -132,7 +134,7 @@ describe("@E2E-386 place matching report", () => {
     const r = joinUnits([unit(name, { lgdCode: code }), unit(name, { lgdCode: code })], "gp", dir);
     expect(r.units.map((u) => u.match)).toEqual(["conflict", "conflict"]);
     expect(r.stats).toMatchObject({ byCode: 0, codeNoMandal: 0, conflicts: 2 });
-    const report = matchReport({ state: "TG", source: SRC, elections: [election("a", 2025, [unit(name, { lgdCode: code }), unit(name, { lgdCode: code }), unit("X", { lgdCode: code })])] }, "TG", lgd);
+    const report = matchReport({ state: "TG", source: SRC, elections: [election("a", 2025, [unit(name, { lgdCode: code }), unit(name, { lgdCode: code }), unit("X", { lgdCode: code })])] }, "TG", withOrphan);
     expect(report.elections[0].conflicts.map((c) => c.reason)).toEqual([expect.stringMatching(/another row/), expect.stringMatching(/another row/), expect.stringMatching(/the name differs/)]);
   });
 

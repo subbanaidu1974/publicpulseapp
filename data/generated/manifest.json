@@ -267,10 +267,10 @@
     {
       "id": "geo-lgd-AP",
       "path": "data/generated/geo/lgd-AP.json",
-      "bytes": 2131347,
-      "sha256": "5c665139c7540e170ee3627e9f1a7055b44613223ee4cb135a30dcf383f777d4",
+      "bytes": 2108786,
+      "sha256": "c1d39ae6a81e96245aef63e455a12884200eabf2a241a0949a8f5544c93d6404",
       "rows": 28,
-      "asOf": "2026-11-22",
+      "asOf": "2026-12-08",
       "provenance": "unknown",
       "demo": false,
       "sources": [
@@ -285,10 +285,10 @@
     {
       "id": "geo-lgd-TG",
       "path": "data/generated/geo/lgd-TG.json",
-      "bytes": 1983708,
-      "sha256": "4bfdbf9410d8c34b3430a58e4f4f81ea74a7f3f2601c1fad1ea83d48b1fe1707",
+      "bytes": 1981247,
+      "sha256": "8aab6ba35a2a1c7d4a900d016f050d7ac5444e120d2328482ee6cf31b2bb252f",
       "rows": 33,
-      "asOf": "2026-11-22",
+      "asOf": "2026-12-08",
       "provenance": "unknown",
       "demo": false,
       "sources": [

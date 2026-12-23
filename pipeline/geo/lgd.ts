@@ -70,9 +70,16 @@ export function buildLgdState(t: LgdTables, state: StateCode, sources: Record<st
   villages.sort(byNum);
   if (dropped) notes.push(`${dropped} uninhabited/forest villages with no AC mapping were dropped`);
 
-  // GPs: pri_local_bodies type 3 (Grama Panchayat); mandal derived from member villages.
-  const mandalOfGp = new Map<string, Map<string, number>>();
-  for (const v of villages) { if (!v[7]) continue; const m = mandalOfGp.get(String(v[7])) ?? new Map(); m.set(String(v[3]), (m.get(String(v[3])) ?? 0) + 1); mandalOfGp.set(String(v[7]), m); }
+  // GPs: pri_local_bodies type 3 (Grama Panchayat); mandal derived from member villages. A village can belong to several panchayats, so every
+  // villages_by_blocks row counts here; keeping one row per village left thousands of panchayats without a mandal.
+  const mandalOfVillage = new Map(villages.map(v => [String(v[0]), String(v[3])]));
+  const mandalOfGp = new Map<string, Map<string, number>>(), counted = new Set<string>();
+  for (const r of t.villagesByBlocks.filter(mine)) {
+    const v = s(r.village_code), g = s(r.local_body_code), mandal = mandalOfVillage.get(v);
+    if (!g || !mandal || counted.has(`${g}|${v}`)) continue;
+    counted.add(`${g}|${v}`);
+    const m = mandalOfGp.get(g) ?? new Map(); m.set(mandal, (m.get(mandal) ?? 0) + 1); mandalOfGp.set(g, m);
+  }
   const topKey = (m?: Map<string, number>) => (m ? [...m].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))[0][0] : "");
   const gps = t.priLocalBodies.filter(mine).filter(r => s(r.local_body_type_name) === "Grama Panchayat")
     .map(r => [s(r.local_body_code), s(r.local_body_name), teluguOrEmpty(r.local_body_name_local), topKey(mandalOfGp.get(s(r.local_body_code)))]).sort(byNum);

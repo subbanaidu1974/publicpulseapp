@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "state": "TG",
- "lgdAsOf": "2026-11-22",
+ "lgdAsOf": "2026-12-08",
  "rule": "A source mandal is paired when at least 5 and 50% of its village names are in one directory mandal and fewer than half as many in any other.",
  "pairs": [
   {
@@ -9,7 +9,7 @@
    "mandal": "Bazarhathnoor",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Bazarhatnoor",
-   "shared": 24,
+   "shared": 29,
    "of": 36,
    "nextBest": 2
   },
@@ -18,7 +18,7 @@
    "mandal": "Bheempoor",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Bheempur",
-   "shared": 14,
+   "shared": 24,
    "of": 26,
    "nextBest": 2
   },
@@ -27,7 +27,7 @@
    "mandal": "ECHODA",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Ichoda",
-   "shared": 25,
+   "shared": 29,
    "of": 33,
    "nextBest": 2
   },
@@ -36,7 +36,7 @@
    "mandal": "Gudihathnur",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Gudihatnoor",
-   "shared": 13,
+   "shared": 22,
    "of": 26,
    "nextBest": 2
   },
@@ -45,7 +45,7 @@
    "mandal": "INDERVELLY",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Inderavelly",
-   "shared": 21,
+   "shared": 27,
    "of": 29,
    "nextBest": 3
   },
@@ -54,8 +54,35 @@
    "mandal": "Utnur",
    "lgdDistrict": "Adilabad",
    "lgdMandal": "Utnoor",
-   "shared": 19,
+   "shared": 27,
    "of": 36,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Allapalli",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Allapalli",
+   "shared": 11,
+   "of": 12,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Annapureddipalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Annapureddypalli",
+   "shared": 8,
+   "of": 10,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Aswapuram",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Aswapuram",
+   "shared": 20,
+   "of": 24,
    "nextBest": 2
   },
   {
@@ -63,8 +90,17 @@
    "mandal": "Aswaraopeta",
    "lgdDistrict": "Bhadradri Kothagudem",
    "lgdMandal": "Aswaraopeta",
-   "shared": 16,
+   "shared": 26,
    "of": 30,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Burgampadu",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Burgampahad",
+   "shared": 15,
+   "of": 17,
    "nextBest": 1
   },
   {
@@ -72,7 +108,7 @@
    "mandal": "Chandrugonda",
    "lgdDistrict": "Bhadradri Kothagudem",
    "lgdMandal": "Chandrugonda",
-   "shared": 9,
+   "shared": 11,
    "of": 14,
    "nextBest": 1
   },
@@ -81,8 +117,26 @@
    "mandal": "Cherla",
    "lgdDistrict": "Bhadradri Kothagudem",
    "lgdMandal": "Cherla",
-   "shared": 14,
+   "shared": 20,
    "of": 26,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Chunchupally",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Chunchupalli",
+   "shared": 15,
+   "of": 18,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Dammapeta",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Dammapeta",
+   "shared": 22,
+   "of": 31,
    "nextBest": 1
   },
   {
@@ -90,7 +144,7 @@
    "mandal": "Dummugudem",
    "lgdDistrict": "Bhadradri Kothagudem",
    "lgdMandal": "Dummugudem",
-   "shared": 30,
+   "shared": 35,
    "of": 37,
    "nextBest": 2
   },
@@ -99,17 +153,179 @@
    "mandal": "Gundala",
    "lgdDistrict": "Bhadradri Kothagudem",
    "lgdMandal": "Gundala",
-   "shared": 8,
+   "shared": 10,
    "of": 11,
    "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Julurpad",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Julurpadu",
+   "shared": 21,
+   "of": 24,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Laxmidevipalli",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Laxmidevipalli",
+   "shared": 28,
+   "of": 31,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Manuguru",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Manuguru",
+   "shared": 8,
+   "of": 14,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Mulakalapalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Mulkalapally",
+   "shared": 17,
+   "of": 20,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Palawancha",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Palvoncha",
+   "shared": 24,
+   "of": 33,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Pinapaka",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Pinapaka",
+   "shared": 21,
+   "of": 23,
+   "nextBest": 3
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Sujathanagar",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Sujathanagar",
+   "shared": 13,
+   "of": 20,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Tekulapalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Tekulapalli",
+   "shared": 30,
+   "of": 35,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri",
+   "mandal": "Yellandu",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Yellandu",
+   "shared": 29,
+   "of": 29,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Annapureddipalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Annapureddypalli",
+   "shared": 8,
+   "of": 10,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Chunchupally",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Chunchupalli",
+   "shared": 15,
+   "of": 18,
+   "nextBest": 1
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Julurupadu",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Julurpadu",
+   "shared": 21,
+   "of": 24,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Mulakalapalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Mulkalapally",
+   "shared": 18,
+   "of": 20,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Palvancha",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Palvoncha",
+   "shared": 26,
+   "of": 36,
+   "nextBest": 2
+  },
+  {
+   "district": "Bhadradri Kothagudem",
+   "mandal": "Tekulapalle",
+   "lgdDistrict": "Bhadradri Kothagudem",
+   "lgdMandal": "Tekulapalli",
+   "shared": 32,
+   "of": 36,
+   "nextBest": 2
+  },
+  {
+   "district": "Hanumakonda",
+   "mandal": "Bheemadevarapalle",
+   "lgdDistrict": "Hanumakonda",
+   "lgdMandal": "Bheemadevarpalli",
+   "shared": 20,
+   "of": 25,
+   "nextBest": 4
   },
   {
    "district": "Hanumakonda",
    "mandal": "Elkathurthi",
    "lgdDistrict": "Hanumakonda",
    "lgdMandal": "Elkathurthy",
-   "shared": 14,
+   "shared": 20,
    "of": 23,
+   "nextBest": 2
+  },
+  {
+   "district": "Hanumakonda",
+   "mandal": "Inole",
+   "lgdDistrict": "Hanumakonda",
+   "lgdMandal": "Inavole",
+   "shared": 9,
+   "of": 16,
+   "nextBest": 1
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Beerpur",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Beerpur",
+   "shared": 12,
+   "of": 17,
    "nextBest": 2
   },
   {
@@ -117,8 +333,26 @@
    "mandal": "Bheemaram",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Bheemaram (20)",
-   "shared": 10,
+   "shared": 13,
    "of": 13,
+   "nextBest": 2
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Buggaram",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Buggaram",
+   "shared": 6,
+   "of": 11,
+   "nextBest": 1
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Dharmapuri",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Dharmapuri",
+   "shared": 17,
+   "of": 25,
    "nextBest": 2
   },
   {
@@ -126,7 +360,7 @@
    "mandal": "Endapelli",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Endapalli",
-   "shared": 13,
+   "shared": 14,
    "of": 15,
    "nextBest": 2
   },
@@ -135,7 +369,7 @@
    "mandal": "Gollapalle",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Gollapalli",
-   "shared": 14,
+   "shared": 16,
    "of": 28,
    "nextBest": 2
   },
@@ -144,25 +378,34 @@
    "mandal": "Ibrahimpatnam",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Ibrahimpatnam",
-   "shared": 13,
+   "shared": 14,
    "of": 17,
    "nextBest": 2
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Jagityal_Rural",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Jagitial Rural",
+   "shared": 16,
+   "of": 29,
+   "nextBest": 3
   },
   {
    "district": "Jagtial",
    "mandal": "Kathlapur",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Kathlapur",
-   "shared": 13,
+   "shared": 14,
    "of": 19,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Jagtial",
    "mandal": "Kodimial",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Kodimial",
-   "shared": 12,
+   "shared": 19,
    "of": 24,
    "nextBest": 3
   },
@@ -171,7 +414,7 @@
    "mandal": "Koratla",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Korutla",
-   "shared": 10,
+   "shared": 12,
    "of": 15,
    "nextBest": 3
   },
@@ -180,7 +423,7 @@
    "mandal": "Malial",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Mallial",
-   "shared": 15,
+   "shared": 18,
    "of": 19,
    "nextBest": 2
   },
@@ -189,7 +432,7 @@
    "mandal": "Mallapur",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Mallapur",
-   "shared": 12,
+   "shared": 17,
    "of": 23,
    "nextBest": 2
   },
@@ -198,16 +441,34 @@
    "mandal": "Metpalle",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Metpalli",
-   "shared": 15,
+   "shared": 19,
    "of": 23,
    "nextBest": 1
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Pegadapalle",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Pegadapalli",
+   "shared": 13,
+   "of": 23,
+   "nextBest": 1
+  },
+  {
+   "district": "Jagtial",
+   "mandal": "Raikal",
+   "lgdDistrict": "Jagitial",
+   "lgdMandal": "Raikal",
+   "shared": 20,
+   "of": 32,
+   "nextBest": 2
   },
   {
    "district": "Jagtial",
    "mandal": "Sarangapur",
    "lgdDistrict": "Jagitial",
    "lgdMandal": "Sarangapur",
-   "shared": 9,
+   "shared": 13,
    "of": 18,
    "nextBest": 2
   },
@@ -216,7 +477,7 @@
    "mandal": "Bachannapeta",
    "lgdDistrict": "Jangoan",
    "lgdMandal": "Bachannapet",
-   "shared": 14,
+   "shared": 17,
    "of": 26,
    "nextBest": 1
   },
@@ -225,8 +486,26 @@
    "mandal": "Chilpur",
    "lgdDistrict": "Jangoan",
    "lgdMandal": "Chilpur",
-   "shared": 10,
+   "shared": 13,
    "of": 19,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Devaruppala",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Devaruppula",
+   "shared": 17,
+   "of": 32,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Devaruppula",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Devaruppula",
+   "shared": 19,
+   "of": 32,
    "nextBest": 2
   },
   {
@@ -234,26 +513,134 @@
    "mandal": "Ganpur_stn",
    "lgdDistrict": "Jangoan",
    "lgdMandal": "Ghanpur (Station)",
-   "shared": 9,
+   "shared": 14,
    "of": 18,
    "nextBest": 1
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Jangaon",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Jangoan",
+   "shared": 15,
+   "of": 25,
+   "nextBest": 1
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Kodakandla",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Kodakandla",
+   "shared": 18,
+   "of": 22,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Lingalaghanpur",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Lingalaghanpur",
+   "shared": 13,
+   "of": 24,
+   "nextBest": 2
   },
   {
    "district": "Jangaon",
    "mandal": "Narmetta",
    "lgdDistrict": "Jangoan",
    "lgdMandal": "Narmetta",
-   "shared": 9,
+   "shared": 14,
    "of": 18,
    "nextBest": 1
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Palakurthi",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Palakurthy",
+   "shared": 25,
+   "of": 36,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "PALAKURTHY",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Palakurthy",
+   "shared": 28,
+   "of": 38,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Raghunathpalle",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Ragunathpally",
+   "shared": 22,
+   "of": 37,
+   "nextBest": 2
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Tharigoppula",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Tharigoppula",
+   "shared": 12,
+   "of": 15,
+   "nextBest": 1
+  },
+  {
+   "district": "Jangaon",
+   "mandal": "Zaffergadh",
+   "lgdDistrict": "Jangoan",
+   "lgdMandal": "Zaffergadh",
+   "shared": 14,
+   "of": 23,
+   "nextBest": 2
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Bhupalpalle",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Bhupalpally",
+   "shared": 21,
+   "of": 32,
+   "nextBest": 3
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Chityal",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Chityal",
+   "shared": 20,
+   "of": 26,
+   "nextBest": 2
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Ghanapur_Mulug",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Ghanpur (Mulug)",
+   "shared": 12,
+   "of": 18,
+   "nextBest": 3
   },
   {
    "district": "Jayashankar Bhupalpally",
    "mandal": "Kataram",
    "lgdDistrict": "Jayashankar Bhupalapally",
    "lgdMandal": "Kataram",
-   "shared": 14,
+   "shared": 15,
    "of": 24,
+   "nextBest": 2
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Kothapallygori",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Kothapallygori",
+   "shared": 16,
+   "of": 16,
    "nextBest": 2
   },
   {
@@ -261,7 +648,7 @@
    "mandal": "Mahadevpur",
    "lgdDistrict": "Jayashankar Bhupalapally",
    "lgdMandal": "Mahadevpur",
-   "shared": 13,
+   "shared": 16,
    "of": 18,
    "nextBest": 1
   },
@@ -270,7 +657,7 @@
    "mandal": "MAHAMUTHARAM",
    "lgdDistrict": "Jayashankar Bhupalapally",
    "lgdMandal": "Mutharam Mahadevpur",
-   "shared": 12,
+   "shared": 14,
    "of": 24,
    "nextBest": 2
   },
@@ -279,8 +666,26 @@
    "mandal": "Malharrao",
    "lgdDistrict": "Jayashankar Bhupalapally",
    "lgdMandal": "Malharrao",
-   "shared": 8,
+   "shared": 11,
    "of": 15,
+   "nextBest": 2
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Mogullapalle",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Mogullapally",
+   "shared": 17,
+   "of": 26,
+   "nextBest": 2
+  },
+  {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Mutharam_Mahadevpur",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Mutharam Mahadevpur",
+   "shared": 12,
+   "of": 24,
    "nextBest": 2
   },
   {
@@ -293,11 +698,20 @@
    "nextBest": 0
   },
   {
+   "district": "Jayashankar Bhupalpally",
+   "mandal": "Tekumatla",
+   "lgdDistrict": "Jayashankar Bhupalapally",
+   "lgdMandal": "Tekumatla",
+   "shared": 19,
+   "of": 25,
+   "nextBest": 1
+  },
+  {
    "district": "Jogulamba Gadwal",
    "mandal": "Aiza",
    "lgdDistrict": "Jogulamba Gadwal",
    "lgdMandal": "Ieeja",
-   "shared": 17,
+   "shared": 25,
    "of": 28,
    "nextBest": 2
   },
@@ -306,7 +720,7 @@
    "mandal": "Dharur",
    "lgdDistrict": "Jogulamba Gadwal",
    "lgdMandal": "Dharoor",
-   "shared": 16,
+   "shared": 25,
    "of": 29,
    "nextBest": 2
   },
@@ -315,16 +729,25 @@
    "mandal": "Ieeza",
    "lgdDistrict": "Jogulamba Gadwal",
    "lgdMandal": "Ieeja",
-   "shared": 17,
+   "shared": 25,
    "of": 28,
    "nextBest": 2
+  },
+  {
+   "district": "Jogulamba Gadwal",
+   "mandal": "Kaloor_Timmanadoddi",
+   "lgdDistrict": "Jogulamba Gadwal",
+   "lgdMandal": "Kaloor Thimmandoddi",
+   "shared": 15,
+   "of": 25,
+   "nextBest": 3
   },
   {
    "district": "Jogulamba Gadwal",
    "mandal": "Undavelli",
    "lgdDistrict": "Jogulamba Gadwal",
    "lgdMandal": "Undavelly",
-   "shared": 13,
+   "shared": 16,
    "of": 19,
    "nextBest": 1
   },
@@ -333,7 +756,7 @@
    "mandal": "Waddepalle",
    "lgdDistrict": "Jogulamba Gadwal",
    "lgdMandal": "Waddepally",
-   "shared": 6,
+   "shared": 7,
    "of": 10,
    "nextBest": 1
   },
@@ -342,8 +765,17 @@
    "mandal": "Bhiknur",
    "lgdDistrict": "Kamareddy",
    "lgdMandal": "Bhiknoor",
-   "shared": 9,
+   "shared": 12,
    "of": 18,
+   "nextBest": 1
+  },
+  {
+   "district": "Kamareddy",
+   "mandal": "Birkoor",
+   "lgdDistrict": "Kamareddy",
+   "lgdMandal": "Birkur",
+   "shared": 7,
+   "of": 13,
    "nextBest": 1
   },
   {
@@ -351,7 +783,7 @@
    "mandal": "Naga_Reddipet",
    "lgdDistrict": "Kamareddy",
    "lgdMandal": "Nagireddypet",
-   "shared": 17,
+   "shared": 25,
    "of": 28,
    "nextBest": 1
   },
@@ -360,25 +792,70 @@
    "mandal": "Palavancha",
    "lgdDistrict": "Kamareddy",
    "lgdMandal": "Palwancha",
-   "shared": 8,
+   "shared": 9,
    "of": 12,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Kamareddy",
    "mandal": "Sadasivanagar",
    "lgdDistrict": "Kamareddy",
    "lgdMandal": "Sadashivanagar",
-   "shared": 17,
+   "shared": 19,
    "of": 25,
    "nextBest": 1
+  },
+  {
+   "district": "Karimnagar",
+   "mandal": "Gannervaram",
+   "lgdDistrict": "Karimnagar",
+   "lgdMandal": "Ganneruvaram",
+   "shared": 12,
+   "of": 17,
+   "nextBest": 2
+  },
+  {
+   "district": "Karimnagar",
+   "mandal": "Kothapalle",
+   "lgdDistrict": "Karimnagar",
+   "lgdMandal": "Kothapally",
+   "shared": 5,
+   "of": 8,
+   "nextBest": 1
+  },
+  {
+   "district": "Karimnagar",
+   "mandal": "Thimmapur",
+   "lgdDistrict": "Karimnagar",
+   "lgdMandal": "Thimmapur LMD",
+   "shared": 15,
+   "of": 23,
+   "nextBest": 4
+  },
+  {
+   "district": "Khammam",
+   "mandal": "Enkuru",
+   "lgdDistrict": "Khammam",
+   "lgdMandal": "Enkoor",
+   "shared": 21,
+   "of": 27,
+   "nextBest": 1
+  },
+  {
+   "district": "Khammam",
+   "mandal": "Kamepalle",
+   "lgdDistrict": "Khammam",
+   "lgdMandal": "Kamepalli",
+   "shared": 17,
+   "of": 25,
+   "nextBest": 2
   },
   {
    "district": "Khammam",
    "mandal": "Nelakondapalle",
    "lgdDistrict": "Khammam",
    "lgdMandal": "Nelakondapalli",
-   "shared": 20,
+   "shared": 29,
    "of": 33,
    "nextBest": 2
   },
@@ -387,8 +864,17 @@
    "mandal": "Sathupalle",
    "lgdDistrict": "Khammam",
    "lgdMandal": "Sathupalli",
-   "shared": 12,
+   "shared": 20,
    "of": 22,
+   "nextBest": 2
+  },
+  {
+   "district": "Khammam",
+   "mandal": "Thirumalayapalem",
+   "lgdDistrict": "Khammam",
+   "lgdMandal": "Tirumalayapalem",
+   "shared": 33,
+   "of": 40,
    "nextBest": 2
   },
   {
@@ -396,88 +882,196 @@
    "mandal": "Asifabad",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Asifabad",
-   "shared": 15,
+   "shared": 21,
    "of": 24,
    "nextBest": 2
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Bejjur",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Bejjur",
+   "shared": 17,
+   "of": 22,
+   "nextBest": 1
   },
   {
    "district": "Komaram Bheem",
    "mandal": "Chintalamanepally",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Chintalamanepally",
-   "shared": 10,
+   "shared": 16,
    "of": 19,
    "nextBest": 2
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Dahegaon",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Dahegoan",
+   "shared": 17,
+   "of": 24,
+   "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Jainoor",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Jainoor",
+   "shared": 23,
+   "of": 26,
+   "nextBest": 1
   },
   {
    "district": "Komaram Bheem",
    "mandal": "Kagaznagar",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Kagaznagar",
-   "shared": 16,
+   "shared": 23,
    "of": 28,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Komaram Bheem",
    "mandal": "Kerameri",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Kerameri",
-   "shared": 21,
+   "shared": 26,
    "of": 31,
-   "nextBest": 2
+   "nextBest": 3
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Kouthala",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Koutala",
+   "shared": 14,
+   "of": 20,
+   "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Lingapur",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Lingapur",
+   "shared": 9,
+   "of": 14,
+   "nextBest": 1
   },
   {
    "district": "Komaram Bheem",
    "mandal": "Penchikalpet",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Penchicalpet",
-   "shared": 6,
+   "shared": 7,
    "of": 12,
    "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Rebbana",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Rebbena",
+   "shared": 18,
+   "of": 24,
+   "nextBest": 3
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Sirpur_T",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Sirpur (T)",
+   "shared": 8,
+   "of": 16,
+   "nextBest": 3
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Sirpur_U",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Sirpur U",
+   "shared": 10,
+   "of": 15,
+   "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem",
+   "mandal": "Tiryani",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Tiryani",
+   "shared": 16,
+   "of": 29,
+   "nextBest": 2
   },
   {
    "district": "Komaram Bheem",
    "mandal": "Wankdi",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Wankidi",
-   "shared": 14,
+   "shared": 21,
    "of": 27,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Asifabad",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Asifabad",
-   "shared": 17,
+   "shared": 24,
    "of": 27,
    "nextBest": 2
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Bejjur",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Bejjur",
+   "shared": 17,
+   "of": 22,
+   "nextBest": 1
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Chintalamanepally",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Chintalamanepally",
-   "shared": 10,
+   "shared": 16,
    "of": 19,
    "nextBest": 2
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Dahegaon",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Dahegoan",
+   "shared": 17,
+   "of": 24,
+   "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Jainoor",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Jainoor",
+   "shared": 23,
+   "of": 26,
+   "nextBest": 1
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Kagaznagar",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Kagaznagar",
-   "shared": 17,
+   "shared": 25,
    "of": 28,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Kerameri",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Kerameri",
-   "shared": 21,
+   "shared": 30,
    "of": 31,
    "nextBest": 2
   },
@@ -486,8 +1080,17 @@
    "mandal": "Kouthala",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Koutala",
-   "shared": 11,
+   "shared": 17,
    "of": 20,
+   "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Lingapur",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Lingapur",
+   "shared": 10,
+   "of": 14,
    "nextBest": 1
   },
   {
@@ -495,52 +1098,79 @@
    "mandal": "Penchikalpet",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Penchicalpet",
-   "shared": 6,
+   "shared": 8,
    "of": 12,
    "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Rebbana",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Rebbena",
+   "shared": 18,
+   "of": 24,
+   "nextBest": 3
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Sirpur_T",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Sirpur (T)",
-   "shared": 8,
+   "shared": 10,
    "of": 16,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Sirpur_U",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Sirpur U",
-   "shared": 8,
+   "shared": 13,
    "of": 15,
    "nextBest": 1
+  },
+  {
+   "district": "Komaram Bheem Asifabad",
+   "mandal": "Tiryani",
+   "lgdDistrict": "Kumuram Bheem Asifabad",
+   "lgdMandal": "Tiryani",
+   "shared": 20,
+   "of": 29,
+   "nextBest": 2
   },
   {
    "district": "Komaram Bheem Asifabad",
    "mandal": "Wankdi",
    "lgdDistrict": "Kumuram Bheem Asifabad",
    "lgdMandal": "Wankidi",
-   "shared": 17,
+   "shared": 26,
    "of": 28,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Mahabubnagar",
    "mandal": "Chinna_Chintha_Kunta",
    "lgdDistrict": "Mahabubnagar",
    "lgdMandal": "Chinnachintakunta",
-   "shared": 15,
+   "shared": 17,
    "of": 23,
    "nextBest": 3
+  },
+  {
+   "district": "Mahabubnagar",
+   "mandal": "Musapet",
+   "lgdDistrict": "Mahabubnagar",
+   "lgdMandal": "Moosapet",
+   "shared": 15,
+   "of": 20,
+   "nextBest": 2
   },
   {
    "district": "Mancherial",
    "mandal": "Dandepalle",
    "lgdDistrict": "Mancherial",
    "lgdMandal": "Dandepally",
-   "shared": 17,
+   "shared": 23,
    "of": 31,
    "nextBest": 3
   },
@@ -558,16 +1188,25 @@
    "mandal": "Kotapalle",
    "lgdDistrict": "Mancherial",
    "lgdMandal": "Kotapally",
-   "shared": 18,
+   "shared": 24,
    "of": 31,
    "nextBest": 3
+  },
+  {
+   "district": "Mancherial",
+   "mandal": "Nennal",
+   "lgdDistrict": "Mancherial",
+   "lgdMandal": "Nennel",
+   "shared": 10,
+   "of": 20,
+   "nextBest": 2
   },
   {
    "district": "Mancherial",
    "mandal": "Vemanpalle",
    "lgdDistrict": "Mancherial",
    "lgdMandal": "Vemanpally",
-   "shared": 8,
+   "shared": 9,
    "of": 14,
    "nextBest": 2
   },
@@ -576,8 +1215,26 @@
    "mandal": "Chilipched",
    "lgdDistrict": "Medak",
    "lgdMandal": "Chilpched",
-   "shared": 11,
+   "shared": 17,
    "of": 19,
+   "nextBest": 2
+  },
+  {
+   "district": "Medak",
+   "mandal": "Havelighanpur",
+   "lgdDistrict": "Medak",
+   "lgdMandal": "Havelighanapur",
+   "shared": 24,
+   "of": 30,
+   "nextBest": 2
+  },
+  {
+   "district": "Medak",
+   "mandal": "Kowdipalle",
+   "lgdDistrict": "Medak",
+   "lgdMandal": "Kowdipally",
+   "shared": 27,
+   "of": 36,
    "nextBest": 2
   },
   {
@@ -585,7 +1242,7 @@
    "mandal": "Tupran",
    "lgdDistrict": "Medak",
    "lgdMandal": "Toopran",
-   "shared": 7,
+   "shared": 9,
    "of": 14,
    "nextBest": 2
   },
@@ -612,7 +1269,7 @@
    "mandal": "Mulugu",
    "lgdDistrict": "Mulugu",
    "lgdMandal": "Mulug",
-   "shared": 11,
+   "shared": 14,
    "of": 19,
    "nextBest": 2
   },
@@ -639,16 +1296,16 @@
    "mandal": "Bijinapalle",
    "lgdDistrict": "Nagarkurnool",
    "lgdMandal": "Bijinapally",
-   "shared": 19,
+   "shared": 31,
    "of": 38,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Nagarkurnool",
    "mandal": "Peddakothapalle",
    "lgdDistrict": "Nagarkurnool",
    "lgdMandal": "Peddakothapally",
-   "shared": 20,
+   "shared": 28,
    "of": 33,
    "nextBest": 1
   },
@@ -657,7 +1314,7 @@
    "mandal": "Telkapalle",
    "lgdDistrict": "Nagarkurnool",
    "lgdMandal": "Telkapally",
-   "shared": 20,
+   "shared": 26,
    "of": 29,
    "nextBest": 2
   },
@@ -666,25 +1323,43 @@
    "mandal": "Thimmajipeta",
    "lgdDistrict": "Nagarkurnool",
    "lgdMandal": "Thimmajipet",
-   "shared": 19,
+   "shared": 26,
    "of": 26,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Nagarkurnool",
    "mandal": "Uppunuthala",
    "lgdDistrict": "Nagarkurnool",
    "lgdMandal": "Uppununthala",
-   "shared": 15,
+   "shared": 22,
    "of": 28,
    "nextBest": 2
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Anumula_Haliya",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Anumula",
+   "shared": 13,
+   "of": 19,
+   "nextBest": 2
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Chandampet",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Chandampeta",
+   "shared": 25,
+   "of": 31,
+   "nextBest": 1
   },
   {
    "district": "Nalgonda",
    "mandal": "Chinthapalle",
    "lgdDistrict": "Nalgonda",
    "lgdMandal": "Chinthapally",
-   "shared": 18,
+   "shared": 29,
    "of": 36,
    "nextBest": 2
   },
@@ -693,34 +1368,133 @@
    "mandal": "Chityala",
    "lgdDistrict": "Nalgonda",
    "lgdMandal": "Chityal",
-   "shared": 11,
+   "shared": 14,
    "of": 18,
    "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Damaracherla",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Dameracherla",
+   "shared": 27,
+   "of": 36,
+   "nextBest": 2
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Gundlapalle",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Gundlapally",
+   "shared": 31,
+   "of": 40,
+   "nextBest": 3
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Kangal",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Kanagal",
+   "shared": 18,
+   "of": 31,
+   "nextBest": 2
   },
   {
    "district": "Nalgonda",
    "mandal": "Kattangoor",
    "lgdDistrict": "Nalgonda",
    "lgdMandal": "Kattangur",
-   "shared": 16,
+   "shared": 18,
    "of": 23,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Nalgonda",
    "mandal": "Kethepalle",
    "lgdDistrict": "Nalgonda",
    "lgdMandal": "Kethepally",
-   "shared": 14,
+   "shared": 15,
    "of": 16,
    "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Kondamallapally",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Kondamallepally",
+   "shared": 16,
+   "of": 26,
+   "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Nampalle",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Nampally",
+   "shared": 20,
+   "of": 32,
+   "nextBest": 2
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Narketpalle",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Narketpally",
+   "shared": 21,
+   "of": 29,
+   "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Pedda_adiserlapalle",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Pedda Adesherlapally",
+   "shared": 18,
+   "of": 36,
+   "nextBest": 6
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Peddavura",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Peddavoora",
+   "shared": 20,
+   "of": 28,
+   "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Saligouraram",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Shaligouraram",
+   "shared": 16,
+   "of": 30,
+   "nextBest": 1
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Thipparthi",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Thipparthy",
+   "shared": 21,
+   "of": 27,
+   "nextBest": 2
+  },
+  {
+   "district": "Nalgonda",
+   "mandal": "Thripuraram",
+   "lgdDistrict": "Nalgonda",
+   "lgdMandal": "Tripuraram",
+   "shared": 22,
+   "of": 33,
+   "nextBest": 2
   },
   {
    "district": "Nalgonda",
    "mandal": "Vemulapalle",
    "lgdDistrict": "Nalgonda",
    "lgdMandal": "Vemulapally",
-   "shared": 6,
+   "shared": 9,
    "of": 12,
    "nextBest": 1
   },
@@ -729,16 +1503,16 @@
    "mandal": "Kothapalle",
    "lgdDistrict": "Narayanpet",
    "lgdMandal": "Kothapally (15)",
-   "shared": 11,
+   "shared": 14,
    "of": 16,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Nirmal",
    "mandal": "Lokeshwaram",
    "lgdDistrict": "Nirmal",
    "lgdMandal": "Lokeswaram",
-   "shared": 20,
+   "shared": 22,
    "of": 27,
    "nextBest": 2
   },
@@ -747,7 +1521,7 @@
    "mandal": "Mamda",
    "lgdDistrict": "Nirmal",
    "lgdMandal": "Mamada",
-   "shared": 15,
+   "shared": 24,
    "of": 29,
    "nextBest": 2
   },
@@ -756,7 +1530,7 @@
    "mandal": "Nirmal",
    "lgdDistrict": "Nirmal",
    "lgdMandal": "Nirmal Rural",
-   "shared": 11,
+   "shared": 12,
    "of": 20,
    "nextBest": 1
   },
@@ -765,7 +1539,7 @@
    "mandal": "Tanur",
    "lgdDistrict": "Nirmal",
    "lgdMandal": "Tanoor",
-   "shared": 25,
+   "shared": 30,
    "of": 35,
    "nextBest": 1
   },
@@ -774,16 +1548,34 @@
    "mandal": "Armur",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Armoor",
-   "shared": 13,
+   "shared": 14,
    "of": 19,
    "nextBest": 5
+  },
+  {
+   "district": "Nizamabad",
+   "mandal": "Dharpalle",
+   "lgdDistrict": "Nizamabad",
+   "lgdMandal": "Dharpally",
+   "shared": 18,
+   "of": 22,
+   "nextBest": 2
+  },
+  {
+   "district": "Nizamabad",
+   "mandal": "Dichpalle",
+   "lgdDistrict": "Nizamabad",
+   "lgdMandal": "Dichpally",
+   "shared": 25,
+   "of": 36,
+   "nextBest": 2
   },
   {
    "district": "Nizamabad",
    "mandal": "Jakranpalle",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Jakranpally",
-   "shared": 14,
+   "shared": 18,
    "of": 23,
    "nextBest": 1
   },
@@ -792,7 +1584,7 @@
    "mandal": "Kammarpalle",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Kammarpally",
-   "shared": 9,
+   "shared": 11,
    "of": 14,
    "nextBest": 2
   },
@@ -807,19 +1599,37 @@
   },
   {
    "district": "Nizamabad",
+   "mandal": "Mosra",
+   "lgdDistrict": "Nizamabad",
+   "lgdMandal": "Mosara",
+   "shared": 5,
+   "of": 5,
+   "nextBest": 1
+  },
+  {
+   "district": "Nizamabad",
    "mandal": "Ranjal",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Renjal",
-   "shared": 10,
+   "shared": 16,
    "of": 19,
-   "nextBest": 0
+   "nextBest": 1
+  },
+  {
+   "district": "Nizamabad",
+   "mandal": "Sirkonda",
+   "lgdDistrict": "Nizamabad",
+   "lgdMandal": "Sirikonda",
+   "shared": 23,
+   "of": 33,
+   "nextBest": 2
   },
   {
    "district": "Nizamabad",
    "mandal": "Vailpur",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Vailpoor",
-   "shared": 16,
+   "shared": 17,
    "of": 20,
    "nextBest": 2
   },
@@ -828,7 +1638,7 @@
    "mandal": "Yeda_Palle",
    "lgdDistrict": "Nizamabad",
    "lgdMandal": "Yedapally",
-   "shared": 13,
+   "shared": 16,
    "of": 18,
    "nextBest": 1
   },
@@ -837,7 +1647,7 @@
    "mandal": "Julapalle",
    "lgdDistrict": "Peddapalli",
    "lgdMandal": "Julapalli",
-   "shared": 7,
+   "shared": 11,
    "of": 13,
    "nextBest": 1
   },
@@ -846,8 +1656,35 @@
    "mandal": "Peddapalle",
    "lgdDistrict": "Peddapalli",
    "lgdMandal": "Peddapalli",
-   "shared": 16,
+   "shared": 22,
    "of": 30,
+   "nextBest": 2
+  },
+  {
+   "district": "Peddapalli",
+   "mandal": "Sultanabad",
+   "lgdDistrict": "Peddapalli",
+   "lgdMandal": "Sulthanabad",
+   "shared": 17,
+   "of": 27,
+   "nextBest": 2
+  },
+  {
+   "district": "Rajanna Sircilla",
+   "mandal": "Boinpalle",
+   "lgdDistrict": "Rajanna Sircilla",
+   "lgdMandal": "Boinpalli",
+   "shared": 13,
+   "of": 23,
+   "nextBest": 3
+  },
+  {
+   "district": "Rajanna Sircilla",
+   "mandal": "Ellanthakunta",
+   "lgdDistrict": "Rajanna Sircilla",
+   "lgdMandal": "Illanthakunta",
+   "shared": 25,
+   "of": 41,
    "nextBest": 2
   },
   {
@@ -855,7 +1692,7 @@
    "mandal": "Gambhiraopeta",
    "lgdDistrict": "Rajanna Sircilla",
    "lgdMandal": "Gambhiraopet",
-   "shared": 11,
+   "shared": 16,
    "of": 21,
    "nextBest": 2
   },
@@ -864,8 +1701,35 @@
    "mandal": "Konaraopeta",
    "lgdDistrict": "Rajanna Sircilla",
    "lgdMandal": "Konaraopet",
-   "shared": 19,
+   "shared": 23,
    "of": 31,
+   "nextBest": 2
+  },
+  {
+   "district": "Rajanna Sircilla",
+   "mandal": "Thangallapalle",
+   "lgdDistrict": "Rajanna Sircilla",
+   "lgdMandal": "Thangallapalli",
+   "shared": 23,
+   "of": 29,
+   "nextBest": 4
+  },
+  {
+   "district": "Rajanna Sircilla",
+   "mandal": "Veernapalle",
+   "lgdDistrict": "Rajanna Sircilla",
+   "lgdMandal": "Veernapalli",
+   "shared": 12,
+   "of": 17,
+   "nextBest": 1
+  },
+  {
+   "district": "Rajanna Sircilla",
+   "mandal": "Yellareddypet",
+   "lgdDistrict": "Rajanna Sircilla",
+   "lgdMandal": "Yellareddipet",
+   "shared": 19,
+   "of": 26,
    "nextBest": 2
   },
   {
@@ -873,35 +1737,224 @@
    "mandal": "Yellareddypeta",
    "lgdDistrict": "Rajanna Sircilla",
    "lgdMandal": "Yellareddipet",
-   "shared": 12,
+   "shared": 16,
    "of": 24,
    "nextBest": 2
+  },
+  {
+   "district": "Rangareddy",
+   "mandal": "Chowdergudem",
+   "lgdDistrict": "Ranga Reddy",
+   "lgdMandal": "Jilled Chowdergudem",
+   "shared": 13,
+   "of": 24,
+   "nextBest": 3
+  },
+  {
+   "district": "Rangareddy",
+   "mandal": "Keshampeta",
+   "lgdDistrict": "Ranga Reddy",
+   "lgdMandal": "Keshampet",
+   "shared": 20,
+   "of": 29,
+   "nextBest": 1
+  },
+  {
+   "district": "Rangareddy",
+   "mandal": "Nandigam",
+   "lgdDistrict": "Ranga Reddy",
+   "lgdMandal": "Nandigama",
+   "shared": 11,
+   "of": 18,
+   "nextBest": 4
+  },
+  {
+   "district": "Rangareddy",
+   "mandal": "Talakondapalle",
+   "lgdDistrict": "Ranga Reddy",
+   "lgdMandal": "Thalakondapally",
+   "shared": 20,
+   "of": 33,
+   "nextBest": 3
   },
   {
    "district": "Sangareddy",
    "mandal": "Andhole",
    "lgdDistrict": "Sangareddy",
    "lgdMandal": "Andole",
-   "shared": 19,
+   "shared": 23,
    "of": 37,
    "nextBest": 3
+  },
+  {
+   "district": "Sangareddy",
+   "mandal": "Hathanoora",
+   "lgdDistrict": "Sangareddy",
+   "lgdMandal": "Hathnoora",
+   "shared": 26,
+   "of": 39,
+   "nextBest": 2
+  },
+  {
+   "district": "Sangareddy",
+   "mandal": "Mogdampalle",
+   "lgdDistrict": "Sangareddy",
+   "lgdMandal": "Mogudampally",
+   "shared": 14,
+   "of": 22,
+   "nextBest": 1
+  },
+  {
+   "district": "Sangareddy",
+   "mandal": "Nizampet",
+   "lgdDistrict": "Sangareddy",
+   "lgdMandal": "Nizampet (28)",
+   "shared": 16,
+   "of": 18,
+   "nextBest": 1
+  },
+  {
+   "district": "Sangareddy",
+   "mandal": "Watpalle",
+   "lgdDistrict": "Sangareddy",
+   "lgdMandal": "Vatpally",
+   "shared": 16,
+   "of": 22,
+   "nextBest": 2
+  },
+  {
+   "district": "Siddipet",
+   "mandal": "Akkannapeta",
+   "lgdDistrict": "Siddipet",
+   "lgdMandal": "Akkannapet",
+   "shared": 25,
+   "of": 40,
+   "nextBest": 2
+  },
+  {
+   "district": "Siddipet",
+   "mandal": "Komaravelly",
+   "lgdDistrict": "Siddipet",
+   "lgdMandal": "Komuravelli",
+   "shared": 7,
+   "of": 11,
+   "nextBest": 1
   },
   {
    "district": "Siddipet",
    "mandal": "Mulugu",
    "lgdDistrict": "Siddipet",
    "lgdMandal": "Mulug",
-   "shared": 20,
+   "shared": 24,
    "of": 28,
    "nextBest": 2
+  },
+  {
+   "district": "Siddipet",
+   "mandal": "Nangunoor",
+   "lgdDistrict": "Siddipet",
+   "lgdMandal": "Nangnoor",
+   "shared": 16,
+   "of": 26,
+   "nextBest": 3
+  },
+  {
+   "district": "Siddipet",
+   "mandal": "Narayanraopet",
+   "lgdDistrict": "Siddipet",
+   "lgdMandal": "Narayanaraopet",
+   "shared": 8,
+   "of": 11,
+   "nextBest": 1
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Chivvemla",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Chivemla",
+   "shared": 25,
+   "of": 32,
+   "nextBest": 2
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Garidepalle",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Garidepally",
+   "shared": 26,
+   "of": 34,
+   "nextBest": 4
   },
   {
    "district": "Suryapet",
    "mandal": "Jajireddigudem",
    "lgdDistrict": "Suryapet",
    "lgdMandal": "Jajireddygudem",
-   "shared": 10,
+   "shared": 15,
    "of": 17,
+   "nextBest": 2
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Mattampalle",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Mattampally",
+   "shared": 23,
+   "of": 31,
+   "nextBest": 1
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Neredcherla",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Nereducherla",
+   "shared": 14,
+   "of": 19,
+   "nextBest": 1
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Noothankal",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Nuthanakal",
+   "shared": 11,
+   "of": 18,
+   "nextBest": 1
+  },
+  {
+   "district": "Suryapet",
+   "mandal": "Thungathurthi",
+   "lgdDistrict": "Suryapet",
+   "lgdMandal": "Thungaturthy",
+   "shared": 20,
+   "of": 24,
+   "nextBest": 2
+  },
+  {
+   "district": "Vikarabad",
+   "mandal": "Bomraspeta",
+   "lgdDistrict": "Vikarabad",
+   "lgdMandal": "Bomaraspeta",
+   "shared": 25,
+   "of": 49,
+   "nextBest": 10
+  },
+  {
+   "district": "Vikarabad",
+   "mandal": "Doulatabad",
+   "lgdDistrict": "Vikarabad",
+   "lgdMandal": "Doulathabad",
+   "shared": 23,
+   "of": 35,
+   "nextBest": 2
+  },
+  {
+   "district": "Wanaparthy",
+   "mandal": "Amarchinta",
+   "lgdDistrict": "Wanaparthy",
+   "lgdMandal": "Amarchintha",
+   "shared": 9,
+   "of": 16,
    "nextBest": 1
   },
   {
@@ -909,8 +1962,17 @@
    "mandal": "Nallabelly",
    "lgdDistrict": "Warangal",
    "lgdMandal": "Nallabelli",
-   "shared": 15,
+   "shared": 24,
    "of": 29,
+   "nextBest": 3
+  },
+  {
+   "district": "Warangal",
+   "mandal": "Raiparthy",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Rayaparthy",
+   "shared": 24,
+   "of": 40,
    "nextBest": 3
   },
   {
@@ -918,18 +1980,63 @@
    "mandal": "Atmakur",
    "lgdDistrict": "Hanumakonda",
    "lgdMandal": "Athmakur",
-   "shared": 12,
+   "shared": 13,
    "of": 16,
    "nextBest": 2
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Damera",
+   "lgdDistrict": "Hanumakonda",
+   "lgdMandal": "Damera",
+   "shared": 10,
+   "of": 14,
+   "nextBest": 2
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Duggondi",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Duggondi",
+   "shared": 19,
+   "of": 34,
+   "nextBest": 2
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Khanapur",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Khanapur",
+   "shared": 17,
+   "of": 20,
+   "nextBest": 1
   },
   {
    "district": "Warangal Rural",
    "mandal": "Nallabelly",
    "lgdDistrict": "Warangal",
    "lgdMandal": "Nallabelli",
-   "shared": 15,
+   "shared": 24,
    "of": 29,
    "nextBest": 3
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Narsampet",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Narsampet",
+   "shared": 19,
+   "of": 27,
+   "nextBest": 1
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Nekkonda",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Nekkonda",
+   "shared": 34,
+   "of": 39,
+   "nextBest": 2
   },
   {
    "district": "Warangal Rural",
@@ -941,11 +2048,47 @@
    "nextBest": 2
   },
   {
+   "district": "Warangal Rural",
+   "mandal": "Parvathagiri",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Parvathagiri",
+   "shared": 23,
+   "of": 33,
+   "nextBest": 3
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Raiparthy",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Rayaparthy",
+   "shared": 20,
+   "of": 38,
+   "nextBest": 3
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Sangem",
+   "lgdDistrict": "Warangal",
+   "lgdMandal": "Sangem",
+   "shared": 18,
+   "of": 33,
+   "nextBest": 3
+  },
+  {
+   "district": "Warangal Rural",
+   "mandal": "Shayampet",
+   "lgdDistrict": "Hanumakonda",
+   "lgdMandal": "Shayampet",
+   "shared": 13,
+   "of": 24,
+   "nextBest": 2
+  },
+  {
    "district": "Yadadri Bhongiri",
    "mandal": "Alair",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Alair",
-   "shared": 11,
+   "shared": 12,
    "of": 14,
    "nextBest": 1
   },
@@ -954,7 +2097,7 @@
    "mandal": "Atmakur_M",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Atmakur (M)",
-   "shared": 14,
+   "shared": 16,
    "of": 23,
    "nextBest": 2
   },
@@ -963,7 +2106,7 @@
    "mandal": "Bhongiri",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Bhongir",
-   "shared": 22,
+   "shared": 23,
    "of": 34,
    "nextBest": 2
   },
@@ -972,7 +2115,7 @@
    "mandal": "Bibinagar",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Bibinagar",
-   "shared": 19,
+   "shared": 23,
    "of": 34,
    "nextBest": 2
   },
@@ -981,34 +2124,52 @@
    "mandal": "Bommalaramaram",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Bommalaramaram",
-   "shared": 21,
+   "shared": 27,
    "of": 34,
-   "nextBest": 2
+   "nextBest": 3
   },
   {
    "district": "Yadadri Bhongiri",
    "mandal": "Choutuppal",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Choutuppal",
-   "shared": 13,
+   "shared": 18,
    "of": 25,
    "nextBest": 2
+  },
+  {
+   "district": "Yadadri Bhongiri",
+   "mandal": "Mootakondur",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Motakonduru",
+   "shared": 11,
+   "of": 18,
+   "nextBest": 3
   },
   {
    "district": "Yadadri Bhongiri",
    "mandal": "Mothkur",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Mothkur",
-   "shared": 8,
+   "shared": 9,
    "of": 10,
    "nextBest": 1
+  },
+  {
+   "district": "Yadadri Bhongiri",
+   "mandal": "Narayanapur",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Narayanpur",
+   "shared": 26,
+   "of": 31,
+   "nextBest": 2
   },
   {
    "district": "Yadadri Bhongiri",
    "mandal": "Pochampalle",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "B Pochampally",
-   "shared": 15,
+   "shared": 18,
    "of": 22,
    "nextBest": 1
   },
@@ -1017,7 +2178,7 @@
    "mandal": "Rajapet",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Rajapeta",
-   "shared": 16,
+   "shared": 18,
    "of": 23,
    "nextBest": 2
   },
@@ -1026,26 +2187,53 @@
    "mandal": "Ramannapeta",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Ramannapet",
-   "shared": 17,
+   "shared": 19,
    "of": 24,
-   "nextBest": 1
+   "nextBest": 2
   },
   {
    "district": "Yadadri Bhongiri",
    "mandal": "Turkapalle_M",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Thurkapally",
-   "shared": 18,
+   "shared": 25,
    "of": 31,
    "nextBest": 3
+  },
+  {
+   "district": "Yadadri Bhongiri",
+   "mandal": "Valigonda",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Valigonda",
+   "shared": 23,
+   "of": 37,
+   "nextBest": 2
   },
   {
    "district": "Yadadri Bhuvanagiri",
    "mandal": "Bhongiri",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Bhongir",
-   "shared": 24,
+   "shared": 25,
    "of": 34,
+   "nextBest": 2
+  },
+  {
+   "district": "Yadadri Bhuvanagiri",
+   "mandal": "Mootakondur",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Motakonduru",
+   "shared": 13,
+   "of": 20,
+   "nextBest": 3
+  },
+  {
+   "district": "Yadadri Bhuvanagiri",
+   "mandal": "Narayanapur",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Narayanpur",
+   "shared": 26,
+   "of": 31,
    "nextBest": 2
   },
   {
@@ -1053,7 +2241,7 @@
    "mandal": "Rajapet",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Rajapeta",
-   "shared": 16,
+   "shared": 18,
    "of": 23,
    "nextBest": 2
   },
@@ -1062,9 +2250,18 @@
    "mandal": "Ramannapeta",
    "lgdDistrict": "Yadadri Bhuvanagiri",
    "lgdMandal": "Ramannapet",
-   "shared": 19,
+   "shared": 21,
    "of": 24,
    "nextBest": 1
+  },
+  {
+   "district": "Yadadri Bhuvanagiri",
+   "mandal": "Turkapalle_M",
+   "lgdDistrict": "Yadadri Bhuvanagiri",
+   "lgdMandal": "Thurkapally",
+   "shared": 25,
+   "of": 33,
+   "nextBest": 3
   }
  ]
 }

@@ -160,7 +160,7 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
     await fits();
     await page.goto('/?state=TG#/constituency/TG/8');
-    await page.getByTestId('profile-panchayat-mandal').filter({ hasText: 'Tamsi' }).locator('summary').click();
+    await page.getByTestId('profile-panchayat-mandal').filter({ has: page.locator('summary', { hasText: 'Tamsi' }) }).locator('summary').click();
     await fits();
   });
 
@@ -169,11 +169,11 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     const section = page.getByTestId('profile-panchayats');
     await expect(section.getByTestId('profile-panchayat-fixture')).toContainText(/SAMPLE DATA/);
     await expect(section.getByTestId('profile-panchayat-status')).toContainText('2025');
-    const tamsi = section.getByTestId('profile-panchayat-mandal').filter({ hasText: 'Tamsi' });
+    const tamsi = section.getByTestId('profile-panchayat-mandal').filter({ has: page.locator('summary', { hasText: 'Tamsi' }) });
     await tamsi.locator('summary').click();
     await expect(tamsi.locator('[data-testid=profile-panchayat][data-loaded=true]').first()).toContainText(/SAMPLE WINNER/);
     await expect(tamsi.locator('[data-testid=profile-panchayat][data-loaded=false]').first()).toContainText('not loaded');
-    await expect(section.getByTestId('profile-panchayat-without')).toContainText(/no mandal for/);
+    await expect(section.getByTestId('profile-panchayat-without')).toHaveCount(0); // every panchayat now has a mandal
     expect(await seriousViolations(page, 'profile-panchayats')).toEqual([]);
     await section.getByTestId('profile-panchayat-browse').click();
     await expect(page.getByTestId('panchayat-page')).toBeVisible();
