@@ -23,6 +23,7 @@ import { partyHistory } from "../src/lib/partyHistory";
 import { panchayatResponse, validatePanchayatFile } from "../src/lib/panchayat";
 import type { PanchayatFile } from "../src/lib/panchayat";
 import { buildDirectory, joinUnits, partyTally, rollup, trends as panchayatTrends } from "../src/lib/panchayatUnits";
+import type { PlacePair } from "../src/lib/panchayatCrosswalk";
 import type { Directory, LgdFile } from "../src/lib/panchayatUnits";
 import { seatPanchayats } from "../src/lib/panchayatSeats";
 import type { SeatUnits } from "../src/lib/panchayatSeats";
@@ -198,7 +199,8 @@ export function createAnalyticsRouter(data: Datasets, opts: { baseDir?: string }
   const directory = (state: StateCode): Directory | null => {
     if (!lgdCache.has(state)) {
       const lgd = readLgd(state);
-      lgdCache.set(state, lgd ? buildDirectory(lgd) : null);
+      const places = readJson<{ pairs?: PlacePair[] }>(path.join(unitsDir, `place-crosswalk-${state}.json`), {}).pairs;
+      lgdCache.set(state, lgd ? buildDirectory(lgd, places) : null);
     }
     return lgdCache.get(state) ?? null;
   };

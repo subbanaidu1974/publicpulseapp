@@ -11,6 +11,7 @@ export interface LgdFile {
   districts: (string | number)[][];            // [lgd, name, ...]
   mandals: (string | number)[][];              // [lgd, name, districtLgd, ...]
   gps: (string | number)[][];                  // [lgd, name, nameTe, mandalLgd]
+  villages?: (string | number)[][];            // [lgd, name, nameTe, mandalLgd, ...], used to pair mandal spellings
 }
 export type MatchKind = "code" | "name" | "conflict" | "none";
 export interface JoinedUnit extends PanchayatUnit {
@@ -28,9 +29,10 @@ export interface Directory {
   byLgd: Map<string, { name: string; nameTe: string; mandal: string; district: string }>;
   byName: Map<string, string[]>;   // district|mandal|name -> lgd codes
   byNameNoMandal: Map<string, string[]>; // district|name -> lgd codes
+  places?: Map<string, { district: string; mandal: string }>; // source district|mandal -> directory spelling (panchayatCrosswalk.ts)
 }
 
-export function buildDirectory(lgd: LgdFile): Directory {
+export function buildDirectory(lgd: LgdFile, pairs: { district: string; mandal: string; lgdDistrict: string; lgdMandal: string }[] = []): Directory {
   const dist = new Map(lgd.districts.map((d) => [String(d[0]), String(d[1])]));
   const mand = new Map(lgd.mandals.map((m) => [String(m[0]), { name: String(m[1]), district: dist.get(String(m[2])) ?? "" }]));
   const byLgd: Directory["byLgd"] = new Map(); const byName: Directory["byName"] = new Map(); const byNameNoMandal: Directory["byNameNoMandal"] = new Map();
@@ -43,7 +45,8 @@ export function buildDirectory(lgd: LgdFile): Directory {
     push(byName, `${norm(m.district)}|${norm(m.name)}|${norm(String(g[1]))}`, code);
     push(byNameNoMandal, `${norm(m.district)}|${norm(String(g[1]))}`, code);
   }
-  return { byLgd, byName, byNameNoMandal };
+  const places = new Map(pairs.map((p) => [`${norm(p.district)}|${norm(p.mandal)}`, { district: p.lgdDistrict, mandal: p.lgdMandal }]));
+  return { byLgd, byName, byNameNoMandal, places };
 }
 
 /** Match units to LGD gram panchayats. Only gram panchayat elections are matched; other levels pass through unmatched. */
@@ -68,7 +71,8 @@ export function joinUnits(units: PanchayatUnit[], level: PanchayatElection["leve
         return { ...base, match: "code", matchedLgd: String(u.lgdCode), nameTe: g.nameTe || null, lgdDistrict: g.district, lgdMandal: g.mandal };
       }
     }
-    const hits = u.mandal ? dir.byName.get(`${norm(u.district)}|${norm(u.mandal)}|${norm(u.name)}`) : dir.byNameNoMandal.get(`${norm(u.district)}|${norm(u.name)}`);
+    const at = u.mandal ? dir.places?.get(`${norm(u.district)}|${norm(u.mandal)}`) ?? { district: u.district, mandal: u.mandal } : null;
+    const hits = at ? dir.byName.get(`${norm(at.district)}|${norm(at.mandal)}|${norm(u.name)}`) : dir.byNameNoMandal.get(`${norm(u.district)}|${norm(u.name)}`);
     if (hits && hits.length === 1) {
       const g = dir.byLgd.get(hits[0])!;
       stats.byName++;
