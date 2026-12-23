@@ -99,8 +99,15 @@ function miniXlsx(rows: string[][]): Buffer {
 }
 
 describe("@E2E-380 panchayat pipeline accepts an approved file", () => {
-  it("the committed approvals list is empty, so nothing can be imported into the shipped data", () => {
-    expect(loadApprovals(join(REPO, "data/reference/panchayat/approved-sources.json"))).toEqual([]);
+  it("the committed approvals list holds only what the owner approved, never a sample, each with a registered licence", () => {
+    const list = loadApprovals(join(REPO, "data/reference/panchayat/approved-sources.json"));
+    const licences = json(join(REPO, "data/reference/licences.json")) as { licences: Record<string, unknown> };
+    expect(list.map((a) => a.id)).toEqual(["tg-gp-2019", "tg-gp-2025"]);
+    for (const a of list) {
+      expect(a.fixture, a.id).not.toBe(true);
+      expect(a.approvedBy, a.id).toMatch(/owner/);
+      expect(Object.keys(licences.licences), a.id).toContain(a.licenceKey);
+    }
   });
 
   it("an approved CSV becomes unit rows with the source, retrieval date, manifest entry and attribution", async () => {
@@ -193,6 +200,8 @@ describe("@E2E-381 panchayat pipeline refusals", () => {
   });
 
   it("a sample approval can never write under data/, and only the committed list authorises a write there", async () => {
+    const shipped = join(REPO, "data/reference/panchayat/units-TG.json");
+    const before = readFileSync(shipped, "utf8");
     const s = await run(good, mapping(), { fixture: true });
     await expect(s.p).rejects.toThrow(/sample approval cannot write under data/);
     const f = files(good, mapping());
@@ -206,7 +215,7 @@ describe("@E2E-381 panchayat pipeline refusals", () => {
     const other = join(tmp(), "approvals.json");
     put(other, { schema: 1, approvals: [approval({ sha256: f.sha256 })] });
     await expect(runPanchayatPipeline({ ...f, root, approvalsPath: other })).rejects.toThrow(/committed approvals list/);
-    expect(existsSync(join(REPO, "data/reference/panchayat/units-TG.json"))).toBe(false);
+    expect(readFileSync(shipped, "utf8")).toBe(before);
   });
 
   it("the command refuses an unapproved file with a non-zero exit", () => {

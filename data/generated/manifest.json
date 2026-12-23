@@ -4,7 +4,7 @@
     {
       "id": "alliances",
       "path": "data/reference/alliances.json",
-      "bytes": 6709,
+      "bytes": 6823,
       "sha256": "86fa7e4a8563133263c7ef31818606b403f645352b04ca14db8e09f8d6496ab9",
       "rows": 8,
       "asOf": "2026-11-22",
@@ -23,7 +23,7 @@
     {
       "id": "census-districts",
       "path": "data/generated/census.json",
-      "bytes": 20665,
+      "bytes": 21155,
       "sha256": "4847507c5216fbea520da99b0f73699ea8b9844c36382acbf709772e6786fab5",
       "rows": 23,
       "asOf": "2011-03-01",
@@ -41,7 +41,7 @@
     {
       "id": "census-subdistricts",
       "path": "data/generated/census-subdistricts.json",
-      "bytes": 575210,
+      "bytes": 599762,
       "sha256": "08ab3192796a1f566b2a4d5ce22f7b00bf84bc380207dddba5c511aaf0bf2ed9",
       "rows": 1118,
       "asOf": "2011-03-01",
@@ -59,7 +59,7 @@
     {
       "id": "census-villages-towns",
       "path": "data/generated/census-units.json",
-      "bytes": 5257269,
+      "bytes": 5707772,
       "sha256": "6e3f3700ace1543bc1d80c98babab49f4eb511bec0db84bfd21d6b58e412851d",
       "rows": 28155,
       "asOf": "2011-03-01",
@@ -77,7 +77,7 @@
     {
       "id": "elections",
       "path": "data/generated/elections.json",
-      "bytes": 6292158,
+      "bytes": 6568989,
       "sha256": "da2833d35e2b78d29b3409ba34b31e59203e9daab440682b8a30415b691c8f69",
       "rows": 15233,
       "asOf": "2024 (latest election in file)",
@@ -98,7 +98,7 @@
     {
       "id": "electors-ac",
       "path": "data/generated/electors-ac.json",
-      "bytes": 137207,
+      "bytes": 142802,
       "sha256": "43400b4e74e19a9aa261f1e92e2ee4a86261abb45ebf0a0fc0250a7c6821fa19",
       "rows": 294,
       "asOf": "2024",
@@ -115,7 +115,7 @@
     {
       "id": "geo-ac-AP",
       "path": "data/generated/geo/ac-AP.geojson",
-      "bytes": 306469,
+      "bytes": 306652,
       "sha256": "b4090d5c8c3b98ddc929694cd5535b18fb4f833800714f7dde49e7f0725f65da",
       "rows": 175,
       "asOf": null,
@@ -135,7 +135,7 @@
     {
       "id": "geo-ac-link",
       "path": "data/generated/geo/ac-link.json",
-      "bytes": 46823,
+      "bytes": 47124,
       "sha256": "78363f0056fd7093eabe28992b8edc0ab799a0140ef14bfaf44bdc7ace545c1c",
       "rows": 294,
       "asOf": "2026-11-22",
@@ -153,7 +153,7 @@
     {
       "id": "geo-ac-TG",
       "path": "data/generated/geo/ac-TG.geojson",
-      "bytes": 194188,
+      "bytes": 194315,
       "sha256": "ed3a0d339a0dd9e7435706d680e06e518cca059afa2bd7228045b3d1e3e75541",
       "rows": 119,
       "asOf": null,
@@ -173,7 +173,7 @@
     {
       "id": "geo-ac-units",
       "path": "data/generated/geo/ac-units.json",
-      "bytes": 338043,
+      "bytes": 342171,
       "sha256": "408fa369a52aca87746250f88e804fb229e63c6d57a519b733edea099fe5c273",
       "rows": 5,
       "asOf": "2026-11-22",
@@ -191,7 +191,7 @@
     {
       "id": "geo-boundaries-report",
       "path": "data/generated/geo/boundaries-report.json",
-      "bytes": 1145,
+      "bytes": 1213,
       "sha256": "da1be20909d5af738ca18a444e1fb467a88e420455f8a0413f3e6d0748a4d909",
       "rows": 10,
       "asOf": "2026-11-22",
@@ -209,7 +209,7 @@
     {
       "id": "geo-district-AP",
       "path": "data/generated/geo/district-AP.geojson",
-      "bytes": 143572,
+      "bytes": 143608,
       "sha256": "c1f0c570bea53395ac8436eae1dcac968624a87035069170e8c15cef4051a4bf",
       "rows": 28,
       "asOf": null,
@@ -229,7 +229,7 @@
     {
       "id": "geo-district-crosswalk",
       "path": "data/generated/geo/district-crosswalk.json",
-      "bytes": 18823,
+      "bytes": 19228,
       "sha256": "7607f7eab9119fdcbdb88ce0867e96e4e93728bfea79950e4212ca136c9313e1",
       "rows": 7,
       "asOf": "2026-11-22",
@@ -247,7 +247,7 @@
     {
       "id": "geo-district-TG",
       "path": "data/generated/geo/district-TG.geojson",
-      "bytes": 110436,
+      "bytes": 110477,
       "sha256": "6f9c62fffab866acf51d15d2d857a405c8596157e6d81d0e2201dceb2d6ecfd3",
       "rows": 33,
       "asOf": null,
@@ -267,7 +267,7 @@
     {
       "id": "geo-lgd-AP",
       "path": "data/generated/geo/lgd-AP.json",
-      "bytes": 2098502,
+      "bytes": 2131347,
       "sha256": "5c665139c7540e170ee3627e9f1a7055b44613223ee4cb135a30dcf383f777d4",
       "rows": 28,
       "asOf": "2026-11-22",
@@ -285,7 +285,7 @@
     {
       "id": "geo-lgd-TG",
       "path": "data/generated/geo/lgd-TG.json",
-      "bytes": 1958011,
+      "bytes": 1983708,
       "sha256": "4bfdbf9410d8c34b3430a58e4f4f81ea74a7f3f2601c1fad1ea83d48b1fe1707",
       "rows": 33,
       "asOf": "2026-11-22",
@@ -303,7 +303,7 @@
     {
       "id": "geo-mandal-AP",
       "path": "data/generated/geo/mandal-AP.geojson",
-      "bytes": 1321844,
+      "bytes": 1322410,
       "sha256": "348f6e038d903c7f3c1e6f643e9e6fd55cc8cf5aca867bfb4237a001fdf79b2e",
       "rows": 556,
       "asOf": "2026-11-23",
@@ -325,7 +325,7 @@
     {
       "id": "geo-mandal-coverage",
       "path": "data/generated/geo/mandal-coverage.json",
-      "bytes": 43802,
+      "bytes": 44382,
       "sha256": "0436a7b10ebb521c6e8a43773face36d41f08cccf98e2e2b2165de49fbe72472",
       "rows": 7,
       "asOf": "2026-11-23",
@@ -345,7 +345,7 @@
     {
       "id": "geo-mandal-TG",
       "path": "data/generated/geo/mandal-TG.geojson",
-      "bytes": 895082,
+      "bytes": 895556,
       "sha256": "031c5881834ad77e46fe8b2674d0bf311d1d705a2c500f8b9a87c7a2b081f327",
       "rows": 464,
       "asOf": "2026-11-23",
@@ -367,7 +367,7 @@
     {
       "id": "geo-names-te",
       "path": "data/generated/geo/names-te.json",
-      "bytes": 93569,
+      "bytes": 93730,
       "sha256": "7c8acb1194d9e4e516b30b6a1faf4732c46b9658639c7e620e11741a8e48baf0",
       "rows": 8,
       "asOf": "2026-11-22",
@@ -386,7 +386,7 @@
     {
       "id": "geo-pc-AP",
       "path": "data/generated/geo/pc-AP.geojson",
-      "bytes": 61992,
+      "bytes": 62024,
       "sha256": "a7fd1a97e1a2f24260d0711055f076e297d7c0956fb1ff28d4403c687f508365",
       "rows": 25,
       "asOf": null,
@@ -403,7 +403,7 @@
     {
       "id": "geo-pc-TG",
       "path": "data/generated/geo/pc-TG.geojson",
-      "bytes": 41530,
+      "bytes": 41554,
       "sha256": "845657856583166504fb3d53713bc266309ebf2b43752268a9f5dc7ccdd50fd3",
       "rows": 17,
       "asOf": null,
@@ -420,7 +420,7 @@
     {
       "id": "geo-places-ap",
       "path": "data/generated/geo/places-AP.json",
-      "bytes": 8783,
+      "bytes": 9640,
       "sha256": "128b9c6f29115c0c2b306369cbf8b953d506095834a03f5953225b25698c7fe2",
       "rows": 8,
       "asOf": "2026-11-25",
@@ -437,7 +437,7 @@
     {
       "id": "geo-places-tg",
       "path": "data/generated/geo/places-TG.json",
-      "bytes": 5040,
+      "bytes": 5498,
       "sha256": "5eaafd2b123ce626c099b72aa7487e9e5c13b3de1b127496491e1a86104bf64f",
       "rows": 8,
       "asOf": "2026-11-25",
@@ -454,7 +454,7 @@
     {
       "id": "geo-review",
       "path": "data/generated/geo/review.json",
-      "bytes": 1920,
+      "bytes": 2063,
       "sha256": "62da1f1d9925d8e229adeda53ff6d6fb1ad5c77ade4ff35f11d4d778954c07a9",
       "rows": 6,
       "asOf": "2026-11-22",
@@ -472,7 +472,7 @@
     {
       "id": "geo-versions",
       "path": "data/generated/geo/versions.json",
-      "bytes": 1518,
+      "bytes": 1553,
       "sha256": "59d1654431a1d6586bc19e95ac045082c0c12014ff9cad7346633625cbcd1de9",
       "rows": 1,
       "asOf": "2026-11-23",
@@ -490,7 +490,7 @@
     {
       "id": "geo-village-labels-ap",
       "path": "data/generated/geo/village-labels-AP.json",
-      "bytes": 854555,
+      "bytes": 932959,
       "sha256": "87c4d02b318a4681c059a7caf159d0bc77b64aacccd51f61e69856e7ec67675c",
       "rows": 15678,
       "asOf": "2026-11-22",
@@ -512,7 +512,7 @@
     {
       "id": "geo-village-labels-tg",
       "path": "data/generated/geo/village-labels-TG.json",
-      "bytes": 222134,
+      "bytes": 243113,
       "sha256": "d4e69f800cac77ce547c39b978a336a3c4df63c499c7bcf1277876409a529774",
       "rows": 4193,
       "asOf": "2026-11-22",
@@ -534,7 +534,7 @@
     {
       "id": "geo-village-names-te-ap",
       "path": "data/generated/geo/village-names-te-AP.json",
-      "bytes": 1052866,
+      "bytes": 1140241,
       "sha256": "5e9fb5bbac7a7ed76571fa10ea521ac5285ad422a10d8f0f95c174d40daec72f",
       "rows": 8,
       "asOf": "2026-11-25",
@@ -551,7 +551,7 @@
     {
       "id": "geo-village-points-coverage",
       "path": "data/generated/geo/village-points-coverage.json",
-      "bytes": 6700,
+      "bytes": 6844,
       "sha256": "f6a556a13b68d464139fe4ce08ec5af9aec0fb7270782e999165b7e0a15fb71a",
       "rows": 8,
       "asOf": "2026-11-24",
@@ -572,7 +572,7 @@
     {
       "id": "geo-village-points-osm-AP",
       "path": "data/generated/geo/village-points-osm-AP.json",
-      "bytes": 14228,
+      "bytes": 14480,
       "sha256": "9cb58d827ad52e4848410fcb8101d2f6b9eaa7c37fbd7ac9ecbcfbf07466a940",
       "rows": 9,
       "asOf": "2026-11-24",
@@ -592,7 +592,7 @@
     {
       "id": "geo-village-points-osm-TG",
       "path": "data/generated/geo/village-points-osm-TG.json",
-      "bytes": 230858,
+      "bytes": 234675,
       "sha256": "7a6a8b461f0aeec516f1a494ab485ac7d01c63c48709ee93456c1205e52e203f",
       "rows": 9,
       "asOf": "2026-11-24",
@@ -612,7 +612,7 @@
     {
       "id": "geo-village-points-wikidata-AP",
       "path": "data/generated/geo/village-points-wikidata-AP.json",
-      "bytes": 816008,
+      "bytes": 831583,
       "sha256": "bead303a207e7e2848a4ba0ba2ffcf88c0280fa4801c1bf5072398b19ab004b8",
       "rows": 9,
       "asOf": "2026-11-24",
@@ -632,7 +632,7 @@
     {
       "id": "geo-village-points-wikidata-TG",
       "path": "data/generated/geo/village-points-wikidata-TG.json",
-      "bytes": 20495,
+      "bytes": 20909,
       "sha256": "04502cf6345eec37c4947984d0e6a90c2105292432eebcb24f1f82031054f0ea",
       "rows": 9,
       "asOf": "2026-11-24",
@@ -652,7 +652,7 @@
     {
       "id": "geo-villages-shrug-AP",
       "path": "data/generated/geo/villages-shrug/polygons-AP.json",
-      "bytes": 12503524,
+      "bytes": 12520986,
       "sha256": "0cf2898fb2bb95640271c9d2ad65e8f5eee34ee585ef092d8d4a7e7ebb5cca2d",
       "rows": 17434,
       "asOf": "2011-03-01",
@@ -673,7 +673,7 @@
     {
       "id": "geo-villages-shrug-coverage",
       "path": "data/generated/geo/villages-shrug/coverage.json",
-      "bytes": 2296,
+      "bytes": 2441,
       "sha256": "661dfc06eb130ee35ff12b3c02ecb68d8b5b50ec822bb071dfbe10dd6aa55183",
       "rows": 9,
       "asOf": "2011-03-01",
@@ -692,7 +692,7 @@
     {
       "id": "geo-villages-shrug-TG",
       "path": "data/generated/geo/villages-shrug/polygons-TG.json",
-      "bytes": 7433244,
+      "bytes": 7443821,
       "sha256": "5d753666eee79ed3f8ebc99c9dd52594898bf4d49fe863881eb42549e60ac547",
       "rows": 10549,
       "asOf": "2011-03-01",
@@ -713,7 +713,7 @@
     {
       "id": "history-prebifurcation",
       "path": "data/generated/history/prebifurcation.json",
-      "bytes": 2259122,
+      "bytes": 2355119,
       "sha256": "1141b3582be25238caefe6148bd7f008d8ee1fad0b4fc8f84cb9985d2d13ff74",
       "rows": 4864,
       "asOf": "2026-11-23",
@@ -731,7 +731,7 @@
     {
       "id": "lsmap-segments",
       "path": "data/generated/lsmap/segments.json",
-      "bytes": 9636,
+      "bytes": 10328,
       "sha256": "ad4f322f186ce58c77e85ffbf5607e9b8d10f3f579c23673e729acdf2411a3e8",
       "rows": 8,
       "asOf": "2026-11-22",
@@ -749,7 +749,7 @@
     {
       "id": "panchayat-ap",
       "path": "data/reference/panchayat/results-AP.json",
-      "bytes": 9150,
+      "bytes": 9436,
       "sha256": "3e8a907c1f5535808a0bd2ca13fd8eb52f8271e99f3aedcc47e3f06de8ed0728",
       "rows": 4,
       "asOf": null,
@@ -770,7 +770,7 @@
     {
       "id": "panchayat-tg",
       "path": "data/reference/panchayat/results-TG.json",
-      "bytes": 9023,
+      "bytes": 9286,
       "sha256": "6b5037590f4a18c4dff0ebb71ffc40f92b54e2964a6c45118e61e21305bac781",
       "rows": 4,
       "asOf": null,
@@ -789,9 +789,27 @@
       "attribution": "Telangana panchayat election totals (gram panchayat, ZPTC and MPTC 2019; ZPTC and MPTC 2014 for the Telangana districts) compiled from English Wikipedia (CC BY-SA 4.0), and gram panchayat 2025 from news reports (numbers only, a range where reports disagree, links beside the election). Secondary sources, not State Election Commission data."
     },
     {
+      "id": "panchayat-units-tg",
+      "path": "data/reference/panchayat/units-TG.json",
+      "bytes": 6356880,
+      "sha256": "27392841a92f413c7e92220d7fcfbc3d6cfd2167608b2078da0511f7292064e0",
+      "rows": 24753,
+      "asOf": "2026-12-23",
+      "provenance": "approved-source",
+      "demo": false,
+      "sources": [
+        "https://github.com/in-rolls/local_elections_telangana"
+      ],
+      "licences": [
+        "tsec-website",
+        "project-derived"
+      ],
+      "attribution": "Panchayat unit-level results for TG: Telangana State Election Commission pages, compiled by in-rolls/local_elections_telangana. Reformatted by People Pulse from approved sources."
+    },
+    {
       "id": "parties",
       "path": "data/reference/parties.json",
-      "bytes": 13062,
+      "bytes": 13516,
       "sha256": "c622a284ca4e40a030325b331113a2e36540bcc206c3169e8acb669e8f400cdd",
       "rows": 14,
       "asOf": "2026-11-22",
@@ -811,7 +829,7 @@
     {
       "id": "photos-index",
       "path": "data/generated/photos/index.json",
-      "bytes": 29056,
+      "bytes": 29952,
       "sha256": "2157b0fb4b142367dbdbda3e69e397bb73ce05ae33dbb33b4a418bd7f74675df",
       "rows": 3,
       "asOf": null,
@@ -830,7 +848,7 @@
     {
       "id": "photos-leaders",
       "path": "data/generated/photos/leaders.json",
-      "bytes": 3363,
+      "bytes": 3458,
       "sha256": "dcd42311ca2c31015999fc327e564fbfd1bde55e42a1f883170e7e6834454aad",
       "rows": 3,
       "asOf": null,

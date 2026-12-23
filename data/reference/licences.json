@@ -178,6 +178,20 @@
       "attribution": "People Pulse pipeline.",
       "needsDecision": false,
       "evidence": "Derived outputs carry the licence constraints of the sources listed in their manifest entry."
+    },
+    "tsec-website": {
+      "name": "Telangana State Election Commission website - copyright policy",
+      "url": "https://tsec.gov.in/policies.do",
+      "status": "free-reproduction-with-credit",
+      "constraints": [
+        "prominent source credit required",
+        "reproduce accurately",
+        "no derogatory or misleading use",
+        "third-party copyright material excluded"
+      ],
+      "attribution": "Source: Telangana State Election Commission (tsec.gov.in).",
+      "needsDecision": false,
+      "evidence": "Copyright policy read 2026-12-23 in the web archive snapshot of 2026-03-09 (web.archive.org/web/20260309150748/https://tsec.gov.in/policies.do): reproduction free of charge, accurate, not derogatory or misleading, source prominently acknowledged, third-party copyright material excluded; commercial use is not mentioned. Approved by the owner on 2026-12-23 for Telangana panchayat results. NOT read: the live page, the Terms and Conditions page and the Disclaimer. Not legal advice."
     }
   }
 }

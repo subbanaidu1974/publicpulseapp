@@ -49,6 +49,7 @@ Register as of 2026-11-22. Research-level register, not legal advice. Every entr
 | lsmap-segments | 2026-11-22 | lgd-public, project-derived | Lok Sabha to assembly segment mapping derived by People Pulse from LGD / ECI 2008 delimitation tables. |
 | panchayat-ap | n/a | wikipedia-cc-by-sa, news-reports-facts, project-derived | Andhra Pradesh panchayat election totals (gram panchayat 2021; ZPTC and MPTC 2014) compiled from English Wikipedia (CC BY-SA 4.0), and ZPTC and MPTC 2026 from news reports checked against each other (numbers only, links beside each election). Secondary sources, not State Election Commission data. |
 | panchayat-tg | n/a | wikipedia-cc-by-sa, news-reports-facts, project-derived | Telangana panchayat election totals (gram panchayat, ZPTC and MPTC 2019; ZPTC and MPTC 2014 for the Telangana districts) compiled from English Wikipedia (CC BY-SA 4.0), and gram panchayat 2025 from news reports (numbers only, a range where reports disagree, links beside the election). Secondary sources, not State Election Commission data. |
+| panchayat-units-tg | 2026-12-23 | tsec-website, project-derived | Panchayat unit-level results for TG: Telangana State Election Commission pages, compiled by in-rolls/local_elections_telangana. Reformatted by People Pulse from approved sources. |
 | parties | 2026-11-22 | wikidata-cc0, wikimedia-cc-by-sa, project-derived | Party registry curated by People Pulse; names and QIDs from Wikidata (CC0); flag and symbol files from Wikimedia Commons with per-file author and licence. |
 | photos-index | n/a | wikimedia-cc-by-sa, godl-india, wikidata-cc0 | Photos of winning candidates and party heads: Wikimedia Commons, each under the free licence and credit recorded beside it (CC0, public domain, CC BY, CC BY-SA or GODL-India). The credit must be shown with each photo. |
 | photos-leaders | n/a | wikimedia-cc-by-sa, godl-india, wikidata-cc0 | Photos of winning candidates and party heads: Wikimedia Commons, each under the free licence and credit recorded beside it (CC0, public domain, CC BY, CC BY-SA or GODL-India). The credit must be shown with each photo. |
@@ -226,6 +227,15 @@ Register as of 2026-11-22. Research-level register, not legal advice. Every entr
 - Constraints: inherits every constraint of its inputs
 - Attribution: People Pulse pipeline.
 - Evidence: Derived outputs carry the licence constraints of the sources listed in their manifest entry.
+
+### tsec-website
+
+- Name: Telangana State Election Commission website - copyright policy
+- URL: https://tsec.gov.in/policies.do
+- Status: free-reproduction-with-credit
+- Constraints: prominent source credit required; reproduce accurately; no derogatory or misleading use; third-party copyright material excluded
+- Attribution: Source: Telangana State Election Commission (tsec.gov.in).
+- Evidence: Copyright policy read 2026-12-23 in the web archive snapshot of 2026-03-09 (web.archive.org/web/20260309150748/https://tsec.gov.in/policies.do): reproduction free of charge, accurate, not derogatory or misleading, source prominently acknowledged, third-party copyright material excluded; commercial use is not mentioned. Approved by the owner on 2026-12-23 for Telangana panchayat results. NOT read: the live page, the Terms and Conditions page and the Disclaimer. Not legal advice.
 
 ## Constraints that need a human decision
 

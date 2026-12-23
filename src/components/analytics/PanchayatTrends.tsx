@@ -59,7 +59,7 @@ export default function PanchayatTrends({ trends }: { trends: PanchayatTrendsRes
               <th scope="row" className="border-b border-black/10 py-1 pr-3 font-bold">{p.year}</th>
               <td className={TD}>{fnum(p.units, na)}</td>
               <td className={TD}>{fnum(p.posts, na)}</td>
-              <td className={TD}>{p.unopposedPct}%</td>
+              <td className={TD}>{p.unopposedPct == null ? na : `${p.unopposedPct}%`}</td>
               <td className={TD}>{p.meanTurnoutPct == null ? na : fpct(p.meanTurnoutPct, na)}</td>
             </tr>
           ))}
@@ -85,7 +85,7 @@ export default function PanchayatTrends({ trends }: { trends: PanchayatTrendsRes
                     <td className="border-b border-black/10 py-1 pr-3">{category(r.category)}</td>
                     <td className={TD}>{fnum(r.units, na)}</td>
                     <td className={TD}>{fnum(r.posts, na)}</td>
-                    <td className={TD}>{r.unopposed} ({r.unopposedPct}%)</td>
+                    <td className={TD}>{r.unopposed == null ? na : `${r.unopposed} (${r.unopposedPct}%)`}</td>
                     <td className={TD}>{r.meanTurnoutPct == null ? na : fpct(r.meanTurnoutPct, na)}</td>
                   </tr>
                 )))}

@@ -115,7 +115,7 @@ export default function PanchayatBrowse() {
                     </th>
                     <td className="border-b border-black/10 py-1 pr-3 font-mono">{fnum(g.units, na)}</td>
                     <td className="border-b border-black/10 py-1 pr-3 font-mono">{fnum(g.posts, na)}</td>
-                    <td className="border-b border-black/10 py-1 pr-3 font-mono">{g.unopposed} ({g.unopposedPct}%)</td>
+                    <td className="border-b border-black/10 py-1 pr-3 font-mono">{g.unopposed == null ? na : `${g.unopposed} (${g.unopposedPct}%)`}</td>
                     <td className="border-b border-black/10 py-1 pr-3 font-mono">{g.meanTurnoutPct == null ? na : fpct(g.meanTurnoutPct, na)}</td>
                   </tr>
                 ))}

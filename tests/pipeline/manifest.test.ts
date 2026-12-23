@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, write
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { MANIFEST_NAME, REFERENCE_FILES, buildManifest, licenceDecisions, loadLicenceKeys, sha256Of, verifyManifest } from "../../pipeline/manifest";
+import { MANIFEST_NAME, OPTIONAL_UNIT_FILES, REFERENCE_FILES, buildManifest, licenceDecisions, loadLicenceKeys, sha256Of, verifyManifest } from "../../pipeline/manifest";
 import { renderAttribution } from "../../scripts/gen-attribution";
 
 const ROOT = resolve(__dirname, "../..");
@@ -58,7 +58,7 @@ describe("@E2E-108 dataset manifest", () => {
     for (const f of ["elections.json", "census.json", MANIFEST_NAME]) cpSync(resolve(GEN, f), join(dir, f));
     // Keep only what the copied manifest lists so the only defect is the checksum.
     const man = JSON.parse(readFileSync(join(dir, MANIFEST_NAME), "utf8"));
-    man.datasets = man.datasets.filter((d: { path: string }) => ["data/generated/elections.json", "data/generated/census.json", ...REFERENCE_FILES].includes(d.path));
+    man.datasets = man.datasets.filter((d: { path: string }) => ["data/generated/elections.json", "data/generated/census.json", ...REFERENCE_FILES, ...OPTIONAL_UNIT_FILES].includes(d.path));
     writeFileSync(join(dir, MANIFEST_NAME), JSON.stringify(man));
     expect(verifyManifest(dir)).toEqual([]);
     const snap = JSON.parse(readFileSync(join(dir, "census.json"), "utf8"));

@@ -97,7 +97,15 @@ const meanTurnout = (us: PanchayatUnit[]): number | null => {
   return t.length ? Math.round((t.reduce((n, u) => n + (u.turnoutPct as number), 0) / t.length) * 100) / 100 : null;
 };
 
-export interface Group { key: string; name: string; units: number; posts: number; unopposed: number; unopposedPct: number; meanTurnoutPct: number | null; unmatched: number }
+export interface Group { key: string; name: string; units: number; posts: number; unopposed: number | null; unopposedPct: number | null; meanTurnoutPct: number | null; unmatched: number }
+
+/** Uncontested figures over the units whose source says either way. Null, never 0, when it says nothing for any of them. */
+function unopposedFigures(us: PanchayatUnit[]): { unopposed: number | null; unopposedPct: number | null } {
+  const stated = us.filter((u) => typeof u.unopposed === "boolean");
+  if (!stated.length) return { unopposed: null, unopposedPct: null };
+  const n = stated.filter((u) => u.unopposed).length;
+  return { unopposed: n, unopposedPct: pct(n, stated.length) };
+}
 
 /** Roll units up by district or by mandal. Orders by name, never by a result. */
 export function rollup(units: JoinedUnit[], by: "district" | "mandal"): Group[] {
@@ -107,9 +115,8 @@ export function rollup(units: JoinedUnit[], by: "district" | "mandal"): Group[] 
     const a = m.get(k); if (a) a.push(u); else m.set(k, [u]);
   }
   return [...m.entries()].map(([key, us]) => {
-    const un = us.filter((u) => u.unopposed).length;
     return {
-      key, name: key, units: us.length, posts: us.reduce((n, u) => n + u.posts, 0), unopposed: un, unopposedPct: pct(un, us.length),
+      key, name: key, units: us.length, posts: us.reduce((n, u) => n + u.posts, 0), ...unopposedFigures(us),
       meanTurnoutPct: meanTurnout(us), unmatched: us.filter((u) => u.match === "none" || u.match === "conflict").length,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
@@ -117,7 +124,7 @@ export function rollup(units: JoinedUnit[], by: "district" | "mandal"): Group[] 
 
 export type ReservationKey = ReservationCategory | "none";
 /** Units of one reservation category in one cycle. `none` holds the units for which the source states no category. */
-export interface ReservationRow { category: ReservationKey; units: number; posts: number; unopposed: number; unopposedPct: number; meanTurnoutPct: number | null }
+export interface ReservationRow { category: ReservationKey; units: number; posts: number; unopposed: number | null; unopposedPct: number | null; meanTurnoutPct: number | null }
 export interface WomenCount { reserved: number; notReserved: number; notStated: number }
 
 /** Reservation as the source states it (S-215). Fixed category order; a category no unit has is left out. */
@@ -125,8 +132,7 @@ export function reservationRows(units: PanchayatUnit[]): ReservationRow[] {
   return ([...RESERVATION_CATEGORIES, "none"] as const).flatMap((category) => {
     const us = units.filter((u) => (u.reservation?.category ?? "none") === category);
     if (!us.length) return [];
-    const un = us.filter((u) => u.unopposed).length;
-    return [{ category, units: us.length, posts: us.reduce((n, u) => n + u.posts, 0), unopposed: un, unopposedPct: pct(un, us.length), meanTurnoutPct: meanTurnout(us) }];
+    return [{ category, units: us.length, posts: us.reduce((n, u) => n + u.posts, 0), ...unopposedFigures(us), meanTurnoutPct: meanTurnout(us) }];
   });
 }
 export const womenCount = (units: PanchayatUnit[]): WomenCount => ({
@@ -159,7 +165,7 @@ export function partyTally(units: PanchayatUnit[], level: PanchayatElection["lev
 /** What differs from the cycle before: counted facts only, worded by the page. */
 export interface TrendChange { code: "units_new" | "units_gone" | "reservation_differs" | "source_differs" | "scope_differs"; n?: number }
 export interface TrendPoint {
-  id: string; year: number; period: string; units: number; posts: number; unopposedPct: number; meanTurnoutPct: number | null;
+  id: string; year: number; period: string; units: number; posts: number; unopposedPct: number | null; meanTurnoutPct: number | null;
   reservation: ReservationRow[]; women: WomenCount; source: PanchayatSource | null; changes: TrendChange[]; caveats: string[];
 }
 export interface Trend { level: PanchayatElection["level"]; points: TrendPoint[]; sharedUnits: number; notes: string[] }
@@ -191,7 +197,7 @@ export function trends(elections: PanchayatElection[], level: PanchayatElection[
     const us = e.units!;
     return {
       id: e.id, year: e.year, period: e.period, units: us.length, posts: us.reduce((n, u) => n + u.posts, 0),
-      unopposedPct: pct(us.filter((u) => u.unopposed).length, us.length), meanTurnoutPct: meanTurnout(us),
+      unopposedPct: unopposedFigures(us).unopposedPct, meanTurnoutPct: meanTurnout(us),
       reservation: reservationRows(us), women: womenCount(us), source: sourceOf(e),
       changes: i ? changesFrom(els[i - 1], e) : [], caveats: e.caveats ?? [],
     };
