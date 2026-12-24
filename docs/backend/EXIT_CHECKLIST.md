@@ -2,7 +2,7 @@
 
 **Status: draft, unsigned.** It lays the criteria of `BACKEND_ROADMAP.md` section 3 next to evidence. It signs nothing. **Rows refreshed 2026-12-20** against the repository and the records named in each row (branch `claude/s277-exit-checklist-refresh`, base `main` 4397bcb); the rest was last refreshed 2026-12-14 on branch `claude/wave8-dev3` (base `main` 24ce1b9). "Ran today" means a command run on that branch on 2026-12-14, on one developer laptop with throwaway data and a local MySQL 8.4 container. "CI" means GitHub run 49237233565 on commit `e6bfb79`, all jobs green; its code is the code of 24ce1b9 (only `docs/` differs). Rows that say "ran today" were run on 2026-12-14 and were not rerun for the 2026-12-20 edit, except where a row says otherwise. Nothing in the 2026-12-14 runs was on a server or on real data; the 2026-12-17 and later records named in rows below were made by others and are cited, not rerun here.
 
-**D6 replaced by the owner (2026-12-21).** `WAVE8_DECISIONS.md` D6 (lead-decided, 5 minutes of loss and 1 hour to recover) no longer stands for the pilot. The owner's targets are: lose at most 24 hours of data (set 2026-12-19) and recover within 4 hours (set 2026-12-21), with bucket retention kept at 24 hours (`docs/BACKUP_SQLITE.md`). The B4 backup row is judged against these targets. D6 stays on record as the earlier lead decision, and as the aim for the MySQL path if it is ever used.
+**D6 replaced by the owner (2026-12-21).** `WAVE8_DECISIONS.md` D6 (lead-decided, 5 minutes of loss and 1 hour to recover) no longer stands for the pilot. The owner's targets are: lose at most 24 hours of data (set 2026-12-19) and recover within 4 hours (set 2026-12-21), with bucket retention kept at 24 hours (`docs/BACKUP_SQLITE.md`). The B4 backup row is judged against these targets. D6 stays on record as the earlier lead decision, and as the aim for the MySQL path if it is ever used. **Changed on 2026-12-24:** the owner accepted up to 7 days of loss with weekly MySQL backups (`DECISIONS.md`); recovery within 4 hours is unchanged.
 
 The targets and choices used below (`docs/decisions/WAVE8_DECISIONS.md`) are **lead-decided under the owner's delegation and reviewed by neither the owner nor counsel**.
 
@@ -53,7 +53,7 @@ Meaning: **met** = a test or command shows it, within the limits above; **partly
 
 ## Before this can be signed
 
-1. Close the "not met" rows: object storage (no bucket serves citizen media yet), a rebuild on a different machine inside the owner's 4-hour recovery target (24 hours of loss, 4 hours to recover, which replace D6 for the pilot).
+1. Close the "not met" rows: object storage (no bucket serves citizen media yet), a rebuild on a different machine inside the owner's 4-hour recovery target (7 days of loss since 2026-12-24, 4 hours to recover, which replace D6 for the pilot).
 2. The owner confirms or overturns the lead-decided targets and choices (`WAVE8_DECISIONS.md`), and counsel answers the retention and location items.
 3. The owner says who signs, and signs.
 

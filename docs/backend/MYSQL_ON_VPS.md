@@ -139,6 +139,23 @@ To stop: `systemctl disable --now pp-mysql-backup.timer`.
 
 **Installing the three timers in one step, and checking their age (S-273, wave 9).** `bash mysql/install-timers.sh --dry-run` prints every step (copy the seven units, `daemon-reload`, `enable --now` of the backup, check and log timers) and changes nothing; with no option it does the same. `sudo bash mysql/install-timers.sh --yes` does it; `--remove --yes` undoes it; `--unit-dir` and `--no-systemctl` copy into a throw-away folder. It is not run by any deploy. `bash mysql/backup-age.sh` prints how long ago the last backup and the last shipped log were made (the time written inside `LAST_SUCCESS`), and exits 1 when either is past its limit (`BACKUP_MAX_AGE_HOURS`, default 36; `BINLOG_MAX_AGE_MINUTES`, default 10), when a run failed, or when none is recorded. It checks the records on this server only: it does not prove that a copy exists anywhere else. A blank drill report is in `mysql/drills/RESTORE-DRILL-REPORT-SAMPLE-TEMPLATE.md`. Tests: tests/backend/backupTimers.test.ts (E2E-516, E2E-517).
 
+### Rebuild on a different computer, from the bucket copies (2026-12-24)
+
+Run on the owner's Windows PC with Docker, from the two bucket copies of 2026-12-23 (`pp-20261223T164406Z.sql.gz.enc`, 14 MB, and `pp-app-20261223T202748Z.tar.gz.enc`, 1.1 GB), with the backup key and `CIVIC_DEV_MASTER_KEY` the owner keeps off the server. New passwords and certificate, empty volumes, image of release `3854ac02d8d9`.
+
+**Result: passed.** Ready (`/readyz` 200) 327 s after starting from empty volumes, after 203 s to fetch the two files. All 115 tables present; only `audit_log`, `mhub_news` and `rate_events` differed from the live server, which had kept running. Every stored phone and e-mail field decrypted (2 accounts), and all 164,673 audit entries had unbroken links, right row hashes and digests that match the master key. All copies, keys and the rebuilt app were deleted afterwards.
+
+**Found:**
+
+* `app-volume.sh load` **stalled on Windows**: streaming the 1.1 GB copy into a container stopped at about 860 MB and left Docker Desktop not answering until it was restarted. The files were then unpacked to disk (1.2 GB), copied in with `docker cp` and unpacked inside the container. The script as written is **not** proven for a copy of this size on Windows, and it has not been tried on a new Linux server.
+* **`staging.env` is in no backup.** The rebuild wrote it from `staging.env.example`, the master key and `switch.sh`. A real recovery must also re-enter the mail vendor key and sender, the grievance contact and the e-mail budget.
+
+**Recovery targets:** the owner accepted on 2026-12-24 that weekly backups can lose up to 7 days of data (`DECISIONS.md`); recovery within 4 hours is unchanged.
+
+**S-273 closed (2026-12-24):** the owner took point-in-time restore out of the story. The log-shipping scripts below stay, but have never run against the server.
+
+**Not covered:** getting a new server, DNS and its certificate, reaching the bucket with the server gone (the files were fetched through the server, so its bucket key stayed there), a sign-in with a real account, and sending mail.
+
 ### Point-in-time restore: shipping the binary logs
 
 For the target of decision D6 (lose at most 5 minutes) the logs must leave the server between two dumps. Set `BACKUP_COPY_HOOK` first (the same hook and settings file as the dumps), then as root:
