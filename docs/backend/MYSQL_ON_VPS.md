@@ -147,7 +147,7 @@ Run on the owner's Windows PC with Docker, from the two bucket copies of 2026-12
 
 **Found:**
 
-* `app-volume.sh load` **stalled on Windows**: streaming the 1.1 GB copy into a container stopped at about 860 MB and left Docker Desktop not answering until it was restarted. The files were then unpacked to disk (1.2 GB), copied in with `docker cp` and unpacked inside the container. The script as written is **not** proven for a copy of this size on Windows, and it has not been tried on a new Linux server.
+* `app-volume.sh load` **stalled on Windows**: streaming the 1.1 GB copy into a container stopped at about 860 MB and left Docker Desktop not answering until it was restarted. The files were then unpacked to disk (1.2 GB), copied in with `docker cp` and unpacked inside the container. The script as written is **not** proven for a copy of this size on Windows, and it has not been tried on a new Linux server. **Fixed the same day:** `load` now mounts the unpacked copy into the container instead of streaming it; 1.1 GB of made-up files loaded in 29 s on the same PC, all identical. Still not run on a Linux server.
 * **`staging.env` is in no backup.** The rebuild wrote it from `staging.env.example`, the master key and `switch.sh`. A real recovery must also re-enter the mail vendor key and sender, the grievance contact and the e-mail budget.
 
 **Recovery targets:** the owner accepted on 2026-12-24 that weekly backups can lose up to 7 days of data (`DECISIONS.md`); recovery within 4 hours is unchanged.
