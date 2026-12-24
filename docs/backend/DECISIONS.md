@@ -56,6 +56,8 @@ Owner's answers, 2026-12-08. Choices only; no account, bucket or key is created 
 
 **2026-12-21, decided by the owner (replaces D6 for the pilot):** recovery targets are at most 24 hours of data loss (set 2026-12-19) and at most 4 hours to recover (set 2026-12-21), with bucket retention kept at 24 hours. D6's 5 minutes and 1 hour no longer apply to the pilot; they stay as the aim if the MySQL path is ever used. See `docs/BACKUP_SQLITE.md`.
 
+**2026-12-24, decided by the owner:** with the MySQL backups weekly, **up to 7 days of data loss is accepted** for the pilot. This replaces the 24 hours above; recovery within 4 hours is unchanged. To revisit before real residents' data is relied on.
+
 * Whether **consultation audio** and **candidate or people photo submissions** go in the same private bucket. The answer covers "users' photos" only; they stay on the local folder until decided.
 * The budget ceiling, and current Google prices (not checked).
 * Retention periods for files and how long backups may keep erased files (counsel, S-262).
