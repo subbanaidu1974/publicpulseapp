@@ -100,7 +100,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
   return (
     <nav id="app-navbar" className="sticky top-0 z-50 bg-[#F9F7F2] text-[#121212] border-b border-black shadow-none font-sans">
       <div className="max-w-7xl mx-auto px-4 max-[374px]:px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20">
+        <div className="flex items-center justify-between h-20 max-sm:flex-wrap max-sm:h-auto max-sm:min-h-20 max-sm:py-1 max-sm:gap-y-1">
           <div className="flex items-center space-x-2 sm:space-x-3 cursor-pointer min-w-0 shrink" onClick={() => handleNavClick("home")}>
             <div className="border border-black p-1.5 sm:p-2 bg-black text-[#F9F7F2] flex items-center justify-center shrink-0">
               <Activity className="w-5 h-5" />

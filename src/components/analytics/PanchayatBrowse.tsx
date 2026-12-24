@@ -73,7 +73,8 @@ export default function PanchayatBrowse() {
   // Read out without moving the focus: what the list now holds (typing in the search box changes it).
   const listed = d.units?.length ?? 0;
   const groups = d.groups?.length ?? 0;
-  const announce = listed ? `${place}: ${k("b.showing").replace("{n}", String(listed)).replace("{m}", String(d.unitTotal ?? listed))}` : groups ? `${place}: ${groupLabel} ${groups}` : k("b.empty");
+  const pageOf = (n: number) => k("b.pageOf").replace("{n}", String(n)).replace("{m}", String(pages));
+  const announce = listed ? `${place}: ${k("b.showing").replace("{n}", String(listed)).replace("{m}", String(d.unitTotal ?? listed))}${pages > 1 ? `, ${pageOf(at)}` : ""}` : groups ? `${place}: ${groupLabel} ${groups}` : k("b.empty");
   return (
     <section data-testid="panchayat-browse" className="space-y-3 border-t border-black/20 pt-3" aria-busy={u.loading}>
       <h3 className="text-xs font-bold">{k("b.title")}</h3>
@@ -95,9 +96,9 @@ export default function PanchayatBrowse() {
       {d.source && <p className="text-[11px]"><SourceLine source={d.source} /></p>}
 
       <nav aria-label={k("b.crumbs")} data-testid="panchayat-crumbs" className="text-xs flex flex-wrap gap-2 items-center">
-        <button type="button" className={chip} onClick={() => goAndFocus({ election }, true)}>{k("b.all")}</button>
-        {district && <><span aria-hidden="true">/</span><button type="button" className={chip} onClick={() => goAndFocus({ election, district }, true)}>{district}</button></>}
-        {mandal && <><span aria-hidden="true">/</span><span className="font-bold">{mandal}</span></>}
+        <button type="button" className={chip} aria-current={district ? undefined : "page"} onClick={() => goAndFocus({ election }, true)}>{k("b.all")}</button>
+        {district && <><span aria-hidden="true">/</span><button type="button" className={chip} aria-current={mandal ? undefined : "page"} onClick={() => goAndFocus({ election, district }, true)}>{district}</button></>}
+        {mandal && <><span aria-hidden="true">/</span><span className="font-bold" aria-current="page">{mandal}</span></>}
       </nav>
 
       <div ref={results} tabIndex={-1} role="group" aria-label={place} data-testid="panchayat-results">
@@ -150,9 +151,9 @@ export default function PanchayatBrowse() {
           <p className="text-[11px] mt-1" data-testid="panchayat-unit-count">{k("b.showing").replace("{n}", String(d.units.length)).replace("{m}", String(d.unitTotal ?? d.units.length))}</p>
           {pages > 1 && (
             <nav aria-label={k("b.pages")} data-testid="panchayat-pager" className="flex flex-wrap items-center gap-2 mt-1">
-              <button type="button" data-testid="panchayat-prev" className={chip} disabled={at <= 1} onClick={() => goAndFocus({ ...view, page: at - 1 })}>{k("b.prev")}</button>
-              <span className="text-xs" data-testid="panchayat-page-of">{k("b.pageOf").replace("{n}", String(at)).replace("{m}", String(pages))}</span>
-              <button type="button" data-testid="panchayat-next" className={chip} disabled={at >= pages} onClick={() => goAndFocus({ ...view, page: at + 1 })}>{k("b.next")}</button>
+              <button type="button" data-testid="panchayat-prev" className={chip} disabled={at <= 1} aria-label={at > 1 ? `${k("b.prev")}: ${pageOf(at - 1)}` : undefined} onClick={() => goAndFocus({ ...view, page: at - 1 })}>{k("b.prev")}</button>
+              <span className="text-xs" data-testid="panchayat-page-of">{pageOf(at)}</span>
+              <button type="button" data-testid="panchayat-next" className={chip} disabled={at >= pages} aria-label={at < pages ? `${k("b.next")}: ${pageOf(at + 1)}` : undefined} onClick={() => goAndFocus({ ...view, page: at + 1 })}>{k("b.next")}</button>
             </nav>
           )}
         </div>

@@ -255,4 +255,69 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'te');
     await expect(page.getByTestId('panchayat-notes')).toHaveAttribute('lang', 'en');
   });
+
+  // The rest of docs/PANCHAYAT_SCREEN_READER_CHECKSHEET.md, as far as a browser can check it: names, roles and states a screen reader is given.
+  // It cannot check what a voice says, or whether a Telugu voice is installed.
+  test('@E2E-586 check sheet: the breadcrumb is navigation and marks the current level (sample data)', async ({ page }) => {
+    await page.goto(PAGE);
+    const crumbs = page.getByRole('navigation', { name: 'Where you are' });
+    const current = crumbs.locator('[aria-current=page]');
+    await expect(current).toHaveText('All districts');
+    await openGroup(page, 'Adilabad');
+    await expect(current).toHaveText('Adilabad');
+    await openGroup(page, 'Tamsi');
+    await expect(current).toHaveText('Tamsi');
+    await crumbs.getByRole('button', { name: 'Adilabad' }).click();
+    await expect(current).toHaveText('Adilabad');
+    await expect(group(page, 'Tamsi')).toBeVisible();
+  });
+
+  test('@E2E-586 check sheet: a unit row reads its name and reservation, and a blank is not read as zero (sample data)', async ({ page }) => {
+    await page.goto(`${PAGE}?district=Adilabad&mandal=Tamsi&st=TG`);
+    const table = page.getByRole('table', { name: 'Panchayat', exact: true });
+    for (const name of ['Panchayat', 'Mandal', 'Posts']) await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    for (const row of await page.getByTestId('panchayat-unit').all()) {
+      await expect(row.getByRole('rowheader')).not.toBeEmpty();
+      for (const cell of await row.getByRole('cell').all()) await expect(cell).not.toBeEmpty(); // a blank is said in words
+    }
+  });
+
+  test('@E2E-586 check sheet: the pager says the page and the total, and each button says where it goes (sample data)', async ({ page }) => {
+    await page.route('**/api/v1/analytics/panchayat/TG/units*', async (route) => {
+      const asked = Number(new URL(route.request().url()).searchParams.get('page') ?? '1');
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), page: asked, pages: 3 } });
+    });
+    await page.goto(`${PAGE}?district=Adilabad&mandal=Tamsi&st=TG`);
+    const pager = page.getByRole('navigation', { name: 'Pages' });
+    await pager.getByRole('button', { name: 'Next page: Page 2 of 3' }).click();
+    await expect(page.getByTestId('panchayat-announce')).toContainText('Page 2 of 3');
+    await expect(pager.getByRole('button', { name: 'Next page: Page 3 of 3' })).toBeVisible();
+    await pager.getByRole('button', { name: 'Previous page: Page 1 of 3' }).click();
+    await expect(page.getByTestId('panchayat-announce')).toContainText('Page 1 of 3');
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+
+  test('@E2E-586 check sheet: every keyboard stop in the section has a name (sample data)', async ({ page }) => {
+    await page.goto(PAGE);
+    await expect(page.getByTestId('panchayat-trends')).toBeVisible();
+    await expect(page.getByTestId('panchayat-party-counts')).toBeVisible();
+    const unnamed = await page.getByTestId('panchayat-page').locator('[tabindex="0"]').evaluateAll((els) =>
+      els.filter((e) => !e.getAttribute('role') || !e.getAttribute('aria-label')).map((e) => e.outerHTML.slice(0, 80)));
+    expect(unnamed).toEqual([]);
+  });
+
+  test('@E2E-586 check sheet: Andhra Pradesh says in words that nothing is loaded, with no result table', async ({ page }) => {
+    await page.goto('/?state=AP#/analytics/panchayat');
+    await expect(page.getByTestId('panchayat-browse-empty')).toContainText(/not loaded yet/);
+    for (const id of ['panchayat-units', 'panchayat-groups', 'panchayat-party-counts', 'panchayat-trends']) await expect(page.getByTestId(id)).toHaveCount(0);
+  });
+
+  test('@E2E-586 check sheet: a list at 375 px with text at 200 percent does not scroll the page sideways (sample data)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${PAGE}?district=Adilabad&mandal=Tamsi&st=TG`);
+    await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
 });
