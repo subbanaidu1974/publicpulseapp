@@ -319,5 +319,7 @@ test.describe('panchayat pages on sample data (S-214 to S-218)', () => {
     await expect(page.getByTestId('panchayat-unit').first()).toBeVisible();
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    const menu = (await page.locator('#mobile-menu-toggle').boundingBox())!;
+    expect(menu.x + menu.width, 'the menu button stays on screen').toBeLessThanOrEqual(375);
   });
 });
