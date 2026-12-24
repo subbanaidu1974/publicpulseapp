@@ -249,6 +249,8 @@ Rehearsal status: not rehearsed in this walk (needs the deploy stack; the text n
 
 In the rehearsals of 2026-12-13 and 14 (118 tables, 100,000 added rows in each of the four databases, 35 MB encrypted): MySQL up 22 s, dump loaded 45 to 80 s, users 3 to 5 s, and 2.5 to 5 minutes from empty volumes to a signed-in user (the slowest run had a test suite running beside it), with every table's checksum as before. It says nothing about production size, a new host's set-up time, or fetching the copies.
 
+`app-volume.sh load` needs free disk of about the size of the app copy, beside the file or under `RESTORE_TMP`: it unpacks it there, unencrypted, and removes it when it ends (if the script is killed outright, delete the `pp-app-load.*` folder by hand).
+
 **Without a copy of the app volume** (rehearsed): the app refuses to start ("is not a copy of the SQLite store"), because the new volume has no record that the stores were switched. After restoring MySQL as above, write the record and start:
 
 ```sh
