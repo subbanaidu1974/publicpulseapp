@@ -32,3 +32,23 @@ describe("panchayat mandal pairing", () => {
     expect(buildCrosswalk(lgd, [both])).toEqual([]);
   });
 });
+
+describe("spelling variants inside one mandal", () => {
+  const dirOf = (...names: string[]) => buildDirectory({ districts: [["1", "D"]], mandals: [["10", "M", "1"]], gps: names.map((n, i) => [String(100 + i), n, "", "10"]) });
+  const row = (name: string) => unit(name, "M", "D");
+  test("matches the same name written another way, and counts it", () => {
+    const r = joinUnits([row("Burnur"), row("10)Ashodha")], "gp", dirOf("Burnoor", "Asodha"));
+    expect(r.stats).toMatchObject({ byName: 2, byNameSpelling: 2, unmatched: 0 });
+    expect(r.units.map((u) => u.matchedLgd)).toEqual(["100", "101"]);
+  });
+  test("leaves a different vowel or letter unmatched", () => {
+    expect(joinUnits([row("Pochera"), row("Kachikanti")], "gp", dirOf("Pochara", "Kachkanti")).stats).toMatchObject({ byName: 0, unmatched: 2 });
+  });
+  test("does not choose between two candidates, or take a panchayat an exact row holds", () => {
+    expect(joinUnits([row("Ramapur")], "gp", dirOf("Raamapur", "Ramapoor", "Ramaapur")).stats.byName).toBe(0);
+    expect(joinUnits([row("Venkatapoor"), row("Venkatapooru"), row("Venkataapur")], "gp", dirOf("Venkatapur")).stats.byName).toBe(0);
+    const r = joinUnits([row("Donur"), row("Donoor")], "gp", dirOf("Donur"));
+    expect(r.stats).toMatchObject({ byName: 1, byNameSpelling: 0, conflicts: 0, unmatched: 1 });
+    expect(r.units[0].matchedLgd).toBe("100");
+  });
+});
