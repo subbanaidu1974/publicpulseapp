@@ -134,7 +134,8 @@ export default function GeoMap(p: GeoMapProps) {
       aria-label={p.label}
       aria-describedby={p.describedBy}
       className={p.className ?? "h-[360px] sm:h-[460px] w-full"}
-      style={{ background: p.dark ? "#1b1a17" : "#efece3" }}
+      // Leaflet gives its layers z-index 200 to 1000; isolation keeps them inside this box, under the sticky header (z-50).
+      style={{ background: p.dark ? "#1b1a17" : "#efece3", isolation: "isolate" }}
     />
   );
 }
