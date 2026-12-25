@@ -1,10 +1,11 @@
 /**
  * Pairs a results source's (district, mandal) spelling with the LGD directory's, from evidence only (S-213): the village names listed under the
- * source mandal must mostly be village or panchayat names of one directory mandal, and of no other one. Spellings are never compared for likeness.
+ * source mandal must mostly be village or panchayat names of one directory mandal, and of no other one. Spellings are never compared for likeness; names are
+ * equal only under the fixed variants of spellingKey.
  * A pair that falls short of the thresholds is left out, so its rows stay unmatched.
  */
 import type { PanchayatUnit } from "./panchayat";
-import { norm, type LgdFile } from "./panchayatUnits";
+import { norm, spellingKey, type LgdFile } from "./panchayatUnits";
 
 export interface PlacePair { district: string; mandal: string; lgdDistrict: string; lgdMandal: string; shared: number; of: number; nextBest: number }
 export const MIN_SHARED = 5, MIN_SHARE = 0.5;
@@ -21,7 +22,7 @@ export function buildCrosswalk(lgd: LgdFile, elections: PanchayatUnit[][]): Plac
   }
   const holders = new Map<string, Set<string>>();                            // village or panchayat name -> mandal codes
   const hold = (name: unknown, mandal: unknown) => {
-    const n = norm(String(name)); const m = String(mandal);
+    const n = spellingKey(String(name)); const m = String(mandal);
     if (!n || !targets.has(m)) return;
     (holders.get(n) ?? holders.set(n, new Set()).get(n)!).add(m);
   };
@@ -33,7 +34,7 @@ export function buildCrosswalk(lgd: LgdFile, elections: PanchayatUnit[][]): Plac
     if (!u.mandal) continue;
     const k = placeKey(u.district, u.mandal);
     if (byKey.has(k)) continue;
-    (sources.get(k) ?? sources.set(k, { district: u.district, mandal: u.mandal, names: new Set() }).get(k)!).names.add(norm(u.name));
+    (sources.get(k) ?? sources.set(k, { district: u.district, mandal: u.mandal, names: new Set() }).get(k)!).names.add(spellingKey(u.name));
   }
 
   const found = new Map<string, PlacePair & { code: string }>();

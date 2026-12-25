@@ -215,7 +215,7 @@ export function createAnalyticsRouter(data: Datasets, opts: { baseDir?: string }
     return problems.length ? { file: null, problems } : { file: f, problems: [] };
   };
   const unitNotes = [
-    "Unit rows are shown only from a file with a stated source and licence. Places are matched to the Local Government Directory by code, or by district, mandal and name when that is unique; units that cannot be matched are listed, never guessed.",
+    "Unit rows are shown only from a file with a stated source and licence. Places are matched to the Local Government Directory by code, or by district, mandal and name when that is unique, allowing for the usual ways of writing one sound (Burnur, Burnoor); units that cannot be matched are listed, never guessed.",
     "Places are listed by name. Nothing here ranks a village, mandal or district.",
   ];
 
