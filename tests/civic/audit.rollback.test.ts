@@ -21,6 +21,7 @@ import { proposeChange, reviewChange } from "../../server/civic/issues/curation"
 import { resetLexiconCache } from "../../server/civic/issues/moderation";
 import { registryRouter } from "../../server/civic/surveys/registry";
 import { setRegistryClock } from "../../server/civic/surveys/types";
+import { codeHeaders, withCode } from "./notify/helpers";
 import { draft as billDraft } from "./consultations/helpers";
 import { auditDb, identityDb, issuesDb, surveyDb } from "../../server/civic/core/asyncBridge";
 
@@ -63,13 +64,13 @@ async function withoutAuditLog(fn: () => Promise<void>): Promise<void> {
   try { await fn(); } finally { await auditDb().exec("ALTER TABLE audit_log_off RENAME TO audit_log"); }
 }
 async function post(token: string, p: string, body: unknown = {}): Promise<{ status: number; body: Record<string, unknown> }> {
-  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify(body) });
+  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token, ...codeHeaders(token) }, body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
 describe("a failed audit write leaves nothing committed @E2E-416", () => {
   it("role grant and revoke", async () => {
-    const admin = await person("admin"), p = await person();
+    const admin = await withCode(await person("admin")), p = await person();
     const held = () => rows("identity", "roles WHERE person_id = ? AND role = 'moderator'", p.id);
     await withoutAuditLog(async () => { await expect(grantRoleAsync(admin.id, p.id, "moderator")).rejects.toThrow(/audit_log/); });
     expect(await held()).toBe(0);
@@ -82,7 +83,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("the same with the audit writer switched to the data layer", async () => {
-    const admin = await person("admin"), p = await person();
+    const admin = await withCode(await person("admin")), p = await person();
     const broken = SqliteDb.open(":memory:"); // no audit tables: every append fails
     useAuditWriter(broken);
     try {
@@ -120,7 +121,7 @@ describe("a failed audit write leaves nothing committed @E2E-416", () => {
   });
 
   it("broadcast poll open and close", async () => {
-    const admin = await person("admin");
+    const admin = await withCode(await person("admin"));
     await withoutAuditLog(async () => { expect((await post(admin.token, "/broadcast/admin", POLL)).status).toBe(500); });
     expect(await rows("survey", "bpoll_polls")).toBe(0);
     const made = await post(admin.token, "/broadcast/admin", POLL);

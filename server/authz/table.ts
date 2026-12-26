@@ -60,11 +60,11 @@ at("/api/v1", {
   "GET /members/:state": "public", "GET /members/:state/:type/:acNo": "public", "GET /office-holders": "public", "GET /parties": "public", "GET /parties/:code": "public",
   "GET /party-switches": "public", "GET /states": "public",
   "GET /people/status": "public", "POST /people/requests": "public",
-  "GET /people/admin/requests": "admin", "POST /people/admin/requests/:id/resolve": "admin", "POST /people/admin/takedowns": "admin",
+  "GET /people/admin/requests": "admin", "POST /people/admin/requests/:id/resolve": "admin+mfa", "POST /people/admin/takedowns": "admin+mfa",
   "GET /photos/:file": "public", "GET /photos/index.json": "public", "GET /photos/leaders.json": "public", "POST /photos/submissions": "public",
-  "GET /photos/admin/submissions": "admin", "GET /photos/admin/submissions/:id/file": "admin", "POST /photos/admin/submissions/:id/decide": "admin",
+  "GET /photos/admin/submissions": "admin", "GET /photos/admin/submissions/:id/file": "admin", "POST /photos/admin/submissions/:id/decide": "admin+mfa",
   "GET /countday/:state/ac/:acNo": "public", "GET /countday/:state/index": "public", "GET /countday/:state/latest": "public", "GET /countday/:state/snapshots/:seq": "public", "GET /countday/keys": "public",
-  "GET /countday/:state/review": "admin", "POST /countday/:state/review/:id/approve": ["admin", "two-person gate; no second factor today"], "POST /countday/:state/review/:id/reject": ["admin", "no second factor today"],
+  "GET /countday/:state/review": "admin", "POST /countday/:state/review/:id/approve": ["admin+mfa", "two-person gate"], "POST /countday/:state/review/:id/reject": "admin+mfa",
 });
 
 /* ---------------- civic core ---------------- */
@@ -132,20 +132,20 @@ at(`${CIVIC}/audit`, { "GET /head": "public", "GET /summary": "public", "GET /en
 
 at(`${CIVIC}/broadcast`, {
   "GET /pending": "member", "POST /:id/answer": "member",
-  "GET /admin": "admin", "POST /admin": "admin", "GET /admin/:id/results": "admin", "POST /admin/:id/close": "admin",
+  "GET /admin": "admin", "POST /admin": "admin+mfa", "GET /admin/:id/results": "admin", "POST /admin/:id/close": "admin+mfa",
 });
 
 at(`${CIVIC}/videocast`, {
   "GET /": "member", "POST /:id/view": "member",
-  "GET /admin": "admin", "POST /admin": "admin", "POST /admin/:id/approve": "admin", "POST /admin/:id/reject": "admin", "POST /admin/:id/recall": "admin",
-  "GET /admin/windows": "admin", "POST /admin/windows": "admin", "POST /admin/windows/:id/end": "admin",
+  "GET /admin": "admin", "POST /admin": "admin+mfa", "POST /admin/:id/approve": "admin+mfa", "POST /admin/:id/reject": "admin+mfa", "POST /admin/:id/recall": "admin+mfa",
+  "GET /admin/windows": "admin", "POST /admin/windows": "admin+mfa", "POST /admin/windows/:id/end": "admin+mfa",
 });
 
 at(`${CIVIC}/media`, {
   "GET /news": "public", "GET /watch": "public", "GET /videos": "member", "GET /live": "public", "GET /preview": "public", "POST /click": "public", "POST /report": "member",
-  "GET /admin/sources": "admin", "POST /admin/sources": "admin", "POST /admin/videos": "admin", "POST /admin/sources/:id/permission": "admin", "POST /admin/sources/:id/stream": "admin",
-  "POST /admin/sources/:id/enable": "admin", "POST /admin/sources/:id/disable": "admin", "POST /admin/sources/:id/refresh": "admin", "POST /admin/sources/:id/check": "admin",
-  "GET /admin/reports": "admin", "POST /admin/reports/:id/resolve": "admin", "GET /admin/numbers": "admin",
+  "GET /admin/sources": "admin", "POST /admin/sources": "admin+mfa", "POST /admin/videos": "admin+mfa", "POST /admin/sources/:id/permission": "admin+mfa", "POST /admin/sources/:id/stream": "admin+mfa",
+  "POST /admin/sources/:id/enable": "admin+mfa", "POST /admin/sources/:id/disable": "admin+mfa", "POST /admin/sources/:id/refresh": "admin+mfa", "POST /admin/sources/:id/check": "admin+mfa",
+  "GET /admin/reports": "admin", "POST /admin/reports/:id/resolve": "admin+mfa", "GET /admin/numbers": "admin",
 });
 
 /** Media storage (S-258, S-261, S-269, server/media/router.ts): every route answers like an unknown path unless MEDIA_UPLOADS_ENABLED=1. */

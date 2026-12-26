@@ -2,6 +2,8 @@ import { useState } from "react";
 import { mediaApi, type AdminSource } from "../../../api/mediahub";
 import { Btn, ErrorNote, Field, TextInput, inputCls } from "../ui";
 import { Gate, useGuarded } from "./shared";
+import { useCivicT } from "../civicText";
+import { AdminCodeField, codeError } from "./AdminCode";
 
 /** fail_count and next_fetch_at come with the scheduled refresh (S-288); optional so an older answer still shows. */
 type SourceRow = AdminSource & { fail_count?: number; next_fetch_at?: string | null };
@@ -66,7 +68,9 @@ export default function MediaAdmin() {
   const [w, setW] = useState({ label: "", starts_at: "", ends_at: "" });
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
   const set = (k: keyof typeof blankSrc, v: string) => setF((c) => ({ ...c, [k]: v }));
-  const act = async (fn: () => Promise<unknown>, done: string | ((r: any) => string), reload: () => void) => { setErr(null); setMsg(null); try { const r = await fn(); setMsg(typeof done === "function" ? done(r) : done); reload(); } catch (e) { setErr(say(e)); } };
+  const c = useCivicT();
+  const sayAll = (e: unknown): string => codeError(e, c) ?? say(e);
+  const act = async (fn: () => Promise<unknown>, done: string | ((r: any) => string), reload: () => void) => { setErr(null); setMsg(null); try { const r = await fn(); setMsg(typeof done === "function" ? done(r) : done); reload(); } catch (e) { setErr(sayAll(e)); } };
 
   const add = () => act(() => mediaApi.adminAddSource({ ...f, feed_url: f.kind === "news" && !f.youtube_channel_id ? f.feed_url : undefined, youtube_channel_id: f.kind === "news" && f.youtube_channel_id ? f.youtube_channel_id : undefined, site_url: f.site_url || undefined, stream_url: f.kind === "live" && f.stream_url ? f.stream_url : undefined }),
     "Source added, switched off. Record the permission, then a different admin switches it on.", () => { setF(blankSrc); src.reload(); });
@@ -75,6 +79,7 @@ export default function MediaAdmin() {
     <section data-testid="media-admin" aria-labelledby="ma-h" className="space-y-6">
       <h4 id="ma-h" className="font-bold text-lg">Media admin</h4>
       <p><a href="#/" data-testid="ma-back" className="underline text-sm">Back to the app</a></p>
+      <AdminCodeField id="ma-totp" />
       <ErrorNote msg={err} />
       {msg && <p role="status" data-testid="ma-msg" className="text-sm font-bold">{msg}</p>}
 
@@ -123,8 +128,8 @@ export default function MediaAdmin() {
                 {s.kind === "live" && <span>{s.health_ok === null ? "stream not checked" : s.health_ok ? "stream ok" : "stream down"}</span>}
               </div>
               {s.kind === "news" && s.feed_url && <FeedHealth s={s} />}
-              {!s.enabled && !s.permission_note && <PermissionForm id={s.id} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
-              {s.kind === "live" && s.permission_note && <StreamForm id={s.id} current={s.stream_url} say={say} onDone={(m) => { setMsg(m); src.reload(); }} />}
+              {!s.enabled && !s.permission_note && <PermissionForm id={s.id} say={sayAll} onDone={(m) => { setMsg(m); src.reload(); }} />}
+              {s.kind === "live" && s.permission_note && <StreamForm id={s.id} current={s.stream_url} say={sayAll} onDone={(m) => { setMsg(m); src.reload(); }} />}
               <div className="flex flex-wrap items-center gap-2">
                 {!s.enabled && <Btn data-testid="ma-enable" disabled={s.mine} title={s.mine ? "A different admin must switch a source on" : undefined} onClick={() => act(() => mediaApi.adminEnable(s.id), "Switched on.", src.reload)}>Switch on</Btn>}
                 {!s.enabled && s.mine && <span className="text-xs">You added this; another admin must switch it on.</span>}

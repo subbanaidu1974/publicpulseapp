@@ -17,7 +17,7 @@ import { derive, merge } from "../../server/http/schema";
 import { signerFromKeys } from "../../server/countday/signer";
 import { loadLinks } from "../../server/countday/links";
 import { buildHistory } from "../../server/history/store";
-import { mkAdmin } from "../civic/notify/helpers";
+import { codeHeaders, mkAdmin } from "../civic/notify/helpers";
 import { adminJourney, assistedJourney, broadcastJourney, householdWritesJourney, identityJourney, mediaStoreJourney, moderationJourney, notifyWritesJourney, operationsJourney, staffJourney } from "./journeys";
 import { consultationJourney, filesJourney, householdJourney, notifyJourney, publicRequestsJourney, surveyJourney } from "./seeds";
 import { concrete, listen, setProbeEnv } from "../authz/probe";
@@ -192,7 +192,7 @@ async function seedAndWrite(ask: Ask_, who: { member: { id: string; token: strin
   const { member, admin, world } = who;
   const second = await mkAdmin();
   const C = "/api/v1/civic";
-  const as = (token: string, body?: unknown, extra: Ask = {}): Ask => ({ token, body, ...extra });
+  const as = (token: string, body?: unknown, extra: Ask = {}): Ask => ({ token, body, ...(body === undefined ? {} : { headers: codeHeaders(token) }), ...extra });
 
   /* media hub: a source, switched on by a second admin; a pasted video; a click and a report */
   const source = await ask(`POST ${C}/media/admin/sources`, as(admin.token, { kind: "news", name_en: "Contract Test Daily", name_te: "పరీక్ష పత్రిక", site_url: "https://daily.example.net/", feed_url: ask.base + "/healthz", allow: "headline", state: "AP", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@daily.example.net" }));

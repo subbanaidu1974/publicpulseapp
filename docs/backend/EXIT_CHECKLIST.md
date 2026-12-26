@@ -42,8 +42,8 @@ Meaning: **met** = a test or command shows it, within the limits above; **partly
 
 | Criterion | State | Evidence or gap |
 |---|---|---|
-| Every route has an authorisation entry; a route without one cannot be mounted | partly | CI; rerun 2026-12-26: `tests/authz`. Whether the earlier access findings (see the handover) are all closed was not rechecked. |
-| Growing lists page by cursor | partly | CI; rerun 2026-12-26: `tests/backend/listPaging.test.ts`, `tests/backend/pagedLists.test.ts` (E2E-520). The officer queue, admin people requests, videocast admin list, `GET /issues/mine` and lexicon changes page by cursor, opt-in: with no `limit` or `cursor` they answer as before (newest 200, or 100). Role requests and admin sources still return the whole list when no `limit` is sent. |
+| Every route has an authorisation entry; a route without one cannot be mounted | partly | CI; rerun 2026-12-26: `tests/authz`. The rule is enforced by tests, not by the running server. Of the findings in API_DESIGN.md, the missing second factor on media, video, poll, photo, takedown and count-day actions is closed (2026-12-26: one code per 15 minutes, E2E-719, E2E-720). Hamlet review and survey administration still ask for a role only, because moderators and panel members cannot set up a code; the other two findings were not rechecked. |
+| Growing lists page by cursor | partly | CI; rerun 2026-12-26: `tests/backend/listPaging.test.ts`, `tests/backend/pagedLists.test.ts` (E2E-520). Role requests and admin sources answer at most 200 and give `next_cursor` when there is more; the console follows it. The officer queue, admin people requests, videocast admin list, `GET /issues/mine` and lexicon changes page by cursor, opt-in: with no `limit` or `cursor` they answer the newest 200 (or 100) and give no cursor. |
 | Retryable writes accept an idempotency key | met | CI; rerun 2026-12-26: `tests/civic/issues.test.ts`, `tests/backend/idempotency.test.ts`. Anonymous survey and broadcast answers take no key by design. The stored answer is not written in the same transaction as the work. |
 
 ## B4
@@ -66,7 +66,7 @@ The only "not met" row is the signature itself. The exit criteria say "done mean
 | Some tests do not run against MySQL | Owner accepts, or development work |
 | Officer letters and consultation audio stored on the server, with no virus scanner | Owner: accept, turn those uploads off, or add a scanner |
 | Retention periods and how long backups keep erased files | Counsel |
-| Earlier access findings not rechecked; two lists not paged by default | Development work |
+| Some earlier access findings open (second factor for hamlet and survey review not possible yet; two others not rechecked); some lists give no cursor unless asked | Development work |
 | Decision record (S-246) and this review unsigned | Owner |
 
 The owner also confirms or overturns the lead-decided targets and choices (`WAVE8_DECISIONS.md`), and says who signs.

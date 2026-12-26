@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { addSource, mediaRouter, resolveReport } from "../../server/civic/mediahub";
 import { closeIdempotencyStore, idempotencyStore } from "../../server/http/idempotency";
-import { mkPerson } from "./notify/helpers";
+import { codeHeaders, mkPerson, withCode } from "./notify/helpers";
 import { identityDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
@@ -21,11 +21,11 @@ afterAll(async () => { server.close(); await closeIdempotencyStore(); });
 beforeEach(async () => { resetDbForTests(); migrate(); await closeIdempotencyStore(); });
 
 async function call(method: string, p: string, token?: string, body?: unknown, headers: Record<string, string> = {}) {
-  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...codeHeaders(token), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {}, replayed: r.headers.get("idempotency-replayed") };
 }
-const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return withCode(p); };
 const when = (n: number) => new Date(Date.UTC(2026, 10, 26, 10, 0, n));
 const source = (by: string, n: number, sameTime = false) => addSource(by, { kind: "news", name_en: "Outlet " + n, site_url: `https://o${n}.example.net/`, feed_url: `https://o${n}.example.net/feed.xml`, allow: "headline", state: "AP" }, when(sameTime ? 0 : n));
 const liveChannel = (by: string, n: number) => addSource(by, { kind: "live", name_en: "Channel " + n, site_url: `https://c${n}.example.net/`, state: "AP" }, when(n));

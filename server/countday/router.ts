@@ -18,6 +18,7 @@ import { isStateCode } from "../../src/lib/states";
 import { APPROVALS_NEEDED, readJson, stateDir, writeAtomic } from "../../pipeline/countday/ingest";
 import type { Decisions, PendingItem } from "../../pipeline/countday/ingest";
 import type { Envelope, KeysFile, SnapshotBody } from "../../pipeline/countday/types";
+import { requireRecentMfa } from "../civic/admin/routes";
 
 export type LiveState = "live" | "stale" | "source-down" | "delayed-fallback" | "synthetic";
 export interface LiveBlock { state: LiveState; delayed_minutes: number; snapshot_age_minutes: number; stale_after_minutes: number; as_of: string; banner: { en: string; te: string } | null; forecast_hidden: boolean }
@@ -150,8 +151,8 @@ export function createCountdayRouter(opts: { dir?: string; env?: NodeJS.ProcessE
     const approved = new Set(d.approvals.map((a) => a.person)).size;
     res.json({ id, approvals: approved, approvalsNeeded: APPROVALS_NEEDED, rejected: d.rejections.length > 0, releasedOnNextSnapshot: approved >= APPROVALS_NEEDED && d.rejections.length === 0 });
   });
-  r.post("/:state/review/:id/approve", requireRole("admin"), decide("approve"));
-  r.post("/:state/review/:id/reject", requireRole("admin"), decide("reject"));
+  r.post("/:state/review/:id/approve", requireRole("admin"), requireRecentMfa, decide("approve"));
+  r.post("/:state/review/:id/reject", requireRole("admin"), requireRecentMfa, decide("reject"));
   return r;
 }
 export type { KeysFile };

@@ -90,7 +90,14 @@ export async function mkPerson(o: { unit?: string | null; phone?: boolean } = {}
 export async function mkAdmin() {
   const p = await mkPerson({ unit: null });
   await grantRoleAsync("system", p.id, "admin");
-  // An enrolled and confirmed second factor, written as the enrolment would (test setup only; the enrolment itself is async and has its own tests).
+  return withCode(p);
+}
+/** token -> the next code of that admin, for requests made with only the token. */
+const codes = new Map<string, () => string>();
+/** The header carrying a current code for this token's admin; empty for anyone else. */
+export const codeHeaders = (token?: string): Record<string, string> => { const code = token ? codes.get(token) : undefined; return code ? { "x-totp-code": code() } : {}; };
+/** Gives this person an enrolled and confirmed second factor, written as the enrolment would (test setup only; the enrolment itself is async and has its own tests). */
+export async function withCode<P extends { id: string; token: string }>(p: P) {
   const raw = crypto.randomBytes(20);
   const secret = raw;
   await identityDb().run("INSERT INTO admin_mfa (person_id, secret_enc, confirmed, created_at, last_counter) VALUES (?,?,1,?,0)", [p.id, getKeys().encrypt("totp", base32Encode(raw)), new Date().toISOString()]);
@@ -103,6 +110,7 @@ export async function mkAdmin() {
       if (match === null || match === totpCounter(at)) return digits;
     }
   };
+  codes.set(p.token, code);
   return { ...p, code };
 }
 export type Admin = Awaited<ReturnType<typeof mkAdmin>>;

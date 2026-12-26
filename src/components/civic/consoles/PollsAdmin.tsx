@@ -2,6 +2,8 @@ import { useState } from "react";
 import { broadcastApi, type PollResults } from "../../../api/broadcast";
 import { Btn, ErrorNote, Field, TextInput, inputCls } from "../ui";
 import { Gate, useGuarded } from "./shared";
+import { useCivicT } from "../civicText";
+import { AdminCodeField, codeError } from "./AdminCode";
 
 interface QDraft { kind: "single" | "multi" | "scale5"; text_en: string; text_te: string; options: string; max: string; min: string }
 const blank = (): QDraft => ({ kind: "single", text_en: "", text_te: "", options: "", max: "", min: "" });
@@ -15,6 +17,7 @@ export default function PollsAdmin() {
   const [title, setTitle] = useState(""), [titleTe, setTitleTe] = useState(""), [intro, setIntro] = useState(""), [closes, setCloses] = useState(""), [opens, setOpens] = useState("");
   const [qs, setQs] = useState<QDraft[]>([blank()]);
   const [confirm, setConfirm] = useState(false);
+  const c = useCivicT();
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
   const [res, setRes] = useState<PollResults | null>(null);
   const setQ = (i: number, p: Partial<QDraft>) => setQs((c) => c.map((q, k) => (k === i ? { ...q, ...p } : q)));
@@ -29,13 +32,14 @@ export default function PollsAdmin() {
       const p = await broadcastApi.adminCreate(body);
       setMsg(`${p.opened_at > new Date().toISOString() ? "Poll scheduled for " + new Date(p.opened_at).toLocaleString() : "Poll opened"}. Id ${p.id.slice(0, 8)}.`);
       setTitle(""); setTitleTe(""); setIntro(""); setCloses(""); setOpens(""); setQs([blank()]); setConfirm(false); reload();
-    } catch (e) { setErr((e as { body?: { message?: string } }).body?.message ?? (e as Error).message); }
+    } catch (e) { setErr(codeError(e, c) ?? (e as { body?: { message?: string } }).body?.message ?? (e as Error).message); }
   };
 
   return (
     <section data-testid="polls-admin" aria-labelledby="pa-h" className="space-y-3">
       <h4 id="pa-h" className="font-bold">Broadcast polls</h4>
       <p><a href="#/" data-testid="pa-back" className="underline text-sm">Back to the app</a></p>
+      <AdminCodeField id="pa-totp" />
       <p className="text-sm">Blocks the app for every signed-in person until they answer. Admins are not blocked. Party or candidate choices are refused.</p>
       <div className="space-y-2 max-w-xl">
         <Field id="pa-title" label="Title (English)"><TextInput id="pa-title" data-testid="pa-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></Field>
@@ -84,7 +88,7 @@ export default function PollsAdmin() {
             <li key={p.id} data-testid="pa-item" data-status={p.status} className="border border-black/40 p-2 flex flex-wrap items-center gap-2">
               <span className="font-bold">{p.title_en}</span><span>{p.status === "scheduled" ? `scheduled for ${new Date(p.opened_at).toLocaleString()}` : p.status}</span><span>{p.responses} answered</span>
               <Btn secondary data-testid="pa-results" onClick={async () => { setErr(null); try { setRes(await broadcastApi.adminResults(p.id)); } catch (e) { setErr((e as Error).message); } }}>Responses</Btn>
-              {(p.status === "open" || p.status === "scheduled") && <Btn secondary data-testid="pa-close" onClick={async () => { setErr(null); try { await broadcastApi.adminClose(p.id); reload(); } catch (e) { setErr((e as Error).message); } }}>{p.status === "scheduled" ? "Cancel poll" : "Close poll"}</Btn>}
+              {(p.status === "open" || p.status === "scheduled") && <Btn secondary data-testid="pa-close" onClick={async () => { setErr(null); try { await broadcastApi.adminClose(p.id); reload(); } catch (e) { setErr(codeError(e, c) ?? (e as Error).message); } }}>{p.status === "scheduled" ? "Cancel poll" : "Close poll"}</Btn>}
             </li>
           ))}
         </ul>

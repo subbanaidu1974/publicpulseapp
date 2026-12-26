@@ -51,6 +51,7 @@ import { sendError } from "../../http/errors";
 import { idempotent } from "../../http/idempotency";
 import { PAGE_DEFAULT, PageError, pageOf, parsePage, type Page } from "../../http/paging";
 import { sendWithEtag } from "../../http/etag";
+import { requireRecentMfa } from "../admin/routes";
 
 registerMigration("mhub_001_core", `
 CREATE TABLE mhub_sources (
@@ -767,24 +768,25 @@ mediaRouter.post("/click", wrap(async (req, res) => { await countClick(str(req.b
 mediaRouter.post("/report", requireAuth, idempotent(), wrap(async (req, res) => { await reportItem(req.person!.id, req.body ?? {}); res.status(201).json({ ok: true }); }));
 
 mediaRouter.get("/admin/sources", ...adminOnly, wrap(async (req, res) => {
-  const page = parsePage(req.query, "mhub-sources", ["string", "string"]);
-  const cut = page && pageOf(await st().sourcesAfter(page.after as [string, string] | null, page.limit + 1), page, "mhub-sources", (s) => [s.created_at, s.id]);
-  const rows = cut ? cut.rows : await st().allSources();
-  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined, etag: undefined, last_modified: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
+  const asked = parsePage(req.query, "mhub-sources", ["string", "string"]);
+  const page = asked ?? { limit: 200, after: null }; // S-277: never the whole table in one answer
+  const cut = pageOf(await st().sourcesAfter(page.after as [string, string] | null, page.limit + 1), page, "mhub-sources", (s) => [s.created_at, s.id]);
+  const rows = cut.rows;
+  res.json({ sources: rows.map((s) => ({ ...s, enabled: s.enabled === 1, mine: s.created_by === req.person!.id || s.permission_by === req.person!.id || s.enabled_by === STREAM_EDITOR + req.person!.id, created_by: undefined, enabled_by: undefined, permission_by: undefined, etag: undefined, last_modified: undefined })), min_shown: MIN_COUNT_SHOWN, hosts: mediaVideoHosts(), ...(asked || cut.next_cursor ? { next_cursor: cut.next_cursor } : {}) });
 }));
-mediaRouter.post("/admin/videos", ...adminOnly, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
-mediaRouter.post("/admin/sources", ...adminOnly, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
-mediaRouter.post("/admin/sources/:id/permission", ...adminOnly, wrap(async (req, res) => { await recordPermission(req.person!.id, String(req.params.id), req.body ?? {}); res.json({ ok: true }); }));
-mediaRouter.post("/admin/sources/:id/stream", ...adminOnly, wrap(async (req, res) => { await setStreamLink(req.person!.id, String(req.params.id), req.body?.link); res.json({ ok: true }); }));
-mediaRouter.post("/admin/sources/:id/enable", ...adminOnly, wrap(async (req, res) => { await enableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
-mediaRouter.post("/admin/sources/:id/disable", ...adminOnly, wrap(async (req, res) => { await disableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
-mediaRouter.post("/admin/sources/:id/refresh", ...adminOnly, wrap(async (req, res) => { res.json(await refreshSource(String(req.params.id))); }));
-mediaRouter.post("/admin/sources/:id/check", ...adminOnly, wrap(async (req, res) => { res.json({ ok: await checkStream(String(req.params.id)) }); }));
+mediaRouter.post("/admin/videos", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { const s = await addVideoLink(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
+mediaRouter.post("/admin/sources", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { const s = await addSource(req.person!.id, req.body ?? {}); res.status(201).json({ id: s.id }); }));
+mediaRouter.post("/admin/sources/:id/permission", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await recordPermission(req.person!.id, String(req.params.id), req.body ?? {}); res.json({ ok: true }); }));
+mediaRouter.post("/admin/sources/:id/stream", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await setStreamLink(req.person!.id, String(req.params.id), req.body?.link); res.json({ ok: true }); }));
+mediaRouter.post("/admin/sources/:id/enable", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await enableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
+mediaRouter.post("/admin/sources/:id/disable", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await disableSource(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
+mediaRouter.post("/admin/sources/:id/refresh", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { res.json(await refreshSource(String(req.params.id))); }));
+mediaRouter.post("/admin/sources/:id/check", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { res.json({ ok: await checkStream(String(req.params.id)) }); }));
 mediaRouter.get("/admin/reports", ...adminOnly, wrap(async (req, res) => {
   const page = parsePage(req.query, "mhub-reports", ["number", "string", "string"]);
   if (!page) return void res.json({ reports: await st().reports() });
   const cut = pageOf(await st().reportsAfter(page.after as [number, string, string] | null, page.limit + 1), page, "mhub-reports", (r) => [r.status === "open" ? 1 : 0, String(r.created_at), String(r.id)]);
   res.json({ reports: cut.rows, next_cursor: cut.next_cursor });
 }));
-mediaRouter.post("/admin/reports/:id/resolve", ...adminOnly, wrap(async (req, res) => { await resolveReport(req.person!.id, String(req.params.id), req.body?.action); res.json({ ok: true }); }));
+mediaRouter.post("/admin/reports/:id/resolve", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await resolveReport(req.person!.id, String(req.params.id), req.body?.action); res.json({ ok: true }); }));
 mediaRouter.get("/admin/numbers", ...adminOnly, wrap(async (_req, res) => { res.json(await numbers()); }));

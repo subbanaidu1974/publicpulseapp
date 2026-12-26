@@ -1,5 +1,6 @@
 /** Typed client for /api/v1/civic (identity, households, geo, issues). The session token is kept in sessionStorage only. */
 import { reportShed, shedFrom, type ShedInfo } from "../lib/degraded";
+import { adminCode } from "./adminCode";
 const BASE = "/api/v1/civic";
 const TOKEN_KEY = "civic-token";
 
@@ -62,6 +63,18 @@ const list = <T,>(d: unknown, ...keys: string[]): T[] => {
 interface HitDto { village: { lgd: string; name_en: string; name_te: string | null }; hamlet: { name_en: string; name_te: string | null } | null; path: string[] }
 interface EventDto { seq: number; issue_id: string; type: string; status: string | null; village_lgd: string; category: string }
 const e164 = (p: string) => (p.startsWith("+") ? p : "+91" + p);
+
+/** Follows next_cursor so a long admin list is shown whole (S-277). */
+export async function allPages<T = Record<string, unknown>>(path: string, key: string): Promise<T> {
+  const first = await call<Record<string, unknown>>(path, { fresh: true });
+  const rows = [...((first?.[key] as unknown[] | undefined) ?? [])];
+  for (let next = first?.next_cursor; typeof next === "string"; ) {
+    const page = await call<Record<string, unknown>>(`${path}?limit=200&cursor=${encodeURIComponent(next)}`, { fresh: true });
+    rows.push(...((page?.[key] as unknown[] | undefined) ?? []));
+    next = page?.next_cursor;
+  }
+  return { ...first, [key]: rows, next_cursor: undefined } as T;
+}
 
 export const civicApi = {
   /** Identity: request an OTP. The dev OTP is returned only when the server runs with CIVIC_EXPOSE_DEV_OTP=1 outside production. */
@@ -511,7 +524,7 @@ export const issuesApi = {
     return { status: String(d?.status ?? ""), approvals: num(d?.approvals), approvalsNeeded: num(d?.approvals_needed), version: num(d?.version) };
   },
   // ---- admin/* (S-140) and audit (S-144) ----
-  roleRequests: async (): Promise<RoleRequest[]> => list<Raw>(await call<unknown>("/admin/roles/requests", { fresh: true }), "requests").map((r) => ({
+  roleRequests: async (): Promise<RoleRequest[]> => list<Raw>(await allPages("/admin/roles/requests", "requests"), "requests").map((r) => ({
     id: String(r.id), action: r.action === "revoke" ? "revoke" : "grant", personId: String(r.person_id), role: String(r.role), scope: str(r.jurisdiction), department: str(r.department), reason: str(r.reason),
     status: String(r.status ?? "pending"), requestedBy: str(r.requested_by), createdAt: str(r.created_at), expiresAt: str(r.expires_at), decidedBy: str(r.decided_by) ?? null })),
   /** File a dual-control request. Needs the admin's own TOTP code. A DIFFERENT admin must approve it within 72 hours. */
@@ -657,7 +670,7 @@ export interface PhotoSubmission {
 }
 export const photoReviewApi = {
   list: async (status: string): Promise<PhotoSubmission[]> => (await call<{ submissions: PhotoSubmission[] }>(`/photos/admin/submissions?status=${enc(status)}`, { root: true, fresh: true })).submissions ?? [],
-  decide: (id: string, status: "approved" | "rejected", note: string) => call<{ ok: boolean }>(`/photos/admin/submissions/${enc(id)}/decide`, { root: true, method: "POST", body: { status, note: note || undefined } }),
+  decide: (id: string, status: "approved" | "rejected", note: string) => call<{ ok: boolean }>(`/photos/admin/submissions/${enc(id)}/decide`, { root: true, headers: adminCode.headers(), method: "POST", body: { status, note: note || undefined } }),
   /** The submitted image as an object URL (the caller revokes it); null when it cannot be shown. */
   imageObjectUrl: async (id: string): Promise<string | null> => {
     const tok = tokenStore.get();

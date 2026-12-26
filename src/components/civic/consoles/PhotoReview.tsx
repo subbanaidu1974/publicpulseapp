@@ -3,6 +3,7 @@ import { photoReviewApi, type PhotoSubmission } from "../../../api/civic";
 import { useCivicT } from "../civicText";
 import { Btn, ErrorNote, Field, TextInput, inputCls } from "../ui";
 import { Gate, actionError, useGuarded } from "./shared";
+import { AdminCodeField, codeError } from "./AdminCode";
 
 const STATUSES = ["pending", "approved", "rejected"] as const;
 type Status = (typeof STATUSES)[number];
@@ -30,6 +31,7 @@ export default function PhotoReview() {
     <section data-testid="photo-review" aria-labelledby="pr-h" className="space-y-3">
       <h4 id="pr-h" className="font-bold">{c("c.pr.title")}</h4>
       <p className="text-xs" data-testid="pr-warning">{c("c.pr.warning")}</p>
+      <AdminCodeField id="pr-totp" />
       <Field id="pr-status" label={c("c.pr.status")}>
         <select id="pr-status" data-testid="pr-status" className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as Status)}>
           {STATUSES.map((s) => <option key={s} value={s}>{c(`c.pr.s.${s}` as never)}</option>)}
@@ -49,7 +51,7 @@ function Queue({ status }: { status: Status }) {
   const decide = async (s: PhotoSubmission, d: "approved" | "rejected") => {
     setMsg(null); setErr(null);
     try { await photoReviewApi.decide(s.id, d, (notes[s.id] ?? "").trim()); setMsg(c(d === "approved" ? "c.pr.approvedMsg" : "c.pr.rejectedMsg")); reload(); }
-    catch (e) { setErr(actionError(e, c)); }
+    catch (e) { setErr(codeError(e, c) ?? actionError(e, c)); }
   };
   return (
     <>

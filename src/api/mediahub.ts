@@ -1,4 +1,5 @@
-import { call } from "./civic";
+import { allPages, call } from "./civic";
+import { adminCode } from "./adminCode";
 
 /** Media hub (S-225 to S-236): news, live channels, reports and admin screens. Kept out of civic.ts so the lite civic bundle does not carry it. */
 export type FeedLang = "te" | "en" | "hi";
@@ -24,19 +25,19 @@ export const mediaApi = {
   preview: () => call<{ preview: boolean }>("/media/preview", { fresh: true, auth: false }),
   click: (kind: "news" | "live", id: string) => call<{ ok: true }>("/media/click", { method: "POST", body: { kind, id }, auth: false }),
   report: (body: { kind: "video" | "news" | "live"; id: string; reason: string; note?: string }) => call<{ ok: true }>("/media/report", { method: "POST", body }),
-  adminSources: () => call<{ sources: AdminSource[]; hosts: string[] }>("/media/admin/sources", { fresh: true }),
-  adminAddVideoLink: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/videos", { method: "POST", body }),
-  adminAddSource: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/sources", { method: "POST", body }),
-  adminPermission: (id: string, body: { permission_note: string; permission_date: string; contact: string }) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/permission`, { method: "POST", body }),
-  adminStream: (id: string, link: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/stream`, { method: "POST", body: { link } }),
-  adminEnable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/enable`, { method: "POST" }),
-  adminDisable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/disable`, { method: "POST" }),
-  adminRefresh: (id: string) => call<{ added: number }>(`/media/admin/sources/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
-  adminCheck: (id: string) => call<{ ok: boolean }>(`/media/admin/sources/${encodeURIComponent(id)}/check`, { method: "POST" }),
+  adminSources: () => allPages<{ sources: AdminSource[]; hosts: string[] }>("/media/admin/sources", "sources"),
+  adminAddVideoLink: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/videos", { headers: adminCode.headers(), method: "POST", body }),
+  adminAddSource: (body: Record<string, unknown>) => call<{ id: string }>("/media/admin/sources", { headers: adminCode.headers(), method: "POST", body }),
+  adminPermission: (id: string, body: { permission_note: string; permission_date: string; contact: string }) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/permission`, { headers: adminCode.headers(), method: "POST", body }),
+  adminStream: (id: string, link: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/stream`, { headers: adminCode.headers(), method: "POST", body: { link } }),
+  adminEnable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/enable`, { headers: adminCode.headers(), method: "POST" }),
+  adminDisable: (id: string) => call<{ ok: true }>(`/media/admin/sources/${encodeURIComponent(id)}/disable`, { headers: adminCode.headers(), method: "POST" }),
+  adminRefresh: (id: string) => call<{ added: number }>(`/media/admin/sources/${encodeURIComponent(id)}/refresh`, { headers: adminCode.headers(), method: "POST" }),
+  adminCheck: (id: string) => call<{ ok: boolean }>(`/media/admin/sources/${encodeURIComponent(id)}/check`, { headers: adminCode.headers(), method: "POST" }),
   adminReports: () => call<{ reports: Report[] }>("/media/admin/reports", { fresh: true }),
-  adminResolve: (id: string, action: "dismiss" | "takedown") => call<{ ok: true }>(`/media/admin/reports/${encodeURIComponent(id)}/resolve`, { method: "POST", body: { action } }),
+  adminResolve: (id: string, action: "dismiss" | "takedown") => call<{ ok: true }>(`/media/admin/reports/${encodeURIComponent(id)}/resolve`, { headers: adminCode.headers(), method: "POST", body: { action } }),
   adminNumbers: () => call<{ min_shown: number; items: NumberRow[] }>("/media/admin/numbers", { fresh: true }),
   windows: () => call<{ windows: SilenceWindow[] }>("/videocast/admin/windows", { fresh: true }),
-  addWindow: (body: Record<string, unknown>) => call<SilenceWindow>("/videocast/admin/windows", { method: "POST", body }),
-  endWindow: (id: string) => call<{ ok: true }>(`/videocast/admin/windows/${encodeURIComponent(id)}/end`, { method: "POST" }),
+  addWindow: (body: Record<string, unknown>) => call<SilenceWindow>("/videocast/admin/windows", { headers: adminCode.headers(), method: "POST", body }),
+  endWindow: (id: string) => call<{ ok: true }>(`/videocast/admin/windows/${encodeURIComponent(id)}/end`, { headers: adminCode.headers(), method: "POST" }),
 };

@@ -27,7 +27,7 @@ Design only. The baseline is the 347 routes in [ROUTE_INVENTORY.md](ROUTE_INVENT
 The table is `server/authz/table.ts`; it records what each route does and enforces nothing itself. `tests/authz/` walks the running application (not the source), fails on a route without a label or a label without a route, and probes the refusals over HTTP: no session, a person with no role, a person holding every other role, an admin without a second factor, an unsigned webhook. Outside production the server also logs unlabelled routes at start-up. A new route needs a line in the table.
 
 What the table shows as it stands today, recorded for a decision and deliberately not changed by S-263:
-- A second factor is asked for role changes, break-glass requests, officer verify and reject, notification admin writes and the assisted-participation switch. Media sources, video broadcasts, broadcast polls, people takedowns, photo decisions, count-day approvals, hamlet review and survey administration need the admin role only.
+- A second factor is asked for role changes, break-glass requests, officer verify and reject, notification admin writes and the assisted-participation switch (a new code every time), and for media sources and videos, video broadcasts, broadcast polls, people requests and takedowns, photo decisions and count-day approvals (one code covers the sign-in for 15 minutes, S-277). Hamlet review and survey administration still need the role only.
 - The telephone webhooks accept unsigned calls outside production when neither a signing secret nor an address list is configured.
 - A few role routes validate input or look the item up before the role check, so a signed-in person without the role can get 400 or 404 instead of 403.
 

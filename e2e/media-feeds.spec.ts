@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page } from '@playwright/test';
-import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 import { openHome, revealNav } from './helpers';
 import { test } from './own-server';
 
@@ -40,7 +40,7 @@ test.beforeAll(async ({ playwright, ownServer }) => {
   feedBase = base;
 
   const request = await playwright.request.newContext({ baseURL: ownServer.url });
-  const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+  const a = await seedAdmin(request), b = await seedAdmin(request);
   const permission = { permission_note: 'Invented written permission for a browser test', permission_date: '2026-11-24', contact: 'desk@outlet.example' };
   const add = async (data: Record<string, string>) => {
     const made = await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { ...data, ...permission, state: 'BOTH' } });
@@ -134,7 +134,7 @@ test('@E2E-482 on a 375 by 812 phone the first headline is on the first screen, 
 });
 
 test('@E2E-473 media admin shows for a feed its last success, last error, failures in a row and next try', async ({ page, request }) => {
-  const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+  const a = await seedAdmin(request), b = await seedAdmin(request);
   const made = await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { kind: 'news', name_en: 'Stand-in Broken', site_url: 'https://broken.example.net/', feed_url: `${feedBase}/gone.xml`, state: 'BOTH', permission_note: 'Invented written permission for a browser test', permission_date: '2026-11-24', contact: 'desk@broken.example' } });
   const { id } = await made.json();
   expect((await request.post(`${API}/media/admin/sources/${id}/enable`, { headers: bearer(b.token) })).status()).toBe(200);

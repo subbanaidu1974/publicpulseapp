@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { expect, request as pwRequest, test, type Page } from '@playwright/test';
-import { API, bearer, enrolAdmin, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedPerson, stepUpAdmin } from './civic-seed';
 import { clickMediaNav, openCivic } from './civic-helpers';
 import { startMediaServer, type MediaServer } from './fixtures/media/server';
 
@@ -37,8 +37,8 @@ test.describe('video pipeline with the stand-in transcoder (S-260)', () => {
     const a = await seedPerson(api, [{ role: 'admin' }]);
     const b = await seedPerson(api, [{ role: 'admin' }]);
     const resident = await seedPerson(api, []);
-    const totpA = await enrolAdmin(api, a.token);
-    await enrolAdmin(api, b.token);
+    const totpA = await stepUpAdmin(api, a.token);
+    await stepUpAdmin(api, b.token);
 
     // the clip goes up through the real routes (the screen takes a link, not a file) and is registered as a library video
     const bytes = clip(30);

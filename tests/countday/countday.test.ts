@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { createSessionAsync, getDb, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { codeHeaders, withCode } from "../civic/notify/helpers";
 import { createCountdayRouter, liveBlock } from "../../server/countday/router";
 import { signerFromKeys } from "../../server/countday/signer";
 import { loadLinks } from "../../server/countday/links";
@@ -139,8 +140,8 @@ describe("@E2E-50 signed hash-chained snapshots", () => {
     const srv = await new Promise<Server>((res) => { const s = app.listen(0, "127.0.0.1", () => res(s)); });
     const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/c`;
     try {
-      const a1 = await mkPerson(), a2 = await mkPerson();
-      const call = (tok: string | null, m: string, p: string) => fetch(b + p, { method: m, headers: { ...(tok ? { authorization: "Bearer " + tok } : {}), "content-type": "application/json" }, body: m === "POST" ? "{}" : undefined });
+      const a1 = await withCode(await mkPerson()), a2 = await withCode(await mkPerson());
+      const call = (tok: string | null, m: string, p: string) => fetch(b + p, { method: m, headers: { ...(tok ? { authorization: "Bearer " + tok } : {}), ...(m === "POST" ? codeHeaders(tok ?? undefined) : {}), "content-type": "application/json" }, body: m === "POST" ? "{}" : undefined });
       expect((await call(null, "GET", "/AP/review")).status).toBe(401);
       const list = await (await call(a1.token, "GET", "/AP/review")).json() as { items: { id: string }[] };
       const id = list.items[0].id;

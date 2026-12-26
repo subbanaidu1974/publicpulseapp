@@ -5,7 +5,7 @@ import * as notify from "../../server/civic/notify/service";
 import { MockGrievanceAdapter, setGrievanceAdapter } from "../../server/civic/representatives";
 import { publishDueSurveys } from "../../server/civic/surveys/results";
 import { draft } from "../civic/consultations/helpers";
-import { mkAdmin, mkOrg, mkPerson } from "../civic/notify/helpers";
+import { codeHeaders, mkAdmin, mkOrg, mkPerson } from "../civic/notify/helpers";
 import { holder, VILLAGE } from "../authz/world";
 import type { Asker } from "./scenarios";
 
@@ -129,7 +129,7 @@ export async function publicRequestsJourney(ask: Asker): Promise<void> {
   await ask("POST /api/v1/people/requests", { body: { kind: "correction", reason: "An invented correction request for the contract test", page: "/people" } });
   const list = await ask("GET /api/v1/people/admin/requests", { token: admin.token });
   const request = list.json.requests?.[0]?.id;
-  if (request) await ask("POST /api/v1/people/admin/requests/:id/resolve", { token: admin.token, params: { id: String(request) }, body: { status: "rejected", note: "invented" } });
+  if (request) await ask("POST /api/v1/people/admin/requests/:id/resolve", { token: admin.token, headers: codeHeaders(admin.token), params: { id: String(request) }, body: { status: "rejected", note: "invented" } });
   const meta = { state: "AP", acNo: 1, consent: true, relationship: "candidate", claimedName: "Invented Person", holder: "Invented Holder", contact: "invented@example.org" };
   const sent = await ask("POST /api/v1/photos/submissions", { raw: { type: "image/jpeg", bytes: jpeg() }, headers: { "x-photo-meta": Buffer.from(JSON.stringify(meta)).toString("base64") } });
   await ask("GET /api/v1/photos/admin/submissions", { token: admin.token });

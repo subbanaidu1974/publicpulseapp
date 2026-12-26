@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin, seedPerson } from './civic-seed';
 import { clickMediaNav, openCivic, signOut } from './civic-helpers';
 import { test } from './own-server';
 
@@ -55,7 +55,7 @@ async function recorded(browser: Browser, name: string) {
   };
 }
 async function closeAllPolls(page: Page) {
-  const t = (await (await page.request.post(`${API}/demo/login`, { data: { persona: 'admin' } })).json()).token as string;
+  const t = (await seedAdmin(page.request)).token;
   const l = await (await page.request.get(`${API}/broadcast/admin`, { headers: bearer(t) })).json();
   for (const p of l.polls ?? []) if (p.status === 'open' || p.status === 'scheduled') await page.request.post(`${API}/broadcast/admin/${p.id}/close`, { headers: bearer(t) });
 }
@@ -76,7 +76,7 @@ test.describe('an admin sends a video, a second admin approves, every member see
 
       // ---- ADMIN A: signs in with one click, opens the video screen from the admin landing page and proposes a video ----------------------
       await openCivic(A); await beat(A);
-      await A.getByTestId('demo-admin').click();
+      await openCivicAs(A, (await seedAdmin(A.request)).token); // the demo admin has no authenticator (S-277)
       await expect(A.getByTestId('admin-survey-home')).toBeVisible(); await beat(A);
       await A.getByTestId('videos-admin-link-home').click();
       await expect(A.getByTestId('videos-admin')).toBeVisible(); await beat(A);
@@ -105,7 +105,7 @@ test.describe('an admin sends a video, a second admin approves, every member see
       await signOut(U);
 
       // ---- ADMIN B: a different admin reviews and approves ---------------------------------------------------------------------------------
-      const b = await seedPerson(second.request, [{ role: 'admin' }]);
+      const b = await seedAdmin(second.request);
       const B = await second.newPage();
       await openCivicAs(B, b.token);
       await B.goto('/#/videos-admin');
@@ -184,7 +184,7 @@ test.describe('video broadcast rules on screen and in the API (S-230, S-231)', (
   });
 
   test('@E2E-222 the proposal form refuses party wording and a page address that is not a media file, with the server message shown', async ({ browser, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]);
+    const a = await seedAdmin(request);
     const ctx = await browser.newContext(); const page = await ctx.newPage();
     try {
       await openCivicAs(page, a.token);

@@ -1,4 +1,5 @@
 import { call } from "./civic";
+import { adminCode } from "./adminCode";
 
 /** Broadcast polls (S-185). Kept out of civic.ts so the lite civic bundle (tests/civic/channels.size.test.ts) does not carry it. */
 export interface PollOption { label_en: string; label_te: string | null; prefer_not: boolean }
@@ -10,7 +11,7 @@ export const broadcastApi = {
   pending: () => call<{ poll: Poll | null }>("/broadcast/pending", { fresh: true }),
   answer: (id: string, answers: number[][]) => call<{ ok: true }>(`/broadcast/${encodeURIComponent(id)}/answer`, { method: "POST", body: { answers } }),
   adminList: () => call<{ polls: PollSummary[]; registered_users: number }>("/broadcast/admin", { fresh: true }),
-  adminCreate: (body: Record<string, unknown>) => call<Poll>("/broadcast/admin", { method: "POST", body }),
+  adminCreate: (body: Record<string, unknown>) => call<Poll>("/broadcast/admin", { headers: adminCode.headers(), method: "POST", body }),
   adminResults: (id: string) => call<PollResults>(`/broadcast/admin/${encodeURIComponent(id)}/results`, { fresh: true }),
-  adminClose: (id: string) => call<{ ok: true }>(`/broadcast/admin/${encodeURIComponent(id)}/close`, { method: "POST" }),
+  adminClose: (id: string) => call<{ ok: true }>(`/broadcast/admin/${encodeURIComponent(id)}/close`, { headers: adminCode.headers(), method: "POST" }),
 };

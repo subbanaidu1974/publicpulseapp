@@ -22,7 +22,7 @@ import * as client from "../../src/lib/blind";
 import { draft } from "../civic/consultations/helpers";
 import { runTranscodeQueue } from "../../server/media/transcode/queue";
 import { FakeTranscoder } from "../../server/media/transcode/transcoder";
-import { MSG,NOON, ORIGIN, mkAdmin, mkOrg, mkPerson, mkSender, type Sender } from "../civic/notify/helpers";
+import { MSG,NOON, ORIGIN, codeHeaders, mkAdmin, mkOrg, mkPerson, mkSender, type Sender } from "../civic/notify/helpers";
 import { holder, VILLAGE } from "../authz/world";
 import type { Asker } from "./scenarios";
 
@@ -222,34 +222,34 @@ export async function adminJourney(ask: Asker): Promise<void> {
 export async function broadcastJourney(ask: Asker): Promise<void> {
   const a = await mkAdmin(), b = await mkAdmin(), viewer = await holder();
   const B = `${C}/broadcast`, V = `${C}/videocast`, M = `${C}/media`;
-  const poll = await ask(`POST ${B}/admin`, { token: a.token, body: { title_en: "Second contract test poll", title_te: "పరీక్ష పోల్ రెండు", questions: [{ kind: "single", text_en: "Is the road repaired?", text_te: "రోడ్డు మరమ్మతు అయిందా?", options: [{ label_en: "Yes", label_te: "అవును" }, { label_en: "No", label_te: "కాదు" }] }] } });
+  const poll = await ask(`POST ${B}/admin`, { token: a.token, headers: codeHeaders(a.token), body: { title_en: "Second contract test poll", title_te: "పరీక్ష పోల్ రెండు", questions: [{ kind: "single", text_en: "Is the road repaired?", text_te: "రోడ్డు మరమ్మతు అయిందా?", options: [{ label_en: "Yes", label_te: "అవును" }, { label_en: "No", label_te: "కాదు" }] }] } });
   const pending = await ask(`GET ${B}/pending`, { token: viewer.token });
   const found = pending.json.poll;
   /* one list of option positions per question */
   if (found) await ask(`POST ${B}/:id/answer`, { token: viewer.token, params: { id: String(found.id) }, body: { answers: found.questions.map(() => [0]) } });
-  await ask(`POST ${B}/admin/:id/close`, { token: a.token, params: { id: String(poll.json.id) }, body: {} });
+  await ask(`POST ${B}/admin/:id/close`, { token: a.token, headers: codeHeaders(a.token), params: { id: String(poll.json.id) }, body: {} });
 
-  const video = async () => String((await ask(`POST ${V}/admin`, { token: a.token, body: { title_en: "Contract test broadcast", credit: "Invented for a contract test", media_url: "http://localhost/broadcast.mp4", confirm_neutral: true, confirm_rights: true } })).json.id);
+  const video = async () => String((await ask(`POST ${V}/admin`, { token: a.token, headers: codeHeaders(a.token), body: { title_en: "Contract test broadcast", credit: "Invented for a contract test", media_url: "http://localhost/broadcast.mp4", confirm_neutral: true, confirm_rights: true } })).json.id);
   const shown = await video();
-  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, params: { id: shown }, body: { captions_hash: "" } });
+  await ask(`POST ${V}/admin/:id/approve`, { token: b.token, headers: codeHeaders(b.token), params: { id: shown }, body: { captions_hash: "" } });
   await ask(`POST ${V}/:id/view`, { token: viewer.token, params: { id: shown }, body: {} });
-  await ask(`POST ${V}/admin/:id/recall`, { token: a.token, params: { id: shown }, body: { note: "Withdrawn in a contract test" } });
-  await ask(`POST ${V}/admin/:id/reject`, { token: b.token, params: { id: await video() }, body: {} });
-  const window = await ask(`POST ${V}/admin/windows`, { token: a.token, body: { label: "Contract test silence window", starts_at: day(40), ends_at: day(41) } });
+  await ask(`POST ${V}/admin/:id/recall`, { token: a.token, headers: codeHeaders(a.token), params: { id: shown }, body: { note: "Withdrawn in a contract test" } });
+  await ask(`POST ${V}/admin/:id/reject`, { token: b.token, headers: codeHeaders(b.token), params: { id: await video() }, body: {} });
+  const window = await ask(`POST ${V}/admin/windows`, { token: a.token, headers: codeHeaders(a.token), body: { label: "Contract test silence window", starts_at: day(40), ends_at: day(41) } });
   await ask(`GET ${V}/admin/windows`, { token: a.token });
-  await ask(`POST ${V}/admin/windows/:id/end`, { token: b.token, params: { id: String(window.json.id) }, body: {} });
+  await ask(`POST ${V}/admin/windows/:id/end`, { token: b.token, headers: codeHeaders(b.token), params: { id: String(window.json.id) }, body: {} });
 
   /* the remaining media source writes; the addresses are this process itself, nothing outside is asked */
   const local = ask.base;
-  const news = await ask(`POST ${M}/admin/sources`, { token: a.token, body: { kind: "news", name_en: "Local Test Feed", site_url: local + "/", feed_url: local + "/healthz", state: "AP" } });
+  const news = await ask(`POST ${M}/admin/sources`, { token: a.token, headers: codeHeaders(a.token), body: { kind: "news", name_en: "Local Test Feed", site_url: local + "/", feed_url: local + "/healthz", state: "AP" } });
   const nid = { id: String(news.json.id) };
-  await ask(`POST ${M}/admin/sources/:id/permission`, { token: a.token, params: nid, body: { permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@example.net" } });
-  await ask(`POST ${M}/admin/sources/:id/enable`, { token: b.token, params: nid, body: {} });
-  await ask(`POST ${M}/admin/sources/:id/refresh`, { token: a.token, params: nid, body: {} });
-  const live = await ask(`POST ${M}/admin/sources`, { token: a.token, body: { kind: "live", name_en: "Local Test Channel", site_url: local + "/", stream_url: local + "/healthz", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@example.net" } });
+  await ask(`POST ${M}/admin/sources/:id/permission`, { token: a.token, headers: codeHeaders(a.token), params: nid, body: { permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@example.net" } });
+  await ask(`POST ${M}/admin/sources/:id/enable`, { token: b.token, headers: codeHeaders(b.token), params: nid, body: {} });
+  await ask(`POST ${M}/admin/sources/:id/refresh`, { token: a.token, headers: codeHeaders(a.token), params: nid, body: {} });
+  const live = await ask(`POST ${M}/admin/sources`, { token: a.token, headers: codeHeaders(a.token), body: { kind: "live", name_en: "Local Test Channel", site_url: local + "/", stream_url: local + "/healthz", permission_note: "Invented permission for a contract test", permission_date: "2026-11-20", contact: "desk@example.net" } });
   const lid = { id: String(live.json.id) };
-  await ask(`POST ${M}/admin/sources/:id/check`, { token: a.token, params: lid, body: {} });
-  await ask(`POST ${M}/admin/sources/:id/stream`, { token: a.token, params: lid, body: { stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } });
+  await ask(`POST ${M}/admin/sources/:id/check`, { token: a.token, headers: codeHeaders(a.token), params: lid, body: {} });
+  await ask(`POST ${M}/admin/sources/:id/stream`, { token: a.token, headers: codeHeaders(a.token), params: lid, body: { stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } });
 
   const E = `${C}/eci`;
   const liaison = await holder("eci_liaison");
@@ -392,8 +392,8 @@ export async function staffJourney(ask: Asker): Promise<void> {
   const first = JSON.stringify(seen.json).match(/"(?:feedback_id|id)":"([0-9a-f-]{36})"/)?.[1];
   const public_ = await ask(`GET ${Q}/:id/comments`, { params: id });
   const shown = (public_.json.items ?? public_.json.comments ?? [])[0]?.id ?? first;
-  await ask(`POST ${Q}/:id/review/comments`, { token: officer.token, params: id, body: { feedback_ids: [String(shown)] } });
-  await ask(`POST ${Q}/:id/review/run`, { token: officer.token, params: id, body: {} });
+  await ask(`POST ${Q}/:id/review/comments`, { token: officer.token, headers: codeHeaders(officer.token), params: id, body: { feedback_ids: [String(shown)] } });
+  await ask(`POST ${Q}/:id/review/run`, { token: officer.token, headers: codeHeaders(officer.token), params: id, body: {} });
   await ask(`POST ${Q}/:id/themes`, { token: officer.token, params: id, body: { label_en: "Yard fee burden on small farmers", clause: 1 } });
   const changed = JSON.parse(JSON.stringify(d)) as typeof d;
   changed.clauses[1].summary_en = String(changed.clauses[1].summary_en) + " This sentence was added in a contract test.";
@@ -447,12 +447,12 @@ export async function operationsJourney(ask: Asker, countdayDir: string): Promis
   const a = await mkAdmin(), b = await mkAdmin();
   const R = "/api/v1/countday/:state/review";
   await ask(`GET ${R}`, { token: a.token });
-  await ask(`POST ${R}/:id/approve`, { token: a.token, params: { id: "ct-1" }, body: { note: "invented" } });
-  await ask(`POST ${R}/:id/reject`, { token: b.token, params: { id: "ct-2" }, body: { note: "invented" } });
-  await ask("POST /api/v1/people/admin/takedowns", { token: a.token, body: { kind: "photo", key: "invented-contract-test-key", active: true } });
+  await ask(`POST ${R}/:id/approve`, { token: a.token, headers: codeHeaders(a.token), params: { id: "ct-1" }, body: { note: "invented" } });
+  await ask(`POST ${R}/:id/reject`, { token: b.token, headers: codeHeaders(b.token), params: { id: "ct-2" }, body: { note: "invented" } });
+  await ask("POST /api/v1/people/admin/takedowns", { token: a.token, headers: codeHeaders(a.token), body: { kind: "photo", key: "invented-contract-test-key", active: true } });
   const list = await ask("GET /api/v1/photos/admin/submissions", { token: a.token });
   const submission = (list.json.submissions ?? list.json.items ?? [])[0]?.id;
-  if (submission) await ask("POST /api/v1/photos/admin/submissions/:id/decide", { token: a.token, params: { id: String(submission) }, body: { status: "rejected", note: "invented" } });
+  if (submission) await ask("POST /api/v1/photos/admin/submissions/:id/decide", { token: a.token, headers: codeHeaders(a.token), params: { id: String(submission) }, body: { status: "rejected", note: "invented" } });
 
   /* telephone webhooks, signed with the secret of this test run */
   const secret = process.env.CIVIC_IVR_WEBHOOK_SECRET!;
@@ -536,7 +536,7 @@ export async function mediaStoreJourney(ask: Asker): Promise<void> {
   await ask(`PUT ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" }, body: { vtt } });
   await ask(`DELETE ${M}/admin/videos/:videoId/captions/:lang`, { token: a.token, headers: code(a), params: { videoId: item, lang: "te" } });
   const read = await ask(`GET ${M}/admin/videos/:videoId/captions`, { token: a.token, params: { videoId: item } });
-  await ask(`POST ${C}/videocast/admin/:id/approve`, { token: b.token, params: { id: item }, body: { captions_hash: String(read.json.captions_hash) } });
+  await ask(`POST ${C}/videocast/admin/:id/approve`, { token: b.token, headers: codeHeaders(b.token), params: { id: item }, body: { captions_hash: String(read.json.captions_hash) } });
   await runTranscodeQueue(new Date(), { transcoder: new FakeTranscoder() });
   const list = await ask(`GET ${C}/videocast`, { token: member.token });
   const url = String((list.json.items as { id: string; media_url: string }[] | undefined)?.find((x) => x.id === item)?.media_url ?? "");
