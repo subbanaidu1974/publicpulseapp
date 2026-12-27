@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { API, bearer } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 import { openCivic } from './civic-helpers';
 import { test } from './own-server';
 
@@ -37,7 +37,7 @@ async function recorded(browser: Browser, name: string): Promise<{ ctx: BrowserC
   };
 }
 async function adminToken(page: Page): Promise<string> {
-  return (await (await page.request.post(`${API}/demo/login`, { data: { persona: 'admin' } })).json()).token as string;
+  return (await seedAdmin(page.request)).token;
 }
 async function closeAllPolls(page: Page) {
   const t = await adminToken(page);
@@ -59,7 +59,7 @@ test.describe('broadcast poll: admin and user journey, recorded (S-185, S-186)',
       // ---- ADMIN: sign in as the demo admin and write the poll ---------------------------------------------------------------------------
       const A = admin.page;
       await openCivic(A); await beat(A);
-      await A.getByTestId('demo-admin').click();
+      await openCivicAs(A, (await seedAdmin(A.request)).token); // the demo admin has no authenticator (S-277)
       await expect(A.getByTestId('civic-signed-in')).toBeVisible(); await beat(A);
       await A.getByTestId('admin-more').click({ timeout: 2500 }).catch(() => undefined);
       await A.getByTestId('civic-tab-roles').click();

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin, seedPerson } from './civic-seed';
 import { openCivic } from './civic-helpers';
 import { revealNav } from './helpers';
 import { test } from './own-server';
@@ -80,7 +80,7 @@ async function recorded(browser: Browser, name: string) {
     },
   };
 }
-async function adminToken(page: Page) { return (await (await page.request.post(`${API}/demo/login`, { data: { persona: 'admin' } })).json()).token as string; }
+async function adminToken(page: Page) { return (await seedAdmin(page.request)).token; }
 async function closeAllPolls(page: Page) {
   const t = await adminToken(page);
   const l = await (await page.request.get(`${API}/broadcast/admin`, { headers: bearer(t) })).json();
@@ -124,7 +124,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
 
       // ---- ADMIN A adds a news outlet and a live channel with their permission record; cannot switch them on -----------------------------
       await openCivic(A); await beat(A);
-      await A.getByTestId('demo-admin').click();
+      await openCivicAs(A, (await seedAdmin(A.request)).token); // the demo admin has no authenticator (S-277)
       await expect(A.getByTestId('admin-survey-home')).toBeVisible();
       await A.getByTestId('media-admin-link-home').click();
       await expect(A.getByTestId('media-admin')).toBeVisible(); await beat(A);
@@ -165,7 +165,7 @@ test.describe('Media tab journey, recorded (S-225 to S-236)', () => {
       await expect(M.getByTestId('media-live-empty')).toBeVisible(); await beat(M, 1500);
 
       // ---- ADMIN B (a different admin) switches them on and reads the feed ------------------------------------------------------------------
-      const b = await seedPerson(second.request, [{ role: 'admin' }]);
+      const b = await seedAdmin(second.request);
       const B = await second.newPage();
       await openCivicAs(B, b.token);
       await B.goto('/#/media-admin');
@@ -287,7 +287,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
   });
 
   test('@E2E-226 the source form refuses a source with no permission record being switched on, and an address that is not https', async ({ browser, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+    const a = await seedAdmin(request), b = await seedAdmin(request);
     const NOPERM = `No Permission Daily ${Date.now() % 100000}`; // a fresh name per run: the test database is shared
     const ctx = await browser.newContext(); const pa = await ctx.newPage(); const ctxB = await browser.newContext(); const pb = await ctxB.newPage();
     try {
@@ -309,7 +309,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
   });
 
   test('@E2E-226 a member can mute new-video alerts on this device: the badge goes, From us stays reachable', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
+    const a = await seedAdmin(request), b = await seedAdmin(request), m = await seedPerson(request);
     const title = `Mute test video ${Date.now() % 100000}`;
     const c = await (await request.post(`${API}/videocast/admin`, { headers: bearer(a.token), data: { title_en: title, media_url: 'https://media.example.org/mute.wav', credit: 'Own work 2026', confirm_neutral: true, confirm_rights: true } })).json();
     await request.post(`${API}/videocast/admin/${c.id}/approve`, { headers: bearer(b.token) });
@@ -328,7 +328,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
   });
 
   test('@E2E-226 news, live and the report form read in Telugu at phone width with no overflow and no axe violations', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
+    const a = await seedAdmin(request), b = await seedAdmin(request), m = await seedPerson(request);
     const outlet = await startOutlet(['శీర్షిక పరీక్ష వార్త ఒకటి', 'Second headline for the phone check']);
     try {
       const nm = `Phone Daily ${Date.now() % 100000}`;
@@ -357,7 +357,7 @@ test.describe('Media rules (S-225 to S-236)', () => {
 
 test.describe('YouTube channel news (S-238)', () => {
   test('@E2E-228 a YouTube channel source shows its videos in Watch, not in News; News requests nothing from YouTube, and Watch plays only the no-cookie embed', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
+    const a = await seedAdmin(request), b = await seedAdmin(request), m = await seedPerson(request);
     const vid = 'dQw4w9WgXcQ';
     const feed = await startOutlet([]); // a local stand-in for the channel feed: one entry that links to a YouTube watch page
     const stand = http.createServer((req, res) => {
@@ -405,7 +405,7 @@ test.describe('YouTube channel news (S-238)', () => {
 
 test.describe('Paste a YouTube link (S-239)', () => {
   test('@E2E-230 an admin pastes a YouTube link and cannot switch it on; a second admin does; a member finds it in Watch, not in News, and plays it in the no-cookie embed', async ({ browser, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
+    const a = await seedAdmin(request), b = await seedAdmin(request), m = await seedPerson(request);
     const ctx = await browser.newContext(), pa = await ctx.newPage(), ctxB = await browser.newContext(), pb = await ctxB.newPage(), ctxM = await browser.newContext(), pm = await ctxM.newPage();
     const tag = `${Date.now() % 100000}`, headline = `Flood relief update ${tag}`;
     let framed = 0;
@@ -447,7 +447,7 @@ test.describe('Paste a YouTube link (S-239)', () => {
 
 test.describe('Live tab player (S-241)', () => {
   test('@E2E-234 the Live tab has a player stage and channel list, and a channel whose stream is a YouTube live link plays in the no-cookie embed after Play', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+    const a = await seedAdmin(request), b = await seedAdmin(request);
     let framed = 0;
     await page.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title>' }); });
     const nm = `Live TV ${Date.now() % 100000}`;
@@ -472,7 +472,7 @@ test.describe('Live tab player (S-241)', () => {
 
 test.describe('Live channel by channel address (S-282)', () => {
   test('@E2E-244 a live channel given as a YouTube channel live address plays that channel in the no-cookie live embed after Play, and nothing loads before', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+    const a = await seedAdmin(request), b = await seedAdmin(request);
     let framed = 0;
     await page.route('https://www.youtube-nocookie.com/**', (r) => { framed++; return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title>' }); });
     const nm = `Channel Live ${Date.now() % 100000}`;
@@ -495,7 +495,7 @@ test.describe('Live channel by channel address (S-282)', () => {
 
 test.describe('Candidate AP and Telangana news sources (S-242)', () => {
   test('@E2E-236 the two candidate feeds are listed switched off; an admin records the permission and cannot switch it on; a different admin can', async ({ browser, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+    const a = await seedAdmin(request), b = await seedAdmin(request);
     const ca = await browser.newContext(), pa = await ca.newPage(), cb = await browser.newContext(), pb = await cb.newPage();
     try {
       await openCivicAs(pa, a.token); await pa.goto('/#/media-admin');
@@ -520,7 +520,7 @@ test.describe('Candidate AP and Telangana news sources (S-242)', () => {
 
 test.describe('Watch player with a video list (S-243)', () => {
   test('@E2E-238 the Watch tab shows a stage and a list of our videos and YouTube news videos; nothing loads until one is chosen; next and previous step through the list; phone width and axe are clean', async ({ page, request }) => {
-    const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]), m = await seedPerson(request);
+    const a = await seedAdmin(request), b = await seedAdmin(request), m = await seedPerson(request);
     const tag = `${Date.now() % 100000}`;
     const vt = `Watch list video ${tag}`;
     const c = await (await request.post(`${API}/videocast/admin`, { headers: bearer(a.token), data: { title_en: vt, media_url: 'https://media.example.org/watch-list.wav', credit: 'Own work 2026', confirm_neutral: true, confirm_rights: true } })).json();

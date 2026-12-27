@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import { API, bearer } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 import { openCivic } from './civic-helpers';
 
 // S-201: the admin screen for photos people send for a constituency page. Photos are held for review; only an admin sees the queue.
@@ -11,7 +11,7 @@ const jpg = Buffer.concat([
 ]);
 const meta = (o: Record<string, unknown>) => Buffer.from(JSON.stringify({ state: 'TG', acNo: 1, relationship: 'party office', claimedName: 'Review Tester', holder: 'Photo: Review Tester', contact: 'review.tester@example.org', consent: true, ...o })).toString('base64');
 async function adminToken(request: APIRequestContext): Promise<string> {
-  return (await (await request.post(`${API}/demo/login`, { data: { persona: 'admin' } })).json()).token as string;
+  return (await seedAdmin(request)).token;
 }
 async function decideAll(request: APIRequestContext, token: string, status: 'approved' | 'rejected') {
   const l = await (await request.get(`${API.replace('/civic', '')}/photos/admin/submissions`, { headers: bearer(token) })).json();
@@ -30,7 +30,7 @@ test.describe('photo review screen (S-201)', () => {
       expect((await request.get(`${root}/photos/admin/submissions`)).status()).toBe(401);
 
       await openCivic(page);
-      await page.getByTestId('demo-admin').click();
+      await openCivicAs(page, (await seedAdmin(page.request)).token); // the demo admin has no authenticator (S-277)
       await expect(page.getByTestId('civic-signed-in')).toBeVisible();
       await page.getByTestId('admin-more').click({ timeout: 2500 }).catch(() => undefined);
       await page.getByTestId('civic-tab-roles').click();

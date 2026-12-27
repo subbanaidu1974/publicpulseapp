@@ -105,8 +105,8 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 |---|---|---|---|
 | POST | `/civic/broadcast/{id}/answer` | member | 200, 4XX |
 | GET | `/civic/broadcast/admin` | admin | 200, 4XX |
-| POST | `/civic/broadcast/admin` | admin | 201, 4XX |
-| POST | `/civic/broadcast/admin/{id}/close` | admin | 200, 4XX |
+| POST | `/civic/broadcast/admin` | admin+mfa | 201, 4XX |
+| POST | `/civic/broadcast/admin/{id}/close` | admin+mfa | 200, 4XX |
 | GET | `/civic/broadcast/admin/{id}/results` | admin | 200, 4XX |
 | GET | `/civic/broadcast/pending` | member | 200, 4XX |
 
@@ -322,16 +322,16 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 |---|---|---|---|
 | GET | `/civic/media/admin/numbers` | admin | 200, 4XX |
 | GET | `/civic/media/admin/reports` | admin | 200, 400, 4XX |
-| POST | `/civic/media/admin/reports/{id}/resolve` | admin | 200, 4XX |
+| POST | `/civic/media/admin/reports/{id}/resolve` | admin+mfa | 200, 4XX |
 | GET | `/civic/media/admin/sources` | admin | 200, 400, 4XX |
-| POST | `/civic/media/admin/sources` | admin | 201, 4XX |
-| POST | `/civic/media/admin/sources/{id}/check` | admin | 200, 4XX |
-| POST | `/civic/media/admin/sources/{id}/disable` | admin | 200, 4XX |
-| POST | `/civic/media/admin/sources/{id}/enable` | admin | 200, 4XX |
-| POST | `/civic/media/admin/sources/{id}/permission` | admin | 200, 4XX |
-| POST | `/civic/media/admin/sources/{id}/refresh` | admin | 200, 4XX |
-| POST | `/civic/media/admin/sources/{id}/stream` | admin | 200, 4XX |
-| POST | `/civic/media/admin/videos` | admin | 201, 4XX |
+| POST | `/civic/media/admin/sources` | admin+mfa | 201, 4XX |
+| POST | `/civic/media/admin/sources/{id}/check` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/sources/{id}/disable` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/sources/{id}/enable` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/sources/{id}/permission` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/sources/{id}/refresh` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/sources/{id}/stream` | admin+mfa | 200, 4XX |
+| POST | `/civic/media/admin/videos` | admin+mfa | 201, 4XX |
 | POST | `/civic/media/click` | public | 200, 4XX |
 | GET | `/civic/media/live` | public | 200, 4XX |
 | GET | `/civic/media/news` ?state&videos | public | 200, 304, 400, 4XX |
@@ -406,8 +406,8 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | GET | `/countday/{state}/index` | public | 200, 4XX |
 | GET | `/countday/{state}/latest` | public | 200, 4XX |
 | GET | `/countday/{state}/review` | admin | 200, 4XX |
-| POST | `/countday/{state}/review/{id}/approve` | admin | 200, 4XX |
-| POST | `/countday/{state}/review/{id}/reject` | admin | 200, 4XX |
+| POST | `/countday/{state}/review/{id}/approve` | admin+mfa | 200, 4XX |
+| POST | `/countday/{state}/review/{id}/reject` | admin+mfa | 200, 4XX |
 | GET | `/countday/{state}/snapshots/{seq}` | public | 200, 4XX |
 | GET | `/countday/keys` | public | 200, 4XX |
 | GET | `/data-freshness` | public | 200, 4XX |
@@ -446,13 +446,13 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | GET | `/parties/{code}` | public | 200, 4XX |
 | GET | `/party-switches` | public | 200, 4XX |
 | GET | `/people/admin/requests` | admin | 200, 4XX |
-| POST | `/people/admin/requests/{id}/resolve` | admin | 200, 4XX |
-| POST | `/people/admin/takedowns` | admin | 200, 4XX |
+| POST | `/people/admin/requests/{id}/resolve` | admin+mfa | 200, 4XX |
+| POST | `/people/admin/takedowns` | admin+mfa | 200, 4XX |
 | POST | `/people/requests` | public | 201, 4XX |
 | GET | `/people/status` | public | 200, 4XX |
 | GET | `/photos/{file}` | public | 200, 4XX |
 | GET | `/photos/admin/submissions` | admin | 200, 4XX |
-| POST | `/photos/admin/submissions/{id}/decide` | admin | 200, 4XX |
+| POST | `/photos/admin/submissions/{id}/decide` | admin+mfa | 200, 4XX |
 | GET | `/photos/admin/submissions/{id}/file` | admin | 200, 4XX |
 | GET | `/photos/index.json` | public | 200, 4XX |
 | GET | `/photos/leaders.json` | public | 200, 4XX |
@@ -515,10 +515,10 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | GET | `/civic/videocast` | member | 200, 4XX |
 | POST | `/civic/videocast/{id}/view` | member | 200, 4XX |
 | GET | `/civic/videocast/admin` | admin | 200, 4XX |
-| POST | `/civic/videocast/admin` | admin | 201, 4XX |
-| POST | `/civic/videocast/admin/{id}/approve` | admin | 200, 4XX |
-| POST | `/civic/videocast/admin/{id}/recall` | admin | 200, 4XX |
-| POST | `/civic/videocast/admin/{id}/reject` | admin | 200, 4XX |
+| POST | `/civic/videocast/admin` | admin+mfa | 201, 4XX |
+| POST | `/civic/videocast/admin/{id}/approve` | admin+mfa | 200, 4XX |
+| POST | `/civic/videocast/admin/{id}/recall` | admin+mfa | 200, 4XX |
+| POST | `/civic/videocast/admin/{id}/reject` | admin+mfa | 200, 4XX |
 | GET | `/civic/videocast/admin/windows` | admin | 200, 4XX |
-| POST | `/civic/videocast/admin/windows` | admin | 201, 4XX |
-| POST | `/civic/videocast/admin/windows/{id}/end` | admin | 200, 4XX |
+| POST | `/civic/videocast/admin/windows` | admin+mfa | 201, 4XX |
+| POST | `/civic/videocast/admin/windows/{id}/end` | admin+mfa | 200, 4XX |

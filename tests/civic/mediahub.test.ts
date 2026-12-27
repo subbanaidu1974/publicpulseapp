@@ -6,7 +6,7 @@ import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/cor
 import { mediaRouter, parseFeed, addSource, enableSource, disableSource, refreshSource, refreshDue, newsFor, checkStream, liveChannels, countClick, numbers, reportItem, resolveReport, checkUrl, recordPermission, ensureDemoNews, applyPreviewSources, setStreamLink, previewSourcesEnabled, PREVIEW_NOTE, MIN_COUNT_SHOWN, type Fetcher } from "../../server/civic/mediahub";
 import { createVideo, approveVideo, addWindow, endWindow, liveFor, correctionsFor, recallVideo, afterSilence } from "../../server/civic/videocast";
 import { videocastRouter } from "../../server/civic/videocast";
-import { mkPerson } from "./notify/helpers";
+import { codeHeaders, mkPerson, withCode } from "./notify/helpers";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 import { columns } from "./mysqlapp/tables";
 
@@ -24,11 +24,11 @@ afterAll(() => { server.close(); });
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 async function call(method: string, p: string, token?: string, body?: unknown) {
-  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...codeHeaders(token) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return withCode(p); };
 const NOW = new Date("2026-11-26T10:00:00Z");
 const RSS = (items: { t: string; l: string; d: string; desc?: string }[]) => `<?xml version="1.0"?><rss><channel><title>Daily</title>${items.map((i) => `<item><title><![CDATA[${i.t}]]></title><link>${i.l}</link><pubDate>${i.d}</pubDate><description>${i.desc ?? ""}</description></item>`).join("")}</channel></rss>`;
 const feedOf = (xml: string, ok = true, status = 200): Fetcher => async () => ({ ok, status, text: async () => xml });

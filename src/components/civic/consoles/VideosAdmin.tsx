@@ -2,6 +2,8 @@ import { useState } from "react";
 import { videocastApi } from "../../../api/videocast";
 import { Btn, ErrorNote, Field, TextInput, inputCls } from "../ui";
 import { Gate, useGuarded } from "./shared";
+import { useCivicT } from "../civicText";
+import { AdminCodeField, codeError } from "./AdminCode";
 
 const say = (e: unknown): string => (e as { body?: { message?: string } }).body?.message ?? (e as Error).message;
 
@@ -15,7 +17,7 @@ export default function VideosAdmin() {
   const [neutral, setNeutral] = useState(false), [rights, setRights] = useState(false), [library, setLibrary] = useState(false), [transcript, setTranscript] = useState("");
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
   const [read, setRead] = useState<{ id: string; text: string; hash: string } | null>(null);
-  const [totp, setTotp] = useState(""); // saving captions needs a current authenticator code: the server checks it, it is used once and never kept
+  const c = useCivicT();
   const set = (k: keyof typeof f, v: string) => setF((c) => ({ ...c, [k]: v }));
 
   const propose = async () => {
@@ -24,14 +26,15 @@ export default function VideosAdmin() {
       await videocastApi.adminCreate({ ...f, publish_at: f.publish_at ? new Date(f.publish_at).toISOString() : undefined, confirm_neutral: neutral, confirm_rights: rights, library, transcript: transcript.trim() || undefined });
       setMsg("Sent for approval. A different admin must approve it before any member sees it.");
       setF({ title_en: "", title_te: "", note_en: "", note_te: "", media_url: "", credit: "", publish_at: "" }); setNeutral(false); setRights(false); setLibrary(false); setTranscript(""); reload();
-    } catch (e) { setErr(say(e)); }
+    } catch (e) { setErr(codeError(e, c) ?? say(e)); }
   };
-  const act = async (fn: () => Promise<unknown>, done: string) => { setErr(null); setMsg(null); try { await fn(); setMsg(done); reload(); } catch (e) { setErr(say(e)); } };
+  const act = async (fn: () => Promise<unknown>, done: string) => { setErr(null); setMsg(null); try { await fn(); setMsg(done); reload(); } catch (e) { setErr(codeError(e, c) ?? say(e)); } };
 
   return (
     <section data-testid="videos-admin" aria-labelledby="va-h" className="space-y-3">
       <h4 id="va-h" className="font-bold">Video broadcasts</h4>
       <p><a href="#/" data-testid="va-back" className="underline text-sm">Back to the app</a></p>
+      <AdminCodeField id="va-totp" />
       <p className="text-sm">Every signed-in member sees an approved video as a card in the Media tab. It never blocks the app. A video you propose must be approved by a different admin.</p>
       <div className="space-y-2 max-w-xl">
         <Field id="va-title" label="Title (English)"><TextInput id="va-title" data-testid="va-title" value={f.title_en} maxLength={120} onChange={(e) => set("title_en", e.target.value)} /></Field>
@@ -52,7 +55,6 @@ export default function VideosAdmin() {
         <ErrorNote msg={err} />
         {msg && <p role="status" data-testid="va-msg" className="text-sm font-bold">{msg}</p>}
       </div>
-      <Field id="va-totp" label="Authenticator code (6 digits, needed to save captions)"><TextInput id="va-totp" data-testid="va-totp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} /></Field>
       <Gate state={state} onRetry={reload}>
         <h5 className="font-bold text-sm">Videos</h5>
         <ul className="space-y-1 text-sm" data-testid="va-list">
@@ -68,7 +70,7 @@ export default function VideosAdmin() {
                   {v.mine && <span className="text-xs">You proposed this; another admin must approve it.</span>}
                   {v.mine && data?.video_serving && v.kind === "video" && ([["en", "English"], ["te", "Telugu"]] as const).map(([lang, name]) => (
                     <label key={lang} className="text-xs">Captions, {name} (.vtt){" "}
-                      <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => { try { return await videocastApi.adminCaptions(v.id, lang, await file.text(), totp.trim()); } finally { setTotp(""); } }, `${name} captions saved.`); }} />
+                      <input type="file" accept=".vtt,text/vtt" data-testid={`va-cap-${lang}`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void act(async () => { return videocastApi.adminCaptions(v.id, lang, await file.text()); }, `${name} captions saved.`); }} />
                     </label>
                   ))}
                   {data?.video_serving && (

@@ -84,6 +84,24 @@ export async function enrolAdmin(request: APIRequestContext, token: string): Pro
 }
 
 /**
+ * One authenticator code covers an admin's content actions for 15 minutes on that session (S-277). Enrols the admin and spends a code on a
+ * request that changes nothing, so the calls and the pages that use this token can act without typing one.
+ */
+export async function stepUpAdmin(request: APIRequestContext, token: string): Promise<Totp> {
+  const totp = await enrolAdmin(request, token);
+  const r = await request.post(`${API}/broadcast/admin/none/close`, { headers: { ...bearer(token), 'x-totp-code': await totp.next() }, data: {} });
+  expect(r.status(), await r.text()).toBe(404); // past the code check: there is no such poll
+  return totp;
+}
+
+/** A new admin whose session is already past the code check (stepUpAdmin). The demo admin has no authenticator, so specs that change content use this. */
+export async function seedAdmin(request: APIRequestContext): Promise<Seeded> {
+  const a = await seedPerson(request, [{ role: 'admin' }]);
+  await stepUpAdmin(request, a.token);
+  return a;
+}
+
+/**
  * Fault injection only: the few cases a real server cannot be made to produce on demand (a scanner outage, a corrupt audit chain, a 5xx).
  * Everything else in these specs hits the real routes.
  */

@@ -26,6 +26,7 @@ import { asyncRoute } from "./data/http";
 import { getMediaScanner } from "./civic/issues/media";
 import { rateLimiter, sharedLimit } from "./security";
 import { readStored } from "./media/serve";
+import { requireRecentMfa } from "./civic/admin/routes";
 
 registerMigration("photo_submissions_001", `
 CREATE TABLE IF NOT EXISTS photo_submissions (
@@ -205,7 +206,7 @@ export function createPhotoSubmissionsRouter(data: { elections: CandidateResult[
     res.sendFile(path.join(dir(), row.file));
   }));
 
-  router.post("/photos/admin/submissions/:id/decide", requireRole("admin"), express.json({ limit: "4kb" }), asyncRoute(async (req, res) => {
+  router.post("/photos/admin/submissions/:id/decide", requireRole("admin"), express.json({ limit: "4kb" }), requireRecentMfa, asyncRoute(async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const status = str(b.status, 10);
     if (status !== "approved" && status !== "rejected") return err(res, 400, "status must be approved or rejected", "invalid_status");

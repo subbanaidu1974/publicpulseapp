@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { API, bearer } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 import { openCivic } from './civic-helpers';
 import { test } from './own-server';
 
@@ -45,7 +45,7 @@ async function recorded(browser: Browser, name: string): Promise<{ ctx: BrowserC
   };
 }
 async function closeAllPolls(page: Page) {
-  const t = (await (await page.request.post(`${API}/demo/login`, { data: { persona: 'admin' } })).json()).token as string;
+  const t = (await seedAdmin(page.request)).token;
   const l = await (await page.request.get(`${B}/admin`, { headers: bearer(t) })).json();
   for (const p of l.polls ?? []) if (p.status === 'open' || p.status === 'scheduled') await page.request.post(`${B}/admin/${p.id}/close`, { headers: bearer(t) });
 }
@@ -64,7 +64,7 @@ test.describe('admin publishes a survey and every other user must answer it, rec
       // ---- ADMIN: signs in with one click and publishes a survey -------------------------------------------------------------------------
       const A = admin.page;
       await openCivic(A); await beat(A);
-      await A.getByTestId('demo-admin').click();
+      await openCivicAs(A, (await seedAdmin(A.request)).token); // the demo admin has no authenticator (S-277)
       await expect(A.getByTestId('civic-signed-in')).toBeVisible(); await beat(A);
       await expect(A.getByTestId('admin-survey-home')).toBeVisible(); // the admin lands straight on the survey page, with no tabs
       await expect(A.getByTestId('civic-tabs')).toHaveCount(0);

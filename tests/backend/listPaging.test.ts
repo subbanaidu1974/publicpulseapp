@@ -81,11 +81,14 @@ describe("lists that page keep paging (S-277 B3)", () => {
     expect(read("server/media/router.ts")).toMatch(/limit < 1 \|\| limit > 200/); // admin/library-videos
   });
 
+  it("role requests and admin sources answer at most 200 and give next_cursor when there is more (S-277)", () => {
+    expect(read("server/civic/admin/routes.ts")).toMatch(/asked \|\| cut\.next_cursor \? \{ next_cursor: cut\.next_cursor \}/);
+    expect(read("server/civic/mediahub/index.ts")).toMatch(/asked \?\? \{ limit: 200, after: null \}/);
+  });
+
   it("FINDINGS: what still does not page by cursor (a fixed cap, or the whole set of one person); change one and update the checklist row", () => {
     // without limit or cursor the answer is as it was (the newest 200 / 100): paging is opt-in
     expect(read("server/data/repos/peopleRequests.ts")).toMatch(/ORDER BY created_at DESC LIMIT 200/); // people requests without limit/cursor
-    expect(read("server/civic/admin/routes.ts")).toMatch(/without, the answer is as it was \(the newest 200\)/); // role requests without limit/cursor
-    expect(read("server/data/repos/mediahub.ts")).toMatch(/async allSources\(\)[^\n]*ORDER BY created_at DESC"\)/); // admin/sources without limit/cursor
     expect(read("server/civic/videocast/index.ts")).toMatch(/: await st\(\)\.listAdmin\(\)/); // videocast admin without limit/cursor
   });
 });

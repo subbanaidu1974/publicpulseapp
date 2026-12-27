@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { API, bearer, openCivicAs, seedPerson } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 
 // Real server, real browser. YouTube is never contacted: this drives only the admin screen and reads the public channel list.
 test('@E2E-284 an admin pastes the live video link, the channel goes off, and a second admin switches it on', async ({ page, request, browser }) => {
-  const a = await seedPerson(request, [{ role: 'admin' }]), b = await seedPerson(request, [{ role: 'admin' }]);
+  const a = await seedAdmin(request), b = await seedAdmin(request);
   const name = `Link TV ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const made = await (await request.post(`${API}/media/admin/sources`, { headers: bearer(a.token), data: { kind: 'live', name_en: name, site_url: 'https://www.youtube.com/@linktv', stream_url: 'https://www.youtube.com/channel/UCPXTXMecYqnRKNdqdVOGSFg/live', permission_note: 'Confirmed in writing by the channel', permission_date: '2026-11-21', contact: 'desk@example.net' } })).json();
   expect((await request.post(`${API}/media/admin/sources/${made.id}/enable`, { headers: bearer(b.token) })).status()).toBe(200);

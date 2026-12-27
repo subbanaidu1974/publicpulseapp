@@ -21,6 +21,7 @@ import { VideoStore, type VideoRow } from "../../data/repos/videocast";
 import { PageError, pageOf, parsePage } from "../../http/paging";
 import { asksPartyPreference, asksSecret, hasLink } from "../broadcast";
 import { mediaVideoHosts } from "../../security";
+import { requireRecentMfa } from "../admin/routes";
 
 registerMigration("vcast_001_core", `
 CREATE TABLE vcast_videos (
@@ -221,7 +222,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => void | Promis
 };
 const adminOnly = [requireAuth, requireRole("admin")];
 
-videocastRouter.post("/admin", ...adminOnly, wrap(async (req, res) => { const r = await createVideo(req.person!.id, req.body ?? {}); res.status(201).json({ ...member(r), status: r.status, mine: true }); }));
+videocastRouter.post("/admin", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { const r = await createVideo(req.person!.id, req.body ?? {}); res.status(201).json({ ...member(r), status: r.status, mine: true }); }));
 videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const now = new Date().toISOString();
   // S-277: with `limit` or `cursor` the list is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 100).
@@ -231,11 +232,11 @@ videocastRouter.get("/admin", ...adminOnly, wrap(async (req, res) => {
   const rows = cut ? cut.rows : await st().listAdmin();
   res.json({ items: rows.map((r) => ({ ...member(r), status: status(r, now), mine: mine(r, req.person!.id), publish_at: r.publish_at, recall_note: r.recall_note, views: r.views >= MIN_VIEWS_SHOWN ? r.views : null, views_hidden_below: MIN_VIEWS_SHOWN })), registered_users: await st().registeredUsers(), library: { count: await st().libraryCount(), max: libraryMax() }, video_serving: videoServing(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
 }));
-videocastRouter.post("/admin/:id/approve", ...adminOnly, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id), new Date(), str(req.body?.captions_hash)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
-videocastRouter.post("/admin/:id/reject", ...adminOnly, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
-videocastRouter.post("/admin/:id/recall", ...adminOnly, wrap(async (req, res) => { await recallVideo(req.person!.id, String(req.params.id), req.body?.note); res.json({ ok: true }); }));
+videocastRouter.post("/admin/:id/approve", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { const r = await approveVideo(req.person!.id, String(req.params.id), new Date(), str(req.body?.captions_hash)); res.json({ ok: true, status: r.status, live_at: r.live_at }); }));
+videocastRouter.post("/admin/:id/reject", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await rejectVideo(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
+videocastRouter.post("/admin/:id/recall", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await recallVideo(req.person!.id, String(req.params.id), req.body?.note); res.json({ ok: true }); }));
 videocastRouter.get("/admin/windows", ...adminOnly, wrap(async (_req, res) => { res.json({ windows: await activeWindows() }); }));
-videocastRouter.post("/admin/windows", ...adminOnly, wrap(async (req, res) => { res.status(201).json(await addWindow(req.person!.id, req.body ?? {})); }));
-videocastRouter.post("/admin/windows/:id/end", ...adminOnly, wrap(async (req, res) => { await endWindow(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
+videocastRouter.post("/admin/windows", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { res.status(201).json(await addWindow(req.person!.id, req.body ?? {})); }));
+videocastRouter.post("/admin/windows/:id/end", ...adminOnly, requireRecentMfa, wrap(async (req, res) => { await endWindow(req.person!.id, String(req.params.id)); res.json({ ok: true }); }));
 videocastRouter.get("/", requireAuth, wrap(async (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: await decorate(await liveFor()), corrections: await correctionsFor() }); }));
 videocastRouter.post("/:id/view", requireAuth, wrap(async (req, res) => { await countView(String(req.params.id)); res.json({ ok: true }); }));

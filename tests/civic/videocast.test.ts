@@ -4,7 +4,7 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { videocastRouter, checkMediaUrl, MIN_VIEWS_SHOWN } from "../../server/civic/videocast";
-import { mkPerson } from "./notify/helpers";
+import { codeHeaders, mkPerson, withCode } from "./notify/helpers";
 import { auditDb, identityDb } from "../../server/civic/core/asyncBridge";
 import { columns } from "./mysqlapp/tables";
 
@@ -20,11 +20,11 @@ afterAll(() => { server.close(); });
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 async function call(method: string, p: string, token?: string, body?: unknown) {
-  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...codeHeaders(token) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return withCode(p); };
 process.env.MEDIA_VIDEO_HOSTS = "media.example.org";
 const VIDEO = { title_en: "How to read your result", note_en: "A two minute explainer.", media_url: "https://media.example.org/explainer.mp4", credit: "People Pulse, 2026", confirm_neutral: true, confirm_rights: true };
 const propose = (a: { token: string }, extra: Record<string, unknown> = {}) => call("POST", "/admin", a.token, { ...VIDEO, ...extra });

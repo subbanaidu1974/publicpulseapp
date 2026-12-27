@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { API, bearer } from './civic-seed';
+import { API, bearer, openCivicAs, seedAdmin } from './civic-seed';
 import { openCivic } from './civic-helpers';
 import { test } from './own-server';
 
@@ -11,8 +11,7 @@ test.use({ serverName: 'polls' });
 const B = `${API}/broadcast`;
 
 async function adminToken(request: APIRequestContext): Promise<string> {
-  const r = await request.post(`${API}/demo/login`, { data: { persona: 'admin' } });
-  return (await r.json()).token as string;
+  return (await seedAdmin(request)).token;
 }
 async function closeAll(request: APIRequestContext, token: string) {
   const l = await (await request.get(`${B}/admin`, { headers: bearer(token) })).json();
@@ -41,7 +40,7 @@ test.describe('broadcast polls (S-185)', () => {
   test('@E2E-199 an admin writes a poll on screen and pushes it; the open poll appears in the list and can be closed', async ({ page, request }) => {
     try {
       await openCivic(page);
-      await page.getByTestId('demo-admin').click();
+      await openCivicAs(page, (await seedAdmin(page.request)).token); // the demo admin has no authenticator (S-277)
       await expect(page.getByTestId('civic-signed-in')).toBeVisible();
       await page.getByTestId('admin-more').click({ timeout: 2500 }).catch(() => undefined);
       await page.getByTestId('civic-tab-roles').click();
@@ -68,7 +67,7 @@ test.describe('broadcast polls (S-185)', () => {
   test('@E2E-199 a refused poll shows the reason (party choice) and nothing opens', async ({ page, request }) => {
     try {
       await openCivic(page);
-      await page.getByTestId('demo-admin').click();
+      await openCivicAs(page, (await seedAdmin(page.request)).token); // the demo admin has no authenticator (S-277)
       await page.getByTestId('admin-more').click({ timeout: 2500 }).catch(() => undefined);
       await page.getByTestId('civic-tab-roles').click();
       await page.getByTestId('console-tab-admin').click();
@@ -164,7 +163,7 @@ test.describe('broadcast polls (S-185)', () => {
   test('@E2E-201 an admin schedules a poll for tomorrow on screen: it is listed as scheduled, blocks nobody, and can be cancelled', async ({ page, request }) => {
     try {
       await openCivic(page);
-      await page.getByTestId('demo-admin').click();
+      await openCivicAs(page, (await seedAdmin(page.request)).token); // the demo admin has no authenticator (S-277)
       await page.getByTestId('admin-more').click({ timeout: 2500 }).catch(() => undefined);
       await page.getByTestId('civic-tab-roles').click();
       await page.getByTestId('console-tab-admin').click();

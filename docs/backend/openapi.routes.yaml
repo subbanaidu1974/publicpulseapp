@@ -659,7 +659,7 @@ paths:
     post:
       operationId: post_api_v1_civic_broadcast_admin
       tags: ["Broadcast polls"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/broadcast/index.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label_en":{"type":"string"},"label_te":{"type":"string"}},"required":["label_en","label_te"],"additionalProperties":false}},"text_en":{"type":"string"},"text_te":{"type":"string"}},"required":["kind","options","text_en","text_te"],"additionalProperties":false}},"title_en":{"type":"string"},"title_te":{"type":"string"}},"required":["questions","title_en","title_te"],"additionalProperties":false} } }
@@ -670,7 +670,7 @@ paths:
     post:
       operationId: post_api_v1_civic_broadcast_admin_id_close
       tags: ["Broadcast polls"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/broadcast/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2333,7 +2333,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_reports_id_resolve
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2354,7 +2354,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"allow":{"type":"string"},"contact":{"type":"string"},"feed_url":{"type":"string"},"kind":{"type":"string"},"lang":{"type":"string"},"name_en":{"type":"string"},"name_te":{"type":"string"},"permission_date":{"type":"string"},"permission_note":{"type":"string"},"site_url":{"type":"string"},"state":{"type":"string"},"stream_url":{"type":"string"}},"required":["kind","name_en","site_url"],"additionalProperties":false} } }
@@ -2365,7 +2365,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_check
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2378,7 +2378,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_disable
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2391,7 +2391,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_enable
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2404,7 +2404,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_permission
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2417,7 +2417,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_refresh
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2430,7 +2430,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_sources_id_stream
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2453,7 +2453,7 @@ paths:
     post:
       operationId: post_api_v1_civic_media_admin_videos
       tags: ["Media hub (news, live, reports)"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/mediahub/index.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"channel_name":{"type":"string"},"contact":{"type":"string"},"link":{"type":"string"},"permission_date":{"type":"string"},"permission_note":{"type":"string"},"state":{"type":"string"},"title":{"type":"string"}},"required":["channel_name","contact","link","permission_date","permission_note","state","title"],"additionalProperties":false} } }
@@ -3683,7 +3683,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"confirm_neutral":{"type":"boolean"},"confirm_rights":{"type":"boolean"},"credit":{"type":"string"},"library":{"type":"boolean"},"media_url":{"type":"string"},"note_en":{"type":"string"},"title_en":{"type":"string"},"title_te":{"type":"string"}},"required":["confirm_neutral","confirm_rights","credit","media_url","title_en"],"additionalProperties":false} } }
@@ -3694,7 +3694,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin_id_approve
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -3707,7 +3707,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin_id_recall
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -3720,7 +3720,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin_id_reject
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -3741,7 +3741,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin_windows
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"ends_at":{"type":"string"},"label":{"type":"string"},"starts_at":{"type":"string"}},"required":["ends_at","label","starts_at"],"additionalProperties":false} } }
@@ -3752,7 +3752,7 @@ paths:
     post:
       operationId: post_api_v1_civic_videocast_admin_windows_id_end
       tags: ["Video broadcasts"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/civic/videocast/index.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -3842,8 +3842,8 @@ paths:
     post:
       operationId: post_api_v1_countday_state_review_id_approve
       tags: ["Public data and ops"]
-      x-auth: "admin"
-      x-auth-note: "two-person gate; no second factor today"
+      x-auth: "admin+mfa"
+      x-auth-note: "two-person gate"
       x-source: "server/countday/router.ts"
       parameters:
         - { name: state, in: path, required: true, schema: { type: string } }
@@ -3857,8 +3857,7 @@ paths:
     post:
       operationId: post_api_v1_countday_state_review_id_reject
       tags: ["Public data and ops"]
-      x-auth: "admin"
-      x-auth-note: "no second factor today"
+      x-auth: "admin+mfa"
       x-source: "server/countday/router.ts"
       parameters:
         - { name: state, in: path, required: true, schema: { type: string } }
@@ -4267,7 +4266,7 @@ paths:
     post:
       operationId: post_api_v1_people_admin_requests_id_resolve
       tags: ["Public data and ops"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/people-api.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -4280,7 +4279,7 @@ paths:
     post:
       operationId: post_api_v1_people_admin_takedowns
       tags: ["Public data and ops"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/people-api.ts"
       requestBody:
         content: { "application/json": { schema: {"type":"object","properties":{"active":{"type":"boolean"},"key":{"type":"string"},"kind":{"type":"string"}},"required":["active","key","kind"],"additionalProperties":false} } }
@@ -4331,7 +4330,7 @@ paths:
     post:
       operationId: post_api_v1_photos_admin_submissions_id_decide
       tags: ["Public data and ops"]
-      x-auth: "admin"
+      x-auth: "admin+mfa"
       x-source: "server/photo-submissions.ts"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

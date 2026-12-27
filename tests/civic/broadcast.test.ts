@@ -4,7 +4,7 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
 import { broadcastRouter, MIN_RESULTS } from "../../server/civic/broadcast";
-import { mkPerson } from "./notify/helpers";
+import { codeHeaders, mkPerson, withCode } from "./notify/helpers";
 import { surveyDb } from "../../server/civic/core/asyncBridge";
 
 let server: Server;
@@ -19,11 +19,11 @@ afterAll(() => { server.close(); });
 beforeEach(() => { resetDbForTests(); migrate(); });
 
 async function call(method: string, p: string, token?: string, body?: unknown) {
-  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}), ...codeHeaders(token) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await r.text();
   return { status: r.status, json: t ? JSON.parse(t) : {} };
 }
-const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return p; };
+const admin = async () => { const p = await mkPerson(); await grantRoleAsync("system", p.id, "admin"); return withCode(p); };
 const POLL = {
   title_en: "Water supply in your village",
   intro_en: "Two quick questions.",

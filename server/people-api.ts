@@ -27,6 +27,7 @@ import { rateLimiter, sharedLimit } from "./security";
 import { windowState } from "./window";
 import type { Hidden, PeopleStore } from "./people-data";
 import { buildContestant, buildMembers, buildPartyProfile, listParties, loadPeopleStore, searchContestants } from "./people-data";
+import { requireRecentMfa } from "./civic/admin/routes";
 
 registerMigration("people_001_requests", `
 CREATE TABLE people_requests (
@@ -226,7 +227,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
     res.json({ requests: out, takedowns: await repo().listTakedowns(), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
   }));
 
-  router.post("/people/admin/requests/:id/resolve", requireRole("admin"), asyncRoute(async (req, res) => {
+  router.post("/people/admin/requests/:id/resolve", requireRole("admin"), requireRecentMfa, asyncRoute(async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const status = str(b.status, 10);
     if (status !== "resolved" && status !== "rejected") return err(res, 400, "status must be resolved or rejected", "invalid_status");
@@ -244,7 +245,7 @@ export function createPeopleRouter(data: { elections: CandidateResult[] }, opts:
     res.json({ ok: true });
   }));
 
-  router.post("/people/admin/takedowns", requireRole("admin"), asyncRoute(async (req, res) => {
+  router.post("/people/admin/takedowns", requireRole("admin"), requireRecentMfa, asyncRoute(async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const kind = str(b.kind, 20);
     const key = str(b.key, 120);

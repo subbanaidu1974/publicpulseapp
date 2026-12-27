@@ -21,6 +21,7 @@ import { asyncRoute } from "../../data/http";
 import { BroadcastStore, registeredAccounts, type PollRow } from "../../data/repos/broadcast";
 import { lockInTx, sdb, surveyTx } from "../surveys/db";
 import { asksPartyPreference as policyAsksParty } from "../surveys/panel";
+import { requireRecentMfa } from "../admin/routes";
 
 registerMigration("bpoll_001_core", `
 CREATE TABLE bpoll_polls (
@@ -196,7 +197,7 @@ const wrap = (fn: (req: express.Request, res: express.Response) => Promise<void>
   try { await fn(req, res); } catch (e) { if (e instanceof Bad) fail(res, e.code === "not_found" ? 404 : e.code === "already_answered" || e.code === "closed" || e.code === "too_many_open" || e.code === "not_started" ? 409 : 400, e.code, e.message); else { console.error(e); fail(res, 500, "error", "server error"); } }
 });
 
-broadcastRouter.post("/admin", requireAuth, requireRole("admin"), wrap(async (req, res) => { res.status(201).json(await createPoll(req.person!.id, req.body ?? {})); }));
+broadcastRouter.post("/admin", requireAuth, requireRole("admin"), requireRecentMfa, wrap(async (req, res) => { res.status(201).json(await createPoll(req.person!.id, req.body ?? {})); }));
 broadcastRouter.get("/admin", requireAuth, requireRole("admin"), wrap(async (_req, res) => {
   await closeDuePolls();
   const list = [];
@@ -204,7 +205,7 @@ broadcastRouter.get("/admin", requireAuth, requireRole("admin"), wrap(async (_re
   res.json({ polls: list, registered_users: await registeredAccounts(identityDb()) });
 }));
 broadcastRouter.get("/admin/:id/results", requireAuth, requireRole("admin"), wrap(async (req, res) => { res.json(await results(String(req.params.id))); }));
-broadcastRouter.post("/admin/:id/close", requireAuth, requireRole("admin"), wrap(async (req, res) => {
+broadcastRouter.post("/admin/:id/close", requireAuth, requireRole("admin"), requireRecentMfa, wrap(async (req, res) => {
   const id = String(req.params.id);
   await surveyTx(async (tx, log) => {
     if (!(await new BroadcastStore(tx).close(id, new Date().toISOString()))) throw new Bad("not_found", "no open poll with that id");

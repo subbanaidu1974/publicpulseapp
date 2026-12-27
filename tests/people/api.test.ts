@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { createApiRouter } from "../../server/api";
 import type { Datasets } from "../../server/api";
 import { createSessionAsync, grantRoleAsync, migrate, resetDbForTests } from "../../server/civic/core";
+import { codeHeaders, withCode } from "../civic/notify/helpers";
 import { createPersonAsync } from "../../server/civic/identity/service";
 import type { CandidateResult } from "../../src/lib/elections";
 
@@ -16,7 +17,7 @@ const data: Datasets = { elections: rows, census: [], demo: false, status: [] };
 let server: Server, base = "", adminToken = "";
 const get = async (p: string) => { const r = await fetch(base + p); return { status: r.status, body: (await r.json()) as any }; };
 const post = async (p: string, body: unknown, token?: string) => {
-  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...codeHeaders(token) }, body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as any };
 };
 
@@ -36,6 +37,7 @@ beforeEach(async () => {
   const p = await createPersonAsync({ phone: "+919876543210", pin: "4821", label: "admin", consentVersion: "t" });
   await grantRoleAsync("system", p.id, "admin");
   adminToken = await createSessionAsync(p.id);
+  await withCode({ id: p.id, token: adminToken });
 });
 
 describe("@E2E-122 office holders", () => {

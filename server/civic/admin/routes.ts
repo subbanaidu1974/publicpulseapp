@@ -15,6 +15,7 @@
  *  POST /admin/roles/requests/:id/approve admin + MFA, not the requester
  *  POST /admin/roles/requests/:id/reject  admin + MFA (the requester may withdraw)
  *  MFA is sent as header `x-totp-code: 123456` (or body `totp`), or a one-time `recovery_code`.
+ *  These routes need a new code each time; everyday content actions elsewhere use requireRecentMfa (one code, 15 minutes).
  *
  *  POST /admin/breakglass/requests        admin + MFA: {purpose, version?, reason}: request dual-control key recovery (S-163, ./breakglass.ts)
  *  GET  /admin/breakglass/requests        admin: all requests (privileged read)
@@ -66,14 +67,36 @@ export function requireMfa(req: Request, res: Response, next: NextFunction): voi
 async function mfaCheck(req: Request, res: Response): Promise<boolean> {
   const pid = req.person!.id;
   const no = (status: number, error: string, extra: Record<string, unknown> = {}): boolean => { fail(res, status, error, extra); return false; };
-  if (!(await rateAllowAsync("mfa:" + pid, 10, 15 * 60 * 1000))) return no(429, "too many MFA attempts; wait and retry");
   const st = await mfaStatus(pid);
   if (!st.confirmed) return no(403, "multi-factor authentication must be set up first (POST /admin/mfa/enrol)", { code: "mfa_enrol_required" });
   const code = str(req.headers["x-totp-code"] || req.body?.totp).replace(/\s/g, "");
   const recovery = str(req.headers["x-recovery-code"] || req.body?.recovery_code);
   if (!code && !recovery) return no(403, "a current authenticator code is required (x-totp-code)", { code: "mfa_required" });
+  // only an attempt that carries a code counts against the limit: a request without one can guess nothing
+  if (!(await rateAllowAsync("mfa:" + pid, 10, 15 * 60 * 1000))) return no(429, "too many MFA attempts; wait and retry");
   const r = await verifyMfa(pid, { code, recovery });
   if (!r.ok) { await auditAsync(pid, "admin.mfa.failed", "person:" + pid, {}); return no(403, "invalid or reused authenticator code", { code: "mfa_invalid" }); }
+  return true;
+}
+
+/** How long one code covers the everyday content actions (S-277, owner decision 2026-12-26). Role changes, officer verification and the other sensitive actions use requireMfa. */
+export const STEP_UP_MS = 15 * 60 * 1000;
+/** "person session" -> when it ends. In memory only: a restart, or a second server, asks for a code again. */
+const steppedUp = new Map<string, number>();
+
+/** Like requireMfa, but one accepted code covers this sign-in session for STEP_UP_MS. Use does not extend the time. */
+export function requireRecentMfa(req: Request, res: Response, next: NextFunction): void {
+  recentCheck(req, res).then((ok) => { if (ok) next(); }, next);
+}
+async function recentCheck(req: Request, res: Response): Promise<boolean> {
+  const key = req.sessionId ? req.person!.id + " " + req.sessionId : null; // no session id: a code every time
+  if (key && Date.now() < (steppedUp.get(key) ?? 0)) return true;
+  if (!(await mfaCheck(req, res))) return false;
+  if (key) {
+    const now = Date.now();
+    for (const [k, until] of steppedUp) if (until <= now) steppedUp.delete(k);
+    steppedUp.set(key, now + STEP_UP_MS);
+  }
   return true;
 }
 
@@ -151,13 +174,13 @@ const expireRequests = (): Promise<void> => store().expire(new Date().toISOStrin
 adminRouter.get(["/roles/requests", "/role-requests"], requireRole("admin"), wrap(async (req, res) => {
   await expireRequests();
   const status = str(req.query.status) || "pending";
-  // S-265: with `limit` or `cursor` the queue is paged (newest first) and `next_cursor` is added; without, the answer is as it was (the newest 200).
-  let page;
-  try { page = parsePage(req.query, "role-requests", ["string", "string"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.message, { code: e.code }); throw e; }
-  const cut = page && pageOf((await store().requestsAfter(status, page.after as [string, string] | null, page.limit + 1)) as Record<string, string>[], page, "role-requests", (r) => [r.created_at, r.id]);
-  const rows = cut ? cut.rows : ((await store().requests(status)) as Record<string, unknown>[]);
+  // S-265, S-277: always paged, newest first. Without `limit` or `cursor` a page is 200 rows, and `next_cursor` appears only when there are more.
+  let asked;
+  try { asked = parsePage(req.query, "role-requests", ["string", "string"]); } catch (e) { if (e instanceof PageError) return void fail(res, 400, e.message, { code: e.code }); throw e; }
+  const page = asked ?? { limit: 200, after: null };
+  const cut = pageOf((await store().requestsAfter(status, page.after as [string, string] | null, page.limit + 1)) as Record<string, string>[], page, "role-requests", (r) => [r.created_at, r.id]);
   await auditPrivilegedReadAsync(req.person!.id, "role_requests", "admin lists dual-control queue");
-  res.json({ requests: rows.map(publicRequest), ...(cut ? { next_cursor: cut.next_cursor } : {}) });
+  res.json({ requests: cut.rows.map(publicRequest), ...(asked || cut.next_cursor ? { next_cursor: cut.next_cursor } : {}) });
 }));
 
 adminRouter.post(["/roles/requests", "/role-requests"], requireRole("admin"), requireMfa, wrap(async (req, res) => {
