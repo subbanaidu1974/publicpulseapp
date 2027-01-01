@@ -91,7 +91,7 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
     { id: "survey", label: t("nav.survey") },
     { id: "methodology", label: t("nav.methodology") },
     { id: "faq", label: t("nav.faq") },
-    ...(isAdmin ? [{ id: "registrations", label: t("nav.registrations") }] : []),
+    ...(isAdmin ? [{ id: "registrations", label: lang === "te" ? "నమోదుల ట్రాకర్" : "Registrations Tracker" }] : []),
   ];
 
   const handleNavClick = (tabId: string) => {
