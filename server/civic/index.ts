@@ -28,6 +28,7 @@ import { representativesRouter } from "./representatives";
 import { assistedRouter } from "./assisted/routes";
 import { broadcastRouter } from "./broadcast";
 import { videocastRouter } from "./videocast";
+import { vaultRouter } from "./vault";
 import { mediaRouter } from "./mediahub";
 import { createMediaStoreRouter } from "../media/router";
 
@@ -70,6 +71,7 @@ export function createCivicRouter(): Router {
   r.use("/media", createMediaStoreRouter()); // S-258: two-step uploads and authorised reads (server/media); off unless MEDIA_UPLOADS_ENABLED=1
   r.use("/officers", officersRouter); // verified officer onboarding: applications and the admin verification queue (docs/OFFICERS.md)
   r.use("/representatives", representativesRouter); // representative replies, scheme tags, grievance adapter (docs/REPRESENTATIVES.md)
+  r.use("/vault", vaultRouter); // personal document vault, encrypted on the phone (server/civic/vault); 404 unless VAULT_ENABLED=1
   r.use("/assisted", assistedRouter); // assisted participation (S-49): OFF unless ASSISTED_ENABLED=1 + ASSISTED_SUNSET_DATE (docs/ASSISTED_PARTICIPATION.md)
   r.use("/notify", notifyRouter); // verified-sender government notifications (server/civic/notify, docs/NOTIFICATIONS.md)
   r.use("/eci", eciRouter); // election commission officer board: four work streams, requirements, budget, schedule (server/civic/eci)

@@ -2,7 +2,7 @@
 
 Generated from the route declarations in `server/` by `npm run backend:contract` (scripts/route-inventory.ts). It lists what exists today; it is the baseline the backend stories must keep working (or version) when the database moves to MySQL. Do not edit by hand: `tests/backend/routeInventory.test.ts` fails when this file and the code disagree.
 
-Total: 409 routes in 22 groups.
+Total: 415 routes in 23 groups.
 
 ## Admin and audit (22)
 
@@ -507,6 +507,17 @@ Total: 409 routes in 22 groups.
 | GET | `/me` | `/api/v1/civic/scope` | `server/civic/scope/routes.ts` |
 | GET | `/surveys/summary` | `/api/v1/civic/scope` | `server/civic/scope/routes.ts` |
 | GET | `/units` | `/api/v1/civic/scope` | `server/civic/scope/routes.ts` |
+
+## vault (6)
+
+| Method | Path (relative to mount) | Mount | Source |
+|---|---|---|---|
+| DELETE | `/` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
+| GET | `/` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
+| DELETE | `/docs/:kind` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
+| GET | `/docs/:kind` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
+| PUT | `/docs/:kind` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
+| PUT | `/key` | `/api/v1/civic/vault` | `server/civic/vault/index.ts` |
 
 ## Video broadcasts (10)
 

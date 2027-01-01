@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:#1a1a1a}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left;vertical-align:top}th{background:#f2f2f2}code{font-size:13px}</style></head>
 <body><h1>People Pulse API</h1>
-<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 399 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
+<p>Version 1.0.0. Generated from docs/backend/openapi.yaml and openapi.routes.yaml by <code>npm run backend:openapi</code>; do not edit. 405 operations (0 planned, not built). Errors: <code>{error, code, message, request_id}</code>. Retried writes take an <code>Idempotency-Key</code> header.</p>
 <table><thead><tr><th>Method</th><th>Path</th><th>Operation</th><th>Summary</th><th>Parameters</th><th>Answers</th></tr></thead><tbody>
 <tr><td>GET</td><td><code>/analytics/candidates/{state}</code></td><td>get_api_v1_analytics_candidates_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/analytics/compare/{state}</code></td><td>get_api_v1_analytics_compare_state</td><td></td><td>state</td><td>200, 4XX</td></tr>
@@ -334,6 +334,12 @@
 <tr><td>GET</td><td><code>/civic/surveys/mine</code></td><td>get_api_v1_civic_surveys_mine</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/surveys/quota</code></td><td>get_api_v1_civic_surveys_quota</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/surveys/registry/log</code></td><td>get_api_v1_civic_surveys_registry_log</td><td></td><td></td><td>200, 4XX</td></tr>
+<tr><td>DELETE</td><td><code>/civic/vault</code></td><td>delete_api_v1_civic_vault</td><td></td><td></td><td>200, 4XX</td></tr>
+<tr><td>GET</td><td><code>/civic/vault</code></td><td>get_api_v1_civic_vault</td><td></td><td></td><td>200, 4XX</td></tr>
+<tr><td>DELETE</td><td><code>/civic/vault/docs/{kind}</code></td><td>delete_api_v1_civic_vault_docs_kind</td><td></td><td>kind</td><td>200, 4XX</td></tr>
+<tr><td>GET</td><td><code>/civic/vault/docs/{kind}</code></td><td>get_api_v1_civic_vault_docs_kind</td><td></td><td>kind</td><td>200, 4XX</td></tr>
+<tr><td>PUT</td><td><code>/civic/vault/docs/{kind}</code></td><td>put_api_v1_civic_vault_docs_kind</td><td></td><td>kind</td><td>200, 4XX</td></tr>
+<tr><td>PUT</td><td><code>/civic/vault/key</code></td><td>put_api_v1_civic_vault_key</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/videocast</code></td><td>get_api_v1_civic_videocast</td><td></td><td></td><td>200, 4XX</td></tr>
 <tr><td>POST</td><td><code>/civic/videocast/{id}/view</code></td><td>post_api_v1_civic_videocast_id_view</td><td></td><td>id</td><td>200, 4XX</td></tr>
 <tr><td>GET</td><td><code>/civic/videocast/admin</code></td><td>get_api_v1_civic_videocast_admin</td><td></td><td></td><td>200, 4XX</td></tr>

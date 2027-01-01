@@ -50,7 +50,7 @@ paths:
         - { name: state, in: path, required: true, schema: { type: string } }
         - { name: acNo, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"acNo":{"type":"integer"},"available":{"type":"boolean"},"election":{"nullable":true},"fixture":{"type":"boolean"},"loaded":{"type":"boolean"},"mandals":{"type":"array","items":{"type":"object","properties":{"code":{"type":"string"},"name":{"type":"string"},"panchayats":{"type":"array","items":{"type":"object","properties":{"lgd":{"type":"string"},"name":{"type":"string"},"nameTe":{"type":"string"},"result":{"nullable":true}},"required":["lgd","name","nameTe","result"],"additionalProperties":false}},"sharedWith":{"type":"array","items":{}}},"required":["code","name","panchayats","sharedWith"],"additionalProperties":false}},"source":{"nullable":true},"state":{"type":"string"},"withoutMandal":{"type":"integer"}},"required":["acNo","available","election","fixture","loaded","mandals","source","state","withoutMandal"],"additionalProperties":false} } } }
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"acNo":{"type":"integer"},"available":{"type":"boolean"},"election":{"type":"object","properties":{"id":{"type":"string"},"period":{"type":"string"},"year":{"type":"integer"}},"required":["id","period","year"],"additionalProperties":false},"fixture":{"type":"boolean"},"loaded":{"type":"boolean"},"mandals":{"type":"array","items":{"type":"object","properties":{"code":{"type":"string"},"name":{"type":"string"},"panchayats":{"type":"array","items":{"type":"object","properties":{"lgd":{"type":"string"},"name":{"type":"string"},"nameTe":{"type":"string"},"result":{"type":"object","properties":{"matchedBy":{"type":"string"},"partyBacked":{"nullable":true},"turnoutPct":{"nullable":true},"unopposed":{"type":"boolean"},"winner":{"nullable":true}},"required":["matchedBy","partyBacked","turnoutPct","unopposed","winner"],"additionalProperties":false,"nullable":true}},"required":["lgd","name","nameTe","result"],"additionalProperties":false}},"sharedWith":{"type":"array","items":{}}},"required":["code","name","panchayats","sharedWith"],"additionalProperties":false}},"source":{"type":"object","properties":{"licence":{"type":"string"},"licenceKey":{"type":"string"},"publisher":{"type":"string"},"quality":{"type":"string"},"retrieved":{"type":"string"},"terms":{"type":"string"},"url":{"type":"string"}},"required":["licence","licenceKey","publisher","quality","retrieved","terms","url"],"additionalProperties":false},"state":{"type":"string"},"withoutMandal":{"type":"integer"}},"required":["acNo","available","election","fixture","loaded","mandals","source","state","withoutMandal"],"additionalProperties":false} } } }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/analytics/panchayat/{state}/trends":
     get:
@@ -3648,6 +3648,69 @@ paths:
       x-source: "server/civic/surveys/registry.ts"
       responses:
         "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"disclaimer_en":{"type":"string"},"disclaimer_te":{"type":"string"},"entries":{"type":"array","items":{"type":"object","properties":{"at":{"type":"string"},"detail":{"type":"object","properties":{"approvals":{"type":"integer"},"closes_at":{"type":"string"},"decision":{"type":"string"},"org_code":{"nullable":true},"org_kind":{"type":"string"},"topic_class":{"type":"string"},"version":{"type":"integer"},"wording_hash":{"type":"string"}},"required":[],"additionalProperties":false},"kind":{"type":"string"},"seq":{"type":"integer"},"survey_id":{"type":"string"}},"required":["at","detail","kind","seq","survey_id"],"additionalProperties":false}},"next_after":{"nullable":true}},"required":["disclaimer_en","disclaimer_te","entries","next_after"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/vault":
+    delete:
+      operationId: delete_api_v1_civic_vault
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    get:
+      operationId: get_api_v1_civic_vault
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      responses:
+        "200": { description: Success, content: { "application/json": { schema: {"type":"object","properties":{"docs":{"type":"array","items":{}},"wrapped_key":{"nullable":true}},"required":["docs","wrapped_key"],"additionalProperties":false} } } }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/vault/docs/{kind}":
+    delete:
+      operationId: delete_api_v1_civic_vault_docs_kind
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    get:
+      operationId: get_api_v1_civic_vault_docs_kind
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+    put:
+      operationId: put_api_v1_civic_vault_docs_kind
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Success }
+        "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
+  "/civic/vault/key":
+    put:
+      operationId: put_api_v1_civic_vault_key
+      tags: ["vault"]
+      x-auth: "member"
+      x-auth-note: "the caller's own rows only; answers 404 unless VAULT_ENABLED=1"
+      x-source: "server/civic/vault/index.ts"
+      responses:
+        "200": { description: Success }
         "4XX": { $ref: "./openapi.yaml#/components/responses/Error" }
   "/civic/videocast":
     get:

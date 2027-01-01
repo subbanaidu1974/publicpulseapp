@@ -41,6 +41,13 @@ export const UPGRADES: Record<UpgradeStore, Upgrade[]> = {
   }, {
     sqlite: "identity_005_enrolment_code_index", sqliteSha256: "568d893f11fb4328bebb356f96fa713ffd03f143697ac67a8ffba82f5b4ea002",
     schema: "CREATE INDEX idx_enrolments_code ON enrolments (code_hash(190));",
+  }, {
+    // personal document vault: ciphertext only (server/civic/vault)
+    sqlite: "vault_001_tables", sqliteSha256: "d15e1d173d896192f8b4a390fef65a909cded2c6da06ff91a42277842199523d",
+    schema: [
+      "CREATE TABLE IF NOT EXISTS vault_keys (person_id VARCHAR(190) COLLATE utf8mb4_bin NOT NULL PRIMARY KEY, wrapped MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL, created_at MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL);",
+      "CREATE TABLE IF NOT EXISTS vault_docs (person_id VARCHAR(190) COLLATE utf8mb4_bin NOT NULL, kind VARCHAR(190) COLLATE utf8mb4_bin NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL, bytes BIGINT NOT NULL, updated_at MEDIUMTEXT COLLATE utf8mb4_bin NOT NULL, PRIMARY KEY (person_id, kind));",
+    ].join("\n"),
   }],
   issues: [{
     // officer rebuttals by issue (S-268); a prefix index, because both columns are MEDIUMTEXT in the baseline

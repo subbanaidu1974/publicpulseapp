@@ -22,4 +22,5 @@ export function buildWholeApp(): { outer: express.Express; api: express.Express 
 export function enableDevRoutes(): void {
   process.env.CIVIC_E2E_SEED = "1";
   process.env.CIVIC_DEMO_PERSONAS = "1";
+  process.env.VAULT_ENABLED = "1";
 }

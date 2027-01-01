@@ -172,6 +172,13 @@ at(`${CIVIC}/media`, {
   "PUT /admin/videos/:videoId/captions/:lang": ["admin+mfa", SERVING_NOTE], "DELETE /admin/videos/:videoId/captions/:lang": ["admin+mfa", SERVING_NOTE],
 });
 
+/** Personal document vault (server/civic/vault): ciphertext only, each person their own; every route answers 404 unless VAULT_ENABLED=1. */
+const VAULT_NOTE = "the caller's own rows only; answers 404 unless VAULT_ENABLED=1";
+at(`${CIVIC}/vault`, {
+  "GET /": ["member", VAULT_NOTE], "PUT /key": ["member", VAULT_NOTE], "PUT /docs/:kind": ["member", VAULT_NOTE],
+  "GET /docs/:kind": ["member", VAULT_NOTE], "DELETE /docs/:kind": ["member", VAULT_NOTE], "DELETE /": ["member", VAULT_NOTE],
+});
+
 at(`${CIVIC}/officers`, {
   "GET /domains": "public", "POST /applications": "member", "GET /applications/mine": "member", "POST /applications/:id/email/resend": "member",
   "POST /applications/:id/email/confirm": "member", "POST /applications/:id/withdraw": "member",

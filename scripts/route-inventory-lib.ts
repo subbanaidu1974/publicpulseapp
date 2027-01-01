@@ -14,7 +14,7 @@ export const MOUNT: Record<string, string> = {
   "server/civic/households/routes.ts": "/api/v1/civic/households", "server/civic/geo/routes.ts": "/api/v1/civic/geo",
   "server/civic/issues/routes.ts": "/api/v1/civic/issues", "server/civic/channels/routes.ts": "/api/v1/civic/channels",
   "server/civic/scope/routes.ts": "/api/v1/civic/scope", "server/civic/admin/routes.ts": "/api/v1/civic/admin",
-  "server/civic/eci/index.ts": "/api/v1/civic/eci", "server/civic/broadcast/index.ts": "/api/v1/civic/broadcast", "server/civic/videocast/index.ts": "/api/v1/civic/videocast",
+  "server/civic/eci/index.ts": "/api/v1/civic/eci", "server/civic/broadcast/index.ts": "/api/v1/civic/broadcast", "server/civic/videocast/index.ts": "/api/v1/civic/videocast", "server/civic/vault/index.ts": "/api/v1/civic/vault",
   "server/civic/mediahub/index.ts": "/api/v1/civic/media", "server/media/router.ts": "/api/v1/civic/media", "server/media/videoServe.ts": "/api/v1/civic/media",
   "server/civic/officers/index.ts": "/api/v1/civic/officers",
   "server/civic/representatives/index.ts": "/api/v1/civic/representatives", "server/civic/assisted/routes.ts": "/api/v1/civic/assisted",

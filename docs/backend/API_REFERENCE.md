@@ -2,7 +2,7 @@
 
 Generated from the contract by `npm run backend:reference` (scripts/api-reference.ts). Do not edit by hand. It is a repository file, not a published site.
 
-399 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
+405 operations (0 planned, not built yet). Error body of every route: `{error, code, message, request_id}`. Lists that page return `next_cursor`; pass it back as `cursor`. Writes that can be retried take an `Idempotency-Key` header. The full machine-readable contract, with the response shapes, is `docs/backend/openapi.yaml` plus `openapi.routes.yaml`.
 
 ## Admin and audit
 
@@ -507,6 +507,17 @@ Generated from the contract by `npm run backend:reference` (scripts/api-referenc
 | GET | `/civic/scope/me` | member | 200, 4XX |
 | GET | `/civic/scope/surveys/summary` | role:politician\|officer\|journalist\|eci_liaison\|admin+scope | 200, 4XX |
 | GET | `/civic/scope/units` | role:politician\|officer\|journalist\|admin+scope | 200, 4XX |
+
+## vault
+
+| Method | Path and query | Auth | Answers |
+|---|---|---|---|
+| DELETE | `/civic/vault` | member | 200, 4XX |
+| GET | `/civic/vault` | member | 200, 4XX |
+| DELETE | `/civic/vault/docs/{kind}` | member | 200, 4XX |
+| GET | `/civic/vault/docs/{kind}` | member | 200, 4XX |
+| PUT | `/civic/vault/docs/{kind}` | member | 200, 4XX |
+| PUT | `/civic/vault/key` | member | 200, 4XX |
 
 ## Video broadcasts
 
