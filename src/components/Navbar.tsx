@@ -50,19 +50,22 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
   }, []);
 
   const [signedIn, setSignedIn] = useState<boolean>(() => !!tokenStore.get());
+  const [sessionTick, setSessionTick] = useState(0); // a different account can replace the current one without signing out
   useEffect(() => {
-    const on = () => setSignedIn(!!tokenStore.get());
+    const on = () => { setSignedIn(!!tokenStore.get()); setSessionTick((n) => n + 1); };
     window.addEventListener("pp-session", on);
     return () => window.removeEventListener("pp-session", on);
   }, []);
   // The display label the person chose at sign-up (optional; GET /identity/me). There is no profile photo in the identity record, so the badge shows an initial. Nothing shows when no label is set.
   const [who, setWho] = useState<string | null>(null);
+  // Only decides which tabs are drawn; the server checks the admin role on every admin request.
+  const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
-    if (!signedIn) { setWho(null); return; }
+    if (!signedIn) { setWho(null); setIsAdmin(false); return; }
     let live = true;
-    civicIdentityApi.me().then((m) => { if (live) setWho(m.label?.trim() || null); }).catch(() => { if (live) setWho(null); });
+    civicIdentityApi.me().then((m) => { if (live) { setWho(m.label?.trim() || null); setIsAdmin(!!m.roles?.includes("admin")); } }).catch(() => { if (live) { setWho(null); setIsAdmin(false); } });
     return () => { live = false; };
-  }, [signedIn]);
+  }, [signedIn, sessionTick]);
   // The optional profile photo (owner only). Reloaded when it is added, changed or removed (the picker announces "pp-profile").
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoTick, setPhotoTick] = useState(0);
@@ -88,13 +91,15 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
     { id: "survey", label: t("nav.survey") },
     { id: "methodology", label: t("nav.methodology") },
     { id: "faq", label: t("nav.faq") },
+    ...(isAdmin ? [{ id: "registrations", label: lang === "te" ? "నమోదుల ట్రాకర్" : "Registrations Tracker" }] : []),
   ];
 
   const handleNavClick = (tabId: string) => {
-    setCurrentTab(tabId);
+    if (tabId === "registrations") window.location.hash = "#/registrations-admin"; // its own page, not one of the tabs
+    else setCurrentTab(tabId);
     setIsOpenInput(false);
   };
-  const testId = (id: string) => (id === "elections" ? "nav-elections" : id === "civic" ? "nav-civic" : id === "media" ? "nav-media" : undefined);
+  const testId = (id: string) => (id === "registrations" ? "nav-registrations" : id === "elections" ? "nav-elections" : id === "civic" ? "nav-civic" : id === "media" ? "nav-media" : undefined);
   const ThemeIcon = THEME_ICON[theme];
 
   return (

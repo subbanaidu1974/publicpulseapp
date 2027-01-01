@@ -121,7 +121,7 @@ at(`${CIVIC}/scope`, {
 
 at(`${CIVIC}/admin`, {
   "GET /me": "member", "POST /mfa/enrol": "admin", "POST /mfa/confirm": "admin", "POST /mfa/verify": "admin",
-  "GET /roles": "admin", "GET /roles/requests": "admin", "GET /role-requests": "admin",
+  "GET /registrations": "admin", "GET /roles": "admin", "GET /roles/requests": "admin", "GET /role-requests": "admin",
   "POST /roles/requests": "admin+mfa", "POST /role-requests": "admin+mfa",
   "POST /roles/requests/:id/approve": "admin+mfa", "POST /role-requests/:id/approve": "admin+mfa", "POST /roles/requests/:id/reject": "admin+mfa", "POST /role-requests/:id/reject": "admin+mfa",
   "GET /breakglass/requests": "admin", "POST /breakglass/requests": "admin+mfa", "POST /breakglass/requests/:id/approve": "admin+mfa",

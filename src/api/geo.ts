@@ -38,6 +38,15 @@ export function fetchGeo(state: StateCode, level: GeoLevel): Promise<GeoCollecti
   });
 }
 
+/** Mandal polygons (OpenStreetMap, ODbL). Only mandals matched to LGD with confidence are present. */
+export function fetchMandalGeo(state: StateCode): Promise<GeoCollection> {
+  return cached(`geo:${state}:mandal`, async () => {
+    const fc = await getJson<GeoCollection>(`/api/v1/geo/${state}/mandal.geojson`);
+    if (!fc || !Array.isArray(fc.features)) throw new ApiError("Bad boundary file", 502);
+    return fc;
+  });
+}
+
 /** One town with a Telugu name (Wikidata, CC0), for the map background labels. */
 export interface PlaceName { en: string; te: string; lon: number; lat: number; population: number }
 /** GET /geo/:state/places.json: towns of at least 30,000 people that have a Telugu label. */

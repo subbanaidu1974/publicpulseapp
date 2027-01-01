@@ -9,6 +9,7 @@
  *  POST /admin/mfa/enrol                  admin: start TOTP enrolment -> {secret, otpauth_uri, recovery_codes} (shown once)
  *  POST /admin/mfa/confirm|verify {code} admin: finish enrolment with the first code (verify also checks a code once enrolled)
  *  (/admin/role-requests is an alias of /admin/roles/requests)
+ *  GET  /admin/registrations?state=&parent=  admin: account counts by area (district, mandal, village); no individuals (privileged read)
  *  GET  /admin/roles?person_id=&role=     admin: current role holders (privileged read)
  *  GET  /admin/roles/requests?status=     admin: dual-control queue (privileged read)
  *  POST /admin/roles/requests             admin + MFA: {action: grant|revoke, person_id, role, jurisdiction?, department?, reason}
@@ -39,6 +40,7 @@ import { identityDb } from "../core/asyncBridge";
 import { AdminStore } from "../../data/repos/admin";
 import { CoreStore } from "../../data/repos/core";
 import { validateGrantUnitAsync } from "../scope/model";
+import { registrationStats } from "./registrations";
 import { confirmMfa, enrolMfa, mfaStatus, verifyMfa } from "./mfa";
 import { breakGlassError, getBreakGlass, publicBreakGlass } from "./breakglass";
 import { KNOWN_PURPOSES } from "../providers/keys";
@@ -158,6 +160,15 @@ export async function insertRoleRequest(me: string, a: { action: "grant" | "revo
   await auditAsync(me, "admin.role_request.create", "person:" + personId, { request: id, action, role, jurisdiction });
   return { id, status: "pending", expires_at: expires };
 }
+
+adminRouter.get("/registrations", requireRole("admin"), wrap(async (req, res) => {
+  const state = str(req.query.state) || "AP";
+  if (state !== "AP" && state !== "TG") return fail(res, 400, "state must be AP or TG");
+  const parent = str(req.query.parent).slice(0, 64) || null;
+  const stats = await registrationStats(await store().registrationRows(), await store().roleCounts(), { state, parent });
+  await auditPrivilegedReadAsync(req.person!.id, "registrations", "admin views registration statistics");
+  res.json(stats);
+}));
 
 adminRouter.get("/roles", requireRole("admin"), wrap(async (req, res) => {
   const rows = (await store().roleHolders(str(req.query.person_id), str(req.query.role))) as Record<string, string>[];

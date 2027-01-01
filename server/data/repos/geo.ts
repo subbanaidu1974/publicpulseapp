@@ -27,6 +27,10 @@ export class GeoStore {
     return (await this.db.all<{ constituency_lgd: string }>(`SELECT constituency_lgd FROM village_constituency WHERE village_lgd = ? AND ${VALID}`, [village, day, day])).map((r) => r.constituency_lgd);
   }
   // Scope dashboards (S-250): the unit tree and the reach of a grant. All rows are those valid on `day`.
+  /** Every unit, for reports that roll many places up at once (one read instead of one per place). */
+  allUnits(day: string): Promise<UnitRow[]> {
+    return this.db.all<UnitRow>(`SELECT * FROM admin_unit WHERE ${VALID} ORDER BY valid_from`, [day, day]);
+  }
   /** Every unit of one level, by English name. */
   unitsAtLevel(level: string, day: string, limit: number): Promise<UnitRow[]> {
     return this.db.all<UnitRow>(`SELECT * FROM admin_unit WHERE level = ? AND ${VALID} ORDER BY name_en LIMIT ${lim(limit)}`, [level, day, day]);

@@ -15,6 +15,14 @@ export interface NewRoleRequest { id: string; action: "grant" | "revoke"; person
 export class AdminStore {
   constructor(private db: Db) {}
 
+  // ---- registration statistics (aggregated by the caller; no identifying column is read) ----
+  registrationRows(): Promise<{ residence_unit: string | null; tier: string; created_at: string }[]> {
+    return this.db.all("SELECT residence_unit, tier, created_at FROM persons WHERE deleted_at IS NULL");
+  }
+  roleCounts(): Promise<{ role: string; people: number }[]> {
+    return this.db.all("SELECT role, COUNT(DISTINCT person_id) AS people FROM roles GROUP BY role ORDER BY role");
+  }
+
   // ---- second factor ----
   async mfaRow(personId: string): Promise<{ secret_enc: string; confirmed: number; last_counter: number } | undefined> {
     const r = await this.db.get<{ secret_enc: string; confirmed: number; last_counter: number }>("SELECT secret_enc, confirmed, last_counter FROM admin_mfa WHERE person_id = ?", [personId]);
