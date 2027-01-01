@@ -14,6 +14,7 @@ import MediaPage from "./components/media/MediaPage";
 import { parseMediaHash } from "./components/media/playerLogic";
 import PollGate from "./components/civic/PollGate";
 import PollsAdmin from "./components/civic/consoles/PollsAdmin";
+import RegistrationsAdmin from "./components/civic/consoles/RegistrationsAdmin";
 import VideosAdmin from "./components/civic/consoles/VideosAdmin";
 import EciConsole from "./components/civic/consoles/EciConsole";
 import { ProfilePhotoSection } from "./components/civic/ProfilePhotoPicker";
@@ -84,6 +85,8 @@ function AppInner() {
   // Broadcast poll admin screen (#/polls-admin, S-185). It is its own route so the lite civic bundle does not carry it.
   const [pollsRoute, setPollsRoute] = useState(() => { try { return window.location.hash === "#/polls-admin"; } catch { return false; } });
   useEffect(() => { const on = () => setPollsRoute(window.location.hash === "#/polls-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  const [regRoute, setRegRoute] = useState(() => { try { return window.location.hash === "#/registrations-admin"; } catch { return false; } });
+  useEffect(() => { const on = () => setRegRoute(window.location.hash === "#/registrations-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [videosRoute, setVideosRoute] = useState(() => { try { return window.location.hash === "#/videos-admin"; } catch { return false; } });
   useEffect(() => { const on = () => setVideosRoute(window.location.hash === "#/videos-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [mediaAdminRoute, setMediaAdminRoute] = useState(() => { try { return window.location.hash === "#/media-admin"; } catch { return false; } });
@@ -175,7 +178,7 @@ function AppInner() {
       <Navbar currentTab={currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
       <main className={`flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentTab === "media" ? "py-3 sm:py-10" : "py-10"}`}>
-        {pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
+        {regRoute ? <RegistrationsAdmin /> : pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
           <ProfilePage route={profileRoute} onBack={() => { if (window.history.length > 1) window.history.back(); else closeProfile(); }} />
         ) : (<>
         {currentTab === "home" && <HomePage theme={theme} />}
@@ -183,6 +186,7 @@ function AppInner() {
         {currentTab === "analytics" && (anRoute ? <AnalyticsRoot /> : <><AnalyticsLinks /><AnalyticsPage /></>)}
         {currentTab === "elections" && <ElectionsPage />}
         {currentTab === "civic" && <CivicHome signupExtras={signupExtras} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
+          <p><a data-testid="registrations-admin-link-home" href="#/registrations-admin" className="underline font-bold">Registrations by place (map and statistics)</a></p>
           <h1 className="text-2xl font-bold">Publish a survey</h1>
           <PollsAdmin />
           <p><a data-testid="videos-admin-link-home" href="#/videos-admin" className="underline font-bold">Send a video to all members</a></p>

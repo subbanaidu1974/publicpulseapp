@@ -15,6 +15,8 @@ export interface GeoMapProps {
   selectedKey?: string | null;
   activeKey?: string | null;
   onSelect?: (key: string) => void;
+  /** zoom to this one shape; the whole collection is shown again when the collection changes */
+  focusKey?: string | null;
   dark: boolean;
   label: string;
   describedBy?: string;
@@ -112,6 +114,15 @@ export default function GeoMap(p: GeoMapProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.collection]);
+
+  // zoom to one shape when asked
+  useEffect(() => {
+    const m = map.current;
+    const l = p.focusKey ? (layers.current.get(p.focusKey) as L.Polygon | undefined) : undefined;
+    if (!m || !l) return;
+    touched.current = true;
+    m.fitBounds(l.getBounds(), { padding: [90, 90], maxZoom: 13, animate: false });
+  }, [p.focusKey, p.collection]);
 
   // recolour / reselect without rebuilding
   useEffect(() => {

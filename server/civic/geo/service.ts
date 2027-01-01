@@ -78,6 +78,10 @@ export async function getUnitAsync(lgd: string, asOf?: string | Date, db?: Db): 
   const r = await store(db).unit(lgd, day(asOf));
   return r ? rowUnit(r) : null;
 }
+/** Every unit valid on the day, by code. */
+export async function unitIndexAsync(asOf?: string | Date, db?: Db): Promise<Map<string, Unit>> {
+  return new Map((await store(db).allUnits(day(asOf))).map((r) => [r.lgd_code, rowUnit(r)]));
+}
 export async function ancestorsAsync(lgd: string, asOf?: string | Date, db?: Db): Promise<Unit[]> {
   const out: Unit[] = [];
   let cur = await getUnitAsync(lgd, asOf, db);
