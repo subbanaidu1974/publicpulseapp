@@ -33,6 +33,7 @@ test.describe('assisted participation journey (@E2E-59)', () => {
     const { reviewer, a, b } = await setup(request);
     const tag = `e2eas${uniq()}`;
     await openCivicAs(page, a.token);
+    await page.getByTestId('civic-folder-fIssues').click(); // the volunteer's report screen
     await expect(page.getByTestId('assisted-entry')).toBeVisible();
     // consent step comes first: nothing else is offered until both assistants tick every box
     await expect(page.getByTestId('as-script')).toBeVisible();
@@ -62,6 +63,7 @@ test.describe('assisted participation journey (@E2E-59)', () => {
 
     // the record is in the separate, labelled segment and nowhere in the organic list
     await openCivicAs(page, a.token);
+    await page.getByTestId('civic-folder-fIssues').click(); // the volunteer's report screen
     const seg = page.getByTestId('assisted-segment');
     await expect(seg.getByTestId('assisted-segment-label')).toHaveText('Reported with assistance');
     const item = seg.getByTestId('assisted-item').filter({ hasText: tag });
@@ -152,6 +154,7 @@ test.describe('assisted participation journey (@E2E-59)', () => {
     expect(ok.status()).toBe(201);
     const code = (await ok.json()).receipt_code as string;
     await openCivicAs(page, a.token);
+    await page.getByTestId('civic-folder-fIssues').click(); // the volunteer's report screen
     const item = page.getByTestId('assisted-item').filter({ hasText: tag });
     await expect(item).toHaveCount(1);
     await page.getByTestId('as-receipt-tools').locator('summary').click();
@@ -159,6 +162,7 @@ test.describe('assisted participation journey (@E2E-59)', () => {
     await page.getByTestId('as-rc-delete').click();
     await expect(page.getByTestId('as-rc-msg')).toContainText(/deleted/i);
     await openCivicAs(page, a.token);
+    await page.getByTestId('civic-folder-fIssues').click(); // the volunteer's report screen
     await expect(page.getByTestId('assisted-item').filter({ hasText: tag })).toHaveCount(0);
   });
 
@@ -166,6 +170,7 @@ test.describe('assisted participation journey (@E2E-59)', () => {
     const { a } = await setup(request);
     await page.setViewportSize({ width: 375, height: 800 });
     await openCivicAs(page, a.token, 'te');
+    await page.getByTestId('civic-folder-fIssues').click(); // the volunteer's report screen
     const entry = page.getByTestId('assisted-entry');
     await expect(entry).toBeVisible();
     await expect(entry.getByRole('heading', { level: 2 })).toContainText('సహాయంతో');
