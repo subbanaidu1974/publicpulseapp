@@ -148,6 +148,7 @@ function AppInner() {
   const setCurrentTab = (tab: string) => {
     if (isAnalyticsHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setAnRoute(false); }
     closeProfile();
+    if (window.location.hash === "#/registrations-admin") { window.history.replaceState(null, "", window.location.pathname + window.location.search); setRegRoute(false); }
     if (isDashboardHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setDashRoute(false); }
     if (isNotifyHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setNotifyRoute(false); }
     if (isCountDayHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setCdRoute(false); }
@@ -175,7 +176,7 @@ function AppInner() {
   return (
     <div className={`min-h-screen flex flex-col justify-between font-sans selection:bg-black selection:text-[#F9F7F2] transition-colors duration-300 ${themeClasses(theme)} ${bg}`}>
       <DegradedBanner />
-      <Navbar currentTab={currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
+      <Navbar currentTab={regRoute ? "registrations" : currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
       <main className={`flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentTab === "media" ? "py-3 sm:py-10" : "py-10"}`}>
         {regRoute ? <RegistrationsAdmin /> : pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
