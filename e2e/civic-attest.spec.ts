@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { randomPhone } from './civic-helpers';
 import { auth, openCivicAs, seedPerson } from './civic-identity-helpers';
-import { startOnCivicTab } from './civic-helpers';
-test.beforeEach(async ({ page }) => { await startOnCivicTab(page, 'account'); });
+// A volunteer lands on the registration flow; confirming neighbours and the list of registrations are their own screens.
 
 const API = '/api/v1/civic/identity';
 
@@ -23,6 +22,7 @@ test.describe('civic volunteer attestation and enrolment (real routes; volunteer
     await expect(page.getByTestId('attestation')).toBeVisible();
     await expect(page.getByTestId('att-two')).toContainText(/two different volunteers/);
     await expect(page.getByTestId('att-two')).toContainText(/different SIM cards/);
+    await page.getByTestId('civic-tab-confirm').click();
     const row = page.getByTestId('att-request').filter({ hasText: label });
     await expect(row).toBeVisible();
     await row.getByTestId('att-confirm').click();
@@ -35,6 +35,7 @@ test.describe('civic volunteer attestation and enrolment (real routes; volunteer
     const vol = await seedPerson(request, [{ role: 'volunteer' }]);
     expect((await request.post(`${API}/attest`, { headers: auth(vol.token), data: { person_id: s.personId } })).ok()).toBeTruthy();
     await openCivicAs(page, vol.token, 'en');
+    await page.getByTestId('civic-tab-confirm').click();
     await page.getByTestId('att-manual').fill(s.personId);
     await page.getByTestId('att-manual-confirm').click();
     await expect(page.getByTestId('civic-error')).toContainText(/cannot confirm the same person twice/);
@@ -54,13 +55,16 @@ test.describe('civic volunteer attestation and enrolment (real routes; volunteer
     await expect(page.getByTestId('attestation').locator('input[type=password]')).toHaveCount(0);
     const req = page.waitForRequest((r) => r.url().endsWith('/volunteer/enrol'));
     await page.getByTestId('enrol-phone').fill(randomPhone());
+    await page.getByTestId('enrol-next').click();
     await page.getByTestId('enrol-context').selectOption('shg');
     await page.getByTestId('enrol-label').fill('SK');
+    await page.getByTestId('enrol-next').click();
     await page.getByTestId('enrol-send').click();
     const sent = (await req).postDataJSON();
     expect(Object.keys(sent).sort()).toEqual(['context', 'label', 'phone']);
     expect(sent.context).toBe('shg');
     await expect(page.getByTestId('enrol-sent')).toBeVisible();
+    await page.getByTestId('civic-tab-people').click();
     await expect(page.getByTestId('enrol-row').first()).toContainText('SK');
     await page.getByTestId('enrol-cancel').first().click();
     await expect(page.getByTestId('enrol-row').first()).toContainText('రద్దు');

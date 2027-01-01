@@ -101,6 +101,7 @@ test.describe('admin publishes a survey and every other user must answer it, rec
         await expect(dlg).toHaveCount(0); // released
         expect(await U.evaluate(() => !!document.querySelector('[inert]'))).toBe(false);
         await beat(U, 900);
+        if (who.key === 'volunteer') await U.getByTestId('civic-folder-fIssues').click(); // their report screens sit in this folder
         await U.getByTestId('civic-tab-mine').click(); await beat(U, 700); // the person can now use the app
         await U.getByTestId('civic-tab-report').click(); await beat(U, 700);
         await U.reload();

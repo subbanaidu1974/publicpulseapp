@@ -9,7 +9,6 @@ import { Activity } from "lucide-react";
 import Navbar from "./components/Navbar";
 import FAQPage from "./components/FAQPage";
 import ElectionsPage from "./components/ElectionsPage";
-import CivicHome from "./components/civic/CivicHome";
 import MediaPage from "./components/media/MediaPage";
 import { parseMediaHash } from "./components/media/playerLogic";
 import PollGate from "./components/civic/PollGate";
@@ -19,6 +18,7 @@ import VideosAdmin from "./components/civic/consoles/VideosAdmin";
 import EciConsole from "./components/civic/consoles/EciConsole";
 import { ProfilePhotoSection } from "./components/civic/ProfilePhotoPicker";
 import { signupExtras } from "./components/civic/SignupTypes";
+import CivicTab from "./components/volunteer/CivicTab";
 import SurveyResponsesAdmin from "./components/civic/consoles/SurveyResponsesAdmin";
 import MediaAdmin from "./components/civic/consoles/MediaAdmin";
 import ConstituencySearch from "./components/ConstituencySearch";
@@ -186,7 +186,7 @@ function AppInner() {
         {currentTab === "map" && <MapPage theme={theme} />}
         {currentTab === "analytics" && (anRoute ? <AnalyticsRoot /> : <><AnalyticsLinks /><AnalyticsPage /></>)}
         {currentTab === "elections" && <ElectionsPage />}
-        {currentTab === "civic" && <CivicHome signupExtras={signupExtras} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
+        {currentTab === "civic" && <CivicTab signupExtras={signupExtras} photoSection={<ProfilePhotoSection />} adminHome={(openAll) => (<>
           <p><a data-testid="registrations-admin-link-home" href="#/registrations-admin" className="underline font-bold">Registrations by place (map and statistics)</a></p>
           <h1 className="text-2xl font-bold">Publish a survey</h1>
           <PollsAdmin />
