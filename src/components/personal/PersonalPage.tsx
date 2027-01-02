@@ -14,6 +14,7 @@ const TEXT = {
   en: {
     title: "Personal", intro: "Your identity documents, locked with a PIN. They are encrypted before they are saved, stay in this browser only, and are never sent to us.",
     warn: "Use this only on your own device. Clearing the browser's data deletes the documents, so keep the originals.",
+    // copy-lint-allow: "Voter ID card" is the official name of an identity document
     kinds: { aadhaar: "Aadhaar card", pan: "PAN card", passport: "Passport", driving_licence: "Driving licence", voter_id: "Voter ID card", ayushman: "Ayushman card" },
     signIn: "Sign in to use your documents vault.", goSignIn: "Go to sign in", unsupported: "This browser cannot encrypt files here, so the vault is not available.",
     createTitle: "Create your vault", newPin: "New 6-digit vault PIN", again: "Type the PIN again", create: "Create vault", weak: "Use 6 digits that are not all the same or in a row.", mismatch: "The two PINs do not match.",
