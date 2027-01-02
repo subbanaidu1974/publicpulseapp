@@ -10,6 +10,9 @@ import { Btn, Field, TextInput } from "../civic/ui";
 import * as vault from "./vault";
 
 const IDLE_MS = 120_000;
+// TEMPORARY: the owner asked for this while checking the feature on the live server. Revert it when that is done.
+// It is a fixed, public PIN, and it is never tried against a vault whose owner chose their own PIN.
+const TEST_PIN = "483920";
 const TEXT = {
   en: {
     title: "Personal", intro: "Your identity documents, locked with a PIN. They are encrypted before they are saved, stay in this browser only, and are never sent to us.",
@@ -23,6 +26,7 @@ const TEXT = {
     forgot: "Forgot PIN", forgotBody: "This deletes every document in this vault. They cannot be recovered.", erase: "Erase vault", cancel: "Cancel",
     lock: "Lock", added: "Saved", empty: "Not added", view: "View", close: "Close", add: "Add", replace: "Replace", remove: "Delete", removeBody: "Delete this document from this browser?",
     choose: "Choose a photo", front: "Add the front", back: "Add the back (optional)", save: "Save", failed: "That did not work. Please try again.", notImage: "Choose a photo or an image file.",
+    skip: "Skip PIN (testing only)", skipNote: "For testing only. It does not protect anything, so use sample pictures, never a real document.",
   },
   te: {
     title: "వ్యక్తిగతం", intro: "మీ గుర్తింపు పత్రాలు పిన్‌తో లాక్ అవుతాయి. భద్రపరచే ముందే ఎన్‌క్రిప్ట్ అవుతాయి, ఈ బ్రౌజర్‌లోనే ఉంటాయి, మాకు ఎప్పటికీ పంపబడవు.",
@@ -35,6 +39,7 @@ const TEXT = {
     forgot: "పిన్ మరచిపోయాను", forgotBody: "ఈ వాల్ట్‌లోని అన్ని పత్రాలు తొలగించబడతాయి. తిరిగి పొందలేరు.", erase: "వాల్ట్ తొలగించు", cancel: "రద్దు",
     lock: "లాక్", added: "భద్రంగా ఉంది", empty: "జోడించలేదు", view: "చూడు", close: "మూసివేయి", add: "జోడించు", replace: "మార్చు", remove: "తొలగించు", removeBody: "ఈ బ్రౌజర్ నుండి ఈ పత్రాన్ని తొలగించాలా?",
     choose: "ఫోటో ఎంచుకోండి", front: "ముందు వైపు జోడించండి", back: "వెనుక వైపు జోడించండి (ఐచ్ఛికం)", save: "భద్రపరచు", failed: "పని కాలేదు. మళ్ళీ ప్రయత్నించండి.", notImage: "ఫోటో లేదా చిత్రం ఫైల్ ఎంచుకోండి.",
+    skip: "పిన్ దాటవేయి (పరీక్ష కోసమే)", skipNote: "పరీక్ష కోసం మాత్రమే. ఇది ఏ రక్షణా ఇవ్వదు, కాబట్టి నమూనా చిత్రాలే వాడండి, నిజమైన పత్రం వద్దు.",
   },
 } as const;
 type Words = (typeof TEXT)["en"] | (typeof TEXT)["te"];
@@ -97,8 +102,11 @@ function Vault({ who, x }: { who: string; x: Words }) {
   const [forgetting, setForgetting] = useState(false);
   const picking = useRef(false); // a phone's camera or file chooser hides the page; that must not lock the vault
 
+  const [ownPin, setOwnPin] = useState(true);
+
   const lock = useCallback(async () => {
     setKey(null); setA(""); setB(""); setForgetting(false);
+    setOwnPin(await vault.hasOwnPin(who));
     setStage((await vault.exists(who)) ? "locked" : "create");
   }, [who]);
   useEffect(() => { void lock().catch(() => setMsg(x.failed)); }, [lock, x]);
@@ -131,8 +139,25 @@ function Vault({ who, x }: { who: string; x: Words }) {
     setMsg("wait" in r ? `${x.wait} ${Math.ceil(r.wait / 1000)}` : `${x.wrong} ${r.wrong}`);
   });
 
+  const skip = () => void run(async () => {
+    if (await vault.hasOwnPin(who)) return;
+    if (!(await vault.exists(who))) setKey(await vault.create(who, TEST_PIN, true));
+    else {
+      const r = await vault.unlock(who, TEST_PIN);
+      if (!("key" in r)) return setMsg(x.failed);
+      setKey(r.key);
+    }
+    setStage("open");
+  });
+
   return (
     <div className="space-y-4">
+      {(stage === "create" || (stage === "locked" && !ownPin)) && (
+        <div className="space-y-1">
+          <Btn secondary data-testid="personal-skip-pin" disabled={busy} onClick={skip}>{x.skip}</Btn>
+          <p className="text-sm">{x.skipNote}</p>
+        </div>
+      )}
       {msg && <p role="alert" data-testid="personal-message" className="text-sm font-bold">{msg}</p>}
       {busy && <p role="status" className="text-sm">{x.working}</p>}
       {stage === "create" && (

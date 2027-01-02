@@ -11,7 +11,7 @@ const FREE_TRIES = 5;
 const ROUNDS = 600_000; // PBKDF2-SHA256, slow on purpose
 
 type Sealed = { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
-type Meta = { salt: Uint8Array<ArrayBuffer>; device: CryptoKey; byPin: Sealed; failed: number; until: number };
+type Meta = { salt: Uint8Array<ArrayBuffer>; device: CryptoKey; byPin: Sealed; failed: number; until: number; skip?: boolean };
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -60,7 +60,10 @@ export function weakPin(pin: string): boolean {
 
 export const exists = async (who: string) => !!(await read<Meta>(metaKey(who)));
 
-export async function create(who: string, pin: string): Promise<CryptoKey> {
+/** TEMPORARY, with the Skip PIN button: true when this vault's owner chose a PIN, so the shortcut must not try it. */
+export const hasOwnPin = async (who: string) => { const m = await read<Meta>(metaKey(who)); return !!m && !m.skip; };
+
+export async function create(who: string, pin: string, skip = false): Promise<CryptoKey> {
   if (weakPin(pin)) throw new Error("weak pin");
   await wipe(who);
   const raw = random(32);
@@ -70,7 +73,7 @@ export async function create(who: string, pin: string): Promise<CryptoKey> {
   const both = new Uint8Array(12 + inner.data.byteLength);
   both.set(inner.iv);
   both.set(new Uint8Array(inner.data), 12);
-  await write(metaKey(who), { salt, device, byPin: await seal(device, both, "key:device"), failed: 0, until: 0 } satisfies Meta);
+  await write(metaKey(who), { salt, device, byPin: await seal(device, both, "key:device"), failed: 0, until: 0, skip } satisfies Meta);
   const key = await aesKey(raw);
   raw.fill(0);
   return key;

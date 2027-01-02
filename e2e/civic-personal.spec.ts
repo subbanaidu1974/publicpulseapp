@@ -58,6 +58,28 @@ test.describe('personal documents vault', () => {
     await expect(page.getByTestId('personal-status-pan')).toHaveText('Not added');
   });
 
+  test('temporary Skip PIN: offered only where nobody chose a PIN', async ({ page, request }) => {
+    const me = await seedPerson(request);
+    await openCivicAs(page, me.token, 'en');
+    await openPersonal(page);
+    await page.getByTestId('personal-skip-pin').click();
+    await page.getByTestId('personal-lock').click();
+    await page.getByTestId('personal-skip-pin').click();
+    await expect(page.getByTestId('personal-lock')).toBeVisible();
+    await page.getByTestId('personal-lock').click();
+
+    // After choosing a real PIN the shortcut is gone, so it can never use up that vault's tries.
+    await page.getByTestId('personal-forgot').click();
+    await page.getByTestId('personal-erase').click();
+    await expect(page.getByTestId('personal-create')).toBeVisible();
+    await page.getByTestId('personal-pin').fill('902817');
+    await page.getByTestId('personal-pin-again').fill('902817');
+    await page.getByTestId('personal-create').click();
+    await page.getByTestId('personal-lock').click();
+    await expect(page.getByTestId('personal-unlock')).toBeVisible();
+    await expect(page.getByTestId('personal-skip-pin')).toHaveCount(0);
+  });
+
   test('another account on the same browser does not see the first vault', async ({ page, request }) => {
     const first = await seedPerson(request);
     const second = await seedPerson(request);
