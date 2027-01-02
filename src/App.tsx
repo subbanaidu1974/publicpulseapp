@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 
 import Navbar from "./components/Navbar";
@@ -45,6 +45,7 @@ import { PEOPLE_TEXT } from "./components/people/peopleText";
 import AnalyticsRoot, { AnalyticsLinks, isAnalyticsHash } from "./components/analytics/AnalyticsRoot";
 
 import { THEMES, themeBase, themeClasses, type Theme } from "./lib/themes";
+const PersonalPage = lazy(() => import("./components/personal/PersonalPage")); // loaded only when opened
 const TABS = ["home", "map", "analytics", "elections", "civic", "media", "constituencies", "survey", "methodology", "faq", "admin", "privacy", "terms", "who", "people"];
 
 /** A phone-sized screen with nobody signed in opens on the sign-in screen (the civic tab); `?home=1` opens the home page instead. Other screens stay one tap away. */
@@ -87,6 +88,8 @@ function AppInner() {
   useEffect(() => { const on = () => setPollsRoute(window.location.hash === "#/polls-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [regRoute, setRegRoute] = useState(() => { try { return window.location.hash === "#/registrations-admin"; } catch { return false; } });
   useEffect(() => { const on = () => setRegRoute(window.location.hash === "#/registrations-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  const [personalRoute, setPersonalRoute] = useState(() => { try { return window.location.hash === "#/personal"; } catch { return false; } });
+  useEffect(() => { const on = () => setPersonalRoute(window.location.hash === "#/personal"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [videosRoute, setVideosRoute] = useState(() => { try { return window.location.hash === "#/videos-admin"; } catch { return false; } });
   useEffect(() => { const on = () => setVideosRoute(window.location.hash === "#/videos-admin"); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   const [mediaAdminRoute, setMediaAdminRoute] = useState(() => { try { return window.location.hash === "#/media-admin"; } catch { return false; } });
@@ -149,6 +152,7 @@ function AppInner() {
     if (isAnalyticsHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setAnRoute(false); }
     closeProfile();
     if (window.location.hash === "#/registrations-admin") { window.history.replaceState(null, "", window.location.pathname + window.location.search); setRegRoute(false); }
+    if (window.location.hash === "#/personal") { window.history.replaceState(null, "", window.location.pathname + window.location.search); setPersonalRoute(false); }
     if (isDashboardHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setDashRoute(false); }
     if (isNotifyHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setNotifyRoute(false); }
     if (isCountDayHash(window.location.hash)) { window.history.replaceState(null, "", window.location.pathname + window.location.search); setCdRoute(false); }
@@ -176,10 +180,10 @@ function AppInner() {
   return (
     <div className={`min-h-screen flex flex-col justify-between font-sans selection:bg-black selection:text-[#F9F7F2] transition-colors duration-300 ${themeClasses(theme)} ${bg}`}>
       <DegradedBanner />
-      <Navbar currentTab={regRoute ? "registrations" : currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
+      <Navbar currentTab={regRoute ? "registrations" : personalRoute ? "personal" : currentTab} setCurrentTab={setCurrentTab} theme={theme} setTheme={setTheme} />
 
       <main className={`flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentTab === "media" ? "py-3 sm:py-10" : "py-10"}`}>
-        {regRoute ? <RegistrationsAdmin /> : pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
+        {personalRoute ? <Suspense fallback={null}><PersonalPage /></Suspense> : regRoute ? <RegistrationsAdmin /> : pollsRoute ? <PollsAdmin /> : videosRoute ? <VideosAdmin /> : mediaAdminRoute ? <MediaAdmin /> : eciRoute ? <EciConsole /> : surveyRespRoute ? <SurveyResponsesAdmin /> : notifyRoute ? <NotifyRoot /> : dashRoute ? <ScopeDashboard /> : cdRoute ? <CountDayPage /> : profileRoute ? (
           <ProfilePage route={profileRoute} onBack={() => { if (window.history.length > 1) window.history.back(); else closeProfile(); }} />
         ) : (<>
         {currentTab === "home" && <HomePage theme={theme} />}

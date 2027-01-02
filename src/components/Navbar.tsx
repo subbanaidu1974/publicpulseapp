@@ -91,15 +91,17 @@ export default function Navbar({ currentTab, setCurrentTab, theme, setTheme }: N
     { id: "survey", label: t("nav.survey") },
     { id: "methodology", label: t("nav.methodology") },
     { id: "faq", label: t("nav.faq") },
+    ...(signedIn ? [{ id: "personal", label: lang === "te" ? "వ్యక్తిగతం" : "Personal" }] : []),
     ...(isAdmin ? [{ id: "registrations", label: lang === "te" ? "నమోదుల ట్రాకర్" : "Registrations Tracker" }] : []),
   ];
 
   const handleNavClick = (tabId: string) => {
     if (tabId === "registrations") window.location.hash = "#/registrations-admin"; // its own page, not one of the tabs
+    else if (tabId === "personal") window.location.hash = "#/personal";
     else setCurrentTab(tabId);
     setIsOpenInput(false);
   };
-  const testId = (id: string) => (id === "registrations" ? "nav-registrations" : id === "elections" ? "nav-elections" : id === "civic" ? "nav-civic" : id === "media" ? "nav-media" : undefined);
+  const testId = (id: string) => (id === "registrations" ? "nav-registrations" : id === "personal" ? "nav-personal" : id === "elections" ? "nav-elections" : id === "civic" ? "nav-civic" : id === "media" ? "nav-media" : undefined);
   const ThemeIcon = THEME_ICON[theme];
 
   return (
